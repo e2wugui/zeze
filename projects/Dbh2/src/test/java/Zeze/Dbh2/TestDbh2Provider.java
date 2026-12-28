@@ -34,13 +34,9 @@ public class TestDbh2Provider {
 		assertTrue(db.getDatabaseUrl().startsWith("dbh2://"));
 		var settings = new Dbh2Config();
 		config.parseCustomize(settings);
-		if (settings.isLocalCommit())
-			assertNotNull(config.getServiceConf("Zeze.Dbh2.Commit"));
-		else {
-			assertNotNull(settings.getCommitServerHost());
-			assertTrue(settings.getCommitServerPort() > 0);
-			assertNull(config.getServiceConf("Zeze.Dbh2.Commit"));
-		}
+		assertFalse(settings.getCommitServers().isEmpty());
+		assertTrue(settings.getCommitServers().getFirst().getValue() > 0);
+		assertNull(config.getServiceConf("Zeze.Dbh2.Commit"));
 	}
 
 	@Test
@@ -74,33 +70,28 @@ public class TestDbh2Provider {
 		assertEquals("127.0.0.1", config.getGlobalCacheManagerHostNameOrAddress());
 		var settings = new Dbh2Config();
 		config.parseCustomize(settings);
-		assertFalse(settings.isLocalCommit());
-		assertEquals("localhost", settings.getCommitServerHost());
-		assertEquals(12346, settings.getCommitServerPort());
+		assertEquals(1, settings.getCommitServers().size());
+		assertEquals("localhost", settings.getCommitServers().getFirst().getKey());
+		assertEquals(12346, settings.getCommitServers().getFirst().getValue());
 		assertEquals(1000, settings.getRpcTimeout());
 		assertNull(extension.startEnvironment(), "自备远程提交服务时不启动本地服务");
 	}
 
 	@Test
-	void localCommitReservesAnIndependentAcceptorForEachApplication() throws Exception {
-		var defaultExt = provider("<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/>");
-		var defaultCfg = new Config();
-		defaultExt.configure(defaultCfg, List.of(new Config.DatabaseConf()), null);
-		assertNull(defaultCfg.getServiceConf("Zeze.Dbh2.Commit"),
-				"默认 LocalCommit=false 不应为应用分配本地 Commit Acceptor");
-
-		var extension = provider("<DatabaseConf DatabaseType=\"Dbh2\" DatabaseUrl=\"dbh2://localhost:12345/test\"/>"
-				+ "<CustomizeConf Name=\"Dbh2Config\" LocalCommit=\"true\"/>");
+	void supportsMultiInstanceCommitServerAddress() throws Exception {
+		var extension = provider("""
+				<DatabaseConf DatabaseType="Dbh2" DatabaseUrl="dbh2://localhost:12345/test"/>
+				<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:12346,127.0.0.1:12347"/>
+				""");
 		assertNull(extension.startEnvironment());
-		var first = new Config();
-		var second = new Config();
-		extension.configure(first, List.of(new Config.DatabaseConf()), null);
-		extension.configure(second, List.of(new Config.DatabaseConf()), null);
-		var listener = first.getServiceConf("Zeze.Dbh2.Commit");
-		assertNotNull(listener);
-		assertNotSame(listener, second.getServiceConf("Zeze.Dbh2.Commit"));
-		assertEquals(1, listener.acceptorCount());
-		listener.forEachAcceptor(a -> assertEquals(0, a.getPort()));
+		var config = new Config();
+		extension.configure(config, List.of(new Config.DatabaseConf()), null);
+		assertNull(config.getServiceConf("Zeze.Dbh2.Commit"));
+		var settings = new Dbh2Config();
+		config.parseCustomize(settings);
+		assertEquals(2, settings.getCommitServers().size());
+		assertEquals(12346, settings.getCommitServers().get(0).getValue());
+		assertEquals(12347, settings.getCommitServers().get(1).getValue());
 	}
 
 	@Test

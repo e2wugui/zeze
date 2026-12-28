@@ -71,9 +71,9 @@ public class TestCreateTableRetryWhitelist {
 		return (Database.Dbh2Table)database.openTable("t1", 1);
 	}
 
-	private static Dbh2AgentManager manager(Path dir, int serverId, MasterAgent master) throws Exception {
+	private static Dbh2AgentManager manager(Path dir, MasterAgent master) throws Exception {
 		Task.tryInitThreadPool();
-		return new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(dir).toString()), serverId) {
+		return new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(dir).toString())) {
 			@Override
 			public MasterAgent openDatabase(String masterName, String databaseName) {
 				return master;
@@ -81,9 +81,9 @@ public class TestCreateTableRetryWhitelist {
 		};
 	}
 
-	static void assertRetried(Path dir, int serverId, Integer... script) throws Exception {
+	static void assertRetried(Path dir, Integer... script) throws Exception {
 		var master = new ScriptedMasterAgent(script);
-		var manager = manager(dir, serverId, master);
+		var manager = manager(dir, master);
 		try {
 			var table = openTable(manager);
 			table.waitReady();
@@ -97,21 +97,20 @@ public class TestCreateTableRetryWhitelist {
 	@Timeout(60)
 	@Test
 	public void testWhitelistRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
-		assertRetried(tempDir, -1, MasterAgent.eTableNotFound, MasterAgent.eTooFewManager, 0);
+		assertRetried(tempDir, MasterAgent.eTableNotFound, MasterAgent.eTooFewManager, 0);
 	}
 
 	@Timeout(60)
 	@Test
 	public void testTimeoutRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
-		assertRetried(tempDir, -1, (int)Zeze.Transaction.Procedure.Timeout, 0);
+		assertRetried(tempDir, (int)Zeze.Transaction.Procedure.Timeout, 0);
 	}
 
 	@Timeout(10)
-	@org.junit.jupiter.params.ParameterizedTest(name = "eDatabaseNotFound serverId={0}")
-	@org.junit.jupiter.params.provider.ValueSource(ints = {-1, 832})
-	public void testOtherCodeFailsImmediately(int serverId, @TempDir Path tempDir) throws Exception {
+	@Test
+	public void testOtherCodeFailsImmediately(@TempDir Path tempDir) throws Exception {
 		var master = new ScriptedMasterAgent(MasterAgent.eDatabaseNotFound, 0); // 误重试将立即成功，使拒绝断言失败
-		var manager = manager(tempDir, serverId, master);
+		var manager = manager(tempDir, master);
 		try {
 			var table = openTable(manager);
 			var ex = Assertions.assertThrows(RuntimeException.class, table::waitReady);

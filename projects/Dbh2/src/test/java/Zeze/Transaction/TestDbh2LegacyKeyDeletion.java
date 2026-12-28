@@ -40,8 +40,12 @@ public class TestDbh2LegacyKeyDeletion {
 			callback.run(0, true);
 			return null;
 		}).when(manager).createTableAsync(eq(master), anyString(), anyString(), anyString(), any());
-		when(manager.locateBucket(eq(master), anyString(), anyString(), anyString(), any()))
-				.thenReturn("bucket");
+		var meta = new Zeze.Builtin.Dbh2.BBucketMeta.Data();
+		meta.setBucketId(1L);
+		meta.setEpoch(1L);
+		meta.setRaftConfig("bucket");
+		when(manager.locateBucketMeta(eq(master), anyString(), anyString(), anyString(), any()))
+				.thenReturn(meta);
 		when(manager.openBucket("bucket")).thenReturn(bucket);
 
 		var config = new Config();
@@ -72,14 +76,15 @@ public class TestDbh2LegacyKeyDeletion {
 			var legacy = new Binary("x".repeat(Database.eMaxKeyLength + 1));
 			var stored = new BTaskId();
 			stored.setTaskId(10);
-			when(bucket.get("legacyKeys", TABLE, legacy)).thenReturn(KV.create(true, ByteBuffer.encode(stored)));
+			when(bucket.get("legacyKeys", TABLE, legacy, 1L, 1L))
+					.thenReturn(new Dbh2Agent.GetResult(Dbh2Agent.GetStatus.OK, ByteBuffer.encode(stored)));
 
 			// 存量超长键读入口快速失败。
 			var readFailure = assertThrows(IllegalArgumentException.class, () -> table.selectDirty(legacy));
 			assertTrue(readFailure.getMessage().contains(TABLE), readFailure.getMessage());
 			assertTrue(readFailure.getMessage().contains(String.valueOf(Database.eMaxKeyLength + 1)),
 					readFailure.getMessage());
-			verify(bucket, never()).get("legacyKeys", TABLE, legacy);
+			verify(bucket, never()).get("legacyKeys", TABLE, legacy, 1L, 1L);
 
 			// 删除管线全程零检查：load 旧值→ tombstone。
 			assertEquals(0L, app.newProcedure((FuncLong)() -> {
@@ -87,7 +92,7 @@ public class TestDbh2LegacyKeyDeletion {
 				return 0L;
 			}, "TestDbh2LegacyKeyDeletion.remove").call());
 
-			verify(bucket).get("legacyKeys", TABLE, legacy);
+			verify(bucket).get("legacyKeys", TABLE, legacy, 1L, 1L);
 
 			// flush 删除存量超长键。
 			var record = requireNonNull(requireNonNull(table.getCache()).get(legacy));

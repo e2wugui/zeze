@@ -23,10 +23,10 @@ import static org.mockito.Mockito.when;
 public class TestCommitReplayUsesPersistedDecision {
 	@Test
 	public void replayCommitsWhenTheIndexViewStillShowsPreparing(@TempDir Path home) throws Exception {
-		var manager = mock(Dbh2AgentManager.class);
+		var host = mock(CommitRocks.CoordinatorHost.class);
 		var bucket = mock(Dbh2Agent.class);
-		when(manager.openBucket("bucket")).thenReturn(bucket);
-		when(manager.getDbh2Config()).thenReturn(new Dbh2Config());
+		when(host.openBucket("bucket")).thenReturn(bucket);
+		when(host.getDbh2Config()).thenReturn(new Dbh2Config());
 		var response = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
 		response.setResult(new CommitBatch());
 		when(bucket.commitBatch(1)).thenReturn(response);
@@ -35,7 +35,7 @@ public class TestCommitReplayUsesPersistedDecision {
 		var previous = System.setProperty(property, home.resolve("commit").toString());
 		CommitRocks rocks;
 		try {
-			rocks = new CommitRocks(manager, 1);
+			rocks = new CommitRocks(host, 1);
 		} finally {
 			if (previous == null)
 				System.clearProperty(property);
@@ -62,7 +62,7 @@ public class TestCommitReplayUsesPersistedDecision {
 			redo.invoke(rocks);
 			verify(bucket).commitBatch(1);
 			verify(bucket, never()).undoBatch(1);
-			assertNull(rocks.query(1));
+			assertNull(rocks.queryForTest(1));
 		} finally {
 			rocks.close();
 		}

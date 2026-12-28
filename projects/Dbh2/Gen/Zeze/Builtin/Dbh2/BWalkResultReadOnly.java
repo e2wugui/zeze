@@ -21,5 +21,4 @@ public interface BWalkResultReadOnly {
 
     Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Builtin.Dbh2.BWalkKeyValue, Zeze.Builtin.Dbh2.BWalkKeyValueReadOnly> getKeyValuesReadOnly();
     boolean isBucketEnd();
-    boolean isBucketRefuse();
 }

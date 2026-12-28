@@ -14,16 +14,13 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
             = Zeze.Transaction.Collections.List1Meta.get(Zeze.Net.Binary.class);
 
     private boolean _BucketEnd;
-    private boolean _BucketRefuse;
 
     private static final java.lang.invoke.VarHandle vh_BucketEnd;
-    private static final java.lang.invoke.VarHandle vh_BucketRefuse;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
         try {
             vh_BucketEnd = _l_.findVarHandle(BWalkKeyResult.class, "_BucketEnd", boolean.class);
-            vh_BucketRefuse = _l_.findVarHandle(BWalkKeyResult.class, "_BucketRefuse", boolean.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -58,26 +55,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
         _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 2, vh_BucketEnd, _v_));
     }
 
-    @Override
-    public boolean isBucketRefuse() {
-        if (!isManaged())
-            return _BucketRefuse;
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
-        if (_t_ == null)
-            return _BucketRefuse;
-        var log = (Zeze.Transaction.Logs.LogBool)_t_.getLog(objectId() + 3);
-        return log != null ? log.value : _BucketRefuse;
-    }
-
-    public void setBucketRefuse(boolean _v_) {
-        if (!isManaged()) {
-            _BucketRefuse = _v_;
-            return;
-        }
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 3, vh_BucketRefuse, _v_));
-    }
-
     @SuppressWarnings("deprecation")
     public BWalkKeyResult() {
         _Keys = new Zeze.Transaction.Collections.PList1<>(meta1_Keys);
@@ -85,18 +62,16 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
     }
 
     @SuppressWarnings("deprecation")
-    public BWalkKeyResult(boolean _BucketEnd_, boolean _BucketRefuse_) {
+    public BWalkKeyResult(boolean _BucketEnd_) {
         _Keys = new Zeze.Transaction.Collections.PList1<>(meta1_Keys);
         _Keys.variableId(1);
         _BucketEnd = _BucketEnd_;
-        _BucketRefuse = _BucketRefuse_;
     }
 
     @Override
     public void reset() {
         _Keys.clear();
         setBucketEnd(false);
-        setBucketRefuse(false);
         _unknown_ = null;
     }
 
@@ -115,7 +90,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
     public void assign(BWalkKeyResult.Data _o_) {
         _Keys.assignData(_o_._Keys);
         setBucketEnd(_o_._BucketEnd);
-        setBucketRefuse(_o_._BucketRefuse);
         _unknown_ = null;
     }
 
@@ -124,7 +98,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
             return;
         _Keys.assign(_o_._Keys);
         setBucketEnd(_o_.isBucketEnd());
-        setBucketRefuse(_o_.isBucketRefuse());
         _unknown_ = _o_._unknown_;
     }
 
@@ -176,8 +149,7 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
             _s_.append(_i1_);
         }
         _s_.append("],\n");
-        _s_.append(_i1_).append("BucketEnd=").append(isBucketEnd()).append(",\n");
-        _s_.append(_i1_).append("BucketRefuse=").append(isBucketRefuse()).append('\n');
+        _s_.append(_i1_).append("BucketEnd=").append(isBucketEnd()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -225,13 +197,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
                 _o_.WriteByte(1);
             }
         }
-        {
-            boolean _x_ = isBucketRefuse();
-            if (_x_) {
-                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.INTEGER);
-                _o_.WriteByte(1);
-            }
-        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -257,11 +222,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setBucketEnd(false);
-        if (_i_ == 3) {
-            setBucketRefuse(_o_.ReadBool(_t_));
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            setBucketRefuse(false);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -277,8 +237,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
         if (!_Keys.equals(_b_._Keys))
             return false;
         if (isBucketEnd() != _b_.isBucketEnd())
-            return false;
-        if (isBucketRefuse() != _b_.isBucketRefuse())
             return false;
         return true;
     }
@@ -298,7 +256,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
         switch (_i_) {
         case 1: _Keys.applyDelta(_t_, _o_); return true;
         case 2: _BucketEnd = _o_.ReadBool(_t_); return true;
-        case 3: _BucketRefuse = _o_.ReadBool(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -308,7 +265,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_Keys, Zeze.Net.Binary.class, _r_.getString(_pn_ + "Keys"));
         setBucketEnd(_r_.getBoolean(_pn_ + "BucketEnd"));
-        setBucketRefuse(_r_.getBoolean(_pn_ + "BucketRefuse"));
     }
 
     @Override
@@ -316,7 +272,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendString(_pn_ + "Keys", Zeze.Serialize.Helper.encodeJson(_Keys));
         _s_.appendBoolean(_pn_ + "BucketEnd", isBucketEnd());
-        _s_.appendBoolean(_pn_ + "BucketRefuse", isBucketRefuse());
     }
 
     @Override
@@ -324,7 +279,6 @@ public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalk
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Keys", "list", "", "binary"));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "BucketEnd", "bool", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(3, "BucketRefuse", "bool", "", ""));
         return _v_;
     }
 
@@ -334,7 +288,6 @@ public static final class Data extends Zeze.Transaction.Data {
 
     private java.util.ArrayList<Zeze.Net.Binary> _Keys;
     private boolean _BucketEnd;
-    private boolean _BucketRefuse;
 
     public java.util.ArrayList<Zeze.Net.Binary> getKeys() {
         return _Keys;
@@ -354,33 +307,23 @@ public static final class Data extends Zeze.Transaction.Data {
         _BucketEnd = _v_;
     }
 
-    public boolean isBucketRefuse() {
-        return _BucketRefuse;
-    }
-
-    public void setBucketRefuse(boolean _v_) {
-        _BucketRefuse = _v_;
-    }
-
     @SuppressWarnings("deprecation")
     public Data() {
         _Keys = new java.util.ArrayList<>();
     }
 
     @SuppressWarnings("deprecation")
-    public Data(java.util.@Nullable ArrayList<Zeze.Net.Binary> _Keys_, boolean _BucketEnd_, boolean _BucketRefuse_) {
+    public Data(java.util.@Nullable ArrayList<Zeze.Net.Binary> _Keys_, boolean _BucketEnd_) {
         if (_Keys_ == null)
             _Keys_ = new java.util.ArrayList<>();
         _Keys = _Keys_;
         _BucketEnd = _BucketEnd_;
-        _BucketRefuse = _BucketRefuse_;
     }
 
     @Override
     public void reset() {
         _Keys.clear();
         _BucketEnd = false;
-        _BucketRefuse = false;
     }
 
     @Override
@@ -399,7 +342,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Keys.clear();
         Zeze.Collections.Persistents.copyTo(_o_._Keys.getList(), _Keys);
         _BucketEnd = _o_.isBucketEnd();
-        _BucketRefuse = _o_.isBucketRefuse();
     }
 
     public void assign(BWalkKeyResult.Data _o_) {
@@ -408,7 +350,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Keys.clear();
         _Keys.addAll(_o_._Keys);
         _BucketEnd = _o_._BucketEnd;
-        _BucketRefuse = _o_._BucketRefuse;
     }
 
     @Override
@@ -460,8 +401,7 @@ public static final class Data extends Zeze.Transaction.Data {
             _s_.append(_i1_);
         }
         _s_.append("],\n");
-        _s_.append(_i1_).append("BucketEnd=").append(_BucketEnd).append(",\n");
-        _s_.append(_i1_).append("BucketRefuse=").append(_BucketRefuse).append('\n');
+        _s_.append(_i1_).append("BucketEnd=").append(_BucketEnd).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -500,13 +440,6 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteByte(1);
             }
         }
-        {
-            boolean _x_ = _BucketRefuse;
-            if (_x_) {
-                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.INTEGER);
-                _o_.WriteByte(1);
-            }
-        }
         _o_.WriteByte(0);
     }
 
@@ -530,11 +463,6 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _BucketEnd = false;
-        if (_i_ == 3) {
-            _BucketRefuse = _o_.ReadBool(_t_);
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            _BucketRefuse = false;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -552,8 +480,6 @@ public static final class Data extends Zeze.Transaction.Data {
         if (!_Keys.equals(_b_._Keys))
             return false;
         if (_BucketEnd != _b_._BucketEnd)
-            return false;
-        if (_BucketRefuse != _b_._BucketRefuse)
             return false;
         return true;
     }

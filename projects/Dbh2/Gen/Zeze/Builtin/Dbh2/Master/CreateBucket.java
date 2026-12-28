@@ -1,7 +1,7 @@
 // auto-generated @formatter:off
 package Zeze.Builtin.Dbh2.Master;
 
-// 下面是Master跟Dbh2Manager通讯的协议，也包装在MasterAgent中
+// Master -> Dbh2Manager 建删桶协议
 public class CreateBucket extends Zeze.Net.Rpc<Zeze.Builtin.Dbh2.BBucketMeta.Data, Zeze.Transaction.EmptyBean.Data> {
     public static final int ModuleId_ = 11027;
     public static final int ProtocolId_ = -572178079; // 3722789217

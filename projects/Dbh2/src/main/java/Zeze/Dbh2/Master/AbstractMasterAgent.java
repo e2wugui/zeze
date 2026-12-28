@@ -19,20 +19,17 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
     public static final int eDatabaseNotFound = 1;
     public static final int eTableNotFound = 2;
     public static final int eTableIsNew = 3;
-    public static final int eSplittingBucketNotFound = 4;
-    public static final int eManagerNotFound = 5;
-    public static final int eSplittingBucketExist = 6;
-    public static final int eTooFewManager = 7;
+    public static final int eManagerNotFound = 4;
+    public static final int eTooFewManager = 5;
+    public static final int eEpochMismatch = 6;
+    public static final int eMigrationActive = 7;
+    public static final int eMigrationNotFound = 8;
+    public static final int eMigrationInProgress = 1;
+    public static final int eMigrationCommitted = 2;
+    public static final int eMigrationAborted = 3;
 
     public void RegisterProtocols(Zeze.Net.Service service) {
         var _reflect = new Zeze.Util.Reflect(getClass());
-        {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.LocateBucket.class, Zeze.Builtin.Dbh2.Master.LocateBucket.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.LocateBucket::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessLocateBucketResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessLocateBucketResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47363709711447L, factoryHandle); // 11027, -1189628841
-        }
         {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.GetBuckets.class, Zeze.Builtin.Dbh2.Master.GetBuckets.TypeId_);
             factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.GetBuckets::new;
@@ -71,11 +68,32 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
             service.AddFactoryHandle(47364135315790L, factoryHandle); // 11027, -764024498
         }
         {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.CreateSplitBucket.class, Zeze.Builtin.Dbh2.Master.CreateSplitBucket.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.CreateSplitBucket::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessCreateSplitBucketResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessCreateSplitBucketResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47362664777370L, factoryHandle); // 11027, 2060404378
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.BeginMigration.class, Zeze.Builtin.Dbh2.Master.BeginMigration.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.BeginMigration::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessBeginMigrationResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessBeginMigrationResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47361794299554L, factoryHandle); // 11027, 1189926562
+        }
+        {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.CommitMigration.class, Zeze.Builtin.Dbh2.Master.CommitMigration.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.CommitMigration::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessCommitMigrationResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessCommitMigrationResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47361218105847L, factoryHandle); // 11027, 613732855
+        }
+        {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.AbortMigration.class, Zeze.Builtin.Dbh2.Master.AbortMigration.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.AbortMigration::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessAbortMigrationResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessAbortMigrationResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47361520175787L, factoryHandle); // 11027, 915802795
+        }
+        {
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.QueryMigration.class, Zeze.Builtin.Dbh2.Master.QueryMigration.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.QueryMigration::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessQueryMigrationResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessQueryMigrationResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47361562688217L, factoryHandle); // 11027, 958315225
         }
         {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.Register.class, Zeze.Builtin.Dbh2.Master.Register.TypeId_);
@@ -104,20 +122,6 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
             factoryHandle.Level = _reflect.getTransactionLevel("ProcessReportBucketCountResponse", Zeze.Transaction.TransactionLevel.None);
             factoryHandle.Mode = _reflect.getDispatchMode("ProcessReportBucketCountResponse", Zeze.Transaction.DispatchMode.Normal);
             service.AddFactoryHandle(47360684865688L, factoryHandle); // 11027, 80492696
-        }
-        {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.EndSplit.class, Zeze.Builtin.Dbh2.Master.EndSplit.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.EndSplit::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessEndSplitResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessEndSplitResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47363904457956L, factoryHandle); // 11027, -994882332
-        }
-        {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.EndMove.class, Zeze.Builtin.Dbh2.Master.EndMove.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.Master.EndMove::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessEndMoveResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessEndMoveResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47362660475482L, factoryHandle); // 11027, 2056102490
         }
         {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Master.CheckFreeManager.class, Zeze.Builtin.Dbh2.Master.CheckFreeManager.TypeId_);
@@ -171,19 +175,19 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
     }
 
     public static void UnRegisterProtocols(Zeze.Net.Service service) {
-        service.getFactorys().remove(47363709711447L);
         service.getFactorys().remove(47363118214025L);
         service.getFactorys().remove(47361973054464L);
         service.getFactorys().remove(47363344664675L);
         service.getFactorys().remove(47364327162209L);
         service.getFactorys().remove(47364135315790L);
-        service.getFactorys().remove(47362664777370L);
+        service.getFactorys().remove(47361794299554L);
+        service.getFactorys().remove(47361218105847L);
+        service.getFactorys().remove(47361520175787L);
+        service.getFactorys().remove(47361562688217L);
         service.getFactorys().remove(47364347310157L);
         service.getFactorys().remove(47362692171977L);
         service.getFactorys().remove(47363711595808L);
         service.getFactorys().remove(47360684865688L);
-        service.getFactorys().remove(47363904457956L);
-        service.getFactorys().remove(47362660475482L);
         service.getFactorys().remove(47364210591783L);
         service.getFactorys().remove(47360856379529L);
         service.getFactorys().remove(47363354868451L);

@@ -22,5 +22,7 @@ public interface BPrepareBatchReadOnly {
     String getMaster();
     String getDatabase();
     String getTable();
+    long getExpectedBucketId();
+    long getExpectedEpoch();
     Zeze.Builtin.Dbh2.BBatchReadOnly getBatchReadOnly();
 }

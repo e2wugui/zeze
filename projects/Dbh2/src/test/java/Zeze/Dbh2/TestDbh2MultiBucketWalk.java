@@ -82,18 +82,20 @@ public class TestDbh2MultiBucketWalk {
 		agent.close();
 	}
 
-	private static void setBucketMeta(Dbh2Agent agent, String db, String table, Binary keyFirst, Binary keyLast) {
+	private static void initBucket(Dbh2Agent agent, String db, String table, long bucketId, Binary keyFirst, Binary keyLast) {
 		var meta = new BBucketMeta.Data();
+		meta.setBucketId(bucketId);
+		meta.setEpoch(1L);
 		meta.setDatabaseName(db);
 		meta.setTableName(table);
 		meta.setRaftConfig("");
 		meta.setKeyFirst(keyFirst);
 		meta.setKeyLast(keyLast);
-		agent.setBucketMeta(meta);
+		agent.initBucket(meta, 0L);
 	}
 
-	private static void put(Dbh2Agent agent, String db, String table, long tid, List<Binary> keys) throws Exception {
-		var batch = new BPrepareBatch.Data("", db, table, null);
+	private static void put(Dbh2Agent agent, String db, String table, long bucketId, long tid, List<Binary> keys) throws Exception {
+		var batch = new BPrepareBatch.Data("", db, table, bucketId, 1L, null);
 		for (var k : keys)
 			batch.getBatch().getPuts().put(k, new Binary(new byte[]{(byte)1}));
 		batch.getBatch().setTid(tid);
@@ -101,14 +103,15 @@ public class TestDbh2MultiBucketWalk {
 		agent.commitBatch(tid).await();
 	}
 
-	// 生产manager的openBucket走ProxyAgent（需要Dbh2Manager为raft挂ProxyServer）。
-	// 这里用直连agent预填私有agents表，绕开proxy接线——walk逻辑本身与openBucket无关。
 	@SuppressWarnings("unchecked")
 	private static void registerDirectAgents(Dbh2AgentManager manager, String raftA, Dbh2Agent agentA,
 											 String raftB, Dbh2Agent agentB) throws Exception {
-		Field field = Dbh2AgentManager.class.getDeclaredField("agents");
+		Field poolField = Dbh2AgentManager.class.getDeclaredField("bucketPool");
+		poolField.setAccessible(true);
+		var pool = poolField.get(manager);
+		Field field = BucketClientPool.class.getDeclaredField("agents");
 		field.setAccessible(true);
-		var agents = (ConcurrentHashMap<String, Dbh2Agent>)field.get(manager);
+		var agents = (ConcurrentHashMap<String, Dbh2Agent>)field.get(pool);
 		agents.put(raftA, agentA);
 		agents.put(raftB, agentB);
 	}
@@ -121,26 +124,28 @@ public class TestDbh2MultiBucketWalk {
 		var nodesB = startBucket(database, RAFT_B, tempDir);
 		var agentA = new Dbh2Agent(RAFT_A);
 		var agentB = new Dbh2Agent(RAFT_B);
-		// CommitRocks home 重定向到临时目录（默认会落在cwd下CommitRocks{serverId}）。
-		System.setProperty("Dbh2CommitRocksHome", tempDir.resolve("CommitRocks").toString());
-		var manager = new Dbh2AgentManager(null, 103);
+		var manager = new Dbh2AgentManager(Zeze.Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
 		try {
 			var db = "database";
 			var table = "table1";
 
-			setBucketMeta(agentA, db, table, Binary.Empty, key(5));
-			setBucketMeta(agentB, db, table, key(5), Binary.Empty);
-			put(agentA, db, table, 1, List.of(key(1), key(2), key(3), key(4)));
-			put(agentB, db, table, 2, List.of(key(5), key(6), key(7), key(8), key(9)));
+			initBucket(agentA, db, table, 1L, Binary.Empty, key(5));
+			initBucket(agentB, db, table, 2L, key(5), Binary.Empty);
+			put(agentA, db, table, 1L, 1, List.of(key(1), key(2), key(3), key(4)));
+			put(agentB, db, table, 2L, 2, List.of(key(5), key(6), key(7), key(8), key(9)));
 
 			var tableData = new MasterTable.Data();
 			var metaA = new BBucketMeta.Data();
+			metaA.setBucketId(1L);
+			metaA.setEpoch(1L);
 			metaA.setDatabaseName(db);
 			metaA.setTableName(table);
 			metaA.setRaftConfig(RAFT_A);
 			metaA.setKeyFirst(Binary.Empty);
 			metaA.setKeyLast(key(5));
 			var metaB = new BBucketMeta.Data();
+			metaB.setBucketId(2L);
+			metaB.setEpoch(1L);
 			metaB.setDatabaseName(db);
 			metaB.setTableName(table);
 			metaB.setRaftConfig(RAFT_B);

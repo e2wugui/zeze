@@ -55,12 +55,14 @@ public class TestRefreshMasterTableResetsOnFailure {
 		}
 	}
 
+	@SuppressWarnings("unchecked")
 	private static @Nullable Future<?> getRefreshTask(Dbh2AgentManager manager) throws Exception {
-		Field field = Dbh2AgentManager.class.getDeclaredField("refreshMasterTableTask");
+		Field field = Dbh2AgentManager.class.getDeclaredField("refreshMasterTableTasks");
 		field.setAccessible(true);
 		manager.lock();
 		try {
-			return (Future<?>)field.get(manager);
+			var map = (java.util.HashMap<String, Future<?>>)field.get(manager);
+			return map.get("127.0.0.1_1\0db1\0t1");
 		} finally {
 			manager.unlock();
 		}
@@ -86,7 +88,7 @@ public class TestRefreshMasterTableResetsOnFailure {
 		// 远程提交模式配置：Dbh2AgentManager构造不创建本地Commit/CommitRocks（无磁盘副作用）。
 		var config = Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString());
 		var stub = new ScriptedMasterAgent(1); // 首次reload失败，第二次成功
-		var manager = new Dbh2AgentManager(config, 880) {
+		var manager = new Dbh2AgentManager(config) {
 			@Override
 			public MasterAgent openMasterAgent(String masterName) {
 				return stub;

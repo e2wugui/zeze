@@ -21,20 +21,21 @@ public class TestIdleReclaimCancellation {
 		Task.tryInitThreadPool();
 		// Remote mode creates neither a local CommitRocks database nor a network listener.
 		var manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(home).toString()));
-		var reclaim = Dbh2AgentManager.class.getDeclaredMethod("reclaimIdleAgents");
+		var poolField = Dbh2AgentManager.class.getDeclaredField("bucketPool");
+		poolField.setAccessible(true);
+		var pool = (BucketClientPool)poolField.get(manager);
+		var reclaim = BucketClientPool.class.getDeclaredMethod("reclaimIdleAgents");
 		reclaim.setAccessible(true);
 		var entered = new CountDownLatch(1);
 		var finished = new CountDownLatch(1);
 		var canceled = new CountDownLatch(1);
 		var failure = new AtomicReference<@Nullable Throwable>();
-		// stop owns this same lock while canceling idleReclaimTask. The test owns it so
-		// an old implementation's lock cycle can always be released in finally.
 		if (ownManagerLock)
-			manager.lock();
+			pool.lock();
 		var timer = TaskSpec.ofAction(() -> {
 			entered.countDown();
 			try {
-				reclaim.invoke(manager);
+				reclaim.invoke(pool);
 			} catch (Throwable e) {
 				failure.set(e);
 			} finally {
@@ -42,17 +43,17 @@ public class TestIdleReclaimCancellation {
 			}
 		}).schedulePeriodNow(0, 60_000);
 		var cancelThread = Thread.ofVirtual().unstarted(() -> {
-			timer.cancel(false); // Same join contract and non-interrupting mode as stop.
+			timer.cancel(false);
 			canceled.countDown();
 		});
 		try {
 			assertTrue(entered.await(5, TimeUnit.SECONDS));
 			cancelThread.start();
 			assertTrue(canceled.await(1, TimeUnit.SECONDS),
-					"manager stop must be able to join idle reclaim while owning its mutex");
+					"pool stop must be able to join idle reclaim while owning its mutex");
 		} finally {
 			if (ownManagerLock)
-				manager.unlock();
+				pool.unlock();
 			timer.cancel(false);
 			cancelThread.join(10_000);
 			assertFalse(cancelThread.isAlive(), "cancellation thread must be drained");

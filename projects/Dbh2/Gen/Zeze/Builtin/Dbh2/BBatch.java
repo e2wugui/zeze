@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BBatch extends Zeze.Transaction.Collections.MapValueBean implements BBatchReadOnly {
+public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnly {
     public static final long TYPEID = -2614323448581124612L;
 
     private final Zeze.Transaction.Collections.PMap1<Zeze.Net.Binary, Zeze.Net.Binary> _Puts;

@@ -24,6 +24,6 @@ public class TestCreateTableRetryExceptionCode {
 	@Timeout(60)
 	@Test
 	public void testProcedureExceptionRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
-		TestCreateTableRetryWhitelist.assertRetried(tempDir, 831, (int)Procedure.Exception, 0);
+		TestCreateTableRetryWhitelist.assertRetried(tempDir, (int)Procedure.Exception, 0);
 	}
 }

@@ -1,20 +1,16 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.BBatchTid;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
-import Zeze.Builtin.Dbh2.BRefused;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Builtin.Dbh2.Commit.BTransactionState;
 import Zeze.IModule;
@@ -31,22 +27,62 @@ import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskCompletionSourceX;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.rocksdb.RocksDBException;
 import org.rocksdb.WriteOptions;
-import org.jspecify.annotations.Nullable;
-import Zeze.Builtin.Dbh2.Commit.BTransactionState.Data;
 
 /**
- * Dbh2 事务提交点存储（RocksDB），负责事务 prepare/commit/undo 记录与失败重做。
+ * 2PC 协调器持久提交点（3 态：ePreparing / eCommitting / eAborted）：
+ * <ul>
+ *   <li>静态参与者列表（无 BRefused 动态扩桶重定向循环）；</li>
+ *   <li>条带化每 tid 锁保证 {@link #commitDecide} 与 {@link #resolve(long)} 严格互斥，彻底消除桶侧自主回滚与墓碑复活；</li>
+ *   <li>每 tid 指数退避重做，隔离失联桶防止队头阻塞。</li>
+ * </ul>
  */
 public class CommitRocks {
 	private static final Logger logger = LogManager.getLogger(CommitRocks.class);
 
-	private final Dbh2AgentManager manager;
+	public interface CoordinatorHost {
+		Dbh2Config getDbh2Config();
+		long nextTransactionId(String masterName);
+		Dbh2Agent openBucket(String raftConfig);
+	}
+
+	/** prepare 阶段在落盘 eCommitting 之前失败且已干净回滚的确定性瞬态冲突（上层可安全重试，不触发 TAINTED_HALT）。 */
+	public static class PreCommitConflictException extends RuntimeException {
+		public PreCommitConflictException(Throwable cause) {
+			super("Dbh2 prepare rolled back cleanly before commit-point: " + cause.getMessage(), cause);
+		}
+	}
+
+	/** 桶 Epoch 变更或键越界导致的确定性冲突：提示客户端立即刷新表路由后重试。 */
+	public static final class EpochMismatchException extends PreCommitConflictException {
+		public EpochMismatchException(Throwable cause) {
+			super(cause);
+		}
+	}
+
+	/** 桶处于迁移收尾短冻结态（FROZEN）导致的瞬态冲突：提示客户端短退避后重试。 */
+	public static final class BucketMigratingException extends PreCommitConflictException {
+		public BucketMigratingException(Throwable cause) {
+			super(cause);
+		}
+	}
+
+	private static final long CODE_DUPLICATE_TID = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eDuplicateTid);
+	private static final long CODE_FENCE_REJECTED = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eFenceRejected);
+	private static final long CODE_BUCKET_NOT_READY = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketNotReady);
+	private static final long CODE_EPOCH_MISMATCH = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eEpochMismatch);
+	private static final long CODE_KEY_OUT_OF_RANGE = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eKeyOutOfRange);
+	private static final long CODE_BUCKET_MIGRATING = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketMigrating);
+
+	private static final int TID_LOCK_STRIPES = 256;
+	private final ReentrantLock[] tidLocks = new ReentrantLock[TID_LOCK_STRIPES];
+
+	private final CoordinatorHost host;
 	private final RocksDatabase database;
 	private final RocksDatabase.Table commitPoint;
 	private final RocksDatabase.Table commitIndex;
-	// 2PC 提交点默认随 Dbh2Config.commitSyncWrite 开启 sync 写，严防 CommitServer 掉电丢 eCommitting
 	private WriteOptions writeOptions;
 	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, this::redoTimer);
 	private final AtomicBoolean fastRedoScheduled = new AtomicBoolean();
@@ -54,9 +90,8 @@ public class CommitRocks {
 	private final ReentrantReadWriteLock dbCloseLock = new ReentrantReadWriteLock();
 	private volatile @Nullable Future<?> fastRedoFuture;
 	private volatile boolean closed;
-	// 在途 prepare 集合：登记先于 ePreparing 落盘，防止 redoTimer 抢先 undo 在途事务
 	private final Set<Long> inFlightTids = ConcurrentHashMap.newKeySet();
-	// 每 tid 指数退避状态（1s -> 2s -> ... -> 60s），隔离失联桶防止队头阻塞饿死其他待重做事务
+
 	private static final long REDO_BACKOFF_MIN_MS = 1_000L;
 	private static final long REDO_BACKOFF_MAX_MS = 60_000L;
 
@@ -65,9 +100,11 @@ public class CommitRocks {
 
 	private final ConcurrentHashMap<Long, RedoBackoff> redoBackoffs = new ConcurrentHashMap<>();
 
-	public CommitRocks(Dbh2AgentManager manager, int serverId) throws RocksDBException {
-		this.manager = manager;
-		this.writeOptions = manager.getDbh2Config().isCommitSyncWrite()
+	public CommitRocks(CoordinatorHost host, int serverId) throws RocksDBException {
+		this.host = host;
+		for (int i = 0; i < TID_LOCK_STRIPES; ++i)
+			tidLocks[i] = new ReentrantLock();
+		this.writeOptions = host.getDbh2Config().isCommitSyncWrite()
 				? RocksDatabase.getSyncWriteOptions()
 				: RocksDatabase.getDefaultWriteOptions();
 		database = new RocksDatabase(PropertiesHelper.getString("Dbh2CommitRocksHome", "CommitRocks") + serverId);
@@ -75,24 +112,103 @@ public class CommitRocks {
 		commitIndex = database.getOrAddTable("CommitIndex");
 	}
 
-	public Dbh2AgentManager getManager() {
-		return manager;
+	private ReentrantLock tidLock(long tid) {
+		return tidLocks[(int)(tid & (TID_LOCK_STRIPES - 1))];
 	}
 
-	// RPC 等待兜底超时，防止极端竞态下 future 永不完成导致无界悬挂
+	private static byte[] encodeTid(long tid) {
+		var tidBytes = new byte[8];
+		ByteBuffer.longBeHandler.set(tidBytes, 0, tid);
+		return tidBytes;
+	}
+
 	private long rpcAwaitTimeoutMs() {
-		return manager.getDbh2Config().getRpcTimeout() + Dbh2Agent.SendForWaitGraceMs;
+		return host.getDbh2Config().getRpcTimeout() + Dbh2Agent.SendForWaitGraceMs;
 	}
 
 	public void start() {
-		// 异步触发启动期首轮 redo，不阻塞 Commit/Dbh2AgentManager.start() 建连与监听就绪
 		redoDaemon.start();
 		scheduleFastRedo(0L);
 	}
 
+	public void close() {
+		closed = true;
+		var f = fastRedoFuture;
+		if (f != null)
+			f.cancel(false);
+		redoDaemon.stop();
+		dbCloseLock.writeLock().lock();
+		try {
+			database.close();
+		} finally {
+			dbCloseLock.writeLock().unlock();
+		}
+	}
+
+	public void setWriteOptions(WriteOptions writeOptions) {
+		this.writeOptions = writeOptions;
+	}
+
+	public WriteOptions getWriteOptions() {
+		return writeOptions;
+	}
+
+	public RocksDatabase.Table getCommitPoint() {
+		return commitPoint;
+	}
+
+	/**
+	 * 桶侧超时悬挂事务的原子裁决入口：
+	 * <ul>
+	 *   <li>若已落盘 {@code eCommitting}，返回 {@link Commit#eResolveCommit}（桶可立即提交自愈）；</li>
+	 *   <li>若仍处于 {@code ePreparing}，在每 tid 锁内原子切换为 {@code eAborted}（阻断并发 {@link #commitDecide} 提交）并返回 {@link Commit#eResolveAbort}；</li>
+	 *   <li>若已 {@code eAborted} 或不存在，直接返回 {@link Commit#eResolveAbort}。</li>
+	 * </ul>
+	 */
+	public int resolve(long tid) throws RocksDBException {
+		var tidBytes = encodeTid(tid);
+		var lock = tidLock(tid);
+		boolean needRedoAbort = false;
+		lock.lock();
+		try {
+			var state = readCommitPoint(tidBytes);
+			if (state == null || state.getState() == Commit.eAborted)
+				return Commit.eResolveAbort;
+			if (state.getState() == Commit.eCommitting)
+				return Commit.eResolveCommit;
+			// ePreparing -> eAborted 原子翻转，彻底杜绝后续转为 eCommitting
+			saveCommitPoint(tidBytes, state, Commit.eAborted);
+			needRedoAbort = !inFlightTids.contains(tid);
+		} finally {
+			lock.unlock();
+		}
+		if (needRedoAbort)
+			scheduleFastRedo(0L);
+		return Commit.eResolveAbort;
+	}
+
+	public BTransactionState.@Nullable Data queryForTest(long tid) throws RocksDBException {
+		return readCommitPoint(encodeTid(tid));
+	}
+
+	private BTransactionState.@Nullable Data readCommitPoint(byte[] tidBytes) throws RocksDBException {
+		byte @Nullable [] value;
+		dbCloseLock.readLock().lock();
+		try {
+			if (closed)
+				throw new IllegalStateException("CommitRocks closed");
+			value = commitPoint.get(tidBytes);
+		} finally {
+			dbCloseLock.readLock().unlock();
+		}
+		if (null == value)
+			return null;
+		var state = new BTransactionState.Data();
+		state.decode(ByteBuffer.Wrap(value));
+		return state;
+	}
+
 	private void redoTimer() throws RocksDBException {
-		// dbCloseLock 严格作为叶子锁：仅在扫描本地 RocksDB 索引期间持有读锁，解锁后再发起 openBucket 与 RPC，
-		// 彻底杜绝与 Dbh2AgentManager.stop() 构成 ABBA 死锁，且停机不被长时 RPC 阻塞。
 		var keys = new ArrayList<byte[]>();
 		dbCloseLock.readLock().lock();
 		try {
@@ -120,7 +236,7 @@ public class CommitRocks {
 				anyDeferred = true;
 				continue;
 			}
-			if (redo(key)) {
+			if (redo(key, tid)) {
 				redoBackoffs.remove(tid);
 			} else {
 				int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
@@ -139,135 +255,38 @@ public class CommitRocks {
 		}
 	}
 
-	/** prepare 阶段在落盘 eCommitting 之前失败且已干净回滚的确定性瞬态冲突（上层可安全重试，不触发 TAINTED_HALT）。 */
-	public static final class PreCommitConflictException extends RuntimeException {
-		private final Set<String> staleTables;
-
-		public PreCommitConflictException(Throwable cause) {
-			this(cause, Collections.emptySet());
-		}
-
-		public PreCommitConflictException(Throwable cause, Collection<String> staleTables) {
-			super("Dbh2 prepare rolled back cleanly before commit-point: " + cause.getMessage(), cause);
-			this.staleTables = staleTables.isEmpty()
-					? Collections.emptySet()
-					: Collections.unmodifiableSet(new LinkedHashSet<>(staleTables));
-		}
-
-		public Set<String> getStaleTables() {
-			return staleTables;
-		}
-	}
-
-	private boolean redo(byte[] key) throws RocksDBException {
-		var tid = ByteBuffer.ToLongBE(key, 0);
-		// 先读在途标志再读提交点，避免并发提交删记录后误判为待撤销
-		var inFlight = inFlightTids.contains(tid);
-		byte @Nullable [] value;
-		dbCloseLock.readLock().lock();
+	private boolean redo(byte[] key, long tid) throws RocksDBException {
+		BTransactionState.Data state;
+		var lock = tidLock(tid);
+		lock.lock();
 		try {
 			if (closed)
 				return true;
-			value = commitPoint.get(key);
+			state = readCommitPoint(key);
+			if (state == null)
+				return true;
+			if (state.getState() == Commit.ePreparing) {
+				if (inFlightTids.contains(tid))
+					return true;
+				// 崩溃恢复遗留的 ePreparing 原子转为 eAborted 再广播 undo
+				saveCommitPoint(key, state, Commit.eAborted);
+			}
 		} finally {
-			dbCloseLock.readLock().unlock();
+			lock.unlock();
 		}
-		if (null == value) {
-			logger.warn("redo but commit point not found. tid={}", tid);
-			return true;
-		}
-		var state = new BTransactionState.Data();
-		state.decode(ByteBuffer.Wrap(value));
-		var committing = state.getState() == Commit.eCommitting;
-		if (!committing && (state.getState() != Commit.ePreparing || inFlight))
-			return true;
 
 		try {
-			if (committing) {
+			if (state.getState() == Commit.eCommitting) {
 				deliverCommitsOrdered(tid, state);
 			} else {
-				var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
-				for (var e : state.getBuckets()) {
-					futures.add(manager.openBucket(e).undoBatch(tid));
-				}
-				for (var e : futures) {
-					var r = e.getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
-					// appendLog 失败时服务端返回非零码，必须抛错保留重做索引
-					if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied)
-						throw new RuntimeException("redo undo error=" + IModule.getErrorCode(r.getResultCode()));
-				}
+				undoAll(tid, state);
 			}
 			removeTransactionRecord(key);
 			return true;
 		} catch (Throwable ex) {
-			logger.error("redo failed, will retry with backoff. tid={}", tid, ex);
+			logger.error("redo failed, will retry with backoff. tid={} state={}", tid, state.getState(), ex);
 			return false;
 		}
-	}
-
-	/**
-	 * 范式 D 严格两阶段交付顺序：先向所有非栅栏业务桶投递 commitBatch 并等待全部落盘可见，
-	 * 最后才向 _ZezeLeaseFence_ 栅栏桶投递 commitBatch 释放栅栏 Lockey，
-	 * 确保 revokeFenceEpoch 返回成功时所有旧事务业务写要么已对 Get 可见、要么永不提交。
-	 */
-	private void deliverCommitsOrdered(long tid, BTransactionState.Data state) {
-		var fenceBuckets = state.getFenceBuckets();
-		if (fenceBuckets.isEmpty()) {
-			var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
-			for (var e : state.getBuckets())
-				futures.add(manager.openBucket(e).commitBatch(tid));
-			awaitCommitFutures(futures);
-			return;
-		}
-		var fenceSet = new java.util.HashSet<>(fenceBuckets);
-		var bizFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
-		for (var e : state.getBuckets()) {
-			if (!fenceSet.contains(e))
-				bizFutures.add(manager.openBucket(e).commitBatch(tid));
-		}
-		awaitCommitFutures(bizFutures);
-		if (fenceBuckets.size() == 1) {
-			var fenceFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>(1);
-			fenceFutures.add(manager.openBucket(fenceBuckets.getFirst()).commitBatch(tid));
-			awaitCommitFutures(fenceFutures);
-		} else {
-			// 多栅栏桶（如 _ZezeLeaseFence_ 分裂后 activateFenceSlot 跨 floor 桶与 slot 桶）：
-			// 按序提交并等待前置 slot 桶全部 apply 后，最后提交末尾 eFenceCheckFloor 桶释放 floor 共享锁，
-			// 杜绝 floor 锁提前释放导致并发 gcRevokedFences 推进底线并漏删在途 slot 写入进而复活已 GC 旧代次。
-			for (var bucket : fenceBuckets) {
-				var single = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>(1);
-				single.add(manager.openBucket(bucket).commitBatch(tid));
-				awaitCommitFutures(single);
-			}
-		}
-	}
-
-	private void awaitCommitFutures(ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>> futures) {
-		for (var e : futures) {
-			var r = e.getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
-			// 非零回包表示未 apply，保留提交点交 redoTimer 重试
-			if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied)
-				throw new RuntimeException("commit error=" + IModule.getErrorCode(r.getResultCode()));
-		}
-	}
-
-	public void close() {
-		closed = true;
-		var f = fastRedoFuture;
-		if (f != null)
-			f.cancel(false);
-		redoDaemon.stop();
-		// 等待在途 fastRedo / redoTimer 退出 RocksDB 访问后再关闭底层句柄，杜绝 native use-after-close
-		dbCloseLock.writeLock().lock();
-		try {
-			database.close();
-		} finally {
-			dbCloseLock.writeLock().unlock();
-		}
-	}
-
-	private void scheduleFastRedo() {
-		scheduleFastRedo(1_000L);
 	}
 
 	private void scheduleFastRedo(long delayMs) {
@@ -296,127 +315,108 @@ public class CommitRocks {
 		}
 	}
 
-	public void setWriteOptions(WriteOptions writeOptions) {
-		this.writeOptions = writeOptions;
+	// --- 2PC 决策与交付 ---
+
+	private record PrepareEntry(String bucket, BPrepareBatch.Data arg,
+								TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> future) {
 	}
 
-	public WriteOptions getWriteOptions() {
-		return writeOptions;
+	public static final class CommitDecision {
+		public final long tid;
+		public final byte[] tidBytes;
+		public final BTransactionState.Data state;
+		final long decideStartNanos;
+
+		CommitDecision(long tid, byte[] tidBytes, BTransactionState.Data state, long decideStartNanos) {
+			this.tid = tid;
+			this.tidBytes = tidBytes;
+			this.state = state;
+			this.decideStartNanos = decideStartNanos;
+		}
 	}
 
-	public RocksDatabase.Table getCommitPoint() {
-		return commitPoint;
-	}
+	public CommitDecision commitDecide(String queryHost, int queryPort, BPrepareBatches.Data batches) {
+		long decideStartNanos = System.nanoTime();
+		var participants = batches.getDatas().values().iterator();
+		if (!participants.hasNext())
+			throw new IllegalArgumentException("Dbh2 commit requires at least one bucket");
+		var masterName = participants.next().getMaster();
+		while (participants.hasNext()) {
+			if (!masterName.equals(participants.next().getMaster()))
+				throw new IllegalArgumentException("Dbh2 transaction spans multiple Masters");
+		}
 
-	public @Nullable Data query(long tid) throws RocksDBException {
-		var tidBytes = new byte[8];
-		ByteBuffer.longBeHandler.set(tidBytes, 0, tid);
-		byte @Nullable [] value;
-		dbCloseLock.readLock().lock();
+		var state = buildTransactionState(batches);
+		long tid = host.nextTransactionId(masterName);
+		var tidBytes = encodeTid(tid);
+		long prepareStartNanos = System.nanoTime();
+		long prepareMaxTime = host.getDbh2Config().getPrepareMaxTime();
+
+		inFlightTids.add(tid);
 		try {
-			if (closed)
-				throw new IllegalStateException("CommitRocks closed");
-			value = commitPoint.get(tidBytes);
-		} finally {
-			dbCloseLock.readLock().unlock();
-		}
-		if (null == value) {
-			logger.warn("query but not found {}", tid);
-			return null;
-		}
-		var state = new BTransactionState.Data();
-		state.decode(ByteBuffer.Wrap(value));
-		logger.info("query {}:{}", tid, state);
-		return state;
-	}
-
-	private void undo(long tid, BTransactionState.Data state) {
-		var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
-		for (var e : state.getBuckets()) {
-			futures.add(manager.openBucket(e).undoBatch(tid));
-		}
-		for (var e : futures) {
-			var response = e.getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
-			if (response.getResultCode() != 0 && response.getResultCode() != Procedure.RaftApplied)
-				throw new RuntimeException("undo error=" + IModule.getErrorCode(response.getResultCode()));
-		}
-	}
-
-	private boolean rollbackPrepare(long tid, byte[] tidBytes, BTransactionState.Data state, Throwable failure) {
-		try {
-			undo(tid, state);
-			removeTransactionRecord(tidBytes); // 仅在全部参与方确认undo后删除重放记录。
-			return true;
-		} catch (Throwable undoError) {
-			failure.addSuppressed(undoError);
-			return false;
-		} finally {
-			// 无论undo结果如何，本次调用已结束；保留的ePreparing由周期redo接管。
-			inFlightTids.remove(tid);
-		}
-	}
-
-	private record PrepareFutureEntry(
-			String bucket,
-			TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, BRefused.Data>> future,
-			boolean redirected) {
-	}
-
-	private record PrepareRetrySpec(String bucket, BPrepareBatch.Data arg, boolean redirected) {
-	}
-
-	private record PrepareRedirectSpec(String bucket, BPrepareBatch.Data batch,
-									   boolean fenceBucket, boolean floorCheckBucket) {
-	}
-
-	private static boolean isFloorCheckBatch(BPrepareBatch.Data pb) {
-		for (var op : pb.getBatch().getFenceGuards().values()) {
-			if (op == AbstractDbh2.eFenceCheckFloor)
-				return true;
-		}
-		return false;
-	}
-
-	private static final long CODE_DUPLICATE_TID = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eDuplicateTid);
-	private static final long CODE_FENCE_REJECTED = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eFenceRejected);
-	private static final long CODE_BUCKET_NOT_READY = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketNotReady);
-	private static final long CODE_BUCKET_NOT_FOUND = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketNotFound);
-	private static final long CODE_BUCKET_MISMATCH = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketMismatch);
-
-	/** 派发循环中途异常时尽力排空已发出的 PrepareBatch RPC，避免 rollbackPrepare(UndoBatch) 抢先与在途 Prepare 竞态锁桶 140s。 */
-	private void drainDispatchedFuturesBestEffort(long tid, ArrayList<PrepareFutureEntry> dispatched) {
-		LeaseFence.FenceRejectedException fenceRejected = null;
-		for (var e : dispatched) {
+			saveCommitPoint(tidBytes, state, Commit.ePreparing);
+			var pending = new ArrayList<PrepareEntry>(batches.getDatas().size());
 			try {
-				var r = e.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
-				if (r.getResultCode() == CODE_FENCE_REJECTED && fenceRejected == null) {
-					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
-							"dbh2 lease fence rejected during prepare drain: tid=" + tid);
+				for (var e : batches.getDatas().entrySet()) {
+					var arg = e.getValue();
+					arg.getBatch().setQueryIp(queryHost);
+					arg.getBatch().setQueryPort(queryPort);
+					arg.getBatch().setTid(tid);
+					pending.add(new PrepareEntry(e.getKey(), arg, host.openBucket(e.getKey()).prepareBatch(arg)));
 				}
-			} catch (Throwable ignored) {
+			} catch (Throwable dispatchEx) {
+				drainDispatchedBestEffort(tid, pending);
+				throw dispatchEx;
 			}
+
+			while (!pending.isEmpty()) {
+				pending = awaitPrepareRound(tid, pending, prepareStartNanos, prepareMaxTime);
+			}
+
+			if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+				throw new RuntimeException(Str.format("max prepare time exceed. time={}", prepareMaxTime));
+
+			// 在每 tid 锁内原子将 ePreparing 翻转为 eCommitting；若已被并发 Resolve(tid) 翻转为 eAborted 则立即回滚
+			var lock = tidLock(tid);
+			lock.lock();
+			try {
+				var current = readCommitPoint(tidBytes);
+				if (current == null || current.getState() != Commit.ePreparing)
+					throw new RuntimeException("transaction aborted concurrently by Resolve before commit-point: tid=" + tid);
+				saveCommitPoint(tidBytes, state, Commit.eCommitting);
+			} finally {
+				lock.unlock();
+			}
+			return new CommitDecision(tid, tidBytes, state, decideStartNanos);
+		} catch (Throwable ex) {
+			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex);
+			if (!undoClean)
+				scheduleFastRedo(1_000L);
+			if (ex instanceof LeaseFence.FenceRejectedException fre)
+				throw fre;
+			if (undoClean) {
+				if (ex instanceof EpochMismatchException eme)
+					throw eme;
+				if (ex instanceof BucketMigratingException bme)
+					throw bme;
+				throw new PreCommitConflictException(ex);
+			}
+			if (ex instanceof RuntimeException re)
+				throw re;
+			throw new RuntimeException(ex);
 		}
-		if (fenceRejected != null)
-			throw fenceRejected;
 	}
 
-	static String encodeStaleTableKey(String masterName, String databaseName, String tableName) {
-		return masterName + '\0' + databaseName + '\0' + tableName;
-	}
-
-	private ArrayList<PrepareFutureEntry> processPrepareFutures(
-			long tid, byte[] tidBytes, BTransactionState.Data state, String queryHost, int queryPort,
-			ArrayList<PrepareFutureEntry> futures, long prepareStartNanos, long prepareMaxTime,
-			Set<String> staleTables)
-			throws RocksDBException {
-		var redirects = new ArrayList<PrepareRedirectSpec>();
-		var redirectBuckets = new java.util.HashSet<String>();
-		var retrySpecs = new ArrayList<PrepareRetrySpec>();
+	private ArrayList<PrepareEntry> awaitPrepareRound(long tid, ArrayList<PrepareEntry> entries,
+													  long prepareStartNanos, long prepareMaxTime) {
+		var retrySpecs = new ArrayList<PrepareEntry>();
 		LeaseFence.FenceRejectedException fenceRejected = null;
+		EpochMismatchException epochMismatch = null;
+		BucketMigratingException migrating = null;
 		Throwable firstError = null;
-		// 必须排空本轮全部 future，再决定抛错或发起重试/重定向，避免半途抛错遗留未完成 RPC 且确保 FenceRejectedException 优先传播
-		for (var e : futures) {
-			RaftRpc<BPrepareBatch.Data, BRefused.Data> r;
+
+		for (var e : entries) {
+			RaftRpc<BPrepareBatch.Data, EmptyBean.Data> r;
 			try {
 				r = e.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
 			} catch (Throwable ex) {
@@ -424,242 +424,91 @@ public class CommitRocks {
 					firstError = ex;
 				continue;
 			}
-			var code = r.getResultCode();
-			if (code == CODE_DUPLICATE_TID) {
-				// 无论是否重定向，eDuplicateTid 均意味着服务端无法返回本轮真实 prepare 结果/BRefused（或上次 Prepare 未落盘）：
-				// 严禁静默视作成功，必须报错触发回滚并由上层换新 tid 重试！
-				if (e.redirected()) {
-					staleTables.add(encodeStaleTableKey(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable()));
-					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
-				}
-				if (firstError == null) {
-					firstError = new RuntimeException("prepare duplicate tid=" + tid
-							+ " bucket=" + e.bucket() + " redirected=" + e.redirected());
-				}
+			long code = r.getResultCode();
+			if (code == 0 || code == Procedure.RaftApplied)
 				continue;
-			}
 			if (code == CODE_FENCE_REJECTED) {
-				if (fenceRejected == null) {
+				if (fenceRejected == null)
 					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
 							"dbh2 lease fence rejected during prepare: tid=" + tid);
-				}
+				continue;
+			}
+			if (code == CODE_EPOCH_MISMATCH || code == CODE_KEY_OUT_OF_RANGE) {
+				if (epochMismatch == null)
+					epochMismatch = new EpochMismatchException(new RuntimeException(
+							"prepare epoch/range mismatch code=" + IModule.getErrorCode(code) + " bucket=" + e.bucket()));
+				continue;
+			}
+			if (code == CODE_BUCKET_MIGRATING) {
+				if (migrating == null)
+					migrating = new BucketMigratingException(new RuntimeException(
+							"prepare bucket migrating (frozen) bucket=" + e.bucket()));
 				continue;
 			}
 			if (code == CODE_BUCKET_NOT_READY || code == Procedure.RaftRetry) {
-				logger.info("prepare retry {} code={} tid={} master={}", e.bucket(),
-						IModule.getErrorCode(code), tid, r.Argument.getMaster());
-				retrySpecs.add(new PrepareRetrySpec(e.bucket(), r.Argument, e.redirected()));
+				retrySpecs.add(e);
 				continue;
 			}
-			if (code != 0 && code != Procedure.RaftApplied) {
-				if (code == CODE_BUCKET_NOT_FOUND || code == CODE_BUCKET_MISMATCH) {
-					staleTables.add(encodeStaleTableKey(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable()));
-					manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
-				}
+			if (code == CODE_DUPLICATE_TID) {
 				if (firstError == null)
-					firstError = new RuntimeException("prepare error=" + IModule.getErrorCode(code));
+					firstError = new RuntimeException("prepare duplicate tid=" + tid + " bucket=" + e.bucket());
 				continue;
 			}
-			// 【dbh2 拒绝模式结果处理】
-			var refused = r.Result.getRefused();
-			if (!refused.isEmpty()) {
-				staleTables.add(encodeStaleTableKey(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable()));
-				manager.startRefreshMasterTable(r.Argument.getMaster(), r.Argument.getDatabase(), r.Argument.getTable());
-				boolean isFenceTable = LeaseFence.TABLE_NAME.equals(r.Argument.getTable());
-				for (var eRefuse : refused.entrySet()) {
-					if (state.getBuckets().contains(eRefuse.getKey()) || !redirectBuckets.add(eRefuse.getKey())) {
-						// 目标桶本事务已准备过同一 tid，不能追加重定向批，立即回滚换新 tid 重试
-						if (firstError == null)
-							firstError = new RuntimeException("prepare redirect target already participating tid="
-									+ tid + " bucket=" + eRefuse.getKey());
-						continue;
-					}
-					var batch = new BPrepareBatch.Data();
-					batch.setMaster(r.Argument.getMaster());
-					batch.setDatabase(r.Argument.getDatabase());
-					batch.setTable(r.Argument.getTable());
+			if (firstError == null)
+				firstError = new RuntimeException("prepare error=" + IModule.getErrorCode(code));
+		}
 
-					batch.getBatch().setQueryIp(queryHost);
-					batch.getBatch().setQueryPort(queryPort);
-					batch.getBatch().setTid(tid);
-					batch.getBatch().setPuts(eRefuse.getValue().getPuts());
-					batch.getBatch().setDeletes(eRefuse.getValue().getDeletes());
-					batch.getBatch().setFenceGuards(eRefuse.getValue().getFenceGuards());
-					batch.getBatch().setFenced(r.Argument.getBatch().isFenced());
-					boolean isFenceBucket = isFenceTable || !eRefuse.getValue().getFenceGuards().isEmpty();
-					boolean isFloorCheck = isFenceBucket && isFloorCheckBatch(batch);
-					redirects.add(new PrepareRedirectSpec(eRefuse.getKey(), batch, isFenceBucket, isFloorCheck));
-				}
+		if (fenceRejected != null)
+			throw fenceRejected;
+		if (epochMismatch != null)
+			throw epochMismatch;
+		if (migrating != null)
+			throw migrating;
+		if (firstError != null)
+			throw firstError instanceof RuntimeException rte ? rte : new RuntimeException(firstError);
+
+		var nextRound = new ArrayList<PrepareEntry>();
+		if (retrySpecs.isEmpty())
+			return nextRound;
+		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+			throw new RuntimeException("prepare retry budget exhausted tid=" + tid);
+		try {
+			Thread.sleep(200);
+		} catch (InterruptedException ie) {
+			Thread.currentThread().interrupt();
+			throw new RuntimeException("prepare retry interrupted", ie);
+		}
+		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+			throw new RuntimeException("prepare retry budget exhausted tid=" + tid);
+		try {
+			for (var spec : retrySpecs)
+				nextRound.add(new PrepareEntry(spec.bucket(), spec.arg(), host.openBucket(spec.bucket()).prepareBatch(spec.arg())));
+		} catch (Throwable dispatchEx) {
+			drainDispatchedBestEffort(tid, nextRound);
+			throw dispatchEx;
+		}
+		return nextRound;
+	}
+
+	private void drainDispatchedBestEffort(long tid, ArrayList<PrepareEntry> dispatched) {
+		LeaseFence.FenceRejectedException fenceRejected = null;
+		for (var e : dispatched) {
+			try {
+				var r = e.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+				if (r.getResultCode() == CODE_FENCE_REJECTED && fenceRejected == null)
+					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
+							"dbh2 lease fence rejected during prepare drain: tid=" + tid);
+			} catch (Throwable ignored) {
 			}
 		}
 		if (fenceRejected != null)
 			throw fenceRejected;
-		if (firstError != null) {
-			if (firstError instanceof RocksDBException re)
-				throw re;
-			if (firstError instanceof RuntimeException rte)
-				throw rte;
-			throw new RuntimeException(firstError);
-		}
-		var retries = new ArrayList<PrepareFutureEntry>();
-		if (retrySpecs.isEmpty() && redirects.isEmpty())
-			return retries;
-		// 在派发新一轮重试/重定向 PrepareBatch 之前先检查 prepareMaxTime：
-		// 严禁已超时还发出新一轮 RPC 后立即 break 丢弃并并发 UndoBatch，导致迟到 Prepare 锁死键长达 bucketMaxTime(140s)！
-		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
-			return retries;
-		if (!retrySpecs.isEmpty()) {
-			try {
-				Thread.sleep(200); // NotReady拒绝很快，节流重发轮次，避免空转打服务端。
-			} catch (InterruptedException ex) {
-				Thread.currentThread().interrupt();
-			}
-			if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
-				return retries;
-		}
-		if (!redirects.isEmpty()) {
-			for (var redirect : redirects) {
-				state.getBuckets().add(redirect.bucket());
-				if (redirect.fenceBucket() && !state.getFenceBuckets().contains(redirect.bucket())) {
-					if (redirect.floorCheckBucket())
-						state.getFenceBuckets().add(redirect.bucket());
-					else
-						state.getFenceBuckets().add(0, redirect.bucket());
-				}
-			}
-			// 必须在派发本轮任何 retrySpecs / redirects RPC 之前落盘保存 ePreparing，
-			// 否则 saveCommitPoint 失败时已发出的 retrySpecs 将绕过 await 与后续 rollbackPrepare 并发竞争。
-			saveCommitPoint(tidBytes, state, Commit.ePreparing);
-		}
-		try {
-			for (var spec : retrySpecs)
-				retries.add(new PrepareFutureEntry(spec.bucket(), manager.openBucket(spec.bucket()).prepareBatch(spec.arg()), spec.redirected()));
-			for (var redirect : redirects)
-				retries.add(new PrepareFutureEntry(redirect.bucket(), manager.openBucket(redirect.bucket()).prepareBatch(redirect.batch()), true));
-		} catch (Throwable dispatchEx) {
-			drainDispatchedFuturesBestEffort(tid, retries);
-			throw dispatchEx;
-		}
-		return retries;
 	}
 
-	public long prepare(String queryHost, int queryPort, BTransactionState.Data state, BPrepareBatches.Data batches,
-						byte @Nullable [] tidEncoded) {
-		return prepare(queryHost, queryPort, state, batches, tidEncoded, new LinkedHashSet<>());
-	}
-
-	private long prepare(String queryHost, int queryPort, BTransactionState.Data state, BPrepareBatches.Data batches,
-						 byte @Nullable [] tidEncoded, Set<String> staleTables) {
-		var participants = batches.getDatas().values().iterator();
-		if (!participants.hasNext())
-			throw new IllegalArgumentException("Dbh2 prepare requires at least one bucket");
-		var masterName = participants.next().getMaster();
-		while (participants.hasNext()) {
-			if (!masterName.equals(participants.next().getMaster()))
-				throw new IllegalArgumentException("Dbh2 transaction spans multiple Masters");
-		}
-		var tid = manager.nextTransactionId(masterName);
-		var tidBytes = null != tidEncoded ? tidEncoded : new byte[8];
-		ByteBuffer.longBeHandler.set(tidBytes, 0, tid);
-		// 桶侧也按单调钟计龄。协调者墙钟回拨不得延长 prepare 决策窗口。
-		var prepareStartNanos = System.nanoTime();
-		var prepareMaxTime = manager.getDbh2Config().getPrepareMaxTime();
-		inFlightTids.add(tid); // 先登记再写ePreparing：redoTimer"先读索引、后查在途"的次序才无竞态
-		try {
-			saveCommitPoint(tidBytes, state, Commit.ePreparing);
-			var futures = new ArrayList<PrepareFutureEntry>();
-			try {
-				for (var e : batches.getDatas().entrySet()) {
-					var batch = e.getValue();
-					batch.getBatch().setQueryIp(queryHost);
-					batch.getBatch().setQueryPort(queryPort);
-					batch.getBatch().setTid(tid);
-					futures.add(new PrepareFutureEntry(e.getKey(), manager.openBucket(e.getKey()).prepareBatch(batch), false));
-				}
-			} catch (Throwable dispatchEx) {
-				drainDispatchedFuturesBestEffort(tid, futures);
-				throw dispatchEx;
-			}
-
-			// 处理 prepare 结果，含拒绝模式重定向循环：
-			// 已派发到 futures 中的 RPC 必须经 processPrepareFutures 完整排空后再退出，
-			// 严禁在循环顶直接按 prepareMaxTime break 丢弃在途 RPC 并并发发起 rollbackPrepare(UndoBatch)；
-			// processPrepareFutures 在派发下一轮前已严格按 prepareMaxTime 熔断并返回空列表。
-			while (!futures.isEmpty()) {
-				futures = processPrepareFutures(
-						tid, tidBytes, state, queryHost, queryPort, futures, prepareStartNanos, prepareMaxTime, staleTables);
-			}
-
-		} catch (Throwable ex) {
-			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex);
-			if (!undoClean)
-				scheduleFastRedo();
-			if (ex instanceof LeaseFence.FenceRejectedException fre)
-				throw fre;
-			if (undoClean)
-				throw new PreCommitConflictException(ex, staleTables);
-			throw new RuntimeException(ex);
-		}
-
-		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime) {
-			var ex = new RuntimeException(Str.format("max prepare time exceed. time={}", prepareMaxTime));
-			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex);
-			if (!undoClean)
-				scheduleFastRedo();
-			if (undoClean)
-				throw new PreCommitConflictException(ex, staleTables);
-			throw ex;
-		}
-		return tid;
-	}
-
-	/** decide+deliver的衔接载荷：应答点（decide返回）与投递点（异步deliver）间的传递。 */
-	public static final class CommitDecision {
-		public final long tid;
-		public final byte[] tidBytes;
-		public final BTransactionState.Data state;
-		public final Set<String> staleTables;
-		final long decideStartNanos;
-
-		CommitDecision(long tid, byte[] tidBytes, BTransactionState.Data state,
-					   Set<String> staleTables, long decideStartNanos) {
-			this.tid = tid;
-			this.tidBytes = tidBytes;
-			this.state = state;
-			this.staleTables = staleTables.isEmpty()
-					? Collections.emptySet()
-					: Collections.unmodifiableSet(staleTables);
-			this.decideStartNanos = decideStartNanos;
-		}
-	}
-
-	// 决定阶段：prepare 并落盘 eCommitting，成功后事务终局为提交，后续投递由 redoTimer 兜底
-	public CommitDecision commitDecide(String queryHost, int queryPort, BPrepareBatches.Data batches) {
-		long decideStartNanos = System.nanoTime();
-		var state = buildTransactionState(batches);
-		var tidBytes = new byte[8];
-		var staleTables = new LinkedHashSet<String>();
-		var tid = prepare(queryHost, queryPort, state, batches, tidBytes, staleTables);
-
-		try {
-			// 保存 commit-point，如果失败，则 undo。
-			saveCommitPoint(tidBytes, state, Commit.eCommitting);
-		} catch (Throwable ex) {
-			if (!rollbackPrepare(tid, tidBytes, state, ex))
-				scheduleFastRedo();
-			if (ex instanceof LeaseFence.FenceRejectedException fre)
-				throw fre;
-			throw new RuntimeException(ex);
-		}
-		return new CommitDecision(tid, tidBytes, state, staleTables, decideStartNanos);
-	}
-
-	// 投递阶段：按先业务桶、后栅栏桶顺序发送 commitBatch，短退避重试；全部成功后删除提交点。
-	// 若全部重试仍失败，调度快速 redo 并抛出异常，严禁向调用方返回 0 破坏写后读线性一致性！
 	public void commitDeliver(CommitDecision decision) {
 		Throwable last = null;
 		long deliverStartNanos = System.nanoTime();
-		var cfg = manager.getDbh2Config();
+		var cfg = host.getDbh2Config();
 		long deliverBudgetMs = Math.max(500L, cfg.getRpcTimeout() / 2L);
 		long totalBudgetMs = Math.max(deliverBudgetMs, cfg.getCommitRpcTimeout() - rpcAwaitTimeoutMs());
 		for (int attempt = 1; attempt <= 3; attempt++) {
@@ -685,13 +534,81 @@ public class CommitRocks {
 				}
 			}
 		}
-		scheduleFastRedo();
+		scheduleFastRedo(1_000L);
 		throw new RuntimeException("commitDeliver failed for tid=" + decision.tid + " (queued for fast redo)", last);
 	}
 
-	// 本地提交模式：decide+deliver同步串行。
-	public void commit(String queryHost, int queryPort, BPrepareBatches.Data batches) {
-		commitDeliver(commitDecide(queryHost, queryPort, batches));
+	private void deliverCommitsOrdered(long tid, BTransactionState.Data state) {
+		var fenceBuckets = state.getFenceBuckets();
+		if (fenceBuckets.isEmpty()) {
+			var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
+			for (var e : state.getBuckets())
+				futures.add(host.openBucket(e).commitBatch(tid));
+			awaitCommitFutures(futures);
+			return;
+		}
+		var fenceSet = new HashSet<>(fenceBuckets);
+		var bizFutures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
+		for (var e : state.getBuckets()) {
+			if (!fenceSet.contains(e))
+				bizFutures.add(host.openBucket(e).commitBatch(tid));
+		}
+		awaitCommitFutures(bizFutures);
+		// 按序提交栅栏桶，确保末尾 eFenceCheckFloor 桶最后释放 floor 共享锁
+		for (var bucket : fenceBuckets) {
+			var single = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>(1);
+			single.add(host.openBucket(bucket).commitBatch(tid));
+			awaitCommitFutures(single);
+		}
+	}
+
+	private void awaitCommitFutures(ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>> futures) {
+		for (var e : futures) {
+			var r = e.getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+			if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied)
+				throw new RuntimeException("commit error=" + IModule.getErrorCode(r.getResultCode()));
+		}
+	}
+
+	private void undoAll(long tid, BTransactionState.Data state) {
+		var futures = new ArrayList<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>>();
+		for (var e : state.getBuckets())
+			futures.add(host.openBucket(e).undoBatch(tid));
+		for (var e : futures) {
+			var response = e.getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+			if (response.getResultCode() != 0 && response.getResultCode() != Procedure.RaftApplied)
+				throw new RuntimeException("undo error=" + IModule.getErrorCode(response.getResultCode()));
+		}
+	}
+
+	private boolean rollbackPrepare(long tid, byte[] tidBytes, BTransactionState.Data state, Throwable failure) {
+		try {
+			var lock = tidLock(tid);
+			lock.lock();
+			try {
+				var cur = readCommitPoint(tidBytes);
+				if (cur != null && cur.getState() == Commit.ePreparing)
+					saveCommitPoint(tidBytes, state, Commit.eAborted);
+			} finally {
+				lock.unlock();
+			}
+			undoAll(tid, state);
+			removeTransactionRecord(tidBytes);
+			return true;
+		} catch (Throwable undoError) {
+			failure.addSuppressed(undoError);
+			return false;
+		} finally {
+			inFlightTids.remove(tid);
+		}
+	}
+
+	private static boolean isFloorCheckBatch(BPrepareBatch.Data pb) {
+		for (var op : pb.getBatch().getFenceGuards().values()) {
+			if (op == AbstractDbh2.eFenceCheckFloor)
+				return true;
+		}
+		return false;
 	}
 
 	public static BTransactionState.Data buildTransactionState(BPrepareBatches.Data batches) {
@@ -707,7 +624,6 @@ public class CommitRocks {
 					bState.getFenceBuckets().add(e.getKey());
 			}
 		}
-		// eFenceCheckFloor 桶始终置于 fenceBuckets 末尾，确保分裂栅栏桶提交时 slot 桶先 apply 再释放 floor 共享锁
 		bState.getFenceBuckets().addAll(floorCheckBuckets);
 		return bState;
 	}
@@ -732,7 +648,6 @@ public class CommitRocks {
 		}
 	}
 
-	// 事务终结时同批删除 commitIndex 与 commitPoint，防止 commitPoint 无界增长
 	private void removeTransactionRecord(byte[] tidBytes) {
 		try {
 			dbCloseLock.readLock().lock();
@@ -748,10 +663,8 @@ public class CommitRocks {
 				dbCloseLock.readLock().unlock();
 			}
 		} catch (RocksDBException e) {
-			// 仅记日志，未删除的索引由重启与 redoTimer 重试
 			logger.error("", e);
 		} finally {
-			// 必须在删除记录之后移除在途登记，避免 redo 并发误判
 			inFlightTids.remove(ByteBuffer.ToLongBE(tidBytes, 0));
 		}
 	}

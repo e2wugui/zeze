@@ -23,20 +23,20 @@ import Zeze.Util.DaemonTimer;
 import Zeze.Util.OutObject;
 import Zeze.Util.PropertiesHelper;
 import Zeze.Util.RocksDatabase;
+import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.rocksdb.RocksDBException;
 import org.jspecify.annotations.Nullable;
+import org.rocksdb.RocksDBException;
 
 /**
- * Dbh2 Master 服务：管理数据库与表的元数据、manager 注册与负载调度、全局实例数据。
+ * Dbh2 Master 服务：单节点权威拓扑控制面，管理库表路由、单槽位桶迁移提交、Manager 调度与全局数据。
  */
 public class Master extends AbstractMaster {
 	private static final Logger logger = LogManager.getLogger(Master.class);
 	public static final String MasterDbName = "__master__";
-
-	// 主表陈旧宽拒绝的可重试错误码（区别于终局码 eSplittingBucketNotFound），保留给 MasterAgent 重试链待主表收敛后重发
-	public static final int eSplittingStaleMain = 8;
+	private static final byte[] BUCKET_ID_SEED_KEY = "__bucket_id__".getBytes(StandardCharsets.UTF_8);
+	private static final byte[] MIGRATION_ID_SEED_KEY = "__migration_id__".getBytes(StandardCharsets.UTF_8);
 
 	private final ConcurrentHashMap<String, MasterDatabase> databases = new ConcurrentHashMap<>();
 	private final String home;
@@ -63,9 +63,9 @@ public class Master extends AbstractMaster {
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private final Config zezeConfig;
 
-	// 周期扫描 splitting 条目：超龄且结构判死的回收孤儿 raft，超龄但存活的仅告警
-	private final DaemonTimer splittingAgeMonitor = new DaemonTimer(
-			"Zeze.Dbh2.Master.splittingAge", 60_000, this::scanSplittingAges);
+	// 周期清理超时未提交的在途迁移（仅在 CommitMigration 之前安全中止并回收孤儿目标桶）
+	private final DaemonTimer staleMigrationMonitor = new DaemonTimer(
+			"Zeze.Dbh2.Master.staleMigration", 60_000, this::abortStaleMigrations);
 
 	public Dbh2Config getDbh2Config() {
 		return dbh2Config;
@@ -93,11 +93,8 @@ public class Master extends AbstractMaster {
 			var dbs = new File(home).listFiles();
 			if (null != dbs) {
 				for (var db : dbs) {
-					if (!db.isDirectory())
+					if (!db.isDirectory() || db.getName().equals(MasterDbName))
 						continue;
-					if (db.getName().equals(MasterDbName)) {
-						continue;
-					}
 					databases.computeIfAbsent(db.getName(), dbName -> new MasterDatabase(this, dbName));
 				}
 			}
@@ -117,7 +114,7 @@ public class Master extends AbstractMaster {
 					ex.addSuppressed(cleanup);
 				}
 			}
-			throw Zeze.Util.Task.forceThrow(ex);
+			throw Task.forceThrow(ex);
 		}
 	}
 
@@ -127,16 +124,14 @@ public class Master extends AbstractMaster {
 		autoKeyServer.register(service);
 	}
 
-	private void scanSplittingAges() {
+	private void abortStaleMigrations() {
 		for (var db : databases.values())
-			db.scanSplittingAge();
+			db.abortStaleMigrations();
 	}
 
-	/**
-	 * 启动 splitting 年龄扫描与孤儿回收守护任务（由 Main.start() 调用，构造期不自动启动）。
-	 */
-	public void startSplittingAgeMonitor() {
-		splittingAgeMonitor.start();
+	/** 启动超期在途迁移清理守护任务（由 Main.start() 调用，构造期不自动启动）。 */
+	public void startStaleMigrationMonitor() {
+		staleMigrationMonitor.start();
 	}
 
 	public String getHome() {
@@ -144,7 +139,7 @@ public class Master extends AbstractMaster {
 	}
 
 	public void close() {
-		splittingAgeMonitor.stop(); // 先停扫描再关库，避免扫描触达已关闭的rocks句柄
+		staleMigrationMonitor.stop();
 		Throwable first = null;
 		for (var db : databases.values()) {
 			try {
@@ -168,25 +163,48 @@ public class Master extends AbstractMaster {
 				first.addSuppressed(e);
 		}
 		if (first != null)
-			throw Zeze.Util.Task.forceThrow(first);
+			throw Task.forceThrow(first);
 	}
 
 	public int nextBucketPortId(String acceptorName) throws RocksDBException {
 		lock();
 		try {
-			// seedTable 不使用事务。
 			var seed = PropertiesHelper.getInt("Dbh2MasterDefaultBucketPortId", 10000);
 			var seedKey = acceptorName.getBytes(StandardCharsets.UTF_8);
 			var seedValue = seedTable.get(RocksDatabase.getDefaultReadOptions(), seedKey);
-			if (null != seedValue) {
+			if (null != seedValue)
 				seed = ByteBuffer.Wrap(seedValue).ReadInt();
-			}
 			seed++;
 			var bb = ByteBuffer.Allocate(5);
 			bb.WriteInt(seed);
-			// 端口一经用于建桶即成为持久身份，断电后不得回退并复用已有桶目录。
 			seedTable.put(RocksDatabase.getSyncWriteOptions(), seedKey,
 					0, seedKey.length, bb.Bytes, 0, bb.WriteIndex);
+			return seed;
+		} finally {
+			unlock();
+		}
+	}
+
+	public long nextBucketId() throws RocksDBException {
+		return nextSyncedLongSeed(BUCKET_ID_SEED_KEY);
+	}
+
+	public long nextMigrationId() throws RocksDBException {
+		return nextSyncedLongSeed(MIGRATION_ID_SEED_KEY);
+	}
+
+	private long nextSyncedLongSeed(byte[] key) throws RocksDBException {
+		lock();
+		try {
+			long seed = 0L;
+			var val = seedTable.get(RocksDatabase.getDefaultReadOptions(), key);
+			if (null != val)
+				seed = ByteBuffer.Wrap(val).ReadLong();
+			seed++;
+			var bb = ByteBuffer.Allocate(9);
+			bb.WriteLong(seed);
+			seedTable.put(RocksDatabase.getSyncWriteOptions(), key,
+					0, key.length, bb.Bytes, 0, bb.WriteIndex);
 			return seed;
 		} finally {
 			unlock();
@@ -197,8 +215,7 @@ public class Master extends AbstractMaster {
 		lock();
 		try {
 			for (int i = 0; i < managers.size(); ++i) {
-				var e = managers.get(i);
-				if (e.socket == manager) {
+				if (managers.get(i).socket == manager) {
 					managers.remove(i);
 					break;
 				}
@@ -216,23 +233,19 @@ public class Master extends AbstractMaster {
 	}
 
 	public Manager[] shadowReadyManager() {
-		Manager[] shadow;
 		lock();
 		try {
 			var readies = new ArrayList<Manager>();
 			for (var manager : managers)
 				if (manager.ready)
 					readies.add(manager);
-			shadow = new Manager[readies.size()];
-			readies.toArray(shadow);
+			return readies.toArray(new Manager[0]);
 		} finally {
 			unlock();
 		}
-		return shadow;
 	}
 
 	public ArrayList<Manager> choiceSmallLoadManagers() {
-		// 排序和筛选会读manager.load/bucketCount，与写路径（ReportLoad/ReportBucketCount）同锁，对齐choiceManagers。
 		lock();
 		try {
 			Manager[] shadow = shadowReadyManager();
@@ -250,7 +263,6 @@ public class Master extends AbstractMaster {
 		}
 	}
 
-	// 优先选择负载与桶数较小的 manager
 	public ArrayList<Manager> choiceManagers() {
 		lock();
 		try {
@@ -308,7 +320,6 @@ public class Master extends AbstractMaster {
 		var table = database.createTable(r.Argument.getTable(), outIsNew);
 		if (null == table)
 			return errorCode(eTableNotFound);
-		// 返回快照，避免 RPC 序列化遍历与分桶写路径并发修改 TreeMap
 		r.Result = table.snapshot();
 		if (Boolean.TRUE.equals(outIsNew.value))
 			r.setResultCode(errorCode(eTableIsNew));
@@ -333,26 +344,35 @@ public class Master extends AbstractMaster {
 	}
 
 	@Override
-	protected long ProcessLocateBucketRequest(LocateBucket r) throws Exception {
-		var database = databases.get(r.Argument.getDatabase());
+	protected long ProcessBeginMigrationRequest(BeginMigration r) throws Exception {
+		var database = databases.get(r.Argument.getDatabaseName());
 		if (null == database)
 			return errorCode(eDatabaseNotFound);
-		var table = database.getTable(r.Argument.getTable());
-		if (null == table)
-			return errorCode(eTableNotFound);
-		// 持锁定位；桶 meta 写路径均为整体替换，锁外发送安全
-		Zeze.Builtin.Dbh2.BBucketMeta.Data bucket;
-		table.lock();
-		try {
-			bucket = table.locate(r.Argument.getKey());
-		} finally {
-			table.unlock();
-		}
-		if (null == bucket)
-			return errorCode(eTableNotFound);
-		r.Result = bucket;
-		r.SendResult();
-		return 0;
+		return database.beginMigration(r);
+	}
+
+	@Override
+	protected long ProcessCommitMigrationRequest(CommitMigration r) throws Exception {
+		var database = databases.get(r.Argument.getDatabaseName());
+		if (null == database)
+			return errorCode(eDatabaseNotFound);
+		return database.commitMigration(r);
+	}
+
+	@Override
+	protected long ProcessAbortMigrationRequest(AbortMigration r) throws Exception {
+		var database = databases.get(r.Argument.getDatabaseName());
+		if (null == database)
+			return errorCode(eDatabaseNotFound);
+		return database.abortMigration(r);
+	}
+
+	@Override
+	protected long ProcessQueryMigrationRequest(QueryMigration r) throws Exception {
+		var database = databases.get(r.Argument.getDatabaseName());
+		if (null == database)
+			return errorCode(eDatabaseNotFound);
+		return database.queryMigration(r);
 	}
 
 	@Override
@@ -361,10 +381,8 @@ public class Master extends AbstractMaster {
 		var managerHostPort = r.Argument.getDbh2RaftAcceptorName() + "_" + r.Argument.getPort();
 		lock();
 		try {
-			// 连接已关闭的过期注册不得再塞入 managers 形成僵尸连接条目
 			if (sender.isClosed())
 				return 0;
-			// 按 socket 或 acceptor:port 幂等去重，替换旧条目防止断线重连后残留重复或死 socket
 			for (int i = 0; i < managers.size(); ++i) {
 				var e = managers.get(i);
 				if (e.socket == sender
@@ -377,27 +395,10 @@ public class Master extends AbstractMaster {
 		} finally {
 			unlock();
 		}
-		// 必须在 master 锁外逐表 snapshot()，避免与 createTable 的 table.lock → master.lock 构成 ABBA 死锁；
-		// 同时覆盖主表与未结算 splitting 目标表（去重），确保重建节点不丢失在途分裂/迁移目标桶。
 		var seenConfigs = new HashSet<String>();
 		for (var db : databases.values()) {
 			for (var table : db.getTables().entrySet()) {
-				for (var bucket : table.getValue().snapshot().getBuckets().values()) {
-					var raftName = bucket.getHost2Raft().get(managerHostPort);
-					if (raftName != null) {
-						var concreteConfig = bucket.getRaftConfig().replace("RaftName", raftName);
-						if (seenConfigs.add(concreteConfig)) {
-							var dbh2Config = new BDbh2Config.Data();
-							dbh2Config.setDatabase(db.getDatabaseName());
-							dbh2Config.setTable(table.getKey());
-							dbh2Config.setRaftConfig(concreteConfig);
-							r.Result.getDbh2Configs().add(dbh2Config);
-						}
-					}
-				}
-			}
-			for (var table : db.getSplitting().entrySet()) {
-				for (var bucket : table.getValue().snapshot().getBuckets().values()) {
+				for (var bucket : table.getValue().snapshotAllBucketsIncludingMigrating()) {
 					var raftName = bucket.getHost2Raft().get(managerHostPort);
 					if (raftName != null) {
 						var concreteConfig = bucket.getRaftConfig().replace("RaftName", raftName);
@@ -423,7 +424,6 @@ public class Master extends AbstractMaster {
 		return null;
 	}
 
-	// 按注册身份（acceptorName_port）查找 manager，供孤儿 raft 回收使用
 	public @Nullable Manager findManagerByIdentity(String managerHostPort) {
 		lock();
 		try {
@@ -452,30 +452,6 @@ public class Master extends AbstractMaster {
 	}
 
 	@Override
-	protected long ProcessCreateSplitBucketRequest(CreateSplitBucket r) throws Exception {
-		var database = databases.get(r.Argument.getDatabaseName());
-		if (null == database)
-			return errorCode(eDatabaseNotFound);
-		return database.createSplitBucket(r);
-	}
-
-	@Override
-	protected long ProcessEndMoveRequest(EndMove r) throws Exception {
-		var database = databases.get(r.Argument.getTo().getDatabaseName());
-		if (null == database)
-			return errorCode(eDatabaseNotFound);
-		return database.endMove(r);
-	}
-
-	@Override
-	protected long ProcessEndSplitRequest(EndSplit r) throws Exception {
-		var database = databases.get(r.Argument.getFrom().getDatabaseName());
-		if (null == database)
-			return errorCode(eDatabaseNotFound);
-		return database.endSplit(r);
-	}
-
-	@Override
 	protected long ProcessReportBucketCountRequest(ReportBucketCount r) throws Exception {
 		lock();
 		try {
@@ -498,7 +474,7 @@ public class Master extends AbstractMaster {
 		return 0;
 	}
 
-	private final static byte[] emptyValue = new byte[0];
+	private static final byte[] emptyValue = new byte[0];
 
 	@Override
 	protected long ProcessSetInUseRequest(SetInUse r) throws Exception {
@@ -509,10 +485,8 @@ public class Master extends AbstractMaster {
 			var bbKey = ByteBuffer.Allocate();
 			bbKey.WriteInt(r.Argument.getLocalId());
 
-			// insert instance
 			var existInstance = zezeInstanceTable.get(bbKey.Bytes, bbKey.ReadIndex, bbKey.size());
 			if (null != existInstance) {
-				// finally 中直接 SendResult，早退路径须预置 resultCode 以确保发送准确错误码
 				r.setResultCode(errorCode(BSetInUse.eInstanceAlreadyExists));
 				return errorCode(BSetInUse.eInstanceAlreadyExists);
 			}
@@ -520,7 +494,6 @@ public class Master extends AbstractMaster {
 			zezeInstanceTable.put(trans, bbKey.Bytes, bbKey.ReadIndex, bbKey.size(),
 					emptyValue, 0, emptyValue.length);
 
-			// check global
 			var currentGlobal = zezeDataTable.get(emptyValue);
 			if (null != currentGlobal) {
 				if (0 != Arrays.compare(currentGlobal, r.Argument.getGlobal().getBytes(StandardCharsets.UTF_8))) {
@@ -532,24 +505,21 @@ public class Master extends AbstractMaster {
 				zezeDataTable.put(trans, emptyValue, r.Argument.getGlobal().getBytes(StandardCharsets.UTF_8));
 			}
 
-			// check instance count
 			try (var it = zezeInstanceTable.iterator()) {
 				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
 					var exist = it.key();
 					if (0 == Arrays.compare(bbKey.Bytes, bbKey.ReadIndex, bbKey.WriteIndex, exist, 0, exist.length))
 						continue;
-					// 忽略本事务新写入的 key；若仍发现其他实例，则实例数 > 1（参见 DatabaseMySql _ZezeSetInUse_）
 					if (r.Argument.getGlobal().isEmpty()) {
 						r.setResultCode(errorCode(BSetInUse.eTooManyInstanceWithoutGlobal));
 						return errorCode(BSetInUse.eTooManyInstanceWithoutGlobal);
 					}
 				}
 			}
-			// eSuccess 必须在 commit() 之后置位，防止提交异常时把失败事务误发为成功
 			trans.commit();
 			r.setResultCode(errorCode(BSetInUse.eSuccess));
 		} finally {
-			r.SendResult(); // 错误码已预先填写，异常时也能发送对应结果
+			r.SendResult();
 			unlock();
 		}
 		return 0;
@@ -558,7 +528,6 @@ public class Master extends AbstractMaster {
 	@Override
 	protected long ProcessClearInUseRequest(ClearInUse r) throws Exception {
 		lock();
-
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
 			r.setResultCode(errorCode(BClearInUse.eDefaultError));
 
@@ -568,19 +537,16 @@ public class Master extends AbstractMaster {
 			r.setResultCode(errorCode(BClearInUse.eInstanceNotExists));
 			zezeInstanceTable.delete(trans, bbKey.Bytes, bbKey.ReadIndex, bbKey.size());
 
-			// check instance count
 			try (var it = zezeInstanceTable.iterator()) {
 				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
 					var exist = it.key();
 					if (0 == Arrays.compare(bbKey.Bytes, bbKey.ReadIndex, bbKey.WriteIndex, exist, 0, exist.length))
 						continue;
-					// 忽略本事务删除的 key；仍有其他实例存在，保留 global 直接提交返回（参见 DatabaseMySql _ZezeClearInUse_）
 					trans.commit();
 					r.setResultCode(errorCode(BClearInUse.eSuccess));
 					return 0;
 				}
 			}
-			// 到达这里表示zezeInstanceTable为空或者只存在将被删除的key。
 			zezeDataTable.delete(trans, emptyValue);
 			trans.commit();
 			r.setResultCode(errorCode(BClearInUse.eSuccess));
@@ -594,7 +560,6 @@ public class Master extends AbstractMaster {
 	@Override
 	protected long ProcessSaveDataWithSameVersionRequest(SaveDataWithSameVersion r) throws Exception {
 		lock();
-
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
 			r.setResultCode(errorCode(BSaveDataWithSameVersion.eDefaultError));
 			var id = r.Argument.getKey();
@@ -632,7 +597,6 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessSetDbh2ReadyRequest(SetDbh2Ready r) throws Exception {
-		// 设置dbh2进入准备好模式，可以接受新的bucket的分配等操作。
 		lock();
 		try {
 			var manager = findManager(Objects.requireNonNull(r.getSender()));
@@ -657,7 +621,7 @@ public class Master extends AbstractMaster {
 			var dv = Database.DataWithVersion.decode(exist);
 			r.Result.setData(new Binary(Objects.requireNonNull(dv.data)));
 			r.Result.setVersion(dv.version);
-			r.SendResult(); // 这个流程的错误码都是预先填写好的，异常发生的时候可以正确的发送结果，框架捕捉的错误的发送操作会被忽略。
+			r.SendResult();
 			return 0;
 		} finally {
 			unlock();
@@ -674,7 +638,6 @@ public class Master extends AbstractMaster {
 				var dvExist = Database.DataWithVersion.decode(exist);
 				if (dvExist.version != 0)
 					return errorCode(TryLock.eLockNotExists);
-
 				dvExist.version = 1;
 				dvExist.encode(bbData);
 			} else {
@@ -694,13 +657,11 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessUnLockRequest(UnLock r) throws Exception {
-		// 完全忽略错误的写法是直接put一个干净的记录(version==0)到表内。
 		lock();
 		try {
 			var exist = zezeDataTable.get(DatabaseMySql.keyOfLock);
 			if (exist == null)
 				return errorCode(TryLock.eLockNotExists);
-
 			var dv = Database.DataWithVersion.decode(exist);
 			dv.version = 0;
 			var bbData = ByteBuffer.Allocate();
@@ -713,5 +674,4 @@ public class Master extends AbstractMaster {
 			unlock();
 		}
 	}
-
 }

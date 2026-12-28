@@ -18,7 +18,7 @@ public final class BSetInUse extends Zeze.Transaction.Bean implements BSetInUseR
     public static final int eInsertGlobalError = 5;
     public static final int eTooManyInstanceWithoutGlobal = 6;
 
-    private int _LocalId; // serverId
+    private int _LocalId;
     private String _Global;
 
     private static final java.lang.invoke.VarHandle vh_LocalId;
@@ -293,7 +293,7 @@ public static final class Data extends Zeze.Transaction.Data {
     public static final int eInsertGlobalError = 5;
     public static final int eTooManyInstanceWithoutGlobal = 6;
 
-    private int _LocalId; // serverId
+    private int _LocalId;
     private String _Global;
 
     public int getLocalId() {

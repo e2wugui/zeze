@@ -1,43 +1,32 @@
 package Zeze.Dbh2;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import Zeze.Config;
-import org.jspecify.annotations.Nullable;
+import Zeze.Util.KVNotNull;
 import org.w3c.dom.Element;
 
 /**
- * Dbh2 配置项：从 Config 自定义节解析 RPC 超时、分桶与提交模式等参数。
+ * Dbh2 配置项：RPC 超时、多 CommitServer 端点列表、分桶阈值与迁移超时。
  */
 public class Dbh2Config implements Config.ICustomize {
-	// 桶侧 undo 超时相对 prepareMaxTime 的最小安全余量，避免桶侧抢先回滚仍在合法 prepare 窗口内的事务
+	// 桶侧悬挂事务裁决超时相对 prepareMaxTime 的最小安全余量
 	public static final long MinBucketUndoMarginMs = 60_000;
+
 	private int rpcTimeout = 60_000;
-	private long prepareMaxTime = 80_000; // 一般大于 rpcTimeout
-	// 必须 >= prepareMaxTime + MinBucketUndoMarginMs
+	private long prepareMaxTime = 80_000;
 	private long bucketMaxTime = 140_000;
-	private int serverFastErrorPeriod = 5000;
 	private int splitPutCount = 100;
 	private double splitLoad = 5000 * 0.8;
 	private double splitMaxManagerLoad = splitLoad * 4;
 	private int raftClusterCount = 3;
-	private boolean serialize = true;
-	private int splitCleanCount = 200;
-	// splitting 条目超龄告警阈值，仅观测与结构判死回收门槛（超大桶拷贝可超过此阈值）
-	private long splittingAgeWarnMs = 600_000;
-	// 默认采用远程 CommitServer 模式（须配置 CommitServerAddress）；仅单机/测试可显式开启 LocalCommit="true"。
-	private boolean localCommit = false;
-	// 2PC 提交点（CommitRocks）默认开启 sync write，严防 CommitServer 掉电丢 eCommitting 造成跨桶部分提交。
+	// Master 侧超期未提交在途迁移的安全中止超时（仅中止 CommitMigration 之前的迁移，绝不触碰在役主表桶）
+	private long migrationTimeoutMs = 600_000;
+	// 2PC 提交点（CommitRocks）默认开启 sync write，严防 CommitServer 掉电丢 eCommitting
 	private boolean commitSyncWrite = true;
-	// 远程提交模式的单实例 CommitServer 地址（CommitServerAddress="host:port"），可空
-	private @Nullable String commitServerHost;
-	private int commitServerPort;
-
-	public boolean isLocalCommit() {
-		return localCommit;
-	}
-
-	public void setLocalCommit(boolean value) {
-		localCommit = value;
-	}
+	// 多实例 CommitServer 端点列表（CommitServerAddress="host1:port1,host2:port2,..."）
+	private final ArrayList<KVNotNull<String, Integer>> commitServers = new ArrayList<>();
 
 	public boolean isCommitSyncWrite() {
 		return commitSyncWrite;
@@ -47,12 +36,13 @@ public class Dbh2Config implements Config.ICustomize {
 		commitSyncWrite = value;
 	}
 
-	public @Nullable String getCommitServerHost() {
-		return commitServerHost;
+	public List<KVNotNull<String, Integer>> getCommitServers() {
+		return Collections.unmodifiableList(commitServers);
 	}
 
-	public int getCommitServerPort() {
-		return commitServerPort;
+	public void setCommitServers(List<KVNotNull<String, Integer>> servers) {
+		commitServers.clear();
+		commitServers.addAll(servers);
 	}
 
 	public int getRpcTimeout() {
@@ -61,14 +51,6 @@ public class Dbh2Config implements Config.ICustomize {
 
 	public void setRpcTimeout(int value) {
 		rpcTimeout = value;
-	}
-
-	public boolean isSerialize() {
-		return serialize;
-	}
-
-	public void setSerialize(boolean value) {
-		serialize = value;
 	}
 
 	public int getRaftClusterCount() {
@@ -87,15 +69,11 @@ public class Dbh2Config implements Config.ICustomize {
 		return splitPutCount;
 	}
 
-	public int getServerFastErrorPeriod() {
-		return serverFastErrorPeriod;
-	}
-
 	public long getPrepareMaxTime() {
 		return prepareMaxTime;
 	}
 
-	// 远程提交 Commit RPC 等待上界，需同时覆盖服务端同步 decide 与 deliver 阶段及往返余量
+	// 远程 Commit RPC 等待上界：覆盖服务端同步 decide + deliver 全流程及往返余量
 	public long getCommitRpcTimeout() {
 		return prepareMaxTime + 2L * rpcTimeout + Dbh2Agent.SendForWaitGraceMs + 5_000L;
 	}
@@ -104,30 +82,39 @@ public class Dbh2Config implements Config.ICustomize {
 		return bucketMaxTime;
 	}
 
+	public long getMigrationTimeoutMs() {
+		return migrationTimeoutMs;
+	}
+
+	public void setMigrationTimeoutMs(long value) {
+		migrationTimeoutMs = value;
+	}
+
 	@Override
 	public String getName() {
 		return "Dbh2Config";
 	}
 
-	public int getSplitCleanCount() {
-		return splitCleanCount;
-	}
-
-	public void setSplitCleanCount(int value) {
-		splitCleanCount = value;
-	}
-
-	public long getSplittingAgeWarnMs() {
-		return splittingAgeWarnMs;
-	}
-
-	public void setSplittingAgeWarnMs(long value) {
-		splittingAgeWarnMs = value;
+	public static List<KVNotNull<String, Integer>> parseCommitServerAddresses(String raw) {
+		var result = new ArrayList<KVNotNull<String, Integer>>();
+		for (var part : raw.split("[,;]")) {
+			var trimmed = part.trim();
+			if (trimmed.isEmpty())
+				continue;
+			int sep = trimmed.lastIndexOf(':');
+			if (sep <= 0 || sep + 1 >= trimmed.length())
+				throw new RuntimeException("Dbh2Config CommitServerAddress entry must be host:port, got: " + trimmed);
+			var host = trimmed.substring(0, sep).trim();
+			int port = Integer.parseInt(trimmed.substring(sep + 1).trim());
+			if (host.isEmpty() || port <= 0)
+				throw new RuntimeException("Dbh2Config CommitServerAddress invalid host:port, got: " + trimmed);
+			result.add(KVNotNull.create(host, port));
+		}
+		return result;
 	}
 
 	@Override
 	public void parse(Element self) {
-
 		var attr = self.getAttribute("RpcTimeout");
 		if (!attr.isBlank())
 			rpcTimeout = Integer.parseInt(attr);
@@ -145,13 +132,8 @@ public class Dbh2Config implements Config.ICustomize {
 
 		if (bucketMaxTime - prepareMaxTime < MinBucketUndoMarginMs)
 			throw new RuntimeException("Dbh2Config BucketMaxTime must be >= PrepareMaxTime + "
-					+ MinBucketUndoMarginMs + " (bucket-undo fence safety margin over cross-machine clock skew),"
-					+ " got: RpcTimeout=" + rpcTimeout + " PrepareMaxTime=" + prepareMaxTime
-					+ " (auto-raised to RpcTimeout+1000 if configured lower) BucketMaxTime=" + bucketMaxTime);
-
-		attr = self.getAttribute("ServerFastErrorPeriod");
-		if (!attr.isBlank())
-			serverFastErrorPeriod = Integer.parseInt(attr);
+					+ MinBucketUndoMarginMs + ", got: RpcTimeout=" + rpcTimeout
+					+ " PrepareMaxTime=" + prepareMaxTime + " BucketMaxTime=" + bucketMaxTime);
 
 		attr = self.getAttribute("SplitPutCount");
 		if (!attr.isBlank())
@@ -169,21 +151,9 @@ public class Dbh2Config implements Config.ICustomize {
 		if (!attr.isBlank())
 			raftClusterCount = Integer.parseInt(attr);
 
-		attr = self.getAttribute("Serialize");
+		attr = self.getAttribute("MigrationTimeoutMs");
 		if (!attr.isBlank())
-			serialize = Boolean.parseBoolean(attr);
-
-		attr = self.getAttribute("SplitCleanCount");
-		if (!attr.isBlank())
-			splitCleanCount = Integer.parseInt(attr);
-
-		attr = self.getAttribute("SplittingAgeWarnMs");
-		if (!attr.isBlank())
-			splittingAgeWarnMs = Long.parseLong(attr);
-
-		attr = self.getAttribute("LocalCommit");
-		if (!attr.isBlank())
-			localCommit = Boolean.parseBoolean(attr);
+			migrationTimeoutMs = Long.parseLong(attr);
 
 		attr = self.getAttribute("CommitSyncWrite");
 		if (!attr.isBlank())
@@ -191,11 +161,11 @@ public class Dbh2Config implements Config.ICustomize {
 
 		attr = self.getAttribute("CommitServerAddress");
 		if (!attr.isBlank()) {
-			var hostPort = attr.split(":", 2);
-			if (hostPort.length != 2 || hostPort[0].isBlank() || hostPort[1].isBlank())
-				throw new RuntimeException("Dbh2Config CommitServerAddress must be host:port, got: " + attr);
-			commitServerHost = hostPort[0];
-			commitServerPort = Integer.parseInt(hostPort[1]);
+			var parsed = parseCommitServerAddresses(attr);
+			if (parsed.isEmpty())
+				throw new RuntimeException("Dbh2Config CommitServerAddress has no valid endpoints: " + attr);
+			commitServers.clear();
+			commitServers.addAll(parsed);
 		}
 	}
 }

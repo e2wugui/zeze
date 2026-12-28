@@ -6,9 +6,8 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.withSettings;
 
-import org.jspecify.annotations.Nullable;
-
 import harness.Extra;
+import harness.Fast;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -19,9 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Builtin.Dbh2.Get;
+import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
 import Zeze.IModule;
 import Zeze.Net.Binary;
 import Zeze.Raft.LogSequence;
@@ -29,7 +28,7 @@ import Zeze.Raft.RaftConfig;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
 import Zeze.Util.TaskOneByOneByKey;
-import harness.Fast;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -38,15 +37,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * 收尾apply与锁外并发查询的"正向交错"确定性回归：查询线程已按旧meta通过入口校验、
- * 在读数据之前暂停，收尾（endSplit/endMove）在其间完整执行（meta整体替换+
- * deleteToEnd物理删除迁出键域），查询恢复后读数据——已迁往新桶、仍存在的键读到
- * 已删状态。此时Get不得以rc=0+Null应答权威"不存在"（客户端KV(true,null)不重试，
- * 读改写模式放大为默认值覆写），Walk/WalkKey不得按正常bucketEnd应答（客户端陈旧
- * 视图按桶尾推进，迁出键域整段静默丢失）；必须分别以eBucketMismatch/bucketRefuse
- * 应答，客户端走既有重路由/reload自愈。测试侧代理Bucket，在get或getData读取前暂停，
- * 其余操作委托给原桶，生产查询无需测试钩子。
- * 拓扑：单桶[Empty,Empty)端口19380-19382。
+ * 收尾 apply 与锁外并发查询的“正向交错”确定性回归：
+ * 查询线程已按旧 epoch 通过入口校验、在读数据之前暂停，收尾（begin/freeze/finalizeMigration）在其间完整执行
+ * （更新 descriptor + 物理删除迁出键域），查询恢复后读数据——此时 Get/Walk/WalkKey 必须检测 descriptor 变化
+ * 并返回 eEpochMismatch，绝不得返回权威 null 或正常 bucketEnd 导致数据静默丢失。
  */
 @Fast
 @Extra
@@ -62,7 +56,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 			</raft>
 			""";
 
-	private static final long MISMATCH = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eBucketMismatch);
+	private static final long EPOCH_MISMATCH = IModule.errorCode(AbstractDbh2.ModuleId, AbstractDbh2.eEpochMismatch);
 
 	private static List<Zeze.Dbh2.Dbh2> startBucket(RocksDatabase database, Path tempDir) {
 		var nodes = new ArrayList<Zeze.Dbh2.Dbh2>();
@@ -88,14 +82,15 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 	private static final AtomicInteger tid = new AtomicInteger();
 
 	private static void put(Dbh2Agent agent, String db, String table, Binary key) throws Exception {
-		var batch = new BPrepareBatch.Data("", db, table, null);
-		batch.getBatch().getPuts().put(key, new Binary(new byte[] {(byte)9}));
+		var batch = new BPrepareBatch.Data("", db, table, 1L, 1L, null);
+		batch.getBatch().getPuts().put(key, new Binary(new byte[]{(byte)9}));
 		batch.getBatch().setTid(tid.incrementAndGet());
-		agent.prepareBatch(batch).await();
+		var f = agent.prepareBatch(batch);
+		f.await();
+		Assertions.assertEquals(0, f.get().getResultCode());
 		agent.commitBatch(batch.getBatch().getTid()).await();
 	}
 
-	// 确定性正向交错：读取前暂停→收尾apply完整执行→放行查询读数据。
 	private static final class Interleave {
 		final CountDownLatch queryAtPausePoint = new CountDownLatch(1);
 		final CountDownLatch finalizeDone = new CountDownLatch(1);
@@ -105,8 +100,6 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 
 		Interleave(Dbh2StateMachine stateMachine) throws ReflectiveOperationException {
 			delegate = requireNonNull(stateMachine.getBucket());
-			// 委托原实例而非spy复制字段：收尾替换的volatile meta必须与查询读取同源。
-			// Bucket非final，使用子类mock无需inline agent，也不修改其他桶。
 			bucket = mock(Bucket.class, withSettings().defaultAnswer(delegatesTo(delegate)));
 			var field = Dbh2StateMachine.class.getDeclaredField("bucket");
 			field.setAccessible(true);
@@ -129,7 +122,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 
 		void pauseUntilFinalized() {
 			if (!armed.compareAndSet(true, false))
-				return; // 收尾线程/后续读取直通
+				return;
 			queryAtPausePoint.countDown();
 			try {
 				Assertions.assertTrue(finalizeDone.await(30, TimeUnit.SECONDS), "finalize within budget");
@@ -145,21 +138,11 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 				throw new RuntimeException(e);
 			}
 			try {
-				finalizeApply.run(); // 收尾apply效果完整落在查询两读之间
+				finalizeApply.run();
 			} finally {
 				finalizeDone.countDown();
 			}
 		}
-	}
-
-	private static void setSingleBucketMeta(Dbh2Agent agent, String db, String table) {
-		var meta = new BBucketMeta.Data();
-		meta.setDatabaseName(db);
-		meta.setTableName(table);
-		meta.setRaftConfig("");
-		meta.setKeyFirst(Binary.Empty);
-		meta.setKeyLast(Binary.Empty);
-		agent.setBucketMeta(meta);
 	}
 
 	private static void closeNodes(List<Zeze.Dbh2.Dbh2> nodes, RocksDatabase rocks) throws Exception {
@@ -172,7 +155,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 
 	@Timeout(120)
 	@Test
-	public void testGetPausedAfterMetaCheckAcrossEndSplitAnswersMismatch(@TempDir Path tempDir) throws Exception {
+	public void testGetPausedAfterMetaCheckAcrossSplitFinalizeAnswersEpochMismatch(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		var db = "database";
 		var table = "table1";
@@ -180,21 +163,22 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 		var nodes = startBucket(rocks, tempDir);
 		var agent = new Dbh2Agent(RAFT);
 		try {
-			setSingleBucketMeta(agent, db, table);
+			RaftBucketTopologySupport.initServingBucket(agent, db, table, 1L, 1L);
 			var leaderNode = waitLeaderNode(nodes);
 			var leader = leaderNode.getStateMachine();
 
-			var key = new Binary(new byte[]{0x30}); // 分界0x28：key在迁出键域[0x28,∞)内
+			var key = new Binary(new byte[]{0x30});
 			put(agent, db, table, key);
-			Assertions.assertNotNull(agent.get(db, table, key).getValue(), "迁出键收尾前可读");
+			Assertions.assertNotNull(agent.get(db, table, key, 1L, 1L).value());
 
 			var interleave = new Interleave(leader);
-			// 直驱生产handler，代理在meta检查通过后的实际读取前暂停。
 			interleave.pauseGet(key);
 			var get = new Get();
 			get.Argument.setDatabase(db);
 			get.Argument.setTable(table);
 			get.Argument.setKey(key);
+			get.Argument.setExpectedBucketId(1L);
+			get.Argument.setExpectedEpoch(1L);
 			var rc = new AtomicLong(-1);
 			var getError = new AtomicReference<@Nullable Throwable>();
 			var getThread = new Thread(() -> {
@@ -205,22 +189,24 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 				}
 			});
 			getThread.start();
-			var from = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
-			from.setKeyLast(new Binary(new byte[]{0x28}));
-			var to = requireNonNull(leader.getBucket()).getBucketMeta().copy();
-			to.setKeyFirst(new Binary(new byte[]{0x28}));
-			to.setRaftConfig(RAFT);
-			interleave.runFinalizeAndRelease(() -> leader.endSplit(from, to, leader.getSplitSyncSeq()));
+			var plan = new BMigrationPlan.Data();
+			plan.setMigrationId(10L);
+			plan.setSourceBucketId(1L);
+			plan.setSourceEpoch(1L);
+			plan.setIsMove(false);
+			plan.setSplitKey(new Binary(new byte[]{0x28}));
+			plan.setNewSourceEpoch(2L);
+			interleave.runFinalizeAndRelease(() -> {
+				Assertions.assertTrue(leader.beginMigration(plan));
+				Assertions.assertTrue(leader.freezeMigration(10L));
+				Assertions.assertTrue(leader.finalizeMigration(plan));
+			});
 			getThread.join(30_000);
-			Assertions.assertFalse(getThread.isAlive(), "get handler must finish");
-
-			Assertions.assertNull(getError.get(), "handler不得抛异常");
-			Assertions.assertNull(leader.getBucket().getData().get(key.bytesUnsafe(), key.getOffset(), key.size()),
-					"迁出键必须已被物理删除（交错前提成立）");
-			// 键已随迁移落入新桶仍存在：rc=0+Null即权威假缺失（缺陷形态）；修复必须eBucketMismatch。
-			Assertions.assertFalse(rc.get() == 0 && get.Result.isNull(),
-					"正向交错下Get不得权威null（键已迁新桶仍存在）");
-			Assertions.assertEquals(MISMATCH, rc.get(), "正向交错下Get必须eBucketMismatch重路由");
+			Assertions.assertFalse(getThread.isAlive());
+			Assertions.assertNull(getError.get());
+			Assertions.assertNull(leader.getBucket().getData().get(key.bytesUnsafe(), key.getOffset(), key.size()));
+			Assertions.assertFalse(rc.get() == 0 && get.Result.isNull(), "正向交错下 Get 不得权威 null");
+			Assertions.assertEquals(EPOCH_MISMATCH, rc.get(), "正向交错下 Get 必须返回 eEpochMismatch");
 		} finally {
 			agent.close();
 			closeNodes(nodes, rocks);
@@ -229,7 +215,7 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 
 	@Timeout(120)
 	@Test
-	public void testGetPausedAfterMetaCheckAcrossEndMoveAnswersMismatch(@TempDir Path tempDir) throws Exception {
+	public void testGetPausedAfterMetaCheckAcrossMoveFinalizeAnswersEpochMismatch(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		var db = "database";
 		var table = "table1";
@@ -237,13 +223,13 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 		var nodes = startBucket(rocks, tempDir);
 		var agent = new Dbh2Agent(RAFT);
 		try {
-			setSingleBucketMeta(agent, db, table);
+			RaftBucketTopologySupport.initServingBucket(agent, db, table, 1L, 1L);
 			var leaderNode = waitLeaderNode(nodes);
 			var leader = leaderNode.getStateMachine();
 
-			var key = new Binary(new byte[]{0x55}); // endMove置死全桶：任意键
+			var key = new Binary(new byte[]{0x55});
 			put(agent, db, table, key);
-			Assertions.assertNotNull(agent.get(db, table, key).getValue(), "迁出键收尾前可读");
+			Assertions.assertNotNull(agent.get(db, table, key, 1L, 1L).value());
 
 			var interleave = new Interleave(leader);
 			interleave.pauseGet(key);
@@ -251,6 +237,8 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 			get.Argument.setDatabase(db);
 			get.Argument.setTable(table);
 			get.Argument.setKey(key);
+			get.Argument.setExpectedBucketId(1L);
+			get.Argument.setExpectedEpoch(1L);
 			var rc = new AtomicLong(-1);
 			var getError = new AtomicReference<@Nullable Throwable>();
 			var getThread = new Thread(() -> {
@@ -261,16 +249,22 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 				}
 			});
 			getThread.start();
-			var to = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
-			to.setRaftConfig(RAFT);
-			interleave.runFinalizeAndRelease(() -> leader.endMove(to, leader.getSplitSyncSeq()));
+			var plan = new BMigrationPlan.Data();
+			plan.setMigrationId(11L);
+			plan.setSourceBucketId(1L);
+			plan.setSourceEpoch(1L);
+			plan.setIsMove(true);
+			plan.setNewSourceEpoch(2L);
+			interleave.runFinalizeAndRelease(() -> {
+				Assertions.assertTrue(leader.beginMigration(plan));
+				Assertions.assertTrue(leader.freezeMigration(11L));
+				Assertions.assertTrue(leader.finalizeMigration(plan));
+			});
 			getThread.join(30_000);
-			Assertions.assertFalse(getThread.isAlive(), "get handler must finish");
-
-			Assertions.assertNull(getError.get(), "handler不得抛异常");
-			Assertions.assertFalse(rc.get() == 0 && get.Result.isNull(),
-					"正向交错下Get不得权威null（键已迁新桶仍存在）");
-			Assertions.assertEquals(MISMATCH, rc.get(), "正向交错下Get必须eBucketMismatch重路由");
+			Assertions.assertFalse(getThread.isAlive());
+			Assertions.assertNull(getError.get());
+			Assertions.assertFalse(rc.get() == 0 && get.Result.isNull(), "正向交错下 Get 不得权威 null");
+			Assertions.assertEquals(EPOCH_MISMATCH, rc.get(), "正向交错下 Get 必须返回 eEpochMismatch");
 		} finally {
 			agent.close();
 			closeNodes(nodes, rocks);
@@ -280,8 +274,8 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 	@Timeout(120)
 	@ParameterizedTest
 	@CsvSource({"false,false", "false,true", "true,false", "true,true"})
-	public void testWalkPausedAfterRefuseCheckAcrossEndSplitAnswersRefuse(boolean keyOnly, boolean desc,
-			@TempDir Path tempDir) throws Exception {
+	public void testWalkPausedAfterMetaCheckAcrossSplitFinalizeAnswersEpochMismatch(boolean keyOnly, boolean desc,
+																					@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();
 		var db = "database";
 		var table = "table1";
@@ -289,52 +283,53 @@ public class TestQueryPausedAcrossFinalizeRedirectsNotFalseMiss {
 		var nodes = startBucket(rocks, tempDir);
 		var agent = new Dbh2Agent(RAFT);
 		try {
-			setSingleBucketMeta(agent, db, table);
+			RaftBucketTopologySupport.initServingBucket(agent, db, table, 1L, 1L);
 			var leaderNode = waitLeaderNode(nodes);
 			var leader = leaderNode.getStateMachine();
 
-			// 1..9全部在本桶；分界5，收尾后[5,∞)物理删除（5..9随迁移落入新桶）。
 			for (var i = 1; i <= 9; ++i)
 				put(agent, db, table, new Binary(new byte[]{(byte)i}));
 
 			var interleave = new Interleave(leader);
-			var cursorKey = new Binary(new byte[]{6}); // 排他游标6：剩余7,8,9全在迁出键域
+			var cursorKey = new Binary(new byte[]{6});
 			interleave.pauseWalk();
-			var refused = new AtomicBoolean();
+			var resultCode = new AtomicLong(-1);
 			var rows = new AtomicInteger(-1);
 			var walkError = new AtomicReference<@Nullable Throwable>();
 			var walkThread = new Thread(() -> {
 				try {
-					// 真实rpc路径：服务端工作线程在桶数据读取前暂停。
 					if (keyOnly) {
-						var result = agent.walkKey(cursorKey, 3, desc, null, Binary.Empty, Binary.Empty).Result;
-						refused.set(result.isBucketRefuse());
-						rows.set(result.getKeys().size());
+						var r = agent.walkKey(cursorKey, 3, desc, null, 1L, 1L);
+						resultCode.set(r.getResultCode());
+						rows.set(r.Result.getKeys().size());
 					} else {
-						var result = agent.walk(cursorKey, 3, desc, null, Binary.Empty, Binary.Empty).Result;
-						refused.set(result.isBucketRefuse());
-						rows.set(result.getKeyValues().size());
+						var r = agent.walk(cursorKey, 3, desc, null, 1L, 1L);
+						resultCode.set(r.getResultCode());
+						rows.set(r.Result.getKeyValues().size());
 					}
 				} catch (Throwable e) {
 					walkError.set(e);
 				}
 			});
 			walkThread.start();
-			var from = requireNonNull(requireNonNull(leader.getBucket()).getBucketMeta()).copy();
-			from.setKeyLast(new Binary(new byte[]{5}));
-			var to = requireNonNull(leader.getBucket()).getBucketMeta().copy();
-			to.setKeyFirst(new Binary(new byte[]{5}));
-			to.setRaftConfig(RAFT);
-			interleave.runFinalizeAndRelease(() -> leader.endSplit(from, to, leader.getSplitSyncSeq()));
+			var plan = new BMigrationPlan.Data();
+			plan.setMigrationId(12L);
+			plan.setSourceBucketId(1L);
+			plan.setSourceEpoch(1L);
+			plan.setIsMove(false);
+			plan.setSplitKey(new Binary(new byte[]{5}));
+			plan.setNewSourceEpoch(2L);
+			interleave.runFinalizeAndRelease(() -> {
+				Assertions.assertTrue(leader.beginMigration(plan));
+				Assertions.assertTrue(leader.freezeMigration(12L));
+				Assertions.assertTrue(leader.finalizeMigration(plan));
+			});
 			walkThread.join(30_000);
-			Assertions.assertFalse(walkThread.isAlive(), "walk rpc must finish");
-
-			Assertions.assertNull(walkError.get(), "walk rpc不得失败");
-			// 缺陷形态：迭代器创建晚于deleteRange，7..9已删→0行+bucketEnd=true正常应答，
-			// 客户端陈旧视图按桶尾推进（本桶即视图尾桶时遍历静默终止），7..9整段丢失。
-			Assertions.assertTrue(refused.get(),
-					"正向交错下Walk必须bucketRefuse（reload重定位），不得按正常桶尾应答");
-			Assertions.assertEquals(0, rows.get(), "refuse应答不得携带行");
+			Assertions.assertFalse(walkThread.isAlive());
+			Assertions.assertNull(walkError.get());
+			Assertions.assertEquals(EPOCH_MISMATCH, resultCode.get(),
+					"正向交错下 Walk 必须返回 eEpochMismatch（触发 reload 重定位）");
+			Assertions.assertEquals(0, rows.get(), "epoch mismatch 应答不得携带行");
 		} finally {
 			agent.close();
 			closeNodes(nodes, rocks);

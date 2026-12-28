@@ -19,12 +19,12 @@ public interface BBucketMetaReadOnly {
     boolean isManaged();
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();
 
+    long getBucketId();
+    long getEpoch();
     String getDatabaseName();
     String getTableName();
     Zeze.Net.Binary getKeyFirst();
     Zeze.Net.Binary getKeyLast();
     String getRaftConfig();
     Zeze.Transaction.Collections.PMap1ReadOnly<String, String> getHost2RaftReadOnly();
-    long getSourceTerm();
-    String getSourceRaft();
 }

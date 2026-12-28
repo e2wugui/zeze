@@ -42,13 +42,7 @@ public class TestDuplicateTidKeepLiveTransaction {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
-			var meta = new BBucketMeta.Data();
-			meta.setDatabaseName("database");
-			meta.setTableName("table1");
-			meta.setRaftConfig("");
-			meta.setKeyFirst(Binary.Empty);
-			meta.setKeyLast(Binary.Empty);
-			agent.setBucketMeta(meta);
+			RaftBucketTopologySupport.initServingBucket(agent, "database", "table1", 1L, 1L);
 
 			var key1 = new Binary(new byte[]{1});
 			var key9 = new Binary(new byte[]{9});
@@ -56,7 +50,7 @@ public class TestDuplicateTidKeepLiveTransaction {
 
 			// 事务T1进入2PC进行中（prepare后不commit），存活于桶侧事务表。
 			{
-				var batch = new BPrepareBatch.Data("", "database", "table1", null);
+				var batch = new BPrepareBatch.Data("", "database", "table1", 1L, 1L, null);
 				batch.getBatch().getPuts().put(key1, value);
 				batch.getBatch().setTid(1);
 				var f = agent.prepareBatch(batch);
@@ -71,7 +65,7 @@ public class TestDuplicateTidKeepLiveTransaction {
 			// 同tid重复投递（key与T1不相交，serialize锁不拦截，直达putIfAbsent分支）：
 			// 必须被eDuplicateTid拒绝。
 			{
-				var dup = new BPrepareBatch.Data("", "database", "table1", null);
+				var dup = new BPrepareBatch.Data("", "database", "table1", 1L, 1L, null);
 				dup.getBatch().getPuts().put(key9, value);
 				dup.getBatch().setTid(1);
 				var f = agent.prepareBatch(dup);
@@ -87,7 +81,7 @@ public class TestDuplicateTidKeepLiveTransaction {
 
 			// T1最终提交：数据必须落盘可读（bug时leader侧remove(tid)得null，commit被静默跳过）。
 			agent.commitBatch(1).await();
-			Assertions.assertEquals(value, RaftBucketTopologySupport.get(agent, key1));
+			Assertions.assertEquals(value, RaftBucketTopologySupport.get(agent, 1L, 1L, key1));
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}

@@ -31,7 +31,6 @@ public final class Dbh2TestProvider implements TestDatabaseProvider {
 		return Config.DbType.Dbh2;
 	}
 
-	// 每个应用独立解析配置，避免共享可变的 DOM 元素和网络服务。
 	private Config loadClient() {
 		var client = new Config();
 		try (var input = xml.openStream()) {
@@ -75,21 +74,20 @@ public final class Dbh2TestProvider implements TestDatabaseProvider {
 		var section = client.getCustomizes().get(dbh2.getName());
 		if (section != null)
 			config.getCustomizes().put(dbh2.getName(), section);
-		// 本地模式下每个应用独占一个动态端口，避免多应用共享配置时相互冲突。
-		if (dbh2.isLocalCommit())
-			config.getServiceConfMap().putIfAbsent(COMMIT_SERVICE, commitService(0));
 	}
 
 	private static boolean usesTestCommitServer(Dbh2Config client) {
-		return !client.isLocalCommit() && HOST.equals(client.getCommitServerHost())
-				&& client.getCommitServerPort() == PORT;
+		for (var ep : client.getCommitServers()) {
+			if (HOST.equals(ep.getKey()) && ep.getValue() == PORT)
+				return true;
+		}
+		return false;
 	}
 
 	@Override
 	public @Nullable AutoCloseable startEnvironment() throws Exception {
 		if (!usesTestCommitServer(settings(loadClient())) || TestEnv.portReachable(HOST, PORT))
 			return null;
-		// 独立协调器使用本地提交，不继承客户端的远程提交配置。
 		var server = new Config();
 		server.getServiceConfMap().put(COMMIT_SERVICE, commitService(PORT));
 		return new CommitServer(server);

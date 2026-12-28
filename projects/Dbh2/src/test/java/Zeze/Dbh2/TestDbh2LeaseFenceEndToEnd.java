@@ -39,9 +39,9 @@ public class TestDbh2LeaseFenceEndToEnd {
 		try {
 			var db = requireNonNull(env.database);
 			var bizTable = env.tables.getFirst();
-			// R8 F4: LocalCommit=true（测试环境进程内协调器）必须在多服门禁返回 supportsLeaseFence()==false
-			Assertions.assertFalse(db.supportsLeaseFence(),
-					"Dbh2 LocalCommit=true must fail-closed on supportsLeaseFence()");
+			// 独立 CommitServer 模式下始终支持范式 D 租约栅栏
+			Assertions.assertTrue(db.supportsLeaseFence(),
+					"Dbh2 with independent CommitServer must support lease fence");
 			db.ensureLeaseFenceTable();
 
 			var dep = "dbh2-dep-e2e";
@@ -121,26 +121,25 @@ public class TestDbh2LeaseFenceEndToEnd {
 	void testGcmLeaseCoordinatorViaDbh2ProviderAndRemoteCommitServer(@TempDir Path tempDir) throws Exception {
 		var env = new Dbh2TestEnv();
 		env.prepareNewEnvironment();
-		Dbh2AgentManager commitServer = null;
+		CommitServer commitServer = null;
 		GcmLeaseCoordinator coord = null;
 		try {
-			// 启动独立远程 CommitServer（动态端口 0），供 GcmLeaseCoordinator 以 LocalCommit=false 方式接入
+			// 启动独立远程 CommitServer（动态端口 0）
 			var serverCfg = new Config();
 			serverCfg.setServiceManager("disable");
 			var svc = new ServiceConf();
 			svc.addAcceptor(new Acceptor(0, "127.0.0.1"));
 			serverCfg.getServiceConfMap().put("Zeze.Dbh2.Commit", svc);
-			commitServer = Dbh2AgentManager.newCommitServerManager(serverCfg, 105);
-			commitServer.start();
-			var endpoint = commitServer.commitServiceAcceptor();
+			commitServer = new CommitServer(serverCfg, 105);
+			var endpoint = commitServer.getAcceptorAddress();
 
-			// 构造 GCM Config（指向 Dbh2 + 远程 CommitServer）
+			// 构造 GCM Config（指向 Dbh2 + 独立 CommitServer）
 			var gcmXml = tempDir.resolve("gcm-dbh2.xml");
 			Files.writeString(gcmXml, """
 					<?xml version="1.0" encoding="utf-8"?>
 					<zeze>
 						<DatabaseConf Name="" DatabaseType="Dbh2" DatabaseUrl="dbh2://127.0.0.1:11000/dbh2TestDb"/>
-						<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="%s:%d"/>
+						<CustomizeConf Name="Dbh2Config" CommitServerAddress="%s:%d"/>
 					</zeze>
 					""".formatted(endpoint.getKey(), endpoint.getValue()));
 			var gcmCfg = Config.load(gcmXml.toString());
@@ -195,7 +194,7 @@ public class TestDbh2LeaseFenceEndToEnd {
 			if (coord != null)
 				coord.close();
 			if (commitServer != null)
-				commitServer.stop();
+				commitServer.close();
 			env.stopAll();
 		}
 	}

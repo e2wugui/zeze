@@ -80,20 +80,22 @@ public class TestPrefixWalkPositioning {
 		return nodes;
 	}
 
-	private static void setBucketMeta(Dbh2Agent agent, String db, String table, Binary keyFirst, Binary keyLast) {
+	private static void initBucket(Dbh2Agent agent, String db, String table, Binary keyFirst, Binary keyLast) {
 		var meta = new BBucketMeta.Data();
+		meta.setBucketId(1L);
+		meta.setEpoch(1L);
 		meta.setDatabaseName(db);
 		meta.setTableName(table);
 		meta.setRaftConfig("");
 		meta.setKeyFirst(keyFirst);
 		meta.setKeyLast(keyLast);
-		agent.setBucketMeta(meta);
+		agent.initBucket(meta, 0L);
 	}
 
 	private static final AtomicInteger tid = new AtomicInteger();
 
 	private static void put(Dbh2Agent agent, String db, String table, List<Binary> keys) throws Exception {
-		var batch = new BPrepareBatch.Data("", db, table, null);
+		var batch = new BPrepareBatch.Data("", db, table, 1L, 1L, null);
 		for (var k : keys)
 			batch.getBatch().getPuts().put(k, new Binary(new byte[]{(byte)1}));
 		batch.getBatch().setTid(tid.incrementAndGet());
@@ -101,12 +103,13 @@ public class TestPrefixWalkPositioning {
 		agent.commitBatch(batch.getBatch().getTid()).await();
 	}
 
-	// 直连agent预填私有agents表，绕开proxy接线（形态对齐TestDbh2MultiBucketWalk）。
 	@SuppressWarnings("unchecked")
 	private static void registerDirectAgent(Dbh2AgentManager manager, String raft, Dbh2Agent agent) throws Exception {
-		Field field = Dbh2AgentManager.class.getDeclaredField("agents");
+		Field poolField = Dbh2AgentManager.class.getDeclaredField("bucketPool");
+		poolField.setAccessible(true);
+		Field field = BucketClientPool.class.getDeclaredField("agents");
 		field.setAccessible(true);
-		var agents = (ConcurrentHashMap<String, Dbh2Agent>)field.get(manager);
+		var agents = (ConcurrentHashMap<String, Dbh2Agent>)field.get(poolField.get(manager));
 		agents.put(raft, agent);
 	}
 
@@ -118,6 +121,8 @@ public class TestPrefixWalkPositioning {
 
 		var tableData = new MasterTable.Data();
 		var meta = new BBucketMeta.Data();
+		meta.setBucketId(1L);
+		meta.setEpoch(1L);
 		meta.setDatabaseName(db);
 		meta.setTableName(table);
 		meta.setRaftConfig(RAFT);
@@ -130,7 +135,6 @@ public class TestPrefixWalkPositioning {
 		var agent = new Dbh2Agent(RAFT);
 		Dbh2AgentManager manager = null;
 		try {
-			// stub master：openDatabase/createTableAsync不产生任何master网络调用。
 			var stubMaster = new MasterAgent(new Config()) {
 				@Override
 				public void createTableAsync(String database, String tableName,
@@ -142,14 +146,14 @@ public class TestPrefixWalkPositioning {
 					}
 				}
 			};
-			manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()), 830) {
+			manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString())) {
 				@Override
 				public MasterAgent openDatabase(String masterName, String databaseName) {
 					return stubMaster;
 				}
 			};
 
-			setBucketMeta(agent, db, table, Binary.Empty, Binary.Empty);
+			initBucket(agent, db, table, Binary.Empty, Binary.Empty);
 			put(agent, db, table, List.of(pkey(1, 0xA), pkey(1, 0xB)));
 			put(agent, db, table, List.of(pkey(2, 0xA), pkey(2, 0xB), pkey(2, 0xC)));
 			put(agent, db, table, List.of(pkey(3, 0xA)));

@@ -1,9 +1,10 @@
 package Zeze.Dbh2;
 
 import harness.Extra;
+import harness.Fast;
 import java.io.File;
 import Zeze.Builtin.Dbh2.BBucketMeta;
-import Zeze.Builtin.Dbh2.Master.CreateSplitBucket;
+import Zeze.Builtin.Dbh2.Master.BeginMigration;
 import Zeze.Config;
 import Zeze.Dbh2.Master.Master;
 import Zeze.Dbh2.Master.MasterDatabase;
@@ -11,31 +12,40 @@ import Zeze.Dbh2.Master.MasterTable;
 import Zeze.Net.Binary;
 import Zeze.Raft.LogSequence;
 import Zeze.Util.OutObject;
-import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * MasterDatabase 创建桶的失败回滚（无manager注册时choiceManagers返回空，走失败路径）：
- * createSplitBucket失败后必须能重试（不能残留脏entry让后续重试被eSplittingBucketExist拒绝，
- * 分桶卡死直到Master重启）；createTable失败不能残留半初始化bucket。
+ * MasterDatabase 创建桶与发起迁移的失败回滚：
+ * beginMigration 失败后不得残留脏活跃迁移条目；createTable 失败不得残留空表条目。
  */
 @Fast
 @Extra
 public class TestMasterCreateBucketRollback {
 
 	@Test
-	public void testCreateSplitBucketRollback() throws Exception {
-		var home = "testMasterCreateSplitBucketRollback";
+	public void testBeginMigrationRollback() throws Exception {
+		var home = "testMasterBeginMigrationRollback";
 		LogSequence.deleteDirectory(new File(home));
 		var master = new Master(home, new Config());
 		var db = new MasterDatabase(master, "db1");
 		try {
-			db.getTables().put("t1", new MasterTable.Data());
-			// 第一次：没有manager可用，返回eTooFewManager。
-			Assertions.assertEquals(master.errorCode(Master.eTooFewManager), db.createSplitBucket(newRequest()));
-			// 失败后重试必须还是eTooFewManager（bug时残留脏entry，返回eSplittingBucketExist，分桶永久卡死）。
-			Assertions.assertEquals(master.errorCode(Master.eTooFewManager), db.createSplitBucket(newRequest()));
+			var table = new MasterTable.Data();
+			var src = new BBucketMeta.Data();
+			src.setBucketId(1L);
+			src.setEpoch(1L);
+			src.setDatabaseName("db1");
+			src.setTableName("t1");
+			src.setKeyFirst(Binary.Empty);
+			src.setKeyLast(Binary.Empty);
+			table.getBuckets().put(Binary.Empty, src);
+			db.getTables().put("t1", table);
+
+			// 第一次：无 manager 可用，返回 eTooFewManager。
+			Assertions.assertEquals(master.errorCode(Master.eTooFewManager), db.beginMigration(newRequest()));
+			// 失败后重试必须仍为 eTooFewManager（不能残留活跃迁移导致 eMigrationActive）。
+			Assertions.assertEquals(master.errorCode(Master.eTooFewManager), db.beginMigration(newRequest()));
+			Assertions.assertEquals(1, table.snapshotAllBucketsIncludingMigrating().size());
 		} finally {
 			db.close();
 			master.close();
@@ -51,10 +61,7 @@ public class TestMasterCreateBucketRollback {
 		var db = new MasterDatabase(master, "db1");
 		try {
 			var outIsNew = new OutObject<Boolean>();
-			// 没有manager可用：createTable失败返回null。
 			Assertions.assertNull(db.createTable("t1", outIsNew));
-			// FND26 dbh2-03：失败不得残留空 MasterTable.Data——残留空表使客户端/服务端
-			// locate 空表 floorEntry NPE（旧契约"残留空表仅校验 buckets 为空"即该缺陷形态）。
 			Assertions.assertNull(db.getTable("t1"), "createTable 失败必须清理残留表条目");
 		} finally {
 			db.close();
@@ -63,14 +70,14 @@ public class TestMasterCreateBucketRollback {
 		}
 	}
 
-	private static CreateSplitBucket newRequest() {
-		var bucket = new BBucketMeta.Data();
-		bucket.setDatabaseName("db1");
-		bucket.setTableName("t1");
-		bucket.setKeyFirst(new Binary(new byte[]{5}));
-		bucket.setKeyLast(Binary.Empty);
-		var r = new CreateSplitBucket();
-		r.Argument = bucket;
+	private static BeginMigration newRequest() {
+		var r = new BeginMigration();
+		r.Argument.setDatabaseName("db1");
+		r.Argument.setTableName("t1");
+		r.Argument.setSourceBucketId(1L);
+		r.Argument.setSourceEpoch(1L);
+		r.Argument.setIsMove(false);
+		r.Argument.setSplitKey(new Binary(new byte[]{5}));
 		return r;
 	}
 }

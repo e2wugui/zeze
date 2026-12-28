@@ -30,7 +30,7 @@ public class TestPrepareConflictLoserKeepsHolderLock {
 	private static final TaskOneByOneByKey taskOneByOne = new TaskOneByOneByKey();
 
 	private static long prepare(Dbh2Agent agent, long tid, Binary... puts) throws Exception {
-		var batch = new BPrepareBatch.Data("", "database", "table1", null);
+		var batch = new BPrepareBatch.Data("", "database", "table1", 1L, 1L, null);
 		for (var key : puts)
 			batch.getBatch().getPuts().put(key, new Binary(new byte[]{7}));
 		batch.getBatch().setTid(tid);
@@ -54,13 +54,7 @@ public class TestPrepareConflictLoserKeepsHolderLock {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
-			var meta = new BBucketMeta.Data();
-			meta.setDatabaseName("database");
-			meta.setTableName("table1");
-			meta.setRaftConfig("");
-			meta.setKeyFirst(Binary.Empty);
-			meta.setKeyLast(Binary.Empty);
-			agent.setBucketMeta(meta);
+			RaftBucketTopologySupport.initServingBucket(agent, "database", "table1", 1L, 1L);
 
 			var k1 = new Binary(new byte[]{1});
 			var k2 = new Binary(new byte[]{2});

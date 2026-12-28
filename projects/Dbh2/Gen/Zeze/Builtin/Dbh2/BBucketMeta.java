@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketMetaReadOnly {
     public static final long TYPEID = 8589859502117192635L;
 
+    private long _BucketId;
+    private long _Epoch;
     private String _DatabaseName;
     private String _TableName;
     private Zeze.Net.Binary _KeyFirst;
@@ -18,30 +20,67 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
     private static final Zeze.Transaction.Collections.Map1Meta<String, String> meta2_Host2Raft
             = Zeze.Transaction.Collections.Map1Meta.get(String.class, String.class);
 
-    private long _SourceTerm;
-    private String _SourceRaft;
-
+    private static final java.lang.invoke.VarHandle vh_BucketId;
+    private static final java.lang.invoke.VarHandle vh_Epoch;
     private static final java.lang.invoke.VarHandle vh_DatabaseName;
     private static final java.lang.invoke.VarHandle vh_TableName;
     private static final java.lang.invoke.VarHandle vh_KeyFirst;
     private static final java.lang.invoke.VarHandle vh_KeyLast;
     private static final java.lang.invoke.VarHandle vh_RaftConfig;
-    private static final java.lang.invoke.VarHandle vh_SourceTerm;
-    private static final java.lang.invoke.VarHandle vh_SourceRaft;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
         try {
+            vh_BucketId = _l_.findVarHandle(BBucketMeta.class, "_BucketId", long.class);
+            vh_Epoch = _l_.findVarHandle(BBucketMeta.class, "_Epoch", long.class);
             vh_DatabaseName = _l_.findVarHandle(BBucketMeta.class, "_DatabaseName", String.class);
             vh_TableName = _l_.findVarHandle(BBucketMeta.class, "_TableName", String.class);
             vh_KeyFirst = _l_.findVarHandle(BBucketMeta.class, "_KeyFirst", Zeze.Net.Binary.class);
             vh_KeyLast = _l_.findVarHandle(BBucketMeta.class, "_KeyLast", Zeze.Net.Binary.class);
             vh_RaftConfig = _l_.findVarHandle(BBucketMeta.class, "_RaftConfig", String.class);
-            vh_SourceTerm = _l_.findVarHandle(BBucketMeta.class, "_SourceTerm", long.class);
-            vh_SourceRaft = _l_.findVarHandle(BBucketMeta.class, "_SourceRaft", String.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
+    }
+
+    @Override
+    public long getBucketId() {
+        if (!isManaged())
+            return _BucketId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _BucketId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 1);
+        return log != null ? log.value : _BucketId;
+    }
+
+    public void setBucketId(long _v_) {
+        if (!isManaged()) {
+            _BucketId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_BucketId, _v_));
+    }
+
+    @Override
+    public long getEpoch() {
+        if (!isManaged())
+            return _Epoch;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _Epoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 2);
+        return log != null ? log.value : _Epoch;
+    }
+
+    public void setEpoch(long _v_) {
+        if (!isManaged()) {
+            _Epoch = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 2, vh_Epoch, _v_));
     }
 
     @Override
@@ -51,7 +90,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
             return _DatabaseName;
-        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 1);
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 3);
         return log != null ? log.stringValue() : _DatabaseName;
     }
 
@@ -63,7 +102,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_DatabaseName, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_DatabaseName, _v_));
     }
 
     @Override
@@ -73,7 +112,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
             return _TableName;
-        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 2);
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 4);
         return log != null ? log.stringValue() : _TableName;
     }
 
@@ -85,7 +124,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_TableName, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 4, vh_TableName, _v_));
     }
 
     @Override
@@ -95,7 +134,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
             return _KeyFirst;
-        var log = (Zeze.Transaction.Logs.LogBinary)_t_.getLog(objectId() + 3);
+        var log = (Zeze.Transaction.Logs.LogBinary)_t_.getLog(objectId() + 5);
         return log != null ? log.value : _KeyFirst;
     }
 
@@ -107,7 +146,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 3, vh_KeyFirst, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 5, vh_KeyFirst, _v_));
     }
 
     @Override
@@ -117,7 +156,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
             return _KeyLast;
-        var log = (Zeze.Transaction.Logs.LogBinary)_t_.getLog(objectId() + 4);
+        var log = (Zeze.Transaction.Logs.LogBinary)_t_.getLog(objectId() + 6);
         return log != null ? log.value : _KeyLast;
     }
 
@@ -129,7 +168,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 4, vh_KeyLast, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 6, vh_KeyLast, _v_));
     }
 
     @Override
@@ -139,7 +178,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
             return _RaftConfig;
-        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 5);
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 7);
         return log != null ? log.stringValue() : _RaftConfig;
     }
 
@@ -151,7 +190,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_RaftConfig, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 7, vh_RaftConfig, _v_));
     }
 
     public Zeze.Transaction.Collections.PMap1<String, String> getHost2Raft() {
@@ -163,48 +202,6 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Host2Raft);
     }
 
-    @Override
-    public long getSourceTerm() {
-        if (!isManaged())
-            return _SourceTerm;
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
-        if (_t_ == null)
-            return _SourceTerm;
-        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 7);
-        return log != null ? log.value : _SourceTerm;
-    }
-
-    public void setSourceTerm(long _v_) {
-        if (!isManaged()) {
-            _SourceTerm = _v_;
-            return;
-        }
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_SourceTerm, _v_));
-    }
-
-    @Override
-    public String getSourceRaft() {
-        if (!isManaged())
-            return _SourceRaft;
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
-        if (_t_ == null)
-            return _SourceRaft;
-        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 8);
-        return log != null ? log.stringValue() : _SourceRaft;
-    }
-
-    public void setSourceRaft(String _v_) {
-        if (_v_ == null)
-            throw new IllegalArgumentException();
-        if (!isManaged()) {
-            _SourceRaft = _v_;
-            return;
-        }
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 8, vh_SourceRaft, _v_));
-    }
-
     @SuppressWarnings("deprecation")
     public BBucketMeta() {
         _DatabaseName = "";
@@ -213,12 +210,13 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         _KeyLast = Zeze.Net.Binary.Empty;
         _RaftConfig = "";
         _Host2Raft = new Zeze.Transaction.Collections.PMap1<>(meta2_Host2Raft);
-        _Host2Raft.variableId(6);
-        _SourceRaft = "";
+        _Host2Raft.variableId(8);
     }
 
     @SuppressWarnings("deprecation")
-    public BBucketMeta(@Nullable String _DatabaseName_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _KeyFirst_, Zeze.Net.@Nullable Binary _KeyLast_, @Nullable String _RaftConfig_, long _SourceTerm_, @Nullable String _SourceRaft_) {
+    public BBucketMeta(long _BucketId_, long _Epoch_, @Nullable String _DatabaseName_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _KeyFirst_, Zeze.Net.@Nullable Binary _KeyLast_, @Nullable String _RaftConfig_) {
+        _BucketId = _BucketId_;
+        _Epoch = _Epoch_;
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -235,23 +233,19 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             _RaftConfig_ = "";
         _RaftConfig = _RaftConfig_;
         _Host2Raft = new Zeze.Transaction.Collections.PMap1<>(meta2_Host2Raft);
-        _Host2Raft.variableId(6);
-        _SourceTerm = _SourceTerm_;
-        if (_SourceRaft_ == null)
-            _SourceRaft_ = "";
-        _SourceRaft = _SourceRaft_;
+        _Host2Raft.variableId(8);
     }
 
     @Override
     public void reset() {
+        setBucketId(0);
+        setEpoch(0);
         setDatabaseName("");
         setTableName("");
         setKeyFirst(Zeze.Net.Binary.Empty);
         setKeyLast(Zeze.Net.Binary.Empty);
         setRaftConfig("");
         _Host2Raft.clear();
-        setSourceTerm(0);
-        setSourceRaft("");
         _unknown_ = null;
     }
 
@@ -268,28 +262,28 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
     }
 
     public void assign(BBucketMeta.Data _o_) {
+        setBucketId(_o_._BucketId);
+        setEpoch(_o_._Epoch);
         setDatabaseName(_o_._DatabaseName);
         setTableName(_o_._TableName);
         setKeyFirst(_o_._KeyFirst);
         setKeyLast(_o_._KeyLast);
         setRaftConfig(_o_._RaftConfig);
         _Host2Raft.assignData(_o_._Host2Raft);
-        setSourceTerm(_o_._SourceTerm);
-        setSourceRaft(_o_._SourceRaft);
         _unknown_ = null;
     }
 
     public void assign(BBucketMeta _o_) {
         if (_o_ == this)
             return;
+        setBucketId(_o_.getBucketId());
+        setEpoch(_o_.getEpoch());
         setDatabaseName(_o_.getDatabaseName());
         setTableName(_o_.getTableName());
         setKeyFirst(_o_.getKeyFirst());
         setKeyLast(_o_.getKeyLast());
         setRaftConfig(_o_.getRaftConfig());
         _Host2Raft.assign(_o_._Host2Raft);
-        setSourceTerm(_o_.getSourceTerm());
-        setSourceRaft(_o_.getSourceRaft());
         _unknown_ = _o_._unknown_;
     }
 
@@ -327,6 +321,8 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         var _i2_ = Zeze.Util.Str.indent(_l_ + 8);
         _s_.append("Zeze.Builtin.Dbh2.BBucketMeta: {\n");
+        _s_.append(_i1_).append("BucketId=").append(getBucketId()).append(",\n");
+        _s_.append(_i1_).append("Epoch=").append(getEpoch()).append(",\n");
         _s_.append(_i1_).append("DatabaseName=").append(getDatabaseName()).append(",\n");
         _s_.append(_i1_).append("TableName=").append(getTableName()).append(",\n");
         _s_.append(_i1_).append("KeyFirst=").append(getKeyFirst()).append(",\n");
@@ -346,9 +342,7 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             }
             _s_.append(_i1_);
         }
-        _s_.append("},\n");
-        _s_.append(_i1_).append("SourceTerm=").append(getSourceTerm()).append(",\n");
-        _s_.append(_i1_).append("SourceRaft=").append(getSourceRaft()).append('\n');
+        _s_.append("}\n");
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -381,37 +375,51 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
+            long _x_ = getBucketId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
             String _x_ = getDatabaseName();
             if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.BYTES);
                 _o_.WriteString(_x_);
             }
         }
         {
             String _x_ = getTableName();
             if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.BYTES);
                 _o_.WriteString(_x_);
             }
         }
         {
             var _x_ = getKeyFirst();
             if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.BYTES);
                 _o_.WriteBinary(_x_);
             }
         }
         {
             var _x_ = getKeyLast();
             if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.BYTES);
                 _o_.WriteBinary(_x_);
             }
         }
         {
             String _x_ = getRaftConfig();
             if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.BYTES);
                 _o_.WriteString(_x_);
             }
         }
@@ -419,26 +427,12 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             var _x_ = _Host2Raft.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.MAP);
+                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BYTES, ByteBuffer.BYTES);
                 _x_.forEach((_k_, _v_) -> {
                     _o_.WriteString(_k_);
                     _o_.WriteString(_v_);
                 });
-            }
-        }
-        {
-            long _x_ = getSourceTerm();
-            if (_x_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
-                _o_.WriteLong(_x_);
-            }
-        }
-        {
-            String _x_ = getSourceRaft();
-            if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.BYTES);
-                _o_.WriteString(_x_);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -451,31 +445,41 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         int _t_ = _o_.ReadByte();
         int _i_ = _o_.ReadTagSize(_t_);
         if (_i_ == 1) {
+            setBucketId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setBucketId(0);
+        if (_i_ == 2) {
+            setEpoch(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setEpoch(0);
+        if (_i_ == 3) {
             setDatabaseName(_o_.ReadString(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setDatabaseName("");
-        if (_i_ == 2) {
+        if (_i_ == 4) {
             setTableName(_o_.ReadString(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setTableName("");
-        if (_i_ == 3) {
+        if (_i_ == 5) {
             setKeyFirst(_o_.ReadBinary(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setKeyFirst(Zeze.Net.Binary.Empty);
-        if (_i_ == 4) {
+        if (_i_ == 6) {
             setKeyLast(_o_.ReadBinary(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setKeyLast(Zeze.Net.Binary.Empty);
-        if (_i_ == 5) {
+        if (_i_ == 7) {
             setRaftConfig(_o_.ReadString(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setRaftConfig("");
-        if (_i_ == 6) {
+        if (_i_ == 8) {
             var _x_ = _Host2Raft;
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
@@ -490,16 +494,6 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Host2Raft.clear();
-        if (_i_ == 7) {
-            setSourceTerm(_o_.ReadLong(_t_));
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            setSourceTerm(0);
-        if (_i_ == 8) {
-            setSourceRaft(_o_.ReadString(_t_));
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            setSourceRaft("");
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -512,6 +506,10 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
             return false;
         //noinspection PatternVariableCanBeUsed
         var _b_ = (BBucketMeta)_o_;
+        if (getBucketId() != _b_.getBucketId())
+            return false;
+        if (getEpoch() != _b_.getEpoch())
+            return false;
         if (!getDatabaseName().equals(_b_.getDatabaseName()))
             return false;
         if (!getTableName().equals(_b_.getTableName()))
@@ -523,10 +521,6 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         if (!getRaftConfig().equals(_b_.getRaftConfig()))
             return false;
         if (!_Host2Raft.equals(_b_._Host2Raft))
-            return false;
-        if (getSourceTerm() != _b_.getSourceTerm())
-            return false;
-        if (!getSourceRaft().equals(_b_.getSourceRaft()))
             return false;
         return true;
     }
@@ -543,7 +537,9 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
 
     @Override
     public boolean negativeCheck() {
-        if (getSourceTerm() < 0)
+        if (getBucketId() < 0)
+            return true;
+        if (getEpoch() < 0)
             return true;
         return false;
     }
@@ -551,14 +547,14 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
     @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
-        case 1: _DatabaseName = _o_.ReadString(_t_); return true;
-        case 2: _TableName = _o_.ReadString(_t_); return true;
-        case 3: _KeyFirst = _o_.ReadBinary(_t_); return true;
-        case 4: _KeyLast = _o_.ReadBinary(_t_); return true;
-        case 5: _RaftConfig = _o_.ReadString(_t_); return true;
-        case 6: _Host2Raft.applyDelta(_t_, _o_); return true;
-        case 7: _SourceTerm = _o_.ReadLong(_t_); return true;
-        case 8: _SourceRaft = _o_.ReadString(_t_); return true;
+        case 1: _BucketId = _o_.ReadLong(_t_); return true;
+        case 2: _Epoch = _o_.ReadLong(_t_); return true;
+        case 3: _DatabaseName = _o_.ReadString(_t_); return true;
+        case 4: _TableName = _o_.ReadString(_t_); return true;
+        case 5: _KeyFirst = _o_.ReadBinary(_t_); return true;
+        case 6: _KeyLast = _o_.ReadBinary(_t_); return true;
+        case 7: _RaftConfig = _o_.ReadString(_t_); return true;
+        case 8: _Host2Raft.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -566,6 +562,8 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        setBucketId(_r_.getLong(_pn_ + "BucketId"));
+        setEpoch(_r_.getLong(_pn_ + "Epoch"));
         setDatabaseName(_r_.getString(_pn_ + "DatabaseName"));
         if (getDatabaseName() == null)
             setDatabaseName("");
@@ -584,36 +582,32 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
         if (getRaftConfig() == null)
             setRaftConfig("");
         Zeze.Serialize.Helper.decodeJsonMap(this, "Host2Raft", _Host2Raft, _r_.getString(_pn_ + "Host2Raft"));
-        setSourceTerm(_r_.getLong(_pn_ + "SourceTerm"));
-        setSourceRaft(_r_.getString(_pn_ + "SourceRaft"));
-        if (getSourceRaft() == null)
-            setSourceRaft("");
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        _s_.appendLong(_pn_ + "BucketId", getBucketId());
+        _s_.appendLong(_pn_ + "Epoch", getEpoch());
         _s_.appendString(_pn_ + "DatabaseName", getDatabaseName());
         _s_.appendString(_pn_ + "TableName", getTableName());
         _s_.appendBinary(_pn_ + "KeyFirst", getKeyFirst());
         _s_.appendBinary(_pn_ + "KeyLast", getKeyLast());
         _s_.appendString(_pn_ + "RaftConfig", getRaftConfig());
         _s_.appendString(_pn_ + "Host2Raft", Zeze.Serialize.Helper.encodeJson(_Host2Raft));
-        _s_.appendLong(_pn_ + "SourceTerm", getSourceTerm());
-        _s_.appendString(_pn_ + "SourceRaft", getSourceRaft());
     }
 
     @Override
     public java.util.ArrayList<Zeze.Transaction.VariableMeta> variables() {
         var _v_ = super.variables();
-        _v_.add(new Zeze.Transaction.VariableMeta(1, "DatabaseName", "string", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(2, "TableName", "string", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(3, "KeyFirst", "binary", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(4, "KeyLast", "binary", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(5, "RaftConfig", "string", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(6, "Host2Raft", "map", "string", "string"));
-        _v_.add(new Zeze.Transaction.VariableMeta(7, "SourceTerm", "long", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(8, "SourceRaft", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(1, "BucketId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(2, "Epoch", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(3, "DatabaseName", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "TableName", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "KeyFirst", "binary", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "KeyLast", "binary", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "RaftConfig", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(8, "Host2Raft", "map", "string", "string"));
         return _v_;
     }
 
@@ -621,14 +615,30 @@ public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketM
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = 8589859502117192635L;
 
+    private long _BucketId;
+    private long _Epoch;
     private String _DatabaseName;
     private String _TableName;
     private Zeze.Net.Binary _KeyFirst;
     private Zeze.Net.Binary _KeyLast;
     private String _RaftConfig;
     private java.util.HashMap<String, String> _Host2Raft;
-    private long _SourceTerm;
-    private String _SourceRaft;
+
+    public long getBucketId() {
+        return _BucketId;
+    }
+
+    public void setBucketId(long _v_) {
+        _BucketId = _v_;
+    }
+
+    public long getEpoch() {
+        return _Epoch;
+    }
+
+    public void setEpoch(long _v_) {
+        _Epoch = _v_;
+    }
 
     public String getDatabaseName() {
         return _DatabaseName;
@@ -690,24 +700,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _Host2Raft = _v_;
     }
 
-    public long getSourceTerm() {
-        return _SourceTerm;
-    }
-
-    public void setSourceTerm(long _v_) {
-        _SourceTerm = _v_;
-    }
-
-    public String getSourceRaft() {
-        return _SourceRaft;
-    }
-
-    public void setSourceRaft(String _v_) {
-        if (_v_ == null)
-            throw new IllegalArgumentException();
-        _SourceRaft = _v_;
-    }
-
     @SuppressWarnings("deprecation")
     public Data() {
         _DatabaseName = "";
@@ -716,11 +708,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _KeyLast = Zeze.Net.Binary.Empty;
         _RaftConfig = "";
         _Host2Raft = new java.util.HashMap<>();
-        _SourceRaft = "";
     }
 
     @SuppressWarnings("deprecation")
-    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _KeyFirst_, Zeze.Net.@Nullable Binary _KeyLast_, @Nullable String _RaftConfig_, java.util.@Nullable HashMap<String, String> _Host2Raft_, long _SourceTerm_, @Nullable String _SourceRaft_) {
+    public Data(long _BucketId_, long _Epoch_, @Nullable String _DatabaseName_, @Nullable String _TableName_, Zeze.Net.@Nullable Binary _KeyFirst_, Zeze.Net.@Nullable Binary _KeyLast_, @Nullable String _RaftConfig_, java.util.@Nullable HashMap<String, String> _Host2Raft_) {
+        _BucketId = _BucketId_;
+        _Epoch = _Epoch_;
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -739,22 +732,18 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Host2Raft_ == null)
             _Host2Raft_ = new java.util.HashMap<>();
         _Host2Raft = _Host2Raft_;
-        _SourceTerm = _SourceTerm_;
-        if (_SourceRaft_ == null)
-            _SourceRaft_ = "";
-        _SourceRaft = _SourceRaft_;
     }
 
     @Override
     public void reset() {
+        _BucketId = 0;
+        _Epoch = 0;
         _DatabaseName = "";
         _TableName = "";
         _KeyFirst = Zeze.Net.Binary.Empty;
         _KeyLast = Zeze.Net.Binary.Empty;
         _RaftConfig = "";
         _Host2Raft.clear();
-        _SourceTerm = 0;
-        _SourceRaft = "";
     }
 
     @Override
@@ -770,6 +759,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BBucketMeta _o_) {
+        _BucketId = _o_.getBucketId();
+        _Epoch = _o_.getEpoch();
         _DatabaseName = _o_.getDatabaseName();
         _TableName = _o_.getTableName();
         _KeyFirst = _o_.getKeyFirst();
@@ -777,13 +768,13 @@ public static final class Data extends Zeze.Transaction.Data {
         _RaftConfig = _o_.getRaftConfig();
         _Host2Raft.clear();
         _o_._Host2Raft.forEach(_Host2Raft::put);
-        _SourceTerm = _o_.getSourceTerm();
-        _SourceRaft = _o_.getSourceRaft();
     }
 
     public void assign(BBucketMeta.Data _o_) {
         if (_o_ == this)
             return;
+        _BucketId = _o_._BucketId;
+        _Epoch = _o_._Epoch;
         _DatabaseName = _o_._DatabaseName;
         _TableName = _o_._TableName;
         _KeyFirst = _o_._KeyFirst;
@@ -791,8 +782,6 @@ public static final class Data extends Zeze.Transaction.Data {
         _RaftConfig = _o_._RaftConfig;
         _Host2Raft.clear();
         _Host2Raft.putAll(_o_._Host2Raft);
-        _SourceTerm = _o_._SourceTerm;
-        _SourceRaft = _o_._SourceRaft;
     }
 
     @Override
@@ -830,6 +819,8 @@ public static final class Data extends Zeze.Transaction.Data {
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         var _i2_ = Zeze.Util.Str.indent(_l_ + 8);
         _s_.append("Zeze.Builtin.Dbh2.BBucketMeta: {\n");
+        _s_.append(_i1_).append("BucketId=").append(_BucketId).append(",\n");
+        _s_.append(_i1_).append("Epoch=").append(_Epoch).append(",\n");
         _s_.append(_i1_).append("DatabaseName=").append(_DatabaseName).append(",\n");
         _s_.append(_i1_).append("TableName=").append(_TableName).append(",\n");
         _s_.append(_i1_).append("KeyFirst=").append(_KeyFirst).append(",\n");
@@ -849,9 +840,7 @@ public static final class Data extends Zeze.Transaction.Data {
             }
             _s_.append(_i1_);
         }
-        _s_.append("},\n");
-        _s_.append(_i1_).append("SourceTerm=").append(_SourceTerm).append(",\n");
-        _s_.append(_i1_).append("SourceRaft=").append(_SourceRaft).append('\n');
+        _s_.append("}\n");
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -869,37 +858,51 @@ public static final class Data extends Zeze.Transaction.Data {
     public void encode(ByteBuffer _o_) {
         int _i_ = 0;
         {
+            long _x_ = _BucketId;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = _Epoch;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
             String _x_ = _DatabaseName;
             if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.BYTES);
                 _o_.WriteString(_x_);
             }
         }
         {
             String _x_ = _TableName;
             if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.BYTES);
                 _o_.WriteString(_x_);
             }
         }
         {
             var _x_ = _KeyFirst;
             if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.BYTES);
                 _o_.WriteBinary(_x_);
             }
         }
         {
             var _x_ = _KeyLast;
             if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.BYTES);
                 _o_.WriteBinary(_x_);
             }
         }
         {
             String _x_ = _RaftConfig;
             if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.BYTES);
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.BYTES);
                 _o_.WriteString(_x_);
             }
         }
@@ -907,7 +910,7 @@ public static final class Data extends Zeze.Transaction.Data {
             var _x_ = _Host2Raft;
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.MAP);
+                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.BYTES, ByteBuffer.BYTES);
                 for (var _e_ : _x_.entrySet()) {
                     _o_.WriteString(_e_.getKey());
@@ -918,20 +921,6 @@ public static final class Data extends Zeze.Transaction.Data {
                     throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
-        {
-            long _x_ = _SourceTerm;
-            if (_x_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
-                _o_.WriteLong(_x_);
-            }
-        }
-        {
-            String _x_ = _SourceRaft;
-            if (!_x_.isEmpty()) {
-                _i_ = _o_.WriteTag(_i_, 8, ByteBuffer.BYTES);
-                _o_.WriteString(_x_);
-            }
-        }
         _o_.WriteByte(0);
     }
 
@@ -940,31 +929,41 @@ public static final class Data extends Zeze.Transaction.Data {
         int _t_ = _o_.ReadByte();
         int _i_ = _o_.ReadTagSize(_t_);
         if (_i_ == 1) {
+            _BucketId = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _BucketId = 0;
+        if (_i_ == 2) {
+            _Epoch = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _Epoch = 0;
+        if (_i_ == 3) {
             _DatabaseName = _o_.ReadString(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _DatabaseName = "";
-        if (_i_ == 2) {
+        if (_i_ == 4) {
             _TableName = _o_.ReadString(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _TableName = "";
-        if (_i_ == 3) {
+        if (_i_ == 5) {
             _KeyFirst = _o_.ReadBinary(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _KeyFirst = Zeze.Net.Binary.Empty;
-        if (_i_ == 4) {
+        if (_i_ == 6) {
             _KeyLast = _o_.ReadBinary(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _KeyLast = Zeze.Net.Binary.Empty;
-        if (_i_ == 5) {
+        if (_i_ == 7) {
             _RaftConfig = _o_.ReadString(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _RaftConfig = "";
-        if (_i_ == 6) {
+        if (_i_ == 8) {
             var _x_ = _Host2Raft;
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
@@ -979,16 +978,6 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Host2Raft.clear();
-        if (_i_ == 7) {
-            _SourceTerm = _o_.ReadLong(_t_);
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            _SourceTerm = 0;
-        if (_i_ == 8) {
-            _SourceRaft = _o_.ReadString(_t_);
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            _SourceRaft = "";
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -1003,6 +992,10 @@ public static final class Data extends Zeze.Transaction.Data {
             return false;
         //noinspection PatternVariableCanBeUsed
         var _b_ = (BBucketMeta.Data)_o_;
+        if (_BucketId != _b_._BucketId)
+            return false;
+        if (_Epoch != _b_._Epoch)
+            return false;
         if (!_DatabaseName.equals(_b_._DatabaseName))
             return false;
         if (!_TableName.equals(_b_._TableName))
@@ -1014,10 +1007,6 @@ public static final class Data extends Zeze.Transaction.Data {
         if (!_RaftConfig.equals(_b_._RaftConfig))
             return false;
         if (!_Host2Raft.equals(_b_._Host2Raft))
-            return false;
-        if (_SourceTerm != _b_._SourceTerm)
-            return false;
-        if (!_SourceRaft.equals(_b_._SourceRaft))
             return false;
         return true;
     }

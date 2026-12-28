@@ -9,14 +9,18 @@ import org.jspecify.annotations.Nullable;
 public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBean implements BPrepareBatchReadOnly {
     public static final long TYPEID = 216908947802855063L;
 
-    private String _Master; // 用来纠错
-    private String _Database; // 用来纠错
-    private String _Table; // 用来纠错
+    private String _Master;
+    private String _Database;
+    private String _Table;
+    private long _ExpectedBucketId;
+    private long _ExpectedEpoch;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Dbh2.BBatch> _Batch;
 
     private static final java.lang.invoke.VarHandle vh_Master;
     private static final java.lang.invoke.VarHandle vh_Database;
     private static final java.lang.invoke.VarHandle vh_Table;
+    private static final java.lang.invoke.VarHandle vh_ExpectedBucketId;
+    private static final java.lang.invoke.VarHandle vh_ExpectedEpoch;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -24,6 +28,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
             vh_Master = _l_.findVarHandle(BPrepareBatch.class, "_Master", String.class);
             vh_Database = _l_.findVarHandle(BPrepareBatch.class, "_Database", String.class);
             vh_Table = _l_.findVarHandle(BPrepareBatch.class, "_Table", String.class);
+            vh_ExpectedBucketId = _l_.findVarHandle(BPrepareBatch.class, "_ExpectedBucketId", long.class);
+            vh_ExpectedEpoch = _l_.findVarHandle(BPrepareBatch.class, "_ExpectedEpoch", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -95,6 +101,46 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_Table, _v_));
     }
 
+    @Override
+    public long getExpectedBucketId() {
+        if (!isManaged())
+            return _ExpectedBucketId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ExpectedBucketId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 4);
+        return log != null ? log.value : _ExpectedBucketId;
+    }
+
+    public void setExpectedBucketId(long _v_) {
+        if (!isManaged()) {
+            _ExpectedBucketId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_ExpectedBucketId, _v_));
+    }
+
+    @Override
+    public long getExpectedEpoch() {
+        if (!isManaged())
+            return _ExpectedEpoch;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ExpectedEpoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _ExpectedEpoch;
+    }
+
+    public void setExpectedEpoch(long _v_) {
+        if (!isManaged()) {
+            _ExpectedEpoch = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ExpectedEpoch, _v_));
+    }
+
     public Zeze.Builtin.Dbh2.BBatch getBatch() {
         return _Batch.getValue();
     }
@@ -114,11 +160,11 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _Database = "";
         _Table = "";
         _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
-        _Batch.variableId(4);
+        _Batch.variableId(6);
     }
 
     @SuppressWarnings("deprecation")
-    public BPrepareBatch(@Nullable String _Master_, @Nullable String _Database_, @Nullable String _Table_) {
+    public BPrepareBatch(@Nullable String _Master_, @Nullable String _Database_, @Nullable String _Table_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_Master_ == null)
             _Master_ = "";
         _Master = _Master_;
@@ -128,8 +174,10 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         if (_Table_ == null)
             _Table_ = "";
         _Table = _Table_;
+        _ExpectedBucketId = _ExpectedBucketId_;
+        _ExpectedEpoch = _ExpectedEpoch_;
         _Batch = new Zeze.Transaction.Collections.CollOne<>(new Zeze.Builtin.Dbh2.BBatch(), Zeze.Builtin.Dbh2.BBatch::new);
-        _Batch.variableId(4);
+        _Batch.variableId(6);
     }
 
     @Override
@@ -137,6 +185,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         setMaster("");
         setDatabase("");
         setTable("");
+        setExpectedBucketId(0);
+        setExpectedEpoch(0);
         _Batch.reset();
         _unknown_ = null;
     }
@@ -157,6 +207,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         setMaster(_o_._Master);
         setDatabase(_o_._Database);
         setTable(_o_._Table);
+        setExpectedBucketId(_o_._ExpectedBucketId);
+        setExpectedEpoch(_o_._ExpectedEpoch);
         var _d__Batch = new Zeze.Builtin.Dbh2.BBatch();
         _d__Batch.assign(_o_._Batch);
         _Batch.setValue(_d__Batch);
@@ -169,6 +221,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         setMaster(_o_.getMaster());
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
+        setExpectedBucketId(_o_.getExpectedBucketId());
+        setExpectedEpoch(_o_.getExpectedEpoch());
         _Batch.assign(_o_._Batch);
         _unknown_ = _o_._unknown_;
     }
@@ -178,8 +232,10 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         setMaster(_o_.getMaster());
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
+        setExpectedBucketId(_o_.getExpectedBucketId());
+        setExpectedEpoch(_o_.getExpectedEpoch());
         _Batch = new Zeze.Transaction.Collections.CollOne<>(_o_._Batch.getValue().copy(), Zeze.Builtin.Dbh2.BBatch::new);
-        _Batch.variableId(4);
+        _Batch.variableId(6);
         _unknown_ = _o_._unknown_;
     }
 
@@ -217,6 +273,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _s_.append(_i1_).append("Master=").append(getMaster()).append(",\n");
         _s_.append(_i1_).append("Database=").append(getDatabase()).append(",\n");
         _s_.append(_i1_).append("Table=").append(getTable()).append(",\n");
+        _s_.append(_i1_).append("ExpectedBucketId=").append(getExpectedBucketId()).append(",\n");
+        _s_.append(_i1_).append("ExpectedEpoch=").append(getExpectedEpoch()).append(",\n");
         _s_.append(_i1_).append("Batch=");
         _Batch.buildString(_s_, _l_ + 8);
         _s_.append('\n');
@@ -273,8 +331,22 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
             }
         }
         {
+            long _x_ = getExpectedBucketId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getExpectedEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
             int _a_ = _o_.WriteIndex;
-            int _j_ = _o_.WriteTag(_i_, 4, ByteBuffer.BEAN);
+            int _j_ = _o_.WriteTag(_i_, 6, ByteBuffer.BEAN);
             int _b_ = _o_.WriteIndex;
             _Batch.encode(_o_);
             if (_b_ + 1 == _o_.WriteIndex)
@@ -307,6 +379,16 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         } else
             setTable("");
         if (_i_ == 4) {
+            setExpectedBucketId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setExpectedBucketId(0);
+        if (_i_ == 5) {
+            setExpectedEpoch(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setExpectedEpoch(0);
+        if (_i_ == 6) {
             _o_.ReadBean(_Batch, _t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
@@ -329,6 +411,10 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
             return false;
         if (!getTable().equals(_b_.getTable()))
             return false;
+        if (getExpectedBucketId() != _b_.getExpectedBucketId())
+            return false;
+        if (getExpectedEpoch() != _b_.getExpectedEpoch())
+            return false;
         if (!_Batch.equals(_b_._Batch))
             return false;
         return true;
@@ -346,6 +432,10 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
 
     @Override
     public boolean negativeCheck() {
+        if (getExpectedBucketId() < 0)
+            return true;
+        if (getExpectedEpoch() < 0)
+            return true;
         if (_Batch.negativeCheck())
             return true;
         return false;
@@ -357,7 +447,9 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         case 1: _Master = _o_.ReadString(_t_); return true;
         case 2: _Database = _o_.ReadString(_t_); return true;
         case 3: _Table = _o_.ReadString(_t_); return true;
-        case 4: _Batch.applyDelta(_t_, _o_); return true;
+        case 4: _ExpectedBucketId = _o_.ReadLong(_t_); return true;
+        case 5: _ExpectedEpoch = _o_.ReadLong(_t_); return true;
+        case 6: _Batch.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -374,6 +466,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         setTable(_r_.getString(_pn_ + "Table"));
         if (getTable() == null)
             setTable("");
+        setExpectedBucketId(_r_.getLong(_pn_ + "ExpectedBucketId"));
+        setExpectedEpoch(_r_.getLong(_pn_ + "ExpectedEpoch"));
         _p_.add("Batch");
         _Batch.decodeResultSet(_p_, _r_);
         _p_.removeLast();
@@ -385,6 +479,8 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _s_.appendString(_pn_ + "Master", getMaster());
         _s_.appendString(_pn_ + "Database", getDatabase());
         _s_.appendString(_pn_ + "Table", getTable());
+        _s_.appendLong(_pn_ + "ExpectedBucketId", getExpectedBucketId());
+        _s_.appendLong(_pn_ + "ExpectedEpoch", getExpectedEpoch());
         _p_.add("Batch");
         _Batch.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
@@ -396,7 +492,9 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Master", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Database", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "Table", "string", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(4, "Batch", "Zeze.Builtin.Dbh2.BBatch", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "ExpectedBucketId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "ExpectedEpoch", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "Batch", "Zeze.Builtin.Dbh2.BBatch", "", ""));
         return _v_;
     }
 
@@ -404,9 +502,11 @@ public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBe
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = 216908947802855063L;
 
-    private String _Master; // 用来纠错
-    private String _Database; // 用来纠错
-    private String _Table; // 用来纠错
+    private String _Master;
+    private String _Database;
+    private String _Table;
+    private long _ExpectedBucketId;
+    private long _ExpectedEpoch;
     private Zeze.Builtin.Dbh2.BBatch.Data _Batch;
 
     public String getMaster() {
@@ -439,6 +539,22 @@ public static final class Data extends Zeze.Transaction.Data {
         _Table = _v_;
     }
 
+    public long getExpectedBucketId() {
+        return _ExpectedBucketId;
+    }
+
+    public void setExpectedBucketId(long _v_) {
+        _ExpectedBucketId = _v_;
+    }
+
+    public long getExpectedEpoch() {
+        return _ExpectedEpoch;
+    }
+
+    public void setExpectedEpoch(long _v_) {
+        _ExpectedEpoch = _v_;
+    }
+
     public Zeze.Builtin.Dbh2.BBatch.Data getBatch() {
         return _Batch;
     }
@@ -458,7 +574,7 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     @SuppressWarnings("deprecation")
-    public Data(@Nullable String _Master_, @Nullable String _Database_, @Nullable String _Table_, Zeze.Builtin.Dbh2.BBatch.@Nullable Data _Batch_) {
+    public Data(@Nullable String _Master_, @Nullable String _Database_, @Nullable String _Table_, long _ExpectedBucketId_, long _ExpectedEpoch_, Zeze.Builtin.Dbh2.BBatch.@Nullable Data _Batch_) {
         if (_Master_ == null)
             _Master_ = "";
         _Master = _Master_;
@@ -468,6 +584,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Table_ == null)
             _Table_ = "";
         _Table = _Table_;
+        _ExpectedBucketId = _ExpectedBucketId_;
+        _ExpectedEpoch = _ExpectedEpoch_;
         if (_Batch_ == null)
             _Batch_ = new Zeze.Builtin.Dbh2.BBatch.Data();
         _Batch = _Batch_;
@@ -478,6 +596,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _Master = "";
         _Database = "";
         _Table = "";
+        _ExpectedBucketId = 0;
+        _ExpectedEpoch = 0;
         _Batch.reset();
     }
 
@@ -497,6 +617,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _Master = _o_.getMaster();
         _Database = _o_.getDatabase();
         _Table = _o_.getTable();
+        _ExpectedBucketId = _o_.getExpectedBucketId();
+        _ExpectedEpoch = _o_.getExpectedEpoch();
         _Batch.assign(_o_._Batch.getValue());
     }
 
@@ -506,6 +628,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _Master = _o_._Master;
         _Database = _o_._Database;
         _Table = _o_._Table;
+        _ExpectedBucketId = _o_._ExpectedBucketId;
+        _ExpectedEpoch = _o_._ExpectedEpoch;
         _Batch.assign(_o_._Batch);
     }
 
@@ -546,6 +670,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("Master=").append(_Master).append(",\n");
         _s_.append(_i1_).append("Database=").append(_Database).append(",\n");
         _s_.append(_i1_).append("Table=").append(_Table).append(",\n");
+        _s_.append(_i1_).append("ExpectedBucketId=").append(_ExpectedBucketId).append(",\n");
+        _s_.append(_i1_).append("ExpectedEpoch=").append(_ExpectedEpoch).append(",\n");
         _s_.append(_i1_).append("Batch=");
         _Batch.buildString(_s_, _l_ + 8);
         _s_.append('\n');
@@ -587,8 +713,22 @@ public static final class Data extends Zeze.Transaction.Data {
             }
         }
         {
+            long _x_ = _ExpectedBucketId;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = _ExpectedEpoch;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
             int _a_ = _o_.WriteIndex;
-            int _j_ = _o_.WriteTag(_i_, 4, ByteBuffer.BEAN);
+            int _j_ = _o_.WriteTag(_i_, 6, ByteBuffer.BEAN);
             int _b_ = _o_.WriteIndex;
             _Batch.encode(_o_);
             if (_b_ + 1 == _o_.WriteIndex)
@@ -619,6 +759,16 @@ public static final class Data extends Zeze.Transaction.Data {
         } else
             _Table = "";
         if (_i_ == 4) {
+            _ExpectedBucketId = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _ExpectedBucketId = 0;
+        if (_i_ == 5) {
+            _ExpectedEpoch = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _ExpectedEpoch = 0;
+        if (_i_ == 6) {
             _o_.ReadBean(_Batch, _t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
@@ -642,6 +792,10 @@ public static final class Data extends Zeze.Transaction.Data {
         if (!_Database.equals(_b_._Database))
             return false;
         if (!_Table.equals(_b_._Table))
+            return false;
+        if (_ExpectedBucketId != _b_._ExpectedBucketId)
+            return false;
+        if (_ExpectedEpoch != _b_._ExpectedEpoch)
             return false;
         if (!_Batch.equals(_b_._Batch))
             return false;

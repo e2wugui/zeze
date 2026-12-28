@@ -1,16 +1,14 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
-import Zeze.Builtin.Dbh2.Commit.BTransactionState;
 import Zeze.Builtin.Dbh2.Commit.Commit;
-import Zeze.Builtin.Dbh2.Commit.Query;
+import Zeze.Builtin.Dbh2.Commit.Resolve;
 import Zeze.Config;
 import Zeze.IModule;
 import Zeze.Net.AsyncSocket;
@@ -23,7 +21,7 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Dbh2 客户端访问 Commit 服务的代理，提供事务状态查询与提交。
+ * 客户端/桶节点访问多实例 {@link CommitServer} 的代理，支持事务提交与原子 Resolve 裁决。
  */
 public class CommitAgent extends AbstractCommitAgent {
 	private static final Logger logger = LogManager.getLogger(CommitAgent.class);
@@ -45,6 +43,56 @@ public class CommitAgent extends AbstractCommitAgent {
 	}
 
 	private final Service service;
+
+	public CommitAgent() {
+		this(true);
+	}
+
+	public CommitAgent(boolean autoReconnect) {
+		this.autoReconnect = autoReconnect;
+		service = new Service(new Config());
+		var socketOptions = service.getConfig().getSocketOptions();
+		if (socketOptions.getInputBufferMaxProtocolSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
+			socketOptions.setInputBufferMaxProtocolSize(CommitService.MIN_COMMIT_BUFFER_SIZE);
+		if (socketOptions.getOutputBufferMaxSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
+			socketOptions.setOutputBufferMaxSize(CommitService.MIN_COMMIT_BUFFER_SIZE);
+		RegisterProtocols(service);
+	}
+
+	public boolean isConnected(String host, int port) {
+		var c = agents.get(host + "_" + port);
+		return c != null && c.isHandshakeDone();
+	}
+
+	/** 预建到指定 CommitServer 的连接（供客户端启动时预热多实例连接）。 */
+	public void ensureConnector(String host, int port) {
+		if (stopped)
+			return;
+		var name = host + "_" + port;
+		if (agents.containsKey(name))
+			return;
+		connectLock.lock();
+		try {
+			if (stopped)
+				return;
+			agents.computeIfAbsent(name, __ -> {
+				var out = new OutObject<Connector>();
+				if (service.getConfig().tryGetOrAddConnector(host, port, autoReconnect, out)) {
+					try {
+						//noinspection DataFlowIssue
+						out.value.start();
+					} catch (Exception e) {
+						service.getConfig().removeConnector(out.value);
+						throw new RuntimeException(e);
+					}
+				}
+				return Objects.requireNonNull(out.value);
+			});
+			lastUsedNanos.put(name, System.nanoTime());
+		} finally {
+			connectLock.unlock();
+		}
+	}
 
 	private AsyncSocket connect(String host, int port, int timeoutMs) {
 		if (stopped)
@@ -69,7 +117,7 @@ public class CommitAgent extends AbstractCommitAgent {
 					}
 					return Objects.requireNonNull(out.value);
 				});
-				if (idleReclaimTask == null && !stopped) {
+				if (!autoReconnect && idleReclaimTask == null && !stopped) {
 					idleReclaimTask = TaskSpec.ofAction(this::reclaimIdleConnectors)
 							.name("CommitAgent.IdleReclaim")
 							.schedulePeriodNow(IDLE_RECLAIM_PERIOD_MS, IDLE_RECLAIM_PERIOD_MS);
@@ -116,24 +164,8 @@ public class CommitAgent extends AbstractCommitAgent {
 		}
 	}
 
-	public CommitAgent() {
-		this(true);
-	}
-
-	public CommitAgent(boolean autoReconnect) {
-		this.autoReconnect = autoReconnect;
-		service = new Service(new Config());
-		var socketOptions = service.getConfig().getSocketOptions();
-		if (socketOptions.getInputBufferMaxProtocolSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
-			socketOptions.setInputBufferMaxProtocolSize(CommitService.MIN_COMMIT_BUFFER_SIZE);
-		if (socketOptions.getOutputBufferMaxSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
-			socketOptions.setOutputBufferMaxSize(CommitService.MIN_COMMIT_BUFFER_SIZE);
-		RegisterProtocols(service);
-	}
-
-	public void startAndWaitConnectionReady() throws Exception {
+	public void start() throws Exception {
 		service.start();
-		service.getConfig().forEachConnector(Connector::WaitReady);
 	}
 
 	public void stop() throws Exception {
@@ -153,27 +185,30 @@ public class CommitAgent extends AbstractCommitAgent {
 		service.stop();
 	}
 
-	public BTransactionState.Data query(String host, int port, long tid, int rpcTimeout) {
-		var r = new Query();
+	public int resolve(String host, int port, long tid, int rpcTimeout) {
+		var r = new Resolve();
 		r.Argument.setTid(tid);
 		r.SendForWait(connect(host, port, rpcTimeout), rpcTimeout).await();
 		if (r.getResultCode() != 0)
-			throw new RuntimeException("query state error=" + IModule.getErrorCode(r.getResultCode()));
-		return r.Result;
+			throw new RuntimeException("resolve error=" + IModule.getErrorCode(r.getResultCode()));
+		return r.Result.getDecision();
 	}
 
-	public List<String> commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
+	public void commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
 		var r = new Commit();
 		r.Argument = batches;
 		r.SendForWait(connect(host, port, rpcTimeout), rpcTimeout).await();
-		if (r.getResultCode() == errorCode(eFenceRejected))
+		long rc = r.getResultCode();
+		if (rc == 0)
+			return;
+		if (rc == errorCode(eFenceRejected))
 			throw new LeaseFence.FenceRejectedException(0L, -1, 0L, "dbh2 commit server rejected lease fence");
-		if (r.getResultCode() == errorCode(ePreCommitConflict))
-			throw new CommitRocks.PreCommitConflictException(
-					new RuntimeException("dbh2 commit server pre-commit conflict"),
-					r.Result.getStaleTables());
-		if (r.getResultCode() != 0)
-			throw new RuntimeException("commit error=" + IModule.getErrorCode(r.getResultCode()));
-		return r.Result.getStaleTables();
+		if (rc == errorCode(eEpochMismatch))
+			throw new CommitRocks.EpochMismatchException(new RuntimeException("dbh2 commit server epoch mismatch"));
+		if (rc == errorCode(eBucketMigrating))
+			throw new CommitRocks.BucketMigratingException(new RuntimeException("dbh2 commit server bucket migrating"));
+		if (rc == errorCode(ePreCommitConflict))
+			throw new CommitRocks.PreCommitConflictException(new RuntimeException("dbh2 commit server pre-commit conflict"));
+		throw new RuntimeException("commit error=" + IModule.getErrorCode(rc));
 	}
 }

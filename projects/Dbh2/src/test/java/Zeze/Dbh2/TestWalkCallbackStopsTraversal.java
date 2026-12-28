@@ -35,18 +35,18 @@ public class TestWalkCallbackStopsTraversal {
 			super("<raft Name=\"\"><node Host=\"127.0.0.1\" Port=\"1\"/></raft>");
 		}
 
-		private List<Binary> page(boolean desc, Binary first) {
+		private List<Binary> page(boolean desc, long bucketId) {
 			requests++;
-			return first.size() == 0
+			return bucketId == 1L
 					? desc ? List.of(key(2), key(1)) : List.of(key(1), key(2))
 					: desc ? List.of(key(4), key(3)) : List.of(key(3), key(4));
 		}
 
 		@Override
 		public Walk walk(Binary exclusive, int limit, boolean desc, byte @Nullable [] prefix,
-				@Nullable Binary expectedFirst, @Nullable Binary expectedLast) {
+						 long expectedBucketId, long expectedEpoch) {
 			var reply = new Walk();
-			for (var key : page(desc, java.util.Objects.requireNonNull(expectedFirst)))
+			for (var key : page(desc, expectedBucketId))
 				reply.Result.getKeyValues().add(new BWalkKeyValue.Data(key, key));
 			reply.Result.setBucketEnd(true);
 			return reply;
@@ -54,9 +54,9 @@ public class TestWalkCallbackStopsTraversal {
 
 		@Override
 		public WalkKey walkKey(Binary exclusive, int limit, boolean desc, byte @Nullable [] prefix,
-				@Nullable Binary expectedFirst, @Nullable Binary expectedLast) {
+							   long expectedBucketId, long expectedEpoch) {
 			var reply = new WalkKey();
-			reply.Result.getKeys().addAll(page(desc, java.util.Objects.requireNonNull(expectedFirst)));
+			reply.Result.getKeys().addAll(page(desc, expectedBucketId));
 			reply.Result.setBucketEnd(true);
 			return reply;
 		}
@@ -75,8 +75,11 @@ public class TestWalkCallbackStopsTraversal {
 			}
 		};
 		var table = new MasterTable.Data();
+		long bucketId = 1L;
 		for (var first : List.of(Binary.Empty, key(3))) {
 			var meta = new BBucketMeta.Data();
+			meta.setBucketId(bucketId++);
+			meta.setEpoch(1L);
 			meta.setKeyFirst(first);
 			meta.setKeyLast(first.size() == 0 ? key(3) : Binary.Empty);
 			meta.setRaftConfig("stub");

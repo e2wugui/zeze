@@ -21,5 +21,4 @@ public interface BWalkKeyResultReadOnly {
 
     Zeze.Transaction.Collections.PList1ReadOnly<Zeze.Net.Binary> getKeysReadOnly();
     boolean isBucketEnd();
-    boolean isBucketRefuse();
 }

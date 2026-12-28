@@ -2,15 +2,18 @@ package Zeze.Dbh2;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
+import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Builtin.Dbh2.Master.BGetDataWithVersion;
 import Zeze.Builtin.Dbh2.Master.BSaveDataWithSameVersion;
+import Zeze.Builtin.Dbh2.Master.BSetInUse;
 import Zeze.Builtin.Dbh2.Master.ClearInUse;
 import Zeze.Builtin.Dbh2.Master.GetDataWithVersion;
 import Zeze.Builtin.Dbh2.Master.SaveDataWithSameVersion;
@@ -19,6 +22,7 @@ import Zeze.Builtin.Dbh2.Master.TryLock;
 import Zeze.Builtin.Dbh2.Master.UnLock;
 import Zeze.Config;
 import Zeze.Dbh2.Master.MasterAgent;
+import Zeze.Dbh2.Master.MasterTable;
 import Zeze.IModule;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
@@ -31,22 +35,22 @@ import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
 import org.jspecify.annotations.Nullable;
-import Zeze.Builtin.Dbh2.Master.BSetInUse;
 
 /**
- * 适配zeze-Database
+ * 适配 Zeze {@link Zeze.Transaction.Database} SPI：
+ * 统一基于 {@code (bucketId, epoch)} 路由与多实例 {@link CommitServer} 2PC 提交。
  */
 public class Database extends Zeze.Transaction.Database {
 	private final String masterName;
 	private final String databaseName;
 	private final MasterAgent masterAgent;
 	private final Dbh2AgentManager dbh2AgentManager;
+	private final ConcurrentHashMap<String, Dbh2Table> tables = new ConcurrentHashMap<>();
+	private volatile @Nullable Dbh2Table fenceTable;
 
 	public Database(@Nullable Application zeze, Dbh2AgentManager dbh2AgentManager, Config.DatabaseConf conf) {
 		super(zeze, conf);
-
 		this.dbh2AgentManager = dbh2AgentManager;
-		// dbh2://ip:port/databaseName?user=xxx&passwd=xxx
 		try {
 			var url = new URI(getDatabaseUrl());
 			masterName = url.getHost() + "_" + url.getPort();
@@ -57,7 +61,6 @@ public class Database extends Zeze.Transaction.Database {
 			throw new RuntimeException(e);
 		}
 		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesDbh2());
-
 		masterAgent = dbh2AgentManager.openDatabase(masterName, databaseName);
 	}
 
@@ -71,12 +74,10 @@ public class Database extends Zeze.Transaction.Database {
 			var r = new SetInUse();
 			r.Argument.setLocalId(localId);
 			r.Argument.setGlobal(global);
-
 			r.SendForWait(masterAgent.getService().GetSocket()).await();
-
 			switch (IModule.getErrorCode(r.getResultCode())) {
 			case BSetInUse.eSuccess:
-				return; // success
+				return;
 			case BSetInUse.eDefaultError:
 				throw new IllegalStateException("Unknown Error");
 			case BSetInUse.eInstanceAlreadyExists:
@@ -100,8 +101,6 @@ public class Database extends Zeze.Transaction.Database {
 			r.Argument.setLocalId(localId);
 			r.Argument.setGlobal(global);
 			r.SendForWait(masterAgent.getService().GetSocket()).await();
-
-			// clear: 不检查结果，直接返回
 			return IModule.getErrorCode(r.getResultCode());
 		}
 
@@ -128,7 +127,6 @@ public class Database extends Zeze.Transaction.Database {
 			var error = IModule.getErrorCode(r.getResultCode());
 			if (error == BGetDataWithVersion.eDataNotExists)
 				return null;
-			// 瞬时错误必须抛异常，不得当作“无数据”返回 null 以免覆盖存量全局数据
 			if (r.getResultCode() != 0)
 				throw new RuntimeException("GetDataWithVersion error=" + error);
 			var result = new DataWithVersion();
@@ -155,22 +153,16 @@ public class Database extends Zeze.Transaction.Database {
 		}
 	}
 
-	private final ConcurrentHashMap<String, Dbh2Table> tables = new ConcurrentHashMap<>();
-	private volatile @Nullable Dbh2Table fenceTable;
-	private final AtomicBoolean localCommitFenceWarned = new AtomicBoolean();
-
 	@Override
 	public boolean supportsLeaseFence() {
-		// 多服范式 D 要求独立 CommitServer（LocalCommit=false），否则 GS 崩溃带走进程内 CommitRocks 将致 2PC 栅栏键永久死锁
-		var cfg = dbh2AgentManager.getDbh2Config();
-		return cfg != null && !cfg.isLocalCommit();
+		// 统一使用独立多实例 CommitServer，始终支持多服范式 D 租约栅栏
+		return true;
 	}
 
 	private Dbh2Table getOrCreateFenceTable() {
 		var t = fenceTable;
 		if (t != null)
 			return t;
-		// 避免持有 Database.lock() 等待远程建表 waitReady()
 		var candidate = new Dbh2Table(LeaseFence.TABLE_NAME, false);
 		try {
 			candidate.waitReady();
@@ -203,12 +195,6 @@ public class Database extends Zeze.Transaction.Database {
 
 	@Override
 	public void ensureLeaseFenceTable() {
-		var cfg = dbh2AgentManager.getDbh2Config();
-		if (cfg != null && cfg.isLocalCommit() && localCommitFenceWarned.compareAndSet(false, true)) {
-			logger.warn("Dbh2 LeaseFence enabled with LocalCommit=true (in-process coordinator). "
-					+ "Multi-GS production deployments should use a dedicated CommitServer (LocalCommit=false) "
-					+ "so 2PC commitPoint/redo survives GS crash.");
-		}
 		getOrCreateFenceTable();
 	}
 
@@ -221,7 +207,6 @@ public class Database extends Zeze.Transaction.Database {
 		var val = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_ACTIVE, 0L);
 		for (int attempt = 1; attempt <= 32; attempt++) {
 			try (var txn = new Dbh2Transaction()) {
-				// 同 2PC 事务校验单调底线哨兵（跨分裂桶亦持 Lockey 串行）并按缺失才激活
 				txn.replaceGuarded(LeaseFence.TABLE_NAME, floorKey, floorCheckVal, AbstractDbh2.eFenceCheckFloor);
 				txn.replaceGuarded(LeaseFence.TABLE_NAME, key, val, AbstractDbh2.eFenceActivateIfAbsent);
 				txn.commit();
@@ -302,7 +287,6 @@ public class Database extends Zeze.Transaction.Database {
 	public void gcRevokedFences(String deploymentId, long minActiveEpoch) {
 		try {
 			var table = getOrCreateFenceTable();
-			// 先原子推进单调底线哨兵（与并发 activateFenceSlot 经 Lockey 串行），再分块删除旧墓碑
 			var floorKey = LeaseFence.encodeKvFloorKey(deploymentId);
 			var floorVal = LeaseFence.encodeKvFenceValue(LeaseFence.STATE_FLOOR, minActiveEpoch);
 			for (int attempt = 1; attempt <= 16; attempt++) {
@@ -382,8 +366,7 @@ public class Database extends Zeze.Transaction.Database {
 	public Table openTable(String name, int id) {
 		if (name.contains("@"))
 			throw new RuntimeException("'@' is reserve.");
-
-		var special = "___"; // prefix table 使用这个最后
+		var special = "___";
 		var idx = name.indexOf(special);
 		if (idx >= 0) {
 			var tableName = name.substring(idx + special.length());
@@ -392,11 +375,9 @@ public class Database extends Zeze.Transaction.Database {
 				shared.addRef();
 				return shared;
 			});
-			// 在 ConcurrentHashMap.compute 桶锁外发起异步建表 RPC，避免阻塞其他前缀表 open/close
 			table.startCreateIfNeeded();
 			return new Dbh2PrefixTable(table, id, false);
 		}
-		// 这里不使用tables。
 		return new Dbh2Table(name, false);
 	}
 
@@ -413,7 +394,7 @@ public class Database extends Zeze.Transaction.Database {
 	}
 
 	public class Dbh2PrefixTable extends AbstractKVTable {
-		private static final int TABLE_PREFIX = 4; // sizeof(int)
+		private static final int TABLE_PREFIX = 4;
 
 		private final Dbh2Table table;
 		private final byte[] prefix = new byte[TABLE_PREFIX];
@@ -472,14 +453,12 @@ public class Database extends Zeze.Transaction.Database {
 
 		@Override
 		public void replace(Transaction t, ByteBuffer key, ByteBuffer value) {
-			var txn = (Dbh2Transaction)t;
-			txn.replace(table.getName(), addPrefix(key), value);
+			((Dbh2Transaction)t).replace(table.getName(), addPrefix(key), value);
 		}
 
 		@Override
 		public void remove(Transaction t, ByteBuffer key) {
-			var txn = (Dbh2Transaction)t;
-			txn.remove(table.getName(), addPrefix(key));
+			((Dbh2Transaction)t).remove(table.getName(), addPrefix(key));
 		}
 
 		@Override
@@ -506,11 +485,6 @@ public class Database extends Zeze.Transaction.Database {
 					table.getName(), callback, true, prefix);
 		}
 
-		// 【注意】
-		// 由于prefix使用了exclusiveStartKey的api实现，
-		// 所以如果Dbh2PrefixTable的key是空的，那么遍历的时候，这条记录会被忽略。
-		// 目前zeze不会使用空的key，所以没问题。
-
 		@Override
 		public @Nullable ByteBuffer walk(@Nullable ByteBuffer exclusiveStartKey,
 										 int proposeLimit, TableWalkHandleRaw callback) throws Exception {
@@ -528,7 +502,6 @@ public class Database extends Zeze.Transaction.Database {
 		@Override
 		public @Nullable ByteBuffer walkDesc(@Nullable ByteBuffer exclusiveStartKey,
 											 int proposeLimit, TableWalkHandleRaw callback) throws Exception {
-			// desc 空起点游标传 null（避免 addPrefix(null) 产生裸前缀定位到错误区间），非空游标加前缀
 			return removePrefix(dbh2AgentManager.walk(masterAgent, masterName, databaseName, table.getName(),
 					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, true, prefix));
 		}
@@ -543,9 +516,7 @@ public class Database extends Zeze.Transaction.Database {
 
 	public class Dbh2Transaction implements Zeze.Transaction.Database.Transaction {
 		private final BPrepareBatches.Data batches = new BPrepareBatches.Data();
-		// 每表在事务内固定一次路由快照，避免同事务内逐键查路由撞上并发 reload 把分裂前后键同时发往新旧两桶
-		private final java.util.HashMap<String, Zeze.Dbh2.Master.MasterTable.Data> tableRouteSnapshots =
-				new java.util.HashMap<>(4);
+		private final HashMap<String, MasterTable.Data> tableRouteSnapshots = new HashMap<>(4);
 		private boolean fenced;
 
 		@Override
@@ -557,47 +528,38 @@ public class Database extends Zeze.Transaction.Database {
 			dbh2AgentManager.commit(batches);
 		}
 
-		private String locateBucketConsistent(String tableName, Binary key) {
+		private BBucketMeta.Data locateBucketConsistent(String tableName, Binary key) {
 			if (masterAgent == null)
-				return dbh2AgentManager.locateBucket(null, masterName, databaseName, tableName, key);
+				return dbh2AgentManager.locateBucketMeta(null, masterName, databaseName, tableName, key);
 			var snapshot = tableRouteSnapshots.computeIfAbsent(tableName,
 					t -> dbh2AgentManager.getTableBucketsSnapshot(masterAgent, masterName, databaseName, t));
-			if (snapshot == null)
-				return dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, key);
-			var bucket = snapshot.locate(key);
-			if (bucket == null)
-				return dbh2AgentManager.locateBucket(masterAgent, masterName, databaseName, tableName, key);
-			return bucket.getRaftConfig();
+			var bucket = snapshot != null ? snapshot.locate(key) : null;
+			return bucket != null
+					? bucket
+					: dbh2AgentManager.locateBucketMeta(masterAgent, masterName, databaseName, tableName, key);
 		}
 
-		// 传入的 key/value 由内部直接引用直至提交，调用返回后不得再修改其底层数组
 		public void replace(String tableName, ByteBuffer key, ByteBuffer value) {
 			putInternal(tableName, key, value, 0);
 		}
 
-		/** 带服务端原子栅栏前提校验的写入（在桶持 Lockey 阶段校验）。 */
 		public void replaceGuarded(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
 			putInternal(tableName, key, value, guardMode);
 		}
 
 		private void putInternal(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
-			if (key.size() <= 0)
-				throw new IllegalArgumentException("key.size <= 0.");
-			if (value.size() <= 0)
-				throw new RuntimeException("value.size <= 0.");
 			if (guardMode != 0 || LeaseFence.TABLE_NAME.equals(tableName))
 				fenced = true;
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
 			var bValue = new Binary(value.Bytes, value.ReadIndex, value.size());
-			var agent = locateBucketConsistent(tableName, bKey);
-			var batch = batches.getDatas().computeIfAbsent(agent,
-					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
+			var bucketMeta = locateBucketConsistent(tableName, bKey);
+			var batch = batches.getDatas().computeIfAbsent(bucketMeta.getRaftConfig(),
+					__ -> new BPrepareBatch.Data(masterName, databaseName, tableName,
+							bucketMeta.getBucketId(), bucketMeta.getEpoch(), null));
 			if (guardMode == AbstractDbh2.eFenceAdvanceActive) {
 				var existing = batch.getBatch().getPuts().get(bKey);
 				if (existing != null) {
-					var nextBb = ByteBuffer.Wrap(bValue);
-					long nextSeq = LeaseFence.decodeKvFenceSeq(nextBb);
-					// 单笔 2PC 批对同一槽位仅携带一条最终值，严禁同事务二次覆盖跳过首次 nextSeq 的服务端校验
+					long nextSeq = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(bValue));
 					throw new LeaseFence.FenceRejectedException(0L, -1, nextSeq,
 							"dbh2 duplicate same-tx checkAndAdvanceFence on same slot: nextSeq=" + nextSeq);
 				}
@@ -611,14 +573,13 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		public void remove(String tableName, ByteBuffer key) {
-			if (key.size() <= 0)
-				throw new IllegalArgumentException("key.size <= 0.");
 			if (LeaseFence.TABLE_NAME.equals(tableName))
 				fenced = true;
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
-			var agent = locateBucketConsistent(tableName, bKey);
-			var batch = batches.getDatas().computeIfAbsent(agent,
-					_agent_ -> new BPrepareBatch.Data(masterName, databaseName, tableName, null));
+			var bucketMeta = locateBucketConsistent(tableName, bKey);
+			var batch = batches.getDatas().computeIfAbsent(bucketMeta.getRaftConfig(),
+					__ -> new BPrepareBatch.Data(masterName, databaseName, tableName,
+							bucketMeta.getBucketId(), bucketMeta.getEpoch(), null));
 			batch.getBatch().getPuts().remove(bKey);
 			batch.getBatch().getFenceGuards().remove(bKey);
 			batch.getBatch().getDeletes().add(bKey);
@@ -629,13 +590,12 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		@Override
-		public void close() throws Exception {
+		public void close() {
 		}
 	}
 
 	public class Dbh2Table extends Zeze.Transaction.Database.AbstractKVTable {
 		private final String name;
-		// 仅通过 prefix 路径登记到 tables 共享映射的实例为 true，decRef 时才可移除条目
 		private final boolean registered;
 		private boolean isNew;
 		private final TaskCompletionSource<Integer> ready = new TaskCompletionSource<>();
@@ -664,7 +624,6 @@ public class Database extends Zeze.Transaction.Database {
 				close();
 		}
 
-		// 建表重试总预算（覆盖 master/manager 重启与扩容空窗）
 		static volatile long createTableRetryBudgetMs = 5 * 60_000L;
 
 		public Dbh2Table(String tableName, boolean registered) {
@@ -679,13 +638,10 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		void startCreateIfNeeded() {
-			if (createStarted.compareAndSet(false, true)) {
-				// 第一次立即发起，重试才有延迟。
+			if (createStarted.compareAndSet(false, true))
 				createTableWithRetry(1_000, System.currentTimeMillis() + createTableRetryBudgetMs);
-			}
 		}
 
-		// 建表异步指数退避重试（上限 30s，总预算内）：仅对幂等可重试的暂时性失败码重试，其余错误立即失败；close() 立即终止重试
 		private void createTableWithRetry(long retryDelayMs, long deadlineMs) {
 			if (closed)
 				return;
@@ -744,62 +700,42 @@ public class Database extends Zeze.Transaction.Database {
 		@Override
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
-			String redirectRaft = null;
 			long deadline = System.nanoTime() + Dbh2Agent.NotReadyRetryMaxMs * 1_000_000L;
 			for (int attempt = 0; attempt < 32; ++attempt) {
-				var raft = redirectRaft != null ? redirectRaft : dbh2AgentManager.locateBucket(
+				var bucketMeta = dbh2AgentManager.locateBucketMeta(
 						Database.this.masterAgent, Database.this.masterName,
-						Database.this.databaseName, name,
-						bKey);
-				redirectRaft = null;
-				var agent = dbh2AgentManager.openBucket(raft);
-				var kv = agent.get(Database.this.databaseName, name, bKey);
-				if (kv.getKey())
-					return kv.getValue();
+						Database.this.databaseName, name, bKey);
+				var agent = dbh2AgentManager.openBucket(bucketMeta.getRaftConfig());
+				var res = agent.get(Database.this.databaseName, name, bKey,
+						bucketMeta.getBucketId(), bucketMeta.getEpoch());
+				if (res.status() == Dbh2Agent.GetStatus.OK)
+					return res.value();
 
-				var redirect = agent.consumeLastRedirectRaftConfig();
-				if (redirect != null && !redirect.equals(raft)) {
-					redirectRaft = redirect;
-					dbh2AgentManager.startRefreshMasterTable(
-							Database.this.masterName, Database.this.databaseName, name);
-					continue;
-				}
-				// 桶不匹配且未带重定向目标：刷新 Master 路由，在异步 settle 窗口内限时退避重试
 				if (attempt > 0 && System.nanoTime() >= deadline)
 					break;
-				if (attempt > 0) {
+				if (res.status() == Dbh2Agent.GetStatus.MIGRATING || attempt > 0) {
 					try {
-						Thread.sleep(Math.min(200L, 20L * attempt));
+						Thread.sleep(Math.min(200L, res.status() == Dbh2Agent.GetStatus.MIGRATING ? 25L : 20L * attempt));
 					} catch (InterruptedException ex) {
 						Thread.currentThread().interrupt();
-						throw new RuntimeException("find interrupted during bucket mismatch retry", ex);
+						throw new RuntimeException("find interrupted during retry", ex);
 					}
 				}
 				dbh2AgentManager.reload(
 						Database.this.masterAgent, Database.this.masterName,
 						Database.this.databaseName, name);
 			}
-			throw new RuntimeException("fail too many try.");
+			throw new RuntimeException("find failed after retries: " + databaseName + '.' + name);
 		}
 
 		@Override
 		public void replace(Transaction t, ByteBuffer key, ByteBuffer value) {
-			var txn = (Dbh2Transaction)t;
-			try {
-				txn.replace(name, key, value);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
+			((Dbh2Transaction)t).replace(name, key, value);
 		}
 
 		@Override
 		public void remove(Transaction t, ByteBuffer key) {
-			var txn = (Dbh2Transaction)t;
-			try {
-				txn.remove(name, key);
-			} catch (Exception e) {
-				throw new RuntimeException(e);
-			}
+			((Dbh2Transaction)t).remove(name, key);
 		}
 
 		@Override
@@ -857,27 +793,6 @@ public class Database extends Zeze.Transaction.Database {
 				ready.setException(new IllegalStateException("Dbh2Table closed: " + name));
 			if (registered)
 				tables.remove(name, this);
-		}
-	}
-
-	public static class Dbh2Operates implements Zeze.Transaction.Database.Operates {
-		@Override
-		public void setInUse(int localId, String global) {
-		}
-
-		@Override
-		public int clearInUse(int localId, String global) {
-			return 0;
-		}
-
-		@Override
-		public @Nullable KV<Long, Boolean> saveDataWithSameVersion(ByteBuffer key, ByteBuffer data, long version) {
-			return null;
-		}
-
-		@Override
-		public @Nullable DataWithVersion getDataWithVersion(ByteBuffer key) {
-			return null;
 		}
 	}
 }

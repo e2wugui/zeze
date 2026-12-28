@@ -65,13 +65,7 @@ public class TestPrepareCancelReleasesTransactionLock {
 		var agent = new Dbh2Agent(raftConfig);
 		try {
 			RaftBucketTopologySupport.awaitFreshLeader(nodes);
-			var meta = new BBucketMeta.Data();
-			meta.setDatabaseName("database");
-			meta.setTableName("table1");
-			meta.setRaftConfig("");
-			meta.setKeyFirst(Binary.Empty);
-			meta.setKeyLast(Binary.Empty);
-			agent.setBucketMeta(meta);
+			RaftBucketTopologySupport.initServingBucket(agent, "database", "table1", 1L, 1L);
 
 			var leaderA = RaftBucketTopologySupport.waitLeader(nodes);
 			var fatalKilled = new AtomicBoolean(false);
@@ -97,6 +91,8 @@ public class TestPrepareCancelReleasesTransactionLock {
 			};
 			prepare1.Argument.setDatabase("database");
 			prepare1.Argument.setTable("table1");
+			prepare1.Argument.setExpectedBucketId(1L);
+			prepare1.Argument.setExpectedEpoch(1L);
 			prepare1.Argument.getBatch().setTid(1L);
 			prepare1.Argument.getBatch().getPuts().put(key, val1);
 
@@ -123,7 +119,8 @@ public class TestPrepareCancelReleasesTransactionLock {
 			var batch2 = new BBatch.Data();
 			batch2.setTid(2L);
 			batch2.getPuts().put(key, val2);
-			leaderA.getStateMachine().prepareBatch(batch2);
+			var req2 = new Zeze.Builtin.Dbh2.BPrepareBatch.Data("", "database", "table1", 1L, 1L, batch2);
+			leaderA.getStateMachine().prepareBatch(req2);
 			leaderA.getStateMachine().commitBatch(2L);
 
 			Assertions.assertFalse(fatalKilled.get(), "Follower A apply 新主同键事务不得触发 fatalKill");

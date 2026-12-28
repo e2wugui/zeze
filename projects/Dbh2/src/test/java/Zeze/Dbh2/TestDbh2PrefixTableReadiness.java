@@ -32,11 +32,15 @@ public class TestDbh2PrefixTableReadiness {
 		}).when(manager).createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());
 		var agent = mock(Dbh2Agent.class);
 		var physical = new Binary(new byte[]{1, 0, 0, 0, 7});
-		when(manager.locateBucket(eq(master), anyString(), eq("prefixReadiness"), eq("shared"), eq(physical)))
-				.thenReturn("route");
+		var meta = new Zeze.Builtin.Dbh2.BBucketMeta.Data();
+		meta.setBucketId(1L);
+		meta.setEpoch(1L);
+		meta.setRaftConfig("route");
+		when(manager.locateBucketMeta(eq(master), anyString(), eq("prefixReadiness"), eq("shared"), eq(physical)))
+				.thenReturn(meta);
 		when(manager.openBucket("route")).thenReturn(agent);
-		when(agent.get("prefixReadiness", "shared", physical))
-				.thenReturn(Zeze.Util.KV.create(true, ByteBuffer.Wrap(new byte[]{73})));
+		when(agent.get("prefixReadiness", "shared", physical, 1L, 1L))
+				.thenReturn(new Dbh2Agent.GetResult(Dbh2Agent.GetStatus.OK, ByteBuffer.Wrap(new byte[]{73})));
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixReadiness");
 		var database = new Database(null, manager, conf);

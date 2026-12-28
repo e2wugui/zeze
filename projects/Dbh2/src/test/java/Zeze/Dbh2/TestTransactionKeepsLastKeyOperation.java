@@ -40,17 +40,21 @@ public class TestTransactionKeepsLastKeyOperation {
 		}
 
 		@Override
-		public String locateBucket(@Nullable MasterAgent masterAgent, String masterName, String databaseName,
-				String tableName, Binary key) {
-			return "local-bucket";
+		public Zeze.Builtin.Dbh2.BBucketMeta.Data locateBucketMeta(@Nullable MasterAgent masterAgent, String masterName,
+																   String databaseName, String tableName, Binary key) {
+			var meta = new Zeze.Builtin.Dbh2.BBucketMeta.Data();
+			meta.setBucketId(1L);
+			meta.setEpoch(1L);
+			meta.setRaftConfig("local-bucket");
+			return meta;
 		}
 
 		@Override
 		public void commit(BPrepareBatches.Data batches) {
 			try {
 				for (var batch : batches.getDatas().values()) {
-					try (var transaction = new Dbh2Transaction(batch.getBatch())) {
-						transaction.commitBatch(bucket); // Production apply code, with a real RocksDB store.
+					try (var transaction = new Dbh2Transaction(null, batch.getBatch())) {
+						transaction.commitBatch(bucket);
 					}
 				}
 			} catch (Exception e) {

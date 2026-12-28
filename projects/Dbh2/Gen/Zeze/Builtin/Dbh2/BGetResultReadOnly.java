@@ -21,5 +21,4 @@ public interface BGetResultReadOnly {
 
     boolean isNull();
     Zeze.Net.Binary getValue();
-    String getRedirectRaftConfig();
 }

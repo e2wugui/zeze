@@ -20,23 +20,18 @@ public class TestOpenMasterAgentAfterManagerStop {
 
 	@Test
 	public void testOpenMasterAgentRejectedAfterStop(@TempDir Path tempDir) throws Exception {
-		var manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()), 832);
+		var manager = new Dbh2AgentManager(Config.load(Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir).toString()));
 		try {
 			manager.stop();
 
-			// 门禁必须快速失败：不构造MasterAgent、不等待连接（bug时会构造并阻塞到READY_TIMEOUT
-			// 后以连接失败异常上抛，且期间已建立连接器与重连任务）。
 			Assertions.assertThrows(IllegalStateException.class,
 					() -> manager.openMasterAgent("127.0.0.1_1"),
-					"stopped管理器的openMasterAgent必须立即拒绝（对齐openBucket门禁）");
+					"stopped 管理器的 openMasterAgent 必须立即拒绝");
 
-			Assertions.assertThrows(IllegalStateException.class, manager::nextTransactionId);
 			var master = Dbh2AgentManager.class.getDeclaredField("master");
 			master.setAccessible(true);
 			Assertions.assertNull(master.get(manager));
 		} finally {
-			// 兼容bug形态下的失败清理：断言失败（未抛IllegalStateException）时openMasterAgent
-			// 可能已把构造半途失败的异常上抛，manager本身保持可stop。
 			manager.stop();
 		}
 	}

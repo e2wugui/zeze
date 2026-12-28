@@ -72,7 +72,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         _Buckets = new Zeze.Transaction.Collections.PList1<>(meta1_Buckets);
         _Buckets.variableId(2);
         _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(meta1_FenceBuckets);
-        _FenceBuckets.variableId(4);
+        _FenceBuckets.variableId(3);
     }
 
     @SuppressWarnings("deprecation")
@@ -81,7 +81,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         _Buckets = new Zeze.Transaction.Collections.PList1<>(meta1_Buckets);
         _Buckets.variableId(2);
         _FenceBuckets = new Zeze.Transaction.Collections.PList1<>(meta1_FenceBuckets);
-        _FenceBuckets.variableId(4);
+        _FenceBuckets.variableId(3);
     }
 
     @Override
@@ -230,15 +230,11 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
                 Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
             }
         }
-        while (_ui_ < 4) {
-            _i_ = _o_.writeUnknownField(_i_, _ui_, _u_);
-            _ui_ = _u_.readUnknownIndex();
-        }
         {
             var _x_ = _FenceBuckets.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.LIST);
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
                 Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
             }
@@ -268,11 +264,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Buckets.clear();
-        while ((_t_ & 0xff) > 1 && _i_ < 4) {
-            _u_ = _o_.readUnknownField(_i_, _t_, _u_);
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        }
-        if (_i_ == 4) {
+        if (_i_ == 3) {
             var _x_ = _FenceBuckets;
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
@@ -328,7 +320,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         switch (_i_) {
         case 1: _State = _o_.ReadInt(_t_); return true;
         case 2: _Buckets.applyDelta(_t_, _o_); return true;
-        case 4: _FenceBuckets.applyDelta(_t_, _o_); return true;
+        case 3: _FenceBuckets.applyDelta(_t_, _o_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -354,7 +346,7 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "State", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Buckets", "list", "", "string"));
-        _v_.add(new Zeze.Transaction.VariableMeta(4, "FenceBuckets", "list", "", "string"));
+        _v_.add(new Zeze.Transaction.VariableMeta(3, "FenceBuckets", "list", "", "string"));
         return _v_;
     }
 
@@ -554,7 +546,7 @@ public static final class Data extends Zeze.Transaction.Data {
             var _x_ = _FenceBuckets;
             int _n_ = _x_.size();
             if (_n_ != 0) {
-                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.LIST);
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
                 for (int _j_ = 0, _c_ = _x_.size(); _j_ < _c_; _j_++) {
                     var _v_ = _x_.get(_j_);
@@ -588,11 +580,7 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Buckets.clear();
-        while ((_t_ & 0xff) > 1 && _i_ < 4) {
-            _o_.SkipUnknownField(_t_);
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        }
-        if (_i_ == 4) {
+        if (_i_ == 3) {
             var _x_ = _FenceBuckets;
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {

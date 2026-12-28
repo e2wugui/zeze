@@ -16,12 +16,13 @@ public abstract class AbstractDbh2Agent implements Zeze.IModule {
     @Override public void unlock() { __thisLock.unlock(); }
     @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
 
-    public static final int eBucketNotFound = 1;
-    public static final int eBucketMismatch = 2;
-    public static final int eDuplicateTid = 3;
-    public static final int eBucketNotReady = 4;
+    public static final int eBucketNotReady = 1;
+    public static final int eEpochMismatch = 2;
+    public static final int eBucketMigrating = 3;
+    public static final int eDuplicateTid = 4;
     public static final int eFenceRejected = 5;
-    public static final int eSplitFenced = 6;
+    public static final int eImportFenced = 6;
+    public static final int eKeyOutOfRange = 7;
     public static final int eFenceActivateIfAbsent = 1;
     public static final int eFenceAdvanceActive = 2;
     public static final int eFenceCheckFloor = 3;
@@ -30,25 +31,25 @@ public abstract class AbstractDbh2Agent implements Zeze.IModule {
     public void RegisterProtocols(Zeze.Net.Service service) {
         var _reflect = new Zeze.Util.Reflect(getClass());
         {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.SetBucketMeta.class, Zeze.Builtin.Dbh2.SetBucketMeta.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.SetBucketMeta::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessSetBucketMetaResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessSetBucketMetaResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47356909547647L, factoryHandle); // 11026, 600141951
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.InitBucket.class, Zeze.Builtin.Dbh2.InitBucket.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.InitBucket::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessInitBucketResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessInitBucketResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47358498185669L, factoryHandle); // 11026, -2106187323
         }
         {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.KeepAlive.class, Zeze.Builtin.Dbh2.KeepAlive.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.KeepAlive::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessKeepAliveResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessKeepAliveResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47358800944088L, factoryHandle); // 11026, -1803428904
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.ImportBatch.class, Zeze.Builtin.Dbh2.ImportBatch.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.ImportBatch::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessImportBatchResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessImportBatchResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47359587759358L, factoryHandle); // 11026, -1016613634
         }
         {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.SplitPut.class, Zeze.Builtin.Dbh2.SplitPut.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.SplitPut::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessSplitPutResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessSplitPutResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47359148214035L, factoryHandle); // 11026, -1456158957
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.ActivateBucket.class, Zeze.Builtin.Dbh2.ActivateBucket.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.ActivateBucket::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessActivateBucketResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessActivateBucketResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47357233136609L, factoryHandle); // 11026, 923730913
         }
         {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Get.class, Zeze.Builtin.Dbh2.Get.TypeId_);
@@ -95,9 +96,9 @@ public abstract class AbstractDbh2Agent implements Zeze.IModule {
     }
 
     public static void UnRegisterProtocols(Zeze.Net.Service service) {
-        service.getFactorys().remove(47356909547647L);
-        service.getFactorys().remove(47358800944088L);
-        service.getFactorys().remove(47359148214035L);
+        service.getFactorys().remove(47358498185669L);
+        service.getFactorys().remove(47359587759358L);
+        service.getFactorys().remove(47357233136609L);
         service.getFactorys().remove(47356839198180L);
         service.getFactorys().remove(47360344602230L);
         service.getFactorys().remove(47357049712520L);

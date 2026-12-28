@@ -16,20 +16,24 @@ public abstract class AbstractCommitAgent implements Zeze.IModule {
     @Override public void unlock() { __thisLock.unlock(); }
     @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
 
-    public static final int eCommitNotExist = 0;
     public static final int ePreparing = 1;
     public static final int eCommitting = 2;
+    public static final int eAborted = 3;
+    public static final int eResolveCommit = 1;
+    public static final int eResolveAbort = 2;
     public static final int eFenceRejected = 5;
     public static final int ePreCommitConflict = 6;
+    public static final int eEpochMismatch = 7;
+    public static final int eBucketMigrating = 8;
 
     public void RegisterProtocols(Zeze.Net.Service service) {
         var _reflect = new Zeze.Util.Reflect(getClass());
         {
-            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Query.class, Zeze.Builtin.Dbh2.Commit.Query.TypeId_);
-            factoryHandle.Factory = Zeze.Builtin.Dbh2.Commit.Query::new;
-            factoryHandle.Level = _reflect.getTransactionLevel("ProcessQueryResponse", Zeze.Transaction.TransactionLevel.None);
-            factoryHandle.Mode = _reflect.getDispatchMode("ProcessQueryResponse", Zeze.Transaction.DispatchMode.Normal);
-            service.AddFactoryHandle(47365186843239L, factoryHandle); // 11028, 287502951
+            var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Resolve.class, Zeze.Builtin.Dbh2.Commit.Resolve.TypeId_);
+            factoryHandle.Factory = Zeze.Builtin.Dbh2.Commit.Resolve::new;
+            factoryHandle.Level = _reflect.getTransactionLevel("ProcessResolveResponse", Zeze.Transaction.TransactionLevel.None);
+            factoryHandle.Mode = _reflect.getDispatchMode("ProcessResolveResponse", Zeze.Transaction.DispatchMode.Normal);
+            service.AddFactoryHandle(47368072787847L, factoryHandle); // 11028, -1121519737
         }
         {
             var factoryHandle = new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit.class, Zeze.Builtin.Dbh2.Commit.Commit.TypeId_);
@@ -41,7 +45,7 @@ public abstract class AbstractCommitAgent implements Zeze.IModule {
     }
 
     public static void UnRegisterProtocols(Zeze.Net.Service service) {
-        service.getFactorys().remove(47365186843239L);
+        service.getFactorys().remove(47368072787847L);
         service.getFactorys().remove(47365570898711L);
     }
 

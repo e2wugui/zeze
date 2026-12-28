@@ -41,22 +41,15 @@ public class TestPrepareConflictRollbackLocks {
 		var nodes = RaftBucketTopologySupport.startBucket(database, raftConfig, tempDir, taskOneByOne);
 		var agent = new Dbh2Agent(raftConfig);
 		try {
-			var meta = new BBucketMeta.Data();
-			meta.setDatabaseName("database");
-			meta.setTableName("table1");
-			meta.setRaftConfig("");
-			meta.setKeyFirst(Binary.Empty);
-			meta.setKeyLast(Binary.Empty);
-			agent.setBucketMeta(meta);
+			RaftBucketTopologySupport.initServingBucket(agent, "database", "table1", 1L, 1L);
 
 			var k1 = new Binary(new byte[]{1});
 			var k2 = new Binary(new byte[]{2});
 			var j1 = new Binary(new byte[]{0x10});
 			var value = new Binary(new byte[]{7});
 
-			// T1: {k1,k2} prepare成功，锁被持有（2PC进行中，不commit）。
 			{
-				var batch = new BPrepareBatch.Data("", "database", "table1", null);
+				var batch = new BPrepareBatch.Data("", "database", "table1", 1L, 1L, null);
 				batch.getBatch().getPuts().put(k1, value);
 				batch.getBatch().getPuts().put(k2, value);
 				batch.getBatch().setTid(1);
@@ -65,10 +58,8 @@ public class TestPrepareConflictRollbackLocks {
 				Assertions.assertEquals(0, f.get().getResultCode());
 			}
 
-			// T2: {j1,k2}：j1加锁成功后在k2上冲突抛出。构造器回滚（修复）则j1被释放；
-			// 回滚前（bug）j1的semaphore被永久扣减。
 			{
-				var batch = new BPrepareBatch.Data("", "database", "table1", null);
+				var batch = new BPrepareBatch.Data("", "database", "table1", 1L, 1L, null);
 				batch.getBatch().getPuts().put(j1, value);
 				batch.getBatch().getPuts().put(k2, value);
 				batch.getBatch().setTid(2);
@@ -79,9 +70,8 @@ public class TestPrepareConflictRollbackLocks {
 						"conflict prepare must fail (lock timeout)");
 			}
 
-			// T3: {j1}：必须还能prepare成功——bug时j1随T2泄漏，这里立刻"lock timeout"。
 			{
-				var batch = new BPrepareBatch.Data("", "database", "table1", null);
+				var batch = new BPrepareBatch.Data("", "database", "table1", 1L, 1L, null);
 				batch.getBatch().getPuts().put(j1, value);
 				batch.getBatch().setTid(3);
 				var f = agent.prepareBatch(batch);
@@ -90,11 +80,10 @@ public class TestPrepareConflictRollbackLocks {
 						"key locked by failed prepare must be reusable immediately");
 			}
 			agent.commitBatch(3).await();
-			Assertions.assertEquals(value, RaftBucketTopologySupport.get(agent, j1));
+			Assertions.assertEquals(value, RaftBucketTopologySupport.get(agent, 1L, 1L, j1));
 
-			// T1正常收尾。
 			agent.commitBatch(1).await();
-			Assertions.assertEquals(value, RaftBucketTopologySupport.get(agent, k1));
+			Assertions.assertEquals(value, RaftBucketTopologySupport.get(agent, 1L, 1L, k1));
 		} finally {
 			RaftBucketTopologySupport.stopBucket(nodes, agent, database);
 		}

@@ -4,6 +4,7 @@ package Zeze.Builtin.Dbh2;
 import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.TableKey;
 
+// 桶读写协议：统一携带 ExpectedBucketId + ExpectedEpoch
 public interface BGetArgumentReadOnly {
     long typeId();
     int preAllocSize();
@@ -22,4 +23,6 @@ public interface BGetArgumentReadOnly {
     String getDatabase();
     String getTable();
     Zeze.Net.Binary getKey();
+    long getExpectedBucketId();
+    long getExpectedEpoch();
 }

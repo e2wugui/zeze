@@ -2,35 +2,25 @@ package Zeze.Dbh2;
 
 import static java.util.Objects.requireNonNull;
 
-import org.jspecify.annotations.Nullable;
-
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import Zeze.Dbh2.Dbh2Agent;
+import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Net.Binary;
 import Zeze.Raft.LogSequence;
 import Zeze.Raft.RaftConfig;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.TaskOneByOneByKey;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 
-/**
- * FND19 GA系测试共享的进程内3节点raft桶拓扑（TestFnd19GA01/GA02/GAD02，形态镜像
- * Dbh2Test.Bucket；三测试端口段错开：GA01=19130-32、GA02=19140-42、GAD02=19150-52，
- * 互不冲突也不与Dbh2Test.Bucket冲突）。
- * 每个节点必须独立loadFromString一份RaftConfig（Raft构造会改写配置对象，共享会导致
- * 节点身份错乱）；显式设置DbHome后Raft不再按节点名在cwd下建目录，所有节点目录落在
- * tempDir下，由@TempDir统一清理。
- * taskOneByOne由各测试自备实例传入：Raft的userTaskOneByOneKey按raft配置名聚合，共享
- * 静态实例会让并行执行的测试桶在同一个键上互相串行。
- */
+/** 进程内 3 节点 raft 桶测试支撑。 */
 final class RaftBucketTopologySupport {
 	private RaftBucketTopologySupport() {
 	}
 
 	static ArrayList<Zeze.Dbh2.Dbh2> startBucket(RocksDatabase database, String raftConfigString, Path tempDir,
-												TaskOneByOneByKey taskOneByOne) {
+												 TaskOneByOneByKey taskOneByOne) {
 		var nodes = new ArrayList<Zeze.Dbh2.Dbh2>();
 		for (var config : RaftConfig.loadFromString(raftConfigString).getNodes().values()) {
 			var nodeConfig = raftConfigString.replaceFirst("<raft ",
@@ -51,7 +41,6 @@ final class RaftBucketTopologySupport {
 		database.close();
 	}
 
-	// 仅用于新建空桶的业务测试。避免首个请求在选举前发出后，等待 Agent 的下一轮重发。
 	static void awaitFreshLeader(java.util.List<Dbh2> nodes) throws InterruptedException {
 		var group = nodes.stream().map(Dbh2::getRaft).toList();
 		Zeze.Raft.InitialElection.afterRaftHandshake(group);
@@ -62,9 +51,8 @@ final class RaftBucketTopologySupport {
 		}
 	}
 
-	// PrepareBatch是leader-only的RaftRpc：取leader节点用于检查其内存事务表。
 	static Zeze.Dbh2.Dbh2 waitLeader(ArrayList<Zeze.Dbh2.Dbh2> nodes) throws InterruptedException {
-		for (int i = 0; i < 300; ++i) { // 选举最多等15s
+		for (int i = 0; i < 300; ++i) {
 			for (var node : nodes)
 				if (node.getRaft().isLeader())
 					return node;
@@ -74,9 +62,26 @@ final class RaftBucketTopologySupport {
 		throw new IllegalStateException("no leader elected");
 	}
 
+	static BBucketMeta.Data initServingBucket(Dbh2Agent agent, String db, String table, long bucketId, long epoch) {
+		var meta = new BBucketMeta.Data();
+		meta.setBucketId(bucketId);
+		meta.setEpoch(epoch);
+		meta.setDatabaseName(db);
+		meta.setTableName(table);
+		meta.setRaftConfig("");
+		meta.setKeyFirst(Binary.Empty);
+		meta.setKeyLast(Binary.Empty);
+		agent.initBucket(meta, 0L);
+		return meta;
+	}
+
 	static @Nullable Binary get(Dbh2Agent agent, Binary key) {
-		var kv = agent.get("database", "table1", key);
-		Assertions.assertTrue(kv.getKey());
-		return kv.getValue() == null ? null : new Binary(kv.getValue().Bytes, kv.getValue().ReadIndex, kv.getValue().size());
+		return get(agent, 0L, 0L, key);
+	}
+
+	static @Nullable Binary get(Dbh2Agent agent, long bucketId, long epoch, Binary key) {
+		var res = agent.get("database", "table1", key, bucketId, epoch);
+		Assertions.assertEquals(Dbh2Agent.GetStatus.OK, res.status());
+		return res.value() == null ? null : new Binary(res.value().Bytes, res.value().ReadIndex, res.value().size());
 	}
 }

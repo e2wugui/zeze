@@ -13,8 +13,8 @@ public final class BClearInUse extends Zeze.Transaction.Bean implements BClearIn
     public static final int eDefaultError = 1;
     public static final int eInstanceNotExists = 2;
 
-    private int _LocalId; // serverId
-    private String _Global; // global config, not use now, reserve for strict check.
+    private int _LocalId;
+    private String _Global;
 
     private static final java.lang.invoke.VarHandle vh_LocalId;
     private static final java.lang.invoke.VarHandle vh_Global;
@@ -283,8 +283,8 @@ public static final class Data extends Zeze.Transaction.Data {
     public static final int eDefaultError = 1;
     public static final int eInstanceNotExists = 2;
 
-    private int _LocalId; // serverId
-    private String _Global; // global config, not use now, reserve for strict check.
+    private int _LocalId;
+    private String _Global;
 
     public int getLocalId() {
         return _LocalId;

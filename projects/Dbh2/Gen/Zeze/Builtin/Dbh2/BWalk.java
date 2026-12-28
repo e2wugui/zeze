@@ -13,17 +13,15 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     private int _ProposeLimit;
     private boolean _Desc;
     private Zeze.Net.Binary _Prefix;
-    private boolean _VerifyBucketMeta;
-    private Zeze.Net.Binary _ExpectedKeyFirst;
-    private Zeze.Net.Binary _ExpectedKeyLast;
+    private long _ExpectedBucketId;
+    private long _ExpectedEpoch;
 
     private static final java.lang.invoke.VarHandle vh_ExclusiveStartKey;
     private static final java.lang.invoke.VarHandle vh_ProposeLimit;
     private static final java.lang.invoke.VarHandle vh_Desc;
     private static final java.lang.invoke.VarHandle vh_Prefix;
-    private static final java.lang.invoke.VarHandle vh_VerifyBucketMeta;
-    private static final java.lang.invoke.VarHandle vh_ExpectedKeyFirst;
-    private static final java.lang.invoke.VarHandle vh_ExpectedKeyLast;
+    private static final java.lang.invoke.VarHandle vh_ExpectedBucketId;
+    private static final java.lang.invoke.VarHandle vh_ExpectedEpoch;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -32,9 +30,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             vh_ProposeLimit = _l_.findVarHandle(BWalk.class, "_ProposeLimit", int.class);
             vh_Desc = _l_.findVarHandle(BWalk.class, "_Desc", boolean.class);
             vh_Prefix = _l_.findVarHandle(BWalk.class, "_Prefix", Zeze.Net.Binary.class);
-            vh_VerifyBucketMeta = _l_.findVarHandle(BWalk.class, "_VerifyBucketMeta", boolean.class);
-            vh_ExpectedKeyFirst = _l_.findVarHandle(BWalk.class, "_ExpectedKeyFirst", Zeze.Net.Binary.class);
-            vh_ExpectedKeyLast = _l_.findVarHandle(BWalk.class, "_ExpectedKeyLast", Zeze.Net.Binary.class);
+            vh_ExpectedBucketId = _l_.findVarHandle(BWalk.class, "_ExpectedBucketId", long.class);
+            vh_ExpectedEpoch = _l_.findVarHandle(BWalk.class, "_ExpectedEpoch", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -125,79 +122,53 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     }
 
     @Override
-    public boolean isVerifyBucketMeta() {
+    public long getExpectedBucketId() {
         if (!isManaged())
-            return _VerifyBucketMeta;
+            return _ExpectedBucketId;
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
-            return _VerifyBucketMeta;
-        var log = (Zeze.Transaction.Logs.LogBool)_t_.getLog(objectId() + 5);
-        return log != null ? log.value : _VerifyBucketMeta;
+            return _ExpectedBucketId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _ExpectedBucketId;
     }
 
-    public void setVerifyBucketMeta(boolean _v_) {
+    public void setExpectedBucketId(long _v_) {
         if (!isManaged()) {
-            _VerifyBucketMeta = _v_;
+            _ExpectedBucketId = _v_;
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBool(this, 5, vh_VerifyBucketMeta, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ExpectedBucketId, _v_));
     }
 
     @Override
-    public Zeze.Net.Binary getExpectedKeyFirst() {
+    public long getExpectedEpoch() {
         if (!isManaged())
-            return _ExpectedKeyFirst;
+            return _ExpectedEpoch;
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
         if (_t_ == null)
-            return _ExpectedKeyFirst;
-        var log = (Zeze.Transaction.Logs.LogBinary)_t_.getLog(objectId() + 6);
-        return log != null ? log.value : _ExpectedKeyFirst;
+            return _ExpectedEpoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 6);
+        return log != null ? log.value : _ExpectedEpoch;
     }
 
-    public void setExpectedKeyFirst(Zeze.Net.Binary _v_) {
-        if (_v_ == null)
-            throw new IllegalArgumentException();
+    public void setExpectedEpoch(long _v_) {
         if (!isManaged()) {
-            _ExpectedKeyFirst = _v_;
+            _ExpectedEpoch = _v_;
             return;
         }
         var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 6, vh_ExpectedKeyFirst, _v_));
-    }
-
-    @Override
-    public Zeze.Net.Binary getExpectedKeyLast() {
-        if (!isManaged())
-            return _ExpectedKeyLast;
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
-        if (_t_ == null)
-            return _ExpectedKeyLast;
-        var log = (Zeze.Transaction.Logs.LogBinary)_t_.getLog(objectId() + 7);
-        return log != null ? log.value : _ExpectedKeyLast;
-    }
-
-    public void setExpectedKeyLast(Zeze.Net.Binary _v_) {
-        if (_v_ == null)
-            throw new IllegalArgumentException();
-        if (!isManaged()) {
-            _ExpectedKeyLast = _v_;
-            return;
-        }
-        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
-        _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 7, vh_ExpectedKeyLast, _v_));
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_ExpectedEpoch, _v_));
     }
 
     @SuppressWarnings("deprecation")
     public BWalk() {
         _ExclusiveStartKey = Zeze.Net.Binary.Empty;
         _Prefix = Zeze.Net.Binary.Empty;
-        _ExpectedKeyFirst = Zeze.Net.Binary.Empty;
-        _ExpectedKeyLast = Zeze.Net.Binary.Empty;
     }
 
     @SuppressWarnings("deprecation")
-    public BWalk(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, boolean _VerifyBucketMeta_, Zeze.Net.@Nullable Binary _ExpectedKeyFirst_, Zeze.Net.@Nullable Binary _ExpectedKeyLast_) {
+    public BWalk(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_ExclusiveStartKey_ == null)
             _ExclusiveStartKey_ = Zeze.Net.Binary.Empty;
         _ExclusiveStartKey = _ExclusiveStartKey_;
@@ -206,13 +177,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         if (_Prefix_ == null)
             _Prefix_ = Zeze.Net.Binary.Empty;
         _Prefix = _Prefix_;
-        _VerifyBucketMeta = _VerifyBucketMeta_;
-        if (_ExpectedKeyFirst_ == null)
-            _ExpectedKeyFirst_ = Zeze.Net.Binary.Empty;
-        _ExpectedKeyFirst = _ExpectedKeyFirst_;
-        if (_ExpectedKeyLast_ == null)
-            _ExpectedKeyLast_ = Zeze.Net.Binary.Empty;
-        _ExpectedKeyLast = _ExpectedKeyLast_;
+        _ExpectedBucketId = _ExpectedBucketId_;
+        _ExpectedEpoch = _ExpectedEpoch_;
     }
 
     @Override
@@ -221,9 +187,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         setProposeLimit(0);
         setDesc(false);
         setPrefix(Zeze.Net.Binary.Empty);
-        setVerifyBucketMeta(false);
-        setExpectedKeyFirst(Zeze.Net.Binary.Empty);
-        setExpectedKeyLast(Zeze.Net.Binary.Empty);
+        setExpectedBucketId(0);
+        setExpectedEpoch(0);
         _unknown_ = null;
     }
 
@@ -244,9 +209,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         setProposeLimit(_o_._ProposeLimit);
         setDesc(_o_._Desc);
         setPrefix(_o_._Prefix);
-        setVerifyBucketMeta(_o_._VerifyBucketMeta);
-        setExpectedKeyFirst(_o_._ExpectedKeyFirst);
-        setExpectedKeyLast(_o_._ExpectedKeyLast);
+        setExpectedBucketId(_o_._ExpectedBucketId);
+        setExpectedEpoch(_o_._ExpectedEpoch);
         _unknown_ = null;
     }
 
@@ -257,9 +221,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         setProposeLimit(_o_.getProposeLimit());
         setDesc(_o_.isDesc());
         setPrefix(_o_.getPrefix());
-        setVerifyBucketMeta(_o_.isVerifyBucketMeta());
-        setExpectedKeyFirst(_o_.getExpectedKeyFirst());
-        setExpectedKeyLast(_o_.getExpectedKeyLast());
+        setExpectedBucketId(_o_.getExpectedBucketId());
+        setExpectedEpoch(_o_.getExpectedEpoch());
         _unknown_ = _o_._unknown_;
     }
 
@@ -300,9 +263,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.append(_i1_).append("ProposeLimit=").append(getProposeLimit()).append(",\n");
         _s_.append(_i1_).append("Desc=").append(isDesc()).append(",\n");
         _s_.append(_i1_).append("Prefix=").append(getPrefix()).append(",\n");
-        _s_.append(_i1_).append("VerifyBucketMeta=").append(isVerifyBucketMeta()).append(",\n");
-        _s_.append(_i1_).append("ExpectedKeyFirst=").append(getExpectedKeyFirst()).append(",\n");
-        _s_.append(_i1_).append("ExpectedKeyLast=").append(getExpectedKeyLast()).append('\n');
+        _s_.append(_i1_).append("ExpectedBucketId=").append(getExpectedBucketId()).append(",\n");
+        _s_.append(_i1_).append("ExpectedEpoch=").append(getExpectedEpoch()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -310,12 +272,12 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_.get((long)getExclusiveStartKey().size() + getPrefix().size() + getExpectedKeyFirst().size() + getExpectedKeyLast().size());
+        return _PRE_ALLOC_SIZE_.get((long)getExclusiveStartKey().size() + getPrefix().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_.record(_s_, (long)getExclusiveStartKey().size() + getPrefix().size() + getExpectedKeyFirst().size() + getExpectedKeyLast().size());
+        _PRE_ALLOC_SIZE_.record(_s_, (long)getExclusiveStartKey().size() + getPrefix().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -363,24 +325,17 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             }
         }
         {
-            boolean _x_ = isVerifyBucketMeta();
-            if (_x_) {
+            long _x_ = getExpectedBucketId();
+            if (_x_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
-                _o_.WriteByte(1);
+                _o_.WriteLong(_x_);
             }
         }
         {
-            var _x_ = getExpectedKeyFirst();
-            if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.BYTES);
-                _o_.WriteBinary(_x_);
-            }
-        }
-        {
-            var _x_ = getExpectedKeyLast();
-            if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.BYTES);
-                _o_.WriteBinary(_x_);
+            long _x_ = getExpectedEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -413,20 +368,15 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         } else
             setPrefix(Zeze.Net.Binary.Empty);
         if (_i_ == 5) {
-            setVerifyBucketMeta(_o_.ReadBool(_t_));
+            setExpectedBucketId(_o_.ReadLong(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            setVerifyBucketMeta(false);
+            setExpectedBucketId(0);
         if (_i_ == 6) {
-            setExpectedKeyFirst(_o_.ReadBinary(_t_));
+            setExpectedEpoch(_o_.ReadLong(_t_));
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            setExpectedKeyFirst(Zeze.Net.Binary.Empty);
-        if (_i_ == 7) {
-            setExpectedKeyLast(_o_.ReadBinary(_t_));
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            setExpectedKeyLast(Zeze.Net.Binary.Empty);
+            setExpectedEpoch(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -447,11 +397,9 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             return false;
         if (!getPrefix().equals(_b_.getPrefix()))
             return false;
-        if (isVerifyBucketMeta() != _b_.isVerifyBucketMeta())
+        if (getExpectedBucketId() != _b_.getExpectedBucketId())
             return false;
-        if (!getExpectedKeyFirst().equals(_b_.getExpectedKeyFirst()))
-            return false;
-        if (!getExpectedKeyLast().equals(_b_.getExpectedKeyLast()))
+        if (getExpectedEpoch() != _b_.getExpectedEpoch())
             return false;
         return true;
     }
@@ -459,6 +407,10 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
     @Override
     public boolean negativeCheck() {
         if (getProposeLimit() < 0)
+            return true;
+        if (getExpectedBucketId() < 0)
+            return true;
+        if (getExpectedEpoch() < 0)
             return true;
         return false;
     }
@@ -470,9 +422,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         case 2: _ProposeLimit = _o_.ReadInt(_t_); return true;
         case 3: _Desc = _o_.ReadBool(_t_); return true;
         case 4: _Prefix = _o_.ReadBinary(_t_); return true;
-        case 5: _VerifyBucketMeta = _o_.ReadBool(_t_); return true;
-        case 6: _ExpectedKeyFirst = _o_.ReadBinary(_t_); return true;
-        case 7: _ExpectedKeyLast = _o_.ReadBinary(_t_); return true;
+        case 5: _ExpectedBucketId = _o_.ReadLong(_t_); return true;
+        case 6: _ExpectedEpoch = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -490,15 +441,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
             var _bytes_ = _r_.getBytes(_pn_ + "Prefix");
             setPrefix(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
         }
-        setVerifyBucketMeta(_r_.getBoolean(_pn_ + "VerifyBucketMeta"));
-        {
-            var _bytes_ = _r_.getBytes(_pn_ + "ExpectedKeyFirst");
-            setExpectedKeyFirst(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
-        }
-        {
-            var _bytes_ = _r_.getBytes(_pn_ + "ExpectedKeyLast");
-            setExpectedKeyLast(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
-        }
+        setExpectedBucketId(_r_.getLong(_pn_ + "ExpectedBucketId"));
+        setExpectedEpoch(_r_.getLong(_pn_ + "ExpectedEpoch"));
     }
 
     @Override
@@ -508,9 +452,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _s_.appendInt(_pn_ + "ProposeLimit", getProposeLimit());
         _s_.appendBoolean(_pn_ + "Desc", isDesc());
         _s_.appendBinary(_pn_ + "Prefix", getPrefix());
-        _s_.appendBoolean(_pn_ + "VerifyBucketMeta", isVerifyBucketMeta());
-        _s_.appendBinary(_pn_ + "ExpectedKeyFirst", getExpectedKeyFirst());
-        _s_.appendBinary(_pn_ + "ExpectedKeyLast", getExpectedKeyLast());
+        _s_.appendLong(_pn_ + "ExpectedBucketId", getExpectedBucketId());
+        _s_.appendLong(_pn_ + "ExpectedEpoch", getExpectedEpoch());
     }
 
     @Override
@@ -520,9 +463,8 @@ public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly 
         _v_.add(new Zeze.Transaction.VariableMeta(2, "ProposeLimit", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "Desc", "bool", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Prefix", "binary", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(5, "VerifyBucketMeta", "bool", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(6, "ExpectedKeyFirst", "binary", "", ""));
-        _v_.add(new Zeze.Transaction.VariableMeta(7, "ExpectedKeyLast", "binary", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "ExpectedBucketId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "ExpectedEpoch", "long", "", ""));
         return _v_;
     }
 
@@ -534,9 +476,8 @@ public static final class Data extends Zeze.Transaction.Data {
     private int _ProposeLimit;
     private boolean _Desc;
     private Zeze.Net.Binary _Prefix;
-    private boolean _VerifyBucketMeta;
-    private Zeze.Net.Binary _ExpectedKeyFirst;
-    private Zeze.Net.Binary _ExpectedKeyLast;
+    private long _ExpectedBucketId;
+    private long _ExpectedEpoch;
 
     public Zeze.Net.Binary getExclusiveStartKey() {
         return _ExclusiveStartKey;
@@ -574,44 +515,30 @@ public static final class Data extends Zeze.Transaction.Data {
         _Prefix = _v_;
     }
 
-    public boolean isVerifyBucketMeta() {
-        return _VerifyBucketMeta;
+    public long getExpectedBucketId() {
+        return _ExpectedBucketId;
     }
 
-    public void setVerifyBucketMeta(boolean _v_) {
-        _VerifyBucketMeta = _v_;
+    public void setExpectedBucketId(long _v_) {
+        _ExpectedBucketId = _v_;
     }
 
-    public Zeze.Net.Binary getExpectedKeyFirst() {
-        return _ExpectedKeyFirst;
+    public long getExpectedEpoch() {
+        return _ExpectedEpoch;
     }
 
-    public void setExpectedKeyFirst(Zeze.Net.Binary _v_) {
-        if (_v_ == null)
-            throw new IllegalArgumentException();
-        _ExpectedKeyFirst = _v_;
-    }
-
-    public Zeze.Net.Binary getExpectedKeyLast() {
-        return _ExpectedKeyLast;
-    }
-
-    public void setExpectedKeyLast(Zeze.Net.Binary _v_) {
-        if (_v_ == null)
-            throw new IllegalArgumentException();
-        _ExpectedKeyLast = _v_;
+    public void setExpectedEpoch(long _v_) {
+        _ExpectedEpoch = _v_;
     }
 
     @SuppressWarnings("deprecation")
     public Data() {
         _ExclusiveStartKey = Zeze.Net.Binary.Empty;
         _Prefix = Zeze.Net.Binary.Empty;
-        _ExpectedKeyFirst = Zeze.Net.Binary.Empty;
-        _ExpectedKeyLast = Zeze.Net.Binary.Empty;
     }
 
     @SuppressWarnings("deprecation")
-    public Data(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, boolean _VerifyBucketMeta_, Zeze.Net.@Nullable Binary _ExpectedKeyFirst_, Zeze.Net.@Nullable Binary _ExpectedKeyLast_) {
+    public Data(Zeze.Net.@Nullable Binary _ExclusiveStartKey_, int _ProposeLimit_, boolean _Desc_, Zeze.Net.@Nullable Binary _Prefix_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_ExclusiveStartKey_ == null)
             _ExclusiveStartKey_ = Zeze.Net.Binary.Empty;
         _ExclusiveStartKey = _ExclusiveStartKey_;
@@ -620,13 +547,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Prefix_ == null)
             _Prefix_ = Zeze.Net.Binary.Empty;
         _Prefix = _Prefix_;
-        _VerifyBucketMeta = _VerifyBucketMeta_;
-        if (_ExpectedKeyFirst_ == null)
-            _ExpectedKeyFirst_ = Zeze.Net.Binary.Empty;
-        _ExpectedKeyFirst = _ExpectedKeyFirst_;
-        if (_ExpectedKeyLast_ == null)
-            _ExpectedKeyLast_ = Zeze.Net.Binary.Empty;
-        _ExpectedKeyLast = _ExpectedKeyLast_;
+        _ExpectedBucketId = _ExpectedBucketId_;
+        _ExpectedEpoch = _ExpectedEpoch_;
     }
 
     @Override
@@ -635,9 +557,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _ProposeLimit = 0;
         _Desc = false;
         _Prefix = Zeze.Net.Binary.Empty;
-        _VerifyBucketMeta = false;
-        _ExpectedKeyFirst = Zeze.Net.Binary.Empty;
-        _ExpectedKeyLast = Zeze.Net.Binary.Empty;
+        _ExpectedBucketId = 0;
+        _ExpectedEpoch = 0;
     }
 
     @Override
@@ -657,9 +578,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _ProposeLimit = _o_.getProposeLimit();
         _Desc = _o_.isDesc();
         _Prefix = _o_.getPrefix();
-        _VerifyBucketMeta = _o_.isVerifyBucketMeta();
-        _ExpectedKeyFirst = _o_.getExpectedKeyFirst();
-        _ExpectedKeyLast = _o_.getExpectedKeyLast();
+        _ExpectedBucketId = _o_.getExpectedBucketId();
+        _ExpectedEpoch = _o_.getExpectedEpoch();
     }
 
     public void assign(BWalk.Data _o_) {
@@ -669,9 +589,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _ProposeLimit = _o_._ProposeLimit;
         _Desc = _o_._Desc;
         _Prefix = _o_._Prefix;
-        _VerifyBucketMeta = _o_._VerifyBucketMeta;
-        _ExpectedKeyFirst = _o_._ExpectedKeyFirst;
-        _ExpectedKeyLast = _o_._ExpectedKeyLast;
+        _ExpectedBucketId = _o_._ExpectedBucketId;
+        _ExpectedEpoch = _o_._ExpectedEpoch;
     }
 
     @Override
@@ -712,20 +631,19 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("ProposeLimit=").append(_ProposeLimit).append(",\n");
         _s_.append(_i1_).append("Desc=").append(_Desc).append(",\n");
         _s_.append(_i1_).append("Prefix=").append(_Prefix).append(",\n");
-        _s_.append(_i1_).append("VerifyBucketMeta=").append(_VerifyBucketMeta).append(",\n");
-        _s_.append(_i1_).append("ExpectedKeyFirst=").append(_ExpectedKeyFirst).append(",\n");
-        _s_.append(_i1_).append("ExpectedKeyLast=").append(_ExpectedKeyLast).append('\n');
+        _s_.append(_i1_).append("ExpectedBucketId=").append(_ExpectedBucketId).append(",\n");
+        _s_.append(_i1_).append("ExpectedEpoch=").append(_ExpectedEpoch).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_.get((long)_ExclusiveStartKey.size() + _Prefix.size() + _ExpectedKeyFirst.size() + _ExpectedKeyLast.size());
+        return _PRE_ALLOC_SIZE_.get((long)_ExclusiveStartKey.size() + _Prefix.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_.record(_s_, (long)_ExclusiveStartKey.size() + _Prefix.size() + _ExpectedKeyFirst.size() + _ExpectedKeyLast.size());
+        _PRE_ALLOC_SIZE_.record(_s_, (long)_ExclusiveStartKey.size() + _Prefix.size());
     }
 
     @Override
@@ -760,24 +678,17 @@ public static final class Data extends Zeze.Transaction.Data {
             }
         }
         {
-            boolean _x_ = _VerifyBucketMeta;
-            if (_x_) {
+            long _x_ = _ExpectedBucketId;
+            if (_x_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
-                _o_.WriteByte(1);
+                _o_.WriteLong(_x_);
             }
         }
         {
-            var _x_ = _ExpectedKeyFirst;
-            if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.BYTES);
-                _o_.WriteBinary(_x_);
-            }
-        }
-        {
-            var _x_ = _ExpectedKeyLast;
-            if (_x_.size() != 0) {
-                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.BYTES);
-                _o_.WriteBinary(_x_);
+            long _x_ = _ExpectedEpoch;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
             }
         }
         _o_.WriteByte(0);
@@ -808,20 +719,15 @@ public static final class Data extends Zeze.Transaction.Data {
         } else
             _Prefix = Zeze.Net.Binary.Empty;
         if (_i_ == 5) {
-            _VerifyBucketMeta = _o_.ReadBool(_t_);
+            _ExpectedBucketId = _o_.ReadLong(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _VerifyBucketMeta = false;
+            _ExpectedBucketId = 0;
         if (_i_ == 6) {
-            _ExpectedKeyFirst = _o_.ReadBinary(_t_);
+            _ExpectedEpoch = _o_.ReadLong(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
-            _ExpectedKeyFirst = Zeze.Net.Binary.Empty;
-        if (_i_ == 7) {
-            _ExpectedKeyLast = _o_.ReadBinary(_t_);
-            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
-        } else
-            _ExpectedKeyLast = Zeze.Net.Binary.Empty;
+            _ExpectedEpoch = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -844,11 +750,9 @@ public static final class Data extends Zeze.Transaction.Data {
             return false;
         if (!_Prefix.equals(_b_._Prefix))
             return false;
-        if (_VerifyBucketMeta != _b_._VerifyBucketMeta)
+        if (_ExpectedBucketId != _b_._ExpectedBucketId)
             return false;
-        if (!_ExpectedKeyFirst.equals(_b_._ExpectedKeyFirst))
-            return false;
-        if (!_ExpectedKeyLast.equals(_b_._ExpectedKeyLast))
+        if (_ExpectedEpoch != _b_._ExpectedEpoch)
             return false;
         return true;
     }

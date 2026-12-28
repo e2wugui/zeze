@@ -51,11 +51,12 @@ public class TestWalkPageRedirectLimit {
 
 		@Override
 		public Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc, byte @Nullable [] prefix,
-						 @Nullable Binary expectedKeyFirst, @Nullable Binary expectedKeyLast) {
+						 long expectedBucketId, long expectedEpoch) {
 			int call = walkCount.incrementAndGet();
 			Assertions.assertTrue(call <= REFUSAL_LIMIT, "redirect budget exceeded");
 			var r = new Walk();
-			r.Result.setBucketRefuse(call <= refusals);
+			if (call <= refusals)
+				r.setResultCode(errorCode(AbstractDbh2.eEpochMismatch));
 			return r;
 		}
 	}
@@ -103,12 +104,11 @@ public class TestWalkPageRedirectLimit {
 			var ex = Assertions.assertThrows(RuntimeException.class,
 					() -> manager.walk(master, "127.0.0.1_11000", "dbh2d01", "t1",
 							(key, value) -> false, false, null));
-			Assertions.assertTrue(ex.getMessage().contains("refusedCount=" + REFUSAL_LIMIT), ex.getMessage());
+			Assertions.assertTrue(ex.getMessage().contains("retry limit exceeded"), ex.getMessage());
 			Assertions.assertTrue(ex.getMessage().contains("master=127.0.0.1_11000"), ex.getMessage());
 			Assertions.assertTrue(ex.getMessage().contains("database=dbh2d01"), ex.getMessage());
 			Assertions.assertTrue(ex.getMessage().contains("table=t1"), ex.getMessage());
-			Assertions.assertEquals(REFUSAL_LIMIT, agent.walkCount.get(),
-					"前255次refused各reload后重试，第256次必须抛出（refused总数上限256）");
+			Assertions.assertEquals(REFUSAL_LIMIT, agent.walkCount.get());
 
 			agent.walkCount.set(0);
 			agent.refusals = REFUSAL_LIMIT - 1;

@@ -35,7 +35,7 @@ public class Main {
 
 	public void start() throws Exception {
 		service.start();
-		master.startSplittingAgeMonitor(); // splitting年龄观测：周期扫描超龄告警
+		master.startStaleMigrationMonitor();
 		ShutdownHook.add(this, this::stop);
 	}
 

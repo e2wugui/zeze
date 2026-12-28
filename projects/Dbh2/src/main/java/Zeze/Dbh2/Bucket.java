@@ -1,77 +1,154 @@
 package Zeze.Dbh2;
 
-import java.util.Objects;
-
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Objects;
 import Zeze.Builtin.Dbh2.BBucketMeta;
-import Zeze.Dbh2.Master.MasterTable;
+import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
 import Zeze.Net.Binary;
 import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
+import org.jspecify.annotations.Nullable;
 import org.rocksdb.RocksDBException;
 import org.rocksdb.RocksIterator;
 import org.rocksdb.WriteOptions;
-import org.jspecify.annotations.Nullable;
-import Zeze.Builtin.Dbh2.BBucketMeta.Data;
 
 /**
- * 桶管理一张表的局部范围的记录。
+ * Dbh2 单桶存储封装：
+ * <ul>
+ *   <li>{@code data} 列族：权威 KV 数据（无任何空值墓碑污染）；</li>
+ *   <li>{@code transaction} 列族：在途 2PC 事务 blob（无墓碑复活中间态）；</li>
+ *   <li>{@code meta} 列族：单一持久化 {@link Descriptor}（含桶生命周期枚举）+ 迁移期间脏键集合。</li>
+ * </ul>
  */
 public class Bucket {
-	private static final Logger logger = LogManager.getLogger(Bucket.class);
+	public enum State {
+		UNINITIALIZED,
+		IMPORTING,
+		SERVING,
+		MIGRATING,
+		FROZEN,
+		DEAD
+	}
+
+	/** 桶生命周期与拓扑的单一原子描述符（整体不可变替换，无多字段撕裂窗口）。 */
+	public static final class Descriptor {
+		public final State state;
+		public final BBucketMeta.@Nullable Data meta;
+		// IMPORTING 状态专用：目标迁移 ID 与单调源桶任期围栏
+		public final long importMigrationId;
+		public final long maxSourceTerm;
+		// MIGRATING / FROZEN 状态专用：当前在途迁移计划
+		public final BMigrationPlan.@Nullable Data activePlan;
+
+		public static final Descriptor UNINITIALIZED = new Descriptor(State.UNINITIALIZED, null, 0L, 0L, null);
+
+		public Descriptor(State state, BBucketMeta.@Nullable Data meta,
+						  long importMigrationId, long maxSourceTerm,
+						  BMigrationPlan.@Nullable Data activePlan) {
+			this.state = state;
+			this.meta = meta;
+			this.importMigrationId = importMigrationId;
+			this.maxSourceTerm = maxSourceTerm;
+			this.activePlan = activePlan;
+		}
+	}
+
+	private static final byte[] DESCRIPTOR_KEY = new byte[]{1};
+	static final byte DIRTY_KEY_PREFIX = 2;
+
 	private final RocksDatabase db;
 	private final RocksDatabase.Table data;
 	private final RocksDatabase.Table trans;
 	private final RocksDatabase.Table meta;
 	private final RocksDatabase.Batch batch;
-	private @Nullable Thread applyingThread; // Raft apply独占；其他线程的ACK不加入本批次
+	private @Nullable Thread applyingThread;
 	private WriteOptions writeOptions = RocksDatabase.getDefaultWriteOptions();
-	private volatile @Nullable Data bucketMeta;
-	private volatile @Nullable Data splittingMeta;
-	private final MasterTable.Data splitMetaHistory;
-	private long tid;
-	private final byte[] metaKey = new byte[]{1};
-	private final byte[] metaTid = ByteBuffer.Empty;
-	private final byte[] metaSplittingKey = new byte[]{2};
-	private final byte[] metaSplitKeyHistory = new byte[]{3};
-	private final byte[] metaPendingSettleKey = new byte[]{4};
-	private final byte[] metaSplitFenceKey = new byte[]{5};
-	private volatile boolean splitSealed;
-	private volatile long maxSplitSourceTerm;
+	private volatile Descriptor descriptor = Descriptor.UNINITIALIZED;
 
-	// splitMetaHistory 上限：本桶连续分裂边界严格递减，超限时淘汰最老世代（最大 keyFirst）
-	private static final int SplitMetaHistoryMaxEntries = 64;
+	public Bucket(RaftConfig raftConfig) {
+		RocksDatabase opening = null;
+		RocksDatabase.Batch openingBatch = null;
+		try {
+			var path = Path.of(Objects.requireNonNull(raftConfig.getDbHome()), "statemachine").toAbsolutePath().toString();
+			db = opening = new RocksDatabase(path, RocksDatabase.DbType.eRocksDb);
+			data = db.getOrAddTable("data");
+			trans = db.getOrAddTable("transaction");
+			meta = db.getOrAddTable("meta");
+			batch = openingBatch = db.newBatch();
 
-	/**
-	 * 待结算迁移标志：由 LogEndSplit/LogEndMove 的 apply 派生并随快照持久化，供 leader-ready 幂等补发 settle；from 为 null 表示 move。
-	 */
-	public static final class PendingSettle {
-		private final @Nullable Data from; // null 表示 move
-		private final BBucketMeta.Data to;
-
-		PendingSettle(@Nullable Data from, BBucketMeta.Data to) {
-			this.from = from;
-			this.to = to;
-		}
-
-		public @Nullable Data getFrom() {
-			return from;
-		}
-
-		public BBucketMeta.Data getTo() {
-			return to;
+			var raw = meta.get(DESCRIPTOR_KEY);
+			if (raw != null)
+				this.descriptor = decodeDescriptor(ByteBuffer.Wrap(raw));
+		} catch (Throwable ex) {
+			if (openingBatch != null) {
+				try {
+					openingBatch.close();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+			}
+			if (opening != null) {
+				try {
+					opening.close();
+				} catch (Throwable cleanup) {
+					ex.addSuppressed(cleanup);
+				}
+			}
+			throw Task.forceThrow(ex);
 		}
 	}
 
-	// 死桶 meta 哨兵（endMove 将 keyFirst/keyLast 均置为 {1}），活桶边界不可能同时为此值
-	public static final Binary DeadBucketMetaBound = new Binary(new byte[]{1});
+	private static ByteBuffer encodeDescriptor(Descriptor d) {
+		var bb = ByteBuffer.Allocate(64);
+		bb.WriteInt(d.state.ordinal());
+		bb.WriteBool(d.meta != null);
+		if (d.meta != null)
+			d.meta.encode(bb);
+		bb.WriteLong(d.importMigrationId);
+		bb.WriteLong(d.maxSourceTerm);
+		bb.WriteBool(d.activePlan != null);
+		if (d.activePlan != null)
+			d.activePlan.encode(bb);
+		return bb;
+	}
 
-	private volatile @Nullable PendingSettle pendingSettle;
+	private static Descriptor decodeDescriptor(ByteBuffer bb) {
+		var state = State.values()[bb.ReadInt()];
+		BBucketMeta.Data bucketMeta = null;
+		if (bb.ReadBool()) {
+			bucketMeta = new BBucketMeta.Data();
+			bucketMeta.decode(bb);
+		}
+		long importMigrationId = bb.ReadLong();
+		long maxSourceTerm = bb.ReadLong();
+		BMigrationPlan.Data activePlan = null;
+		if (bb.ReadBool()) {
+			activePlan = new BMigrationPlan.Data();
+			activePlan.decode(bb);
+		}
+		return new Descriptor(state, bucketMeta, importMigrationId, maxSourceTerm, activePlan);
+	}
+
+	public Descriptor getDescriptor() {
+		return descriptor;
+	}
+
+	public State getState() {
+		return descriptor.state;
+	}
+
+	public BBucketMeta.@Nullable Data getBucketMeta() {
+		return descriptor.meta;
+	}
+
+	public void saveDescriptor(Descriptor next) throws RocksDBException {
+		var bb = encodeDescriptor(next);
+		put(meta, DESCRIPTOR_KEY, 0, DESCRIPTOR_KEY.length, bb.Bytes, 0, bb.WriteIndex);
+		this.descriptor = next;
+	}
 
 	public WriteOptions getWriteOptions() {
 		return writeOptions;
@@ -93,13 +170,8 @@ public class Bucket {
 		return trans;
 	}
 
-	public @Nullable Data getSplittingMeta() {
-		return splittingMeta;
-	}
-
-	public void deleteSplittingMeta() throws RocksDBException {
-		delete(meta, metaSplittingKey);
-		splittingMeta = null;
+	public RocksDatabase.Table getMeta() {
+		return meta;
 	}
 
 	public RocksDatabase.Batch getBatch() {
@@ -137,6 +209,53 @@ public class Bucket {
 			table.delete(writeOptions, key);
 	}
 
+	// --- 迁移期间脏键追踪（仅存 key，无 value、无 seq/watermark/generation） ---
+
+	static byte[] dirtyKeyBytes(Binary key) {
+		var out = new byte[1 + key.size()];
+		out[0] = DIRTY_KEY_PREFIX;
+		System.arraycopy(key.bytesUnsafe(), key.getOffset(), out, 1, key.size());
+		return out;
+	}
+
+	static @Nullable Binary decodeDirtyKey(byte[] raw) {
+		if (raw.length < 1 || raw[0] != DIRTY_KEY_PREFIX)
+			return null;
+		return new Binary(raw, 1, raw.length - 1);
+	}
+
+	void markDirtyKey(Binary key) throws RocksDBException {
+		var dk = dirtyKeyBytes(key);
+		put(meta, dk, 0, dk.length, ByteBuffer.Empty, 0, 0);
+	}
+
+	void clearDirtyKeys() throws RocksDBException {
+		try (var it = meta.iterator()) {
+			it.seek(new byte[]{DIRTY_KEY_PREFIX});
+			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
+				var k = it.key();
+				if (k.length < 1 || k[0] != DIRTY_KEY_PREFIX)
+					break;
+				delete(meta, k);
+			}
+		}
+	}
+
+	/** 清空 data 列族全部记录（用于 IMPORTING 遇到更高 sourceTerm 重导，或 Move 收尾清源桶）。 */
+	void clearAllData() throws RocksDBException {
+		try (var it = data.iterator()) {
+			it.seekToFirst();
+			deleteToEnd(it);
+		}
+	}
+
+	void deleteFromKey(Binary startKey) throws RocksDBException {
+		try (var it = data.iterator()) {
+			it.seek(startKey.copyIf());
+			deleteToEnd(it);
+		}
+	}
+
 	void deleteToEnd(RocksIterator it) throws RocksDBException {
 		if (!RocksDatabase.isValidOrThrow(it))
 			return;
@@ -145,275 +264,31 @@ public class Bucket {
 		if (!RocksDatabase.isValidOrThrow(it))
 			return;
 		var last = it.key();
-		last = Arrays.copyOf(last, last.length + 1); // 与Table.deleteToEnd相同的独占上界
+		last = Arrays.copyOf(last, last.length + 1);
 		if (isApplying())
 			batch.getWriteBatch().deleteRange(data.getCfHandle(), first, last);
 		else
 			data.deleteRange(writeOptions, first, last);
 	}
 
-	public Bucket(RaftConfig raftConfig) {
-		RocksDatabase opening = null;
-		RocksDatabase.Batch openingBatch = null;
-		try {
-			// 读取meta，meta创建在Bucket创建流程中写入。
-			var path = Path.of(Objects.requireNonNull(raftConfig.getDbHome()), "statemachine").toAbsolutePath().toString();
-			db = opening = new RocksDatabase(path, RocksDatabase.DbType.eRocksDb);
-			data = db.getOrAddTable("data");
-			trans = db.getOrAddTable("transaction");
-			meta = db.getOrAddTable("meta");
-			batch = openingBatch = db.newBatch();
-			var metaValue = meta.get(metaKey);
-			if (null != metaValue) {
-				var bb = ByteBuffer.Wrap(metaValue);
-				var bucket = new BBucketMeta.Data();
-				bucket.decode(bb);
-				this.bucketMeta = bucket;
-			}
-			var splittingMetaValue = meta.get(metaSplittingKey);
-			if (null != splittingMetaValue) {
-				var bb = ByteBuffer.Wrap(splittingMetaValue);
-				var splitting = new BBucketMeta.Data();
-				splitting.decode(bb);
-				this.splittingMeta = splitting;
-			}
-			var pendingSettleValue = meta.get(metaPendingSettleKey);
-			if (null != pendingSettleValue) {
-				var bb = ByteBuffer.Wrap(pendingSettleValue);
-				var from = bb.ReadBool() ? decodeMeta(bb) : null;
-				this.pendingSettle = new PendingSettle(from, decodeMeta(bb));
-			}
-			var splitMetaHistoryValue = meta.get(metaSplitKeyHistory);
-			if (null != splitMetaHistoryValue) {
-				var bb = ByteBuffer.Wrap(splitMetaHistoryValue);
-				this.splitMetaHistory = new MasterTable.Data();
-				this.splitMetaHistory.decode(bb);
-			} else {
-				this.splitMetaHistory = new MasterTable.Data();
-			}
-			var tidValue = meta.get(metaTid);
-			if (null != tidValue) {
-				var bb = ByteBuffer.Wrap(tidValue);
-				tid = bb.ReadLong();
-			}
-			var splitFenceValue = meta.get(metaSplitFenceKey);
-			if (null != splitFenceValue) {
-				var bb = ByteBuffer.Wrap(splitFenceValue);
-				splitSealed = bb.ReadBool();
-				maxSplitSourceTerm = bb.ReadLong();
-			}
-		} catch (Throwable ex) {
-			// 元数据损坏也必须释放句柄，才能回退restore/reset。
-			if (openingBatch != null) {
-				try {
-					openingBatch.close();
-				} catch (Throwable cleanup) {
-					ex.addSuppressed(cleanup);
-				}
-			}
-			if (opening != null) {
-				try {
-					opening.close();
-				} catch (Throwable cleanup) {
-					ex.addSuppressed(cleanup);
-				}
-			}
-			throw Task.forceThrow(ex);
-		}
-	}
-
-	public void setBucketMeta(BBucketMeta.Data bucketMeta) throws RocksDBException {
-		var bb = ByteBuffer.Allocate(32);
-		bucketMeta.encode(bb);
-		put(meta, metaKey, 0, metaKey.length, bb.Bytes, 0, bb.WriteIndex);
-		this.bucketMeta = bucketMeta;
-	}
-
-	public void setSplittingMeta(BBucketMeta.Data meta) throws RocksDBException {
-		var bb = ByteBuffer.Allocate(32);
-		meta.encode(bb);
-		put(this.meta, metaSplittingKey, 0, metaSplittingKey.length, bb.Bytes, 0, bb.WriteIndex);
-		this.splittingMeta = meta;
-	}
-
-	private static BBucketMeta.Data decodeMeta(ByteBuffer bb) {
-		var meta = new BBucketMeta.Data();
-		meta.decode(bb);
-		return meta;
-	}
-
-	public @Nullable PendingSettle getPendingSettle() {
-		return pendingSettle;
-	}
-
-	// 仅在无旧标志或同迁移重设时写入，避免覆写未结算旧迁移的持久化恢复源
-	public void setPendingSettle(@Nullable Data from, BBucketMeta.Data to) throws RocksDBException {
-		var current = pendingSettle;
-		if (null != current && !sameMeta(current.getTo(), to)) {
-			logger.error("setPendingSettle keep uncleared old flag, skip set. old.from={} old.to={} skip.to={}",
-					null == current.getFrom() ? "move" : current.getFrom(), current.getTo(), to);
-			return;
-		}
-		var bb = ByteBuffer.Allocate(32);
-		bb.WriteBool(null != from);
-		if (null != from)
-			from.encode(bb);
-		to.encode(bb);
-		put(meta, metaPendingSettleKey, 0, metaPendingSettleKey.length, bb.Bytes, 0, bb.WriteIndex);
-		pendingSettle = new PendingSettle(from, to);
-	}
-
-	// 仅在完整 meta 身份匹配时清除，防止陈旧清除日志误清新一代标志
-	public void clearPendingSettle(BBucketMeta.Data to) throws RocksDBException {
-		var current = pendingSettle;
-		if (null == current || !sameMeta(current.getTo(), to))
-			return;
-		delete(meta, metaPendingSettleKey);
-		pendingSettle = null;
-	}
-
-	public boolean isSplitSealed() {
-		return splitSealed;
-	}
-
-	public long getMaxSplitSourceTerm() {
-		return maxSplitSourceTerm;
-	}
-
-	private void saveSplitFenceState(boolean sealed, long maxTerm) throws RocksDBException {
-		var bb = ByteBuffer.Allocate(10);
-		bb.WriteBool(sealed);
-		bb.WriteLong(maxTerm);
-		put(meta, metaSplitFenceKey, 0, metaSplitFenceKey.length, bb.Bytes, 0, bb.WriteIndex);
-		this.splitSealed = sealed;
-		this.maxSplitSourceTerm = maxTerm;
-	}
-
-	/** 桶进入线上客户端事务写入后永久封桶，禁止任何旧/分区源桶的 SplitPut 或 SetBucketMeta 回写覆盖。 */
-	public void sealSplit() throws RocksDBException {
-		if (!splitSealed)
-			saveSplitFenceState(true, maxSplitSourceTerm);
-	}
-
-	public void advanceMaxSplitSourceTerm(long sourceTerm) throws RocksDBException {
-		if (sourceTerm > maxSplitSourceTerm)
-			saveSplitFenceState(splitSealed, sourceTerm);
-	}
-
-	public boolean isSplitSourceAllowed(long sourceTerm) {
-		if (sourceTerm < 0 || splitSealed)
-			return false;
-		if (sourceTerm > 0)
-			return sourceTerm >= maxSplitSourceTerm;
-		return maxSplitSourceTerm == 0;
-	}
-
-	public boolean isSetBucketMetaAllowed(BBucketMeta.Data argument) {
-		long sourceTerm = argument.getSourceTerm();
-		if (sourceTerm < 0 || splitSealed)
-			return false;
-		if (sourceTerm > 0) {
-			if (sourceTerm < maxSplitSourceTerm)
-				return false;
-		} else if (maxSplitSourceTerm > 0) {
-			return false;
-		}
-		var current = bucketMeta;
-		return current == null || sameMeta(current, argument);
-	}
-
-	static boolean sameMeta(BBucketMeta.Data a, BBucketMeta.Data b) {
-		return a.getDatabaseName().equals(b.getDatabaseName())
-				&& a.getTableName().equals(b.getTableName())
-				&& a.getKeyFirst().equals(b.getKeyFirst())
-				&& a.getKeyLast().equals(b.getKeyLast())
-				&& a.getRaftConfig().equals(b.getRaftConfig());
-	}
-
-	public void addMoveMetaHistory(BBucketMeta.Data to) throws RocksDBException {
-		splitMetaHistory.lock(); // 与读路径locate()互斥：写在raft apply线程，读在user-task线程
-		try {
-			this.splitMetaHistory.getBuckets().put(to.getKeyFirst(), to);
-			var bb = ByteBuffer.Allocate();
-			this.splitMetaHistory.encode(bb);
-			put(meta, metaSplitKeyHistory, 0, metaSplitKeyHistory.length, bb.Bytes, 0, bb.WriteIndex);
-		} finally {
-			splitMetaHistory.unlock();
-		}
-	}
-
-	public void addSplitMetaHistory(BBucketMeta.Data from, BBucketMeta.Data to) throws RocksDBException {
-		splitMetaHistory.lock(); // 与读路径locate()互斥：写在raft apply线程，读在user-task线程
-		try {
-			this.splitMetaHistory.getBuckets().put(from.getKeyFirst(), from);
-			this.splitMetaHistory.getBuckets().put(to.getKeyFirst(), to);
-			// 超限时按最大 keyFirst 淘汰最老世代，保证各副本确定性裁剪
-			while (this.splitMetaHistory.getBuckets().size() > SplitMetaHistoryMaxEntries)
-				this.splitMetaHistory.getBuckets().pollLastEntry();
-			var bb = ByteBuffer.Allocate();
-			this.splitMetaHistory.encode(bb);
-			put(meta, metaSplitKeyHistory, 0, metaSplitKeyHistory.length, bb.Bytes, 0, bb.WriteIndex);
-		} finally {
-			splitMetaHistory.unlock();
-		}
-	}
-
-	public MasterTable.Data getSplitMetaHistory() {
-		return splitMetaHistory;
-	}
-
-	public void setTid(long tid) throws RocksDBException {
-		var bb = ByteBuffer.Allocate(9);
-		bb.WriteLong(tid);
-		put(meta, metaTid, 0, metaTid.length, bb.Bytes, 0, bb.WriteIndex);
-		this.tid = tid;
-	}
-
-	public long getTid() {
-		return tid;
-	}
-
 	public @Nullable Binary get(Binary key) throws RocksDBException {
 		var value = data.get(key.bytesUnsafe(), key.getOffset(), key.size());
-		if (null == value)
-			return null;
-		return new Binary(value);
+		return null == value ? null : new Binary(value);
 	}
 
-	public void deleteBatch(RocksDatabase.Batch batch, Binary key) throws RocksDBException {
-		data.delete(batch, key);
+	public boolean inBucket(BBucketMeta.Data bucketMeta, Binary key) {
+		return key.compareTo(bucketMeta.getKeyFirst()) >= 0
+				&& (bucketMeta.getKeyLast().size() == 0 || key.compareTo(bucketMeta.getKeyLast()) < 0);
 	}
 
-	// 使用指定 meta 快照判定，供查询路径的“快照→校验→读数据→复核”共享同一份视图
-	public boolean inBucket(BBucketMeta.Data meta, Binary key) {
-		return key.compareTo(meta.getKeyFirst()) >= 0
-				&& (meta.getKeyLast().size() == 0 || key.compareTo(meta.getKeyLast()) < 0);
-	}
-
-	public boolean inBucket(BBucketMeta.Data meta, String databaseName, String tableName, Binary key) {
-		return databaseName.equals(meta.getDatabaseName()) && tableName.equals(meta.getTableName())
-				&& inBucket(meta, key);
-	}
-
-	public boolean inBucket(String databaseName, String tableName) {
-		var bucketMeta = Objects.requireNonNull(this.bucketMeta);
-		return databaseName.equals(bucketMeta.getDatabaseName()) && tableName.equals(bucketMeta.getTableName());
-	}
-
-	public boolean inBucket(Binary key) {
-		return inBucket(Objects.requireNonNull(bucketMeta), key);
-	}
-
-	public boolean inBucket(String databaseName, String tableName, Binary key) {
-		return inBucket(Objects.requireNonNull(bucketMeta), databaseName, tableName, key);
+	public boolean inBucket(BBucketMeta.Data bucketMeta, String databaseName, String tableName, Binary key) {
+		return databaseName.equals(bucketMeta.getDatabaseName())
+				&& tableName.equals(bucketMeta.getTableName())
+				&& inBucket(bucketMeta, key);
 	}
 
 	public void close() {
 		batch.close();
 		db.close();
-	}
-
-	public @Nullable Data getBucketMeta() {
-		return bucketMeta;
 	}
 }

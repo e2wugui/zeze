@@ -5,17 +5,22 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
+// 桶读写协议：统一携带 ExpectedBucketId + ExpectedEpoch
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
 public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArgumentReadOnly {
     public static final long TYPEID = 4922212073054736979L;
 
-    private String _Database; // 用来纠错
-    private String _Table; // 用来纠错
+    private String _Database;
+    private String _Table;
     private Zeze.Net.Binary _Key;
+    private long _ExpectedBucketId;
+    private long _ExpectedEpoch;
 
     private static final java.lang.invoke.VarHandle vh_Database;
     private static final java.lang.invoke.VarHandle vh_Table;
     private static final java.lang.invoke.VarHandle vh_Key;
+    private static final java.lang.invoke.VarHandle vh_ExpectedBucketId;
+    private static final java.lang.invoke.VarHandle vh_ExpectedEpoch;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -23,6 +28,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
             vh_Database = _l_.findVarHandle(BGetArgument.class, "_Database", String.class);
             vh_Table = _l_.findVarHandle(BGetArgument.class, "_Table", String.class);
             vh_Key = _l_.findVarHandle(BGetArgument.class, "_Key", Zeze.Net.Binary.class);
+            vh_ExpectedBucketId = _l_.findVarHandle(BGetArgument.class, "_ExpectedBucketId", long.class);
+            vh_ExpectedEpoch = _l_.findVarHandle(BGetArgument.class, "_ExpectedEpoch", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -94,6 +101,46 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 3, vh_Key, _v_));
     }
 
+    @Override
+    public long getExpectedBucketId() {
+        if (!isManaged())
+            return _ExpectedBucketId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ExpectedBucketId;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 4);
+        return log != null ? log.value : _ExpectedBucketId;
+    }
+
+    public void setExpectedBucketId(long _v_) {
+        if (!isManaged()) {
+            _ExpectedBucketId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_ExpectedBucketId, _v_));
+    }
+
+    @Override
+    public long getExpectedEpoch() {
+        if (!isManaged())
+            return _ExpectedEpoch;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ExpectedEpoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _ExpectedEpoch;
+    }
+
+    public void setExpectedEpoch(long _v_) {
+        if (!isManaged()) {
+            _ExpectedEpoch = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ExpectedEpoch, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BGetArgument() {
         _Database = "";
@@ -102,7 +149,7 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
     }
 
     @SuppressWarnings("deprecation")
-    public BGetArgument(@Nullable String _Database_, @Nullable String _Table_, Zeze.Net.@Nullable Binary _Key_) {
+    public BGetArgument(@Nullable String _Database_, @Nullable String _Table_, Zeze.Net.@Nullable Binary _Key_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_Database_ == null)
             _Database_ = "";
         _Database = _Database_;
@@ -112,6 +159,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         if (_Key_ == null)
             _Key_ = Zeze.Net.Binary.Empty;
         _Key = _Key_;
+        _ExpectedBucketId = _ExpectedBucketId_;
+        _ExpectedEpoch = _ExpectedEpoch_;
     }
 
     @Override
@@ -119,6 +168,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         setDatabase("");
         setTable("");
         setKey(Zeze.Net.Binary.Empty);
+        setExpectedBucketId(0);
+        setExpectedEpoch(0);
         _unknown_ = null;
     }
 
@@ -138,6 +189,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         setDatabase(_o_._Database);
         setTable(_o_._Table);
         setKey(_o_._Key);
+        setExpectedBucketId(_o_._ExpectedBucketId);
+        setExpectedEpoch(_o_._ExpectedEpoch);
         _unknown_ = null;
     }
 
@@ -147,6 +200,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         setDatabase(_o_.getDatabase());
         setTable(_o_.getTable());
         setKey(_o_.getKey());
+        setExpectedBucketId(_o_.getExpectedBucketId());
+        setExpectedEpoch(_o_.getExpectedEpoch());
         _unknown_ = _o_._unknown_;
     }
 
@@ -185,7 +240,9 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         _s_.append("Zeze.Builtin.Dbh2.BGetArgument: {\n");
         _s_.append(_i1_).append("Database=").append(getDatabase()).append(",\n");
         _s_.append(_i1_).append("Table=").append(getTable()).append(",\n");
-        _s_.append(_i1_).append("Key=").append(getKey()).append('\n');
+        _s_.append(_i1_).append("Key=").append(getKey()).append(",\n");
+        _s_.append(_i1_).append("ExpectedBucketId=").append(getExpectedBucketId()).append(",\n");
+        _s_.append(_i1_).append("ExpectedEpoch=").append(getExpectedEpoch()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -238,6 +295,20 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
                 _o_.WriteBinary(_x_);
             }
         }
+        {
+            long _x_ = getExpectedBucketId();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getExpectedEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -262,6 +333,16 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setKey(Zeze.Net.Binary.Empty);
+        if (_i_ == 4) {
+            setExpectedBucketId(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setExpectedBucketId(0);
+        if (_i_ == 5) {
+            setExpectedEpoch(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setExpectedEpoch(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -280,7 +361,20 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
             return false;
         if (!getKey().equals(_b_.getKey()))
             return false;
+        if (getExpectedBucketId() != _b_.getExpectedBucketId())
+            return false;
+        if (getExpectedEpoch() != _b_.getExpectedEpoch())
+            return false;
         return true;
+    }
+
+    @Override
+    public boolean negativeCheck() {
+        if (getExpectedBucketId() < 0)
+            return true;
+        if (getExpectedEpoch() < 0)
+            return true;
+        return false;
     }
 
     @Override
@@ -289,6 +383,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         case 1: _Database = _o_.ReadString(_t_); return true;
         case 2: _Table = _o_.ReadString(_t_); return true;
         case 3: _Key = _o_.ReadBinary(_t_); return true;
+        case 4: _ExpectedBucketId = _o_.ReadLong(_t_); return true;
+        case 5: _ExpectedEpoch = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -306,6 +402,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
             var _bytes_ = _r_.getBytes(_pn_ + "Key");
             setKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
         }
+        setExpectedBucketId(_r_.getLong(_pn_ + "ExpectedBucketId"));
+        setExpectedEpoch(_r_.getLong(_pn_ + "ExpectedEpoch"));
     }
 
     @Override
@@ -314,6 +412,8 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         _s_.appendString(_pn_ + "Database", getDatabase());
         _s_.appendString(_pn_ + "Table", getTable());
         _s_.appendBinary(_pn_ + "Key", getKey());
+        _s_.appendLong(_pn_ + "ExpectedBucketId", getExpectedBucketId());
+        _s_.appendLong(_pn_ + "ExpectedEpoch", getExpectedEpoch());
     }
 
     @Override
@@ -322,16 +422,21 @@ public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArg
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Database", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Table", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "Key", "binary", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "ExpectedBucketId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "ExpectedEpoch", "long", "", ""));
         return _v_;
     }
 
+// 桶读写协议：统一携带 ExpectedBucketId + ExpectedEpoch
 @SuppressWarnings("ForLoopReplaceableByForEach")
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = 4922212073054736979L;
 
-    private String _Database; // 用来纠错
-    private String _Table; // 用来纠错
+    private String _Database;
+    private String _Table;
     private Zeze.Net.Binary _Key;
+    private long _ExpectedBucketId;
+    private long _ExpectedEpoch;
 
     public String getDatabase() {
         return _Database;
@@ -363,6 +468,22 @@ public static final class Data extends Zeze.Transaction.Data {
         _Key = _v_;
     }
 
+    public long getExpectedBucketId() {
+        return _ExpectedBucketId;
+    }
+
+    public void setExpectedBucketId(long _v_) {
+        _ExpectedBucketId = _v_;
+    }
+
+    public long getExpectedEpoch() {
+        return _ExpectedEpoch;
+    }
+
+    public void setExpectedEpoch(long _v_) {
+        _ExpectedEpoch = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _Database = "";
@@ -371,7 +492,7 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     @SuppressWarnings("deprecation")
-    public Data(@Nullable String _Database_, @Nullable String _Table_, Zeze.Net.@Nullable Binary _Key_) {
+    public Data(@Nullable String _Database_, @Nullable String _Table_, Zeze.Net.@Nullable Binary _Key_, long _ExpectedBucketId_, long _ExpectedEpoch_) {
         if (_Database_ == null)
             _Database_ = "";
         _Database = _Database_;
@@ -381,6 +502,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Key_ == null)
             _Key_ = Zeze.Net.Binary.Empty;
         _Key = _Key_;
+        _ExpectedBucketId = _ExpectedBucketId_;
+        _ExpectedEpoch = _ExpectedEpoch_;
     }
 
     @Override
@@ -388,6 +511,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _Database = "";
         _Table = "";
         _Key = Zeze.Net.Binary.Empty;
+        _ExpectedBucketId = 0;
+        _ExpectedEpoch = 0;
     }
 
     @Override
@@ -406,6 +531,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _Database = _o_.getDatabase();
         _Table = _o_.getTable();
         _Key = _o_.getKey();
+        _ExpectedBucketId = _o_.getExpectedBucketId();
+        _ExpectedEpoch = _o_.getExpectedEpoch();
     }
 
     public void assign(BGetArgument.Data _o_) {
@@ -414,6 +541,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _Database = _o_._Database;
         _Table = _o_._Table;
         _Key = _o_._Key;
+        _ExpectedBucketId = _o_._ExpectedBucketId;
+        _ExpectedEpoch = _o_._ExpectedEpoch;
     }
 
     @Override
@@ -452,7 +581,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append("Zeze.Builtin.Dbh2.BGetArgument: {\n");
         _s_.append(_i1_).append("Database=").append(_Database).append(",\n");
         _s_.append(_i1_).append("Table=").append(_Table).append(",\n");
-        _s_.append(_i1_).append("Key=").append(_Key).append('\n');
+        _s_.append(_i1_).append("Key=").append(_Key).append(",\n");
+        _s_.append(_i1_).append("ExpectedBucketId=").append(_ExpectedBucketId).append(",\n");
+        _s_.append(_i1_).append("ExpectedEpoch=").append(_ExpectedEpoch).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -490,6 +621,20 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteBinary(_x_);
             }
         }
+        {
+            long _x_ = _ExpectedBucketId;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = _ExpectedEpoch;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -512,6 +657,16 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Key = Zeze.Net.Binary.Empty;
+        if (_i_ == 4) {
+            _ExpectedBucketId = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _ExpectedBucketId = 0;
+        if (_i_ == 5) {
+            _ExpectedEpoch = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _ExpectedEpoch = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -531,6 +686,10 @@ public static final class Data extends Zeze.Transaction.Data {
         if (!_Table.equals(_b_._Table))
             return false;
         if (!_Key.equals(_b_._Key))
+            return false;
+        if (_ExpectedBucketId != _b_._ExpectedBucketId)
+            return false;
+        if (_ExpectedEpoch != _b_._ExpectedEpoch)
             return false;
         return true;
     }

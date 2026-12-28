@@ -7,23 +7,15 @@
 				<enum name="eDatabaseNotFound" value="1"/>
 				<enum name="eTableNotFound" value="2"/>
 				<enum name="eTableIsNew" value="3"/>
-				<enum name="eSplittingBucketNotFound" value="4"/>
-				<enum name="eManagerNotFound" value="5"/>
-				<enum name="eSplittingBucketExist" value="6"/>
-				<enum name="eTooFewManager" value="7"/>
+				<enum name="eManagerNotFound" value="4"/>
+				<enum name="eTooFewManager" value="5"/>
+				<enum name="eEpochMismatch" value="6"/>
+				<enum name="eMigrationActive" value="7"/>
+				<enum name="eMigrationNotFound" value="8"/>
 
-				<!--
-				Dbh2发现桶没找到错误时，使用GetBuckets得到完整的信息。
-				因为只LocateBucket最新的桶信息虽然能用，但是出现桶没找到错误时，通常意味着前一个桶的信息也需要更新。
-				不更新旧桶，桶的定位方法可以工作（只依赖桶的KeyFirst），但感觉不好。
-				所以LocateBucket先不用，仅使用GetBuckets。
-				-->
-				<bean name="BLocateBucket">
-					<variable id="1" name="Database" type="string"/>
-					<variable id="2" name="Table" type="string"/>
-					<variable id="3" name="Key" type="binary"/>
-				</bean>
-				<rpc name="LocateBucket" argument="BLocateBucket" result="Zeze.Builtin.Dbh2.BBucketMeta" UseData="true" handle="server"/>
+				<enum name="eMigrationInProgress" value="1"/>
+				<enum name="eMigrationCommitted" value="2"/>
+				<enum name="eMigrationAborted" value="3"/>
 
 				<bean name="BGetBuckets">
 					<variable id="1" name="Database" type="string"/>
@@ -43,12 +35,42 @@
 				</bean>
 				<rpc name="CreateTable" argument="BCreateTable" result="Zeze.Dbh2.Master.MasterTable" UseData="true" handle="server"/>
 
-				<!-- 下面是Master跟Dbh2Manager通讯的协议，也包装在MasterAgent中 -->
+				<!-- Master -> Dbh2Manager 建删桶协议 -->
 				<rpc name="CreateBucket" argument="Zeze.Builtin.Dbh2.BBucketMeta" UseData="true" handle="client"/>
-				<!-- 建桶半失败回滚时Master请Manager销毁刚建的raft；幂等：raft不存在也返回成功。
-				argument与CreateBucket同（raftConfig为发给该manager的同款替换后配置）。 -->
 				<rpc name="DestroyBucket" argument="Zeze.Builtin.Dbh2.BBucketMeta" UseData="true" handle="client"/>
-				<rpc name="CreateSplitBucket" argument="Zeze.Builtin.Dbh2.BBucketMeta" result="Zeze.Builtin.Dbh2.BBucketMeta" UseData="true" handle="server"/>
+
+				<!-- 桶迁移协议：Master 为唯一拓扑提交点，每桶至多一个在途迁移 -->
+				<bean name="BMigrationPlan">
+					<variable id="1" name="MigrationId" type="long"/>
+					<variable id="2" name="SourceBucketId" type="long"/>
+					<variable id="3" name="SourceEpoch" type="long"/>
+					<variable id="4" name="IsMove" type="bool"/>
+					<variable id="5" name="SplitKey" type="binary"/>
+					<variable id="6" name="TargetBucket" type="Zeze.Builtin.Dbh2.BBucketMeta"/>
+					<variable id="7" name="NewSourceEpoch" type="long"/>
+				</bean>
+				<bean name="BBeginMigration">
+					<variable id="1" name="DatabaseName" type="string"/>
+					<variable id="2" name="TableName" type="string"/>
+					<variable id="3" name="SourceBucketId" type="long"/>
+					<variable id="4" name="SourceEpoch" type="long"/>
+					<variable id="5" name="IsMove" type="bool"/>
+					<variable id="6" name="SplitKey" type="binary"/>
+				</bean>
+				<bean name="BMigrationRef">
+					<variable id="1" name="DatabaseName" type="string"/>
+					<variable id="2" name="TableName" type="string"/>
+					<variable id="3" name="SourceBucketId" type="long"/>
+					<variable id="4" name="MigrationId" type="long"/>
+				</bean>
+				<bean name="BMigrationStatus">
+					<variable id="1" name="Status" type="int"/>
+					<variable id="2" name="Plan" type="BMigrationPlan"/>
+				</bean>
+				<rpc name="BeginMigration" argument="BBeginMigration" result="BMigrationPlan" UseData="true" handle="server"/>
+				<rpc name="CommitMigration" argument="BMigrationRef" result="BMigrationStatus" UseData="true" handle="server"/>
+				<rpc name="AbortMigration" argument="BMigrationRef" UseData="true" handle="server"/>
+				<rpc name="QueryMigration" argument="BMigrationRef" result="BMigrationStatus" UseData="true" handle="server"/>
 
 				<bean name="BRegister">
 					<variable id="1" name="Dbh2RaftAcceptorName" type="string"/>
@@ -77,20 +99,9 @@
 				</bean>
 				<rpc name="ReportBucketCount" argument="BBucketCount" UseData="true" handle="server"/>
 
-				<bean name="BEndSplit">
-					<variable id="1" name="From" type="Zeze.Builtin.Dbh2.BBucketMeta"/>
-					<variable id="2" name="To" type="Zeze.Builtin.Dbh2.BBucketMeta"/>
-				</bean>
-				<rpc name="EndSplit" argument="BEndSplit" UseData="true" handle="server"/>
-
-				<bean name="BEndMove">
-					<variable id="1" name="To" type="Zeze.Builtin.Dbh2.BBucketMeta"/>
-				</bean>
-				<rpc name="EndMove" argument="BEndMove" UseData="true" handle="server"/>
-
 				<rpc name="CheckFreeManager" result="BBucketCount" UseData="true" handle="server"/>
 
-				<!-- Zeze.Transaction.Database.Operates 实现协议-->
+				<!-- Zeze.Transaction.Database.Operates 实现协议 -->
 				<bean name="BSetInUse">
 					<enum name="eSuccess" value="0"/>
 					<enum name="eDefaultError" value="1"/>
@@ -100,7 +111,7 @@
 					<enum name="eInsertGlobalError" value="5"/>
 					<enum name="eTooManyInstanceWithoutGlobal" value="6"/>
 
-					<variable id="1" name="LocalId" type="int"/> serverId
+					<variable id="1" name="LocalId" type="int"/>
 					<variable id="2" name="Global" type="string"/>
 				</bean>
 
@@ -109,8 +120,8 @@
 					<enum name="eDefaultError" value="1"/>
 					<enum name="eInstanceNotExists" value="2"/>
 
-					<variable id="1" name="LocalId" type="int"/> serverId
-					<variable id="2" name="Global" type="string"/> global config, not use now, reserve for strict check.
+					<variable id="1" name="LocalId" type="int"/>
+					<variable id="2" name="Global" type="string"/>
 				</bean>
 
 				<bean name="BSaveDataWithSameVersion">
@@ -138,64 +149,74 @@
 				</bean>
 
 				<rpc name="SetInUse" argument="BSetInUse" UseData="true" handle="server"/>
-				<rpc name="ClearInUse" argument="BClearInUse"  UseData="true" handle="server"/>
+				<rpc name="ClearInUse" argument="BClearInUse" UseData="true" handle="server"/>
 				<rpc name="SaveDataWithSameVersion" argument="BSaveDataWithSameVersion" result="BSaveDataWithSameVersionResult" UseData="true" handle="server"/>
 				<rpc name="GetDataWithVersion" argument="BGetDataWithVersion" result="BGetDataWithVersionResult" UseData="true" handle="server"/>
 				<rpc name="TryLock" UseData="true" handle="server">
 					<enum name="eLockNotExists" value="1"/>
 				</rpc>
 				<rpc name="UnLock" UseData="true" handle="server"/>
+			</module>
 
-			</module> master
-
-			<enum name="eBucketNotFound" value="1"/>
-			<enum name="eBucketMismatch" value="2"/>
-			<enum name="eDuplicateTid" value="3"/>
-			<!-- meta-less桶专用错误码（GA-D01 A5/INV4，additive）：新raft在SetBucketMeta之前bucketMeta==null，Get/Walk/WalkKey/PrepareBatch显式返回本码，不以NPE面目出现 -->
-			<enum name="eBucketNotReady" value="4"/>
-			<!-- 范式 D 租约栅栏校验拒绝（已被吊销、缺失或 seq 倒退） -->
+			<!-- 桶服务错误码 -->
+			<enum name="eBucketNotReady" value="1"/>
+			<enum name="eEpochMismatch" value="2"/>
+			<enum name="eBucketMigrating" value="3"/>
+			<enum name="eDuplicateTid" value="4"/>
 			<enum name="eFenceRejected" value="5"/>
-			<!-- 分裂目标桶已封桶或已由更高源桶任期接管，拒绝过期 SplitPut/SetBucketMeta -->
-			<enum name="eSplitFenced" value="6"/>
+			<enum name="eImportFenced" value="6"/>
+			<enum name="eKeyOutOfRange" value="7"/>
+
+			<!-- 范式 D 租约栅栏校验模式 -->
 			<enum name="eFenceActivateIfAbsent" value="1"/>
 			<enum name="eFenceAdvanceActive" value="2"/>
 			<enum name="eFenceCheckFloor" value="3"/>
 			<enum name="eFenceAdvanceFloor" value="4"/>
 
 			<bean name="BBucketMeta">
-				<variable id="1" name="DatabaseName" type="string"/>
-				<variable id="2" name="TableName" type="string"/>
-				<variable id="3" name="KeyFirst" type="binary"/>
-				<variable id="4" name="KeyLast" type="binary"/>
-				<variable id="5" name="RaftConfig" type="string"/>
-				<variable id="6" name="Host2Raft" type="map[string, string]"/>
-				<!-- 源桶发起分裂/迁移时的 Raft 任期号（>0 触发目标桶单调任期与封桶围栏；0 表示初始建桶或测试直设） -->
-				<variable id="7" name="SourceTerm" type="long"/>
-				<!-- 发起 CreateSplitBucket 的源桶 Raft 身份（sortedNames），供 Master 精确绑定世代防止多级分裂误判死信 -->
-				<variable id="8" name="SourceRaft" type="string"/>
+				<variable id="1" name="BucketId" type="long"/>
+				<variable id="2" name="Epoch" type="long"/>
+				<variable id="3" name="DatabaseName" type="string"/>
+				<variable id="4" name="TableName" type="string"/>
+				<variable id="5" name="KeyFirst" type="binary"/>
+				<variable id="6" name="KeyLast" type="binary"/>
+				<variable id="7" name="RaftConfig" type="string"/>
+				<variable id="8" name="Host2Raft" type="map[string, string]"/>
 			</bean>
 
-			<bean name="BSplitPut">
-				<variable id="1" name="fromTransaction" type="bool"/>
-				<variable id="2" name="Puts" type="map[binary, binary]"/> 包含delete，用Binary.Empty表示。
-				<!-- 源桶发起 SplitPut 时的 Raft 任期号（>0 触发目标桶单调任期与封桶围栏） -->
-				<variable id="3" name="SourceTerm" type="long"/>
+			<!-- 桶初始化与迁移导入协议 -->
+			<bean name="BInitBucket">
+				<variable id="1" name="Meta" type="BBucketMeta"/>
+				<!-- 0=初始建桶直接 SERVING；>0=迁移目标桶进入 IMPORTING(MigrationId) -->
+				<variable id="2" name="MigrationId" type="long"/>
 			</bean>
-			<!-- 桶(raftNode)创建出来的第一条操作，以后分桶时也需要重新设置 -->
-			<rpc name="SetBucketMeta" argument="BBucketMeta" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
-			<rpc name="KeepAlive" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
-			<rpc name="SplitPut" argument="BSplitPut" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
+			<bean name="BImportBatch">
+				<variable id="1" name="MigrationId" type="long"/>
+				<!-- 严格单调源桶任期：遇到更高 SourceTerm 清空重导，拒绝更低 SourceTerm 过期包 -->
+				<variable id="2" name="SourceTerm" type="long"/>
+				<variable id="3" name="Puts" type="map[binary, binary]"/>
+				<variable id="4" name="Deletes" type="set[binary]"/>
+			</bean>
+			<bean name="BActivateBucket">
+				<variable id="1" name="MigrationId" type="long"/>
+				<variable id="2" name="SourceTerm" type="long"/>
+				<variable id="3" name="Meta" type="BBucketMeta"/>
+			</bean>
+			<rpc name="InitBucket" argument="BInitBucket" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
+			<rpc name="ImportBatch" argument="BImportBatch" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
+			<rpc name="ActivateBucket" argument="BActivateBucket" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 
+			<!-- 桶读写协议：统一携带 ExpectedBucketId + ExpectedEpoch -->
 			<bean name="BGetArgument">
-				<variable id="1" name="Database" type="string"/> 用来纠错
-				<variable id="2" name="Table" type="string"/> 用来纠错
+				<variable id="1" name="Database" type="string"/>
+				<variable id="2" name="Table" type="string"/>
 				<variable id="3" name="Key" type="binary"/>
+				<variable id="4" name="ExpectedBucketId" type="long"/>
+				<variable id="5" name="ExpectedEpoch" type="long"/>
 			</bean>
 			<bean name="BGetResult">
 				<variable id="1" name="Null" type="bool"/>
 				<variable id="2" name="Value" type="binary"/>
-				<!-- 桶边界收窄/置死返回 eBucketMismatch 时附带的重定向目标桶 RaftConfig -->
-				<variable id="3" name="RedirectRaftConfig" type="string"/>
 			</bean>
 			<rpc name="Get" argument="BGetArgument" result="BGetResult" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 
@@ -209,19 +230,17 @@
 				<variable id="7" name="Fenced" type="bool"/>
 			</bean>
 			<bean name="BPrepareBatch">
-				<variable id="1" name="Master" type="string"/> 用来纠错
-				<variable id="2" name="Database" type="string"/> 用来纠错
-				<variable id="3" name="Table" type="string"/> 用来纠错
-				<variable id="4" name="Batch" type="BBatch"/>
+				<variable id="1" name="Master" type="string"/>
+				<variable id="2" name="Database" type="string"/>
+				<variable id="3" name="Table" type="string"/>
+				<variable id="4" name="ExpectedBucketId" type="long"/>
+				<variable id="5" name="ExpectedEpoch" type="long"/>
+				<variable id="6" name="Batch" type="BBatch"/>
 			</bean>
 			<bean name="BBatchTid">
 				<variable id="1" name="Tid" type="long"/>
 			</bean>
-			<bean name="BRefused">
-				<variable id="1" name="Refused" type="map[string, BBatch]"/>
-			</bean>
-			<!-- 桶正在迁移中造成Batch中部分Key失败，整个事务失败。-->
-			<rpc name="PrepareBatch" argument="BPrepareBatch" result="BRefused" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
+			<rpc name="PrepareBatch" argument="BPrepareBatch" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 			<rpc name="CommitBatch" argument="BBatchTid" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 			<rpc name="UndoBatch" argument="BBatchTid" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 
@@ -230,13 +249,8 @@
 				<variable id="2" name="ProposeLimit" type="int"/>
 				<variable id="3" name="Desc" type="bool"/>
 				<variable id="4" name="Prefix" type="binary"/>
-				<!-- 陈旧视图检测（additive，向后兼容）：客户端置位VerifyBucketMeta并回带其缓存视图
-				的预期桶边界；服务端权威meta已收窄（endSplit）或置死（endMove）时不等即bucketRefuse，
-				客户端reload重定位——修复空游标/收窄后仍在界内的桶内游标被按收窄keyLast应答正常桶尾、
-				新桶键域被静默跳过的遍历不完整。旧客户端不置位则不校验（保持旧语义）。 -->
-				<variable id="5" name="VerifyBucketMeta" type="bool"/>
-				<variable id="6" name="ExpectedKeyFirst" type="binary"/>
-				<variable id="7" name="ExpectedKeyLast" type="binary"/>
+				<variable id="5" name="ExpectedBucketId" type="long"/>
+				<variable id="6" name="ExpectedEpoch" type="long"/>
 			</bean>
 			<bean name="BWalkKeyValue">
 				<variable id="1" name="Key" type="binary"/>
@@ -245,40 +259,42 @@
 			<bean name="BWalkResult">
 				<variable id="1" name="KeyValues" type="list[BWalkKeyValue]"/>
 				<variable id="2" name="BucketEnd" type="bool"/>
-				<variable id="3" name="BucketRefuse" type="bool"/>
 			</bean>
 			<rpc name="Walk" argument="BWalk" result="BWalkResult" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 
 			<bean name="BWalkKeyResult">
 				<variable id="1" name="Keys" type="list[binary]"/>
 				<variable id="2" name="BucketEnd" type="bool"/>
-				<variable id="3" name="BucketRefuse" type="bool"/>
 			</bean>
 			<rpc name="WalkKey" argument="BWalk" result="BWalkKeyResult" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 
 			<module name="Commit" id="11028" DefaultTransactionLevel="None">
-				<enum name="eCommitNotExist" value="0"/>
 				<enum name="ePreparing" value="1"/>
 				<enum name="eCommitting" value="2"/>
+				<enum name="eAborted" value="3"/>
+
+				<enum name="eResolveCommit" value="1"/>
+				<enum name="eResolveAbort" value="2"/>
+
 				<enum name="eFenceRejected" value="5"/>
 				<enum name="ePreCommitConflict" value="6"/>
+				<enum name="eEpochMismatch" value="7"/>
+				<enum name="eBucketMigrating" value="8"/>
 
 				<bean name="BTransactionState">
 					<variable id="1" name="State" type="int"/>
 					<variable id="2" name="Buckets" type="list[string]"/>
-					<!-- <var id="3" name="Timestamp" type="long"/> -->
-					<variable id="4" name="FenceBuckets" type="list[string]"/>
+					<variable id="3" name="FenceBuckets" type="list[string]"/>
 				</bean>
 
 				<bean name="BPrepareBatches">
 					<variable id="1" name="Datas" type="map[string, Zeze.Builtin.Dbh2.BPrepareBatch]"/>
 				</bean>
-				<bean name="BCommitResult">
-					<!-- 服务端 prepare 发生重定向或路由失配的表（格式：master\0database\0table），供远端客户端刷新本地路由缓存 -->
-					<variable id="1" name="StaleTables" type="list[string]"/>
+				<bean name="BResolveResult">
+					<variable id="1" name="Decision" type="int"/>
 				</bean>
-				<rpc name="Query" argument="Zeze.Builtin.Dbh2.BBatchTid" result="BTransactionState" UseData="true" handle="server"/>
-				<rpc name="Commit" argument="BPrepareBatches" result="BCommitResult" UseData="true" handle="server"/>
+				<rpc name="Resolve" argument="Zeze.Builtin.Dbh2.BBatchTid" result="BResolveResult" UseData="true" handle="server"/>
+				<rpc name="Commit" argument="BPrepareBatches" UseData="true" handle="server"/>
 				<protocol name="DummyImportBean" argument="BTransactionState" UseData="true" handle="server"/>
 			</module>
 		</module>

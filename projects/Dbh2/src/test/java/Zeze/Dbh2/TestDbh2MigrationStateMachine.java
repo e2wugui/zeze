@@ -1,0 +1,394 @@
+package Zeze.Dbh2;
+
+import static java.util.Objects.requireNonNull;
+import static org.junit.jupiter.api.Assertions.*;
+
+import harness.Fast;
+import java.net.ServerSocket;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import Zeze.Builtin.Dbh2.BBucketMeta;
+import Zeze.Builtin.Dbh2.BImportBatch;
+import Zeze.Builtin.Dbh2.BPrepareBatch;
+import Zeze.Builtin.Dbh2.Master.AbortMigration;
+import Zeze.Builtin.Dbh2.Master.BeginMigration;
+import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
+import Zeze.Builtin.Dbh2.Master.CommitMigration;
+import Zeze.Builtin.Dbh2.Master.QueryMigration;
+import Zeze.Config;
+import Zeze.Dbh2.Master.Master;
+import Zeze.Dbh2.Master.MasterDatabase;
+import Zeze.Dbh2.Master.MasterTable;
+import Zeze.IModule;
+import Zeze.Net.Binary;
+import Zeze.Util.RocksDatabase;
+import Zeze.Util.Task;
+import Zeze.Util.TaskOneByOneByKey;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 新版 Dbh2 4 步线性在线迁移状态机测试：
+ * 1) Split 与 Move 完整四步（Begin -> Snapshot -> Freeze -> DirtyKey Delta [含真实删除，零空值墓碑] -> Activate -> Finalize）；
+ * 2) FROZEN 短冻结态拒绝读写（eBucketMigrating）；
+ * 3) 目标桶 IMPORTING 阶段 sourceTerm 递增清空重导与旧任期围栏；
+ * 4) Master 单表权威迁移提交/中止/查询/重启恢复与互斥约束。
+ */
+@Fast
+@Timeout(90)
+public class TestDbh2MigrationStateMachine {
+
+	private static int[] allocatePorts(int count) throws Exception {
+		var sockets = new ArrayList<ServerSocket>(count);
+		try {
+			var ports = new int[count];
+			for (int i = 0; i < count; ++i) {
+				var ss = new ServerSocket(0);
+				sockets.add(ss);
+				ports[i] = ss.getLocalPort();
+			}
+			return ports;
+		} finally {
+			for (var ss : sockets)
+				ss.close();
+		}
+	}
+
+	private static String buildRaftConfig(int[] ports) {
+		return """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="%d"/>
+					<node Host="127.0.0.1" Port="%d"/>
+					<node Host="127.0.0.1" Port="%d"/>
+				</raft>
+				""".formatted(ports[0], ports[1], ports[2]);
+	}
+
+	private static Binary key(int i) {
+		return new Binary(new byte[]{(byte)i});
+	}
+
+	private static Binary val(int i) {
+		return new Binary(new byte[]{(byte)(0x40 + i)});
+	}
+
+	private static void put(Dbh2Agent agent, long bucketId, long epoch, long tid, Binary k, Binary v) throws Exception {
+		var batch = new BPrepareBatch.Data("", "db", "t1", bucketId, epoch, null);
+		batch.getBatch().setTid(tid);
+		batch.getBatch().getPuts().put(k, v);
+		var pf = agent.prepareBatch(batch);
+		pf.await();
+		assertEquals(0L, pf.get().getResultCode());
+		assertEquals(0L, agent.commitBatch(tid).await().get().getResultCode());
+	}
+
+	private static void delete(Dbh2Agent agent, long bucketId, long epoch, long tid, Binary k) throws Exception {
+		var batch = new BPrepareBatch.Data("", "db", "t1", bucketId, epoch, null);
+		batch.getBatch().setTid(tid);
+		batch.getBatch().getDeletes().add(k);
+		var pf = agent.prepareBatch(batch);
+		pf.await();
+		assertEquals(0L, pf.get().getResultCode());
+		assertEquals(0L, agent.commitBatch(tid).await().get().getResultCode());
+	}
+
+	@Test
+	void testFourStepOnlineSplitWithDirtyDeletesAndFrozenRejection(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftSrc = buildRaftConfig(allocatePorts(3));
+		var raftDst = buildRaftConfig(allocatePorts(3));
+		var rocksSrc = new RocksDatabase(tempDir.resolve("src").toString());
+		var rocksDst = new RocksDatabase(tempDir.resolve("dst").toString());
+		var taskOneByOne = new TaskOneByOneByKey();
+		var srcNodes = RaftBucketTopologySupport.startBucket(rocksSrc, raftSrc, tempDir.resolve("s"), taskOneByOne);
+		var dstNodes = RaftBucketTopologySupport.startBucket(rocksDst, raftDst, tempDir.resolve("d"), taskOneByOne);
+		var srcAgent = new Dbh2Agent(raftSrc);
+		var dstAgent = new Dbh2Agent(raftDst);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(srcNodes);
+			RaftBucketTopologySupport.awaitFreshLeader(dstNodes);
+
+			// 初始源桶 [Empty, Empty)，bucketId=1, epoch=1，写入 1..9
+			RaftBucketTopologySupport.initServingBucket(srcAgent, "db", "t1", 1L, 1L);
+			long tid = 1;
+			for (int i = 1; i <= 9; ++i)
+				put(srcAgent, 1L, 1L, tid++, key(i), val(i));
+
+			var srcLeader = RaftBucketTopologySupport.waitLeader(srcNodes);
+			var splitKey = key(5);
+			var targetMeta = new BBucketMeta.Data();
+			targetMeta.setBucketId(2L);
+			targetMeta.setEpoch(1L);
+			targetMeta.setDatabaseName("db");
+			targetMeta.setTableName("t1");
+			targetMeta.setRaftConfig(raftDst);
+			targetMeta.setKeyFirst(splitKey);
+			targetMeta.setKeyLast(Binary.Empty);
+
+			var plan = new BMigrationPlan.Data();
+			plan.setMigrationId(100L);
+			plan.setSourceBucketId(1L);
+			plan.setSourceEpoch(1L);
+			plan.setIsMove(false);
+			plan.setSplitKey(splitKey);
+			plan.setTargetBucket(targetMeta);
+			plan.setNewSourceEpoch(2L);
+
+			// Step 1: 目标桶进入 IMPORTING(100)，源桶进入 MIGRATING(100)
+			dstAgent.initBucket(targetMeta, 100L);
+			srcLeader.getRaft().appendLog(new LogBeginMigration(plan));
+			assertEquals(Bucket.State.MIGRATING, requireNonNull(srcLeader.getStateMachine().getBucket()).getState());
+
+			// Step 2: 基线快照导入 [5..9]（使用 sourceTerm=1）
+			var snapImport = new BImportBatch.Data();
+			snapImport.setMigrationId(100L);
+			snapImport.setSourceTerm(1L);
+			for (int i = 5; i <= 9; ++i)
+				snapImport.getPuts().put(key(i), val(i));
+			dstAgent.importBatch(snapImport);
+
+			// 模拟迁移窗口并发变更：更新 key(6) -> val(66)，物理删除 key(7)，新增 key(10)，写入左半区 key(2)
+			put(srcAgent, 1L, 1L, tid++, key(6), val(66));
+			delete(srcAgent, 1L, 1L, tid++, key(7));
+			put(srcAgent, 1L, 1L, tid++, key(10), val(10));
+			put(srcAgent, 1L, 1L, tid++, key(2), val(22));
+
+			// 模拟源桶换主（sourceTerm 升至 2）：目标桶遇到更高 sourceTerm 必须清空重导！
+			var retryImport = new BImportBatch.Data();
+			retryImport.setMigrationId(100L);
+			retryImport.setSourceTerm(2L);
+			retryImport.getPuts().put(key(5), val(5));
+			retryImport.getPuts().put(key(6), val(6)); // 旧值，稍后被增量覆盖
+			retryImport.getPuts().put(key(7), val(7)); // 待被增量删除
+			retryImport.getPuts().put(key(8), val(8));
+			retryImport.getPuts().put(key(9), val(9));
+			dstAgent.importBatch(retryImport);
+
+			// Step 3: 源桶短冻结 FROZEN — 拒绝一切读写返回 eBucketMigrating
+			srcLeader.getRaft().appendLog(new LogFreezeMigration(100L));
+			assertEquals(Bucket.State.FROZEN, srcLeader.getStateMachine().getBucket().getState());
+			assertEquals(Dbh2Agent.GetStatus.MIGRATING, srcAgent.get("db", "t1", key(1), 1L, 1L).status());
+			assertEquals(AbstractDbh2.eBucketMigrating,
+					IModule.getErrorCode(srcAgent.walk(Binary.Empty, 10, false, null, 1L, 1L).getResultCode()));
+			var frozenWrite = new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null);
+			frozenWrite.getBatch().setTid(tid++);
+			frozenWrite.getBatch().getPuts().put(key(1), val(99));
+			var fwf = srcAgent.prepareBatch(frozenWrite);
+			fwf.await();
+			assertEquals(AbstractDbh2.eBucketMigrating, IModule.getErrorCode(fwf.get().getResultCode()));
+
+			// 收集脏键集合并向目标桶回放最新状态（存在 -> Put，不存在 -> Delete；无任何空值墓碑！）
+			var dirtyKeys = new HashSet<Binary>();
+			var srcBucket = srcLeader.getStateMachine().getBucket();
+			try (var it = srcBucket.getMeta().iterator()) {
+				it.seek(new byte[]{Bucket.DIRTY_KEY_PREFIX});
+				for (; it.isValid(); it.next()) {
+					var dk = Bucket.decodeDirtyKey(it.key());
+					if (dk == null)
+						break;
+					dirtyKeys.add(dk);
+				}
+			}
+			assertTrue(dirtyKeys.contains(key(6)));
+			assertTrue(dirtyKeys.contains(key(7)));
+			assertTrue(dirtyKeys.contains(key(10)));
+			assertFalse(dirtyKeys.contains(key(2)), "左半区键不得进入分裂脏键集");
+
+			var delta = new BImportBatch.Data();
+			delta.setMigrationId(100L);
+			delta.setSourceTerm(2L);
+			for (var dk : dirtyKeys) {
+				var latest = srcBucket.get(dk);
+				if (latest != null)
+					delta.getPuts().put(dk, latest);
+				else
+					delta.getDeletes().add(dk);
+			}
+			dstAgent.importBatch(delta);
+
+			// Step 4: 激活目标桶 + 源桶收尾
+			dstAgent.activateBucket(100L, 2L, targetMeta);
+			srcLeader.getRaft().appendLog(new LogFinalizeMigration(plan));
+
+			// 断言最终一致性：
+			// 源桶 epoch=2，[Empty, key(5))，[5..10] 已删除，左半区保留（含并发写入的 key(2)=val(22)）
+			assertEquals(Bucket.State.SERVING, srcBucket.getState());
+			assertEquals(2L, requireNonNull(srcBucket.getBucketMeta()).getEpoch());
+			assertEquals(splitKey, srcBucket.getBucketMeta().getKeyLast());
+			assertEquals(Dbh2Agent.GetStatus.EPOCH_MISMATCH, srcAgent.get("db", "t1", key(1), 1L, 1L).status());
+			var srcKey2 = srcAgent.get("db", "t1", key(2), 1L, 2L);
+			assertEquals(Dbh2Agent.GetStatus.OK, srcKey2.status());
+			assertEquals(val(22), new Binary(requireNonNull(srcKey2.value())));
+			assertNull(srcBucket.get(key(5)));
+			assertNull(srcBucket.get(key(10)));
+
+			// 目标桶 SERVING，[key(5), Empty)，key(6)=val(66)，key(7) 真实不存在（null，不是空值墓碑！），key(10)=val(10)
+			assertEquals(val(5), new Binary(requireNonNull(dstAgent.get("db", "t1", key(5), 2L, 1L).value())));
+			assertEquals(val(66), new Binary(requireNonNull(dstAgent.get("db", "t1", key(6), 2L, 1L).value())));
+			var dstKey7 = dstAgent.get("db", "t1", key(7), 2L, 1L);
+			assertEquals(Dbh2Agent.GetStatus.OK, dstKey7.status());
+			assertNull(dstKey7.value(), "被删除的键必须物理删除为 null");
+			assertEquals(val(8), new Binary(requireNonNull(dstAgent.get("db", "t1", key(8), 2L, 1L).value())));
+			assertEquals(val(10), new Binary(requireNonNull(dstAgent.get("db", "t1", key(10), 2L, 1L).value())));
+		} finally {
+			RaftBucketTopologySupport.stopBucket(srcNodes, srcAgent, rocksSrc);
+			RaftBucketTopologySupport.stopBucket(dstNodes, dstAgent, rocksDst);
+		}
+	}
+
+	@Test
+	void testMasterMigrationCommitAbortQueryAndRestartRecovery(@TempDir Path tempDir) throws Exception {
+		var home = tempDir.resolve("master-mig").toString();
+		// 构造一个已落盘的单桶表，验证 Master 迁移状态机（Commit / Abort / Query / 重启持久化）
+		var initialPlan = new BMigrationPlan.Data();
+		initialPlan.setMigrationId(500L);
+		initialPlan.setSourceBucketId(1L);
+		initialPlan.setSourceEpoch(1L);
+		initialPlan.setIsMove(false);
+		initialPlan.setSplitKey(key(5));
+		initialPlan.setNewSourceEpoch(2L);
+		var target = new BBucketMeta.Data();
+		target.setBucketId(2L);
+		target.setEpoch(1L);
+		target.setDatabaseName("db1");
+		target.setTableName("t1");
+		target.setKeyFirst(key(5));
+		target.setKeyLast(Binary.Empty);
+		target.setRaftConfig("<raft/>");
+		initialPlan.setTargetBucket(target);
+
+		var src = new BBucketMeta.Data();
+		src.setBucketId(1L);
+		src.setEpoch(1L);
+		src.setDatabaseName("db1");
+		src.setTableName("t1");
+		src.setKeyFirst(Binary.Empty);
+		src.setKeyLast(Binary.Empty);
+		src.setRaftConfig("<raft-src/>");
+
+		var master = new Master(home, new Config());
+		try {
+			var db = new MasterDatabase(master, "db1");
+			try {
+				var table = new MasterTable.Data();
+				table.getBuckets().put(Binary.Empty, src);
+				// 通过反射写入初始表并持久化到 RocksDB，再登记一个活跃迁移
+				var saveMethod = MasterDatabase.class.getDeclaredMethod("saveTableRocks", String.class, MasterTable.Data.class);
+				saveMethod.setAccessible(true);
+				var activeField = MasterTable.Data.class.getDeclaredField("activeMigrations");
+				activeField.setAccessible(true);
+				@SuppressWarnings("unchecked")
+				var activeMap = (HashMap<Long, MasterTable.ActiveMigration>)activeField.get(table);
+				activeMap.put(1L, new MasterTable.ActiveMigration(initialPlan, System.currentTimeMillis()));
+				db.getTables().put("t1", table);
+				saveMethod.invoke(db, "t1", table);
+
+				// 1. QueryMigration -> eMigrationInProgress
+				var q1 = new QueryMigration();
+				q1.Argument.setDatabaseName("db1");
+				q1.Argument.setTableName("t1");
+				q1.Argument.setSourceBucketId(1L);
+				q1.Argument.setMigrationId(500L);
+				assertEquals(0L, db.queryMigration(q1));
+				assertEquals(Master.eMigrationInProgress, q1.Result.getStatus());
+
+				// 2. 同源桶同 epoch 重发 BeginMigration -> 幂等返回现有活跃计划 500（不新建孤儿目标桶）；错误 epoch -> eEpochMismatch
+				var dupBegin = new BeginMigration();
+				dupBegin.Argument.setDatabaseName("db1");
+				dupBegin.Argument.setTableName("t1");
+				dupBegin.Argument.setSourceBucketId(1L);
+				dupBegin.Argument.setSourceEpoch(1L);
+				dupBegin.Argument.setSplitKey(key(3));
+				assertEquals(0L, db.beginMigration(dupBegin));
+				assertEquals(500L, dupBegin.Result.getMigrationId());
+
+				var badEpochBegin = new BeginMigration();
+				badEpochBegin.Argument.setDatabaseName("db1");
+				badEpochBegin.Argument.setTableName("t1");
+				badEpochBegin.Argument.setSourceBucketId(1L);
+				badEpochBegin.Argument.setSourceEpoch(99L);
+				badEpochBegin.Argument.setSplitKey(key(3));
+				assertEquals(master.errorCode(Master.eEpochMismatch), db.beginMigration(badEpochBegin));
+
+				// 3. CommitMigration -> 原子切路由：源桶收窄 epoch=2 + 新桶 [key(5), Empty) 入主表
+				var commitReq = new CommitMigration();
+				commitReq.Argument.setDatabaseName("db1");
+				commitReq.Argument.setTableName("t1");
+				commitReq.Argument.setSourceBucketId(1L);
+				commitReq.Argument.setMigrationId(500L);
+				assertEquals(0L, db.commitMigration(commitReq));
+				assertEquals(Master.eMigrationCommitted, commitReq.Result.getStatus());
+				assertEquals(2, table.getBuckets().size());
+				assertEquals(2L, requireNonNull(table.getBuckets().get(Binary.Empty)).getEpoch());
+				assertEquals(key(5), requireNonNull(table.getBuckets().get(Binary.Empty)).getKeyLast());
+				assertEquals(2L, requireNonNull(table.getBuckets().get(key(5))).getBucketId());
+
+				// 4. 幂等重放 CommitMigration 与 QueryMigration -> eMigrationCommitted
+				var commitReplay = new CommitMigration();
+				commitReplay.Argument = commitReq.Argument;
+				assertEquals(0L, db.commitMigration(commitReplay));
+				assertEquals(Master.eMigrationCommitted, commitReplay.Result.getStatus());
+
+				var q2 = new QueryMigration();
+				q2.Argument = q1.Argument;
+				assertEquals(0L, db.queryMigration(q2));
+				assertEquals(Master.eMigrationCommitted, q2.Result.getStatus());
+
+				// 5. 未知 migrationId 查询 -> eMigrationAborted（供崩溃源桶安全中止）
+				var qUnknown = new QueryMigration();
+				qUnknown.Argument.setDatabaseName("db1");
+				qUnknown.Argument.setTableName("t1");
+				qUnknown.Argument.setSourceBucketId(1L);
+				qUnknown.Argument.setMigrationId(999L);
+				assertEquals(0L, db.queryMigration(qUnknown));
+				assertEquals(Master.eMigrationAborted, qUnknown.Result.getStatus());
+
+				// 6. AbortMigration 测试（登记新迁移 501 后中止）
+				var plan501 = initialPlan.copy();
+				plan501.setMigrationId(501L);
+				plan501.setSourceEpoch(2L);
+				plan501.setNewSourceEpoch(3L);
+				activeMap.put(1L, new MasterTable.ActiveMigration(plan501, System.currentTimeMillis()));
+				saveMethod.invoke(db, "t1", table);
+
+				var abortReq = new AbortMigration();
+				abortReq.Argument.setDatabaseName("db1");
+				abortReq.Argument.setTableName("t1");
+				abortReq.Argument.setSourceBucketId(1L);
+				abortReq.Argument.setMigrationId(501L);
+				assertEquals(0L, db.abortMigration(abortReq));
+				assertTrue(activeMap.isEmpty());
+			} finally {
+				db.close();
+			}
+		} finally {
+			master.close();
+		}
+
+		// 7. 重启 Master 后验证自动加载 db1，已提交的双桶拓扑与 committedMigrations 历史持久化完整恢复
+		var restarted = new Master(home, new Config());
+		try {
+			var dbsField = Master.class.getDeclaredField("databases");
+			dbsField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var dbs = (java.util.concurrent.ConcurrentHashMap<String, MasterDatabase>)dbsField.get(restarted);
+			var db = requireNonNull(dbs.get("db1"), "Master 重启必须自动扫描恢复 db1");
+			var table = requireNonNull(db.getTable("t1"));
+			assertEquals(2, table.getBuckets().size());
+			assertEquals(2L, requireNonNull(table.getBuckets().get(Binary.Empty)).getEpoch());
+			var qAfterRestart = new QueryMigration();
+			qAfterRestart.Argument.setDatabaseName("db1");
+			qAfterRestart.Argument.setTableName("t1");
+			qAfterRestart.Argument.setSourceBucketId(1L);
+			qAfterRestart.Argument.setMigrationId(500L);
+			assertEquals(0L, db.queryMigration(qAfterRestart));
+			assertEquals(Master.eMigrationCommitted, qAfterRestart.Result.getStatus());
+		} finally {
+			restarted.close();
+		}
+	}
+}

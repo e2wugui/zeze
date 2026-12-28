@@ -50,7 +50,6 @@ public class BenchDbh2FullTransaction {
 			for (var future : futures)
 				org.junit.jupiter.api.Assertions.assertEquals(count, future.get(240, java.util.concurrent.TimeUnit.SECONDS));
 			b.report("Bench Dbh2 Full Transaction", count * threads);
-			Objects.requireNonNull(env.dbh2AgentManager).dumpAgents();
 		} finally {
 			env.stopAll();
 		}
