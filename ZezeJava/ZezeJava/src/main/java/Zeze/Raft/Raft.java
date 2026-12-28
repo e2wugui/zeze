@@ -545,11 +545,22 @@ public final class Raft {
 		server.getConfig().forEachConnector(c -> ((Server.ConnectorEx)c).setAppendLogActiveTime(nowWall));
 	}
 
+	private int bootRefreshTick;
+	// 读租约上限提示（毫秒）：非 0 时心跳间隔自动收敛至 min(leaderHeartbeatTimer, max(50ms, hint/3))，
+	// 防止低裕度 GCM 配置下空闲健康 Raft Leader 周期性因心跳间隔大于读租约上限而误报 RaftRetry。
+	private volatile long quorumLeaseMaxAgeHintMs;
+
+	public void setQuorumLeaseMaxAgeHintMs(long maxAgeMs) {
+		quorumLeaseMaxAgeHintMs = Math.max(0L, maxAgeMs);
+	}
+
 	/**
 	 * 每个Raft使用一个固定Timer，根据不同的状态执行相应操作。
 	 * 各状态共用这一个Timer，不分别维护各自的Timer。
 	 */
 	private void onTimer() throws Exception {
+		if ((bootRefreshTick++ & 15) == 0)
+			Zeze.Util.BootClock.refreshBootOffset();
 		lock();
 		try {
 			if (isShutdown)
@@ -567,13 +578,19 @@ public final class Raft {
 				if (now > nextVoteTime)
 					convertStateTo(RaftState.Candidate); // 选举超时，重新发起
 				break;
-			case Leader:
+			case Leader: {
+				long hbInterval = raftConfig.getLeaderHeartbeatTimer();
+				long leaseHint = quorumLeaseMaxAgeHintMs;
+				if (leaseHint > 0)
+					hbInterval = Math.min(hbInterval, Math.max(50L, leaseHint / 3L));
+				final long effHbInterval = hbInterval;
 				server.getConfig().forEachConnector(c -> {
 					var cex = (Server.ConnectorEx)c;
-					if (now - cex.getHeartbeatTime() > raftConfig.getLeaderHeartbeatTimer())
+					if (now - cex.getHeartbeatTime() > effHbInterval)
 						logSequence.sendHeartbeatTo(cex);
 				});
 				break;
+			}
 			}
 			if (++lowPrecisionTimer > 1000) {
 				lowPrecisionTimer = 0;
