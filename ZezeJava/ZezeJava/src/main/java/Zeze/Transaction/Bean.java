@@ -9,7 +9,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import Zeze.Collections.Persistents;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Util.KV;
 import Zeze.Util.Reflect;
 import Zeze.Util.Str;
 import org.jspecify.annotations.Nullable;
@@ -68,14 +67,6 @@ public abstract non-sealed class Bean implements TypedSerializable {
 	@Deprecated // 这个方法应该仅用于内部。
 	public final void variableId(int value) {
 		variableId = value;
-	}
-
-	/**
-	 * 构建 ChangeListener 路径（每项为父 Bean 与当前层子 Bean 的 variableId）；首项由调用方预先加入。
-	 */
-	public final void buildChangeListenerPath(ArrayList<KV<Bean, Integer>> path) {
-		for (Bean child = this, parent = this.parent; parent != null; child = parent, parent = parent.parent)
-			path.add(KV.create(parent, child.variableId));
 	}
 
 	public final boolean isManaged() {
@@ -287,11 +278,7 @@ public abstract non-sealed class Bean implements TypedSerializable {
 		return 0;
 	}
 
-	public String versionVarName() {
-		return "";
-	}
-
-	// 供同包 Transaction.finalCommit 更新版本号
+	// 由框架在记录提交时更新版本号。
 	protected void version(long newVersion) {
 	}
 
@@ -303,10 +290,6 @@ public abstract non-sealed class Bean implements TypedSerializable {
 		for (var name : parents)
 			sb.append(name).append('_');
 		return sb.toString();
-	}
-
-	public Bean toPrevious() {
-		return this;
 	}
 
 	public ArrayList<VariableMeta> variables() {

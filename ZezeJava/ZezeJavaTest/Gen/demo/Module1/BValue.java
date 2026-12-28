@@ -1161,11 +1161,6 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
     }
 
     @Override
-    public String versionVarName() {
-        return "version";
-    }
-
-    @Override
     protected void version(long _v_) {
         _version = _v_;
     }

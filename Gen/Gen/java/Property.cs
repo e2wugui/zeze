@@ -59,11 +59,6 @@ namespace Zeze.Gen.java
                     sw.WriteLine($"{prefix}}}");
                     sw.WriteLine();
                     sw.WriteLine($"{prefix}@Override");
-                    sw.WriteLine($"{prefix}public String versionVarName() {{");
-                    sw.WriteLine($"{prefix}    return \"{var.Name}\";");
-                    sw.WriteLine($"{prefix}}}");
-                    sw.WriteLine();
-                    sw.WriteLine($"{prefix}@Override");
                     sw.WriteLine($"{prefix}protected void version(long _v_) {{");
                     sw.WriteLine($"{prefix}    {var.NamePrivate} = _v_;");
                     sw.WriteLine($"{prefix}}}");

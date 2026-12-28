@@ -66,11 +66,6 @@ public class TestRecordVersionVisibility {
 		}
 
 		@Override
-		public String versionVarName() {
-			return "version";
-		}
-
-		@Override
 		protected void version(long newVersion) {
 			_version = newVersion;
 			var hook = onVersionUpdate;
