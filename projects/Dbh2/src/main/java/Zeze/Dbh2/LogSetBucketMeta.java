@@ -19,11 +19,6 @@ public class LogSetBucketMeta extends Log {
 	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogSetBucketMeta.class.getName());
 
 	private BBucketMeta.@Nullable Data argument;
-	private transient boolean fenced;
-
-	public boolean isFenced() {
-		return fenced;
-	}
 
 	public LogSetBucketMeta() {
 		this((SetBucketMeta)null);
@@ -48,7 +43,8 @@ public class LogSetBucketMeta extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		fenced = !sm.setBucketMeta(Objects.requireNonNull(argument));
+		if (!sm.setBucketMeta(Objects.requireNonNull(argument)))
+			setApplyResultCode(sm.splitFencedErrorCode());
 	}
 
 	@Override

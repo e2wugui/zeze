@@ -101,8 +101,8 @@ public class TestPrepareCancelReleasesTransactionLock {
 			prepare1.Argument.getBatch().getPuts().put(key, val1);
 
 			Assertions.assertEquals(0, leaderA.ProcessPrepareBatchRequest(prepare1));
-			Assertions.assertTrue(leaderA.getStateMachine().getTransactions().containsKey(1L),
-					"PrepareBatch 追加日志后应先占位内存事务表");
+			Assertions.assertFalse(leaderA.getStateMachine().getTransactions().containsKey(1L),
+					"未达成多数派提交前 PrepareBatch 不得提前占位内存事务表或键锁");
 			Assertions.assertFalse(cancelResultCode.isDone(),
 					"多数派不可达时 LogPrepareBatch 尚未提交或取消");
 

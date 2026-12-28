@@ -1512,26 +1512,23 @@ public class TestDbh2LeaseFenceBucketGuard {
 			Assertions.assertEquals(splitFencedCode, badMetaZeroRpc.getResultCode(),
 					"Sealed/initialized bucket must reject non-idempotent SetBucketMeta with sourceTerm=0");
 
-			// 5. 推测性 Leader 事务持 Lockey 与 Follower apply 冲突时必须自动中止释放锁而非触发 fatalKill
-			var conflictKey = fenceKey("dep-speculative-conflict", 8L, 0);
-			var specBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
-			specBatch.setTid(9101L);
-			specBatch.setFenced(true);
-			specBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
-			var specTxn = sm.createSpeculativeTransaction(specBatch, true);
-			Assertions.assertEquals(Dbh2StateMachine.RegisterSpeculativeResult.REGISTERED,
-					sm.registerSpeculativeInTransactions(9101L, specTxn));
-			var committedBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
-			committedBatch.setTid(9102L);
-			committedBatch.setFenced(true);
-			committedBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
-			sm.prepareBatch(committedBatch);
-			Assertions.assertTrue(specTxn.isAborted(),
-					"Conflicting speculative Leader transaction must be aborted when committed prepareBatch applies");
-			Assertions.assertNull(sm.getTransactions().get(9101L),
-					"Aborted speculative transaction must be removed from transactions map");
-			Assertions.assertNotNull(sm.getTransactions().get(9102L),
-					"Committed prepareBatch must succeed and register without triggering fatalKill");
+			// 5. apply 阶段确定性处理 Lockey 冲突：绝不触发 fatalKill，返回确定性错误码，首笔提交后次笔正常成功
+			var conflictKey = fenceKey("dep-apply-lock-conflict", 8L, 0);
+			var firstBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			firstBatch.setTid(9101L);
+			firstBatch.setFenced(true);
+			firstBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			Assertions.assertEquals(0L, sm.prepareBatch(firstBatch));
+			var secondBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			secondBatch.setTid(9102L);
+			secondBatch.setFenced(true);
+			secondBatch.getPuts().put(conflictKey, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
+			Assertions.assertEquals(Zeze.Transaction.Procedure.Exception, sm.prepareBatch(secondBatch),
+					"Apply-time Lockey conflict must deterministically return Procedure.Exception instead of fatalKill");
+			Assertions.assertNull(sm.getTransactions().get(9102L));
+			sm.commitBatch(9101L);
+			Assertions.assertEquals(0L, sm.prepareBatch(secondBatch),
+					"After first txn commits and releases Lockey, second txn must succeed");
 			sm.commitBatch(9102L);
 
 			// 6. takeNoTransactionHandle 原子摘除防并发双发 endSplit0

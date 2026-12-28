@@ -18,8 +18,6 @@ public class Dbh2Transaction implements Closeable {
 	// key=Lockey, value=true(排他锁)/false(共享读锁)
 	private final HashMap<Lockey, Boolean> locks = new HashMap<>();
 	private final AtomicBoolean closed = new AtomicBoolean();
-	private volatile boolean applied;
-	private volatile boolean aborted;
 	private final BBatch.Data batch;
 	private final long createTime;
 	// 单调钟年龄基准，作为 onTimer 超时判据以规避墙钟跳变；createTime 仅用于日志展示
@@ -27,24 +25,6 @@ public class Dbh2Transaction implements Closeable {
 
 	public BBatch.Data getBatch() {
 		return batch;
-	}
-
-	boolean isApplied() {
-		return applied;
-	}
-
-	void markApplied() {
-		applied = true;
-	}
-
-	boolean isAborted() {
-		return aborted;
-	}
-
-	/** 仅用于切主/Follower 应用已提交日志冲突时中止尚未 apply 的推测性 Leader 事务并立即释放其 Lockey。 */
-	void abortSpeculative() {
-		aborted = true;
-		close();
 	}
 
 	@Override
@@ -104,9 +84,11 @@ public class Dbh2Transaction implements Closeable {
 	/**
 	 * 锁住输入 batch 中的所有记录；{@code forceSerialize=true} 时无视 serialize 开关强制单键互斥。
 	 */
-	public Dbh2Transaction(Dbh2 dbh2, BBatch.Data batch, boolean forceSerialize) throws InterruptedException {
+	public Dbh2Transaction(@Nullable Dbh2 dbh2, BBatch.Data batch, boolean forceSerialize) throws InterruptedException {
 		this.batch = batch;
 		this.createTime = System.currentTimeMillis();
+		if (dbh2 == null)
+			return;
 
 		try {
 			// 先锁定全部 fenceGuards 键：eFenceCheckFloor（不修改哨兵值）取共享读锁允许并发激活，其余取强制排他锁
@@ -159,7 +141,6 @@ public class Dbh2Transaction implements Closeable {
 	Dbh2Transaction(BBatch.Data batch) {
 		this.batch = batch;
 		this.createTime = System.currentTimeMillis();
-		this.applied = true;
 	}
 
 	/**

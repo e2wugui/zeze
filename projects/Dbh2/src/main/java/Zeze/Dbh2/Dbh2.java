@@ -288,7 +288,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return errorCode(eSplitFenced);
 		var log = new LogSetBucketMeta(r);
 		raft.appendLog(log, r.Result, (raftLog, result)
-				-> r.SendResultCode(!result ? Procedure.CancelException : (log.isFenced() ? errorCode(eSplitFenced) : 0)));
+				-> r.SendResultCode(result ? log.getApplyResultCode() : Procedure.CancelException));
 		return 0;
 	}
 
@@ -402,103 +402,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				r.Argument.getBatch().getDeletes().remove(d);
 		}
 
-		// 在获取 Lockey 与校验 fenceGuards 前冻结当前任期，并通过 4 参 appendLog 锁内校验任期未变，
-		// 既杜绝 A(T2)->B(T3)->A(T4) 跨任期提交陈旧 fenceGuards 改写，又阻断切主后中止的推测性事务落盘。
-		long prepareTerm = getRaft().getLogSequence().getTerm();
-		if (!fenceGuards.isEmpty() && !isReadLeaseFresh(prepareTerm))
-			return Procedure.RaftRetry;
-
-		boolean forceSerialize = r.Argument.getBatch().isFenced()
-				|| LeaseFence.TABLE_NAME.equals(r.Argument.getTable())
-				|| !fenceGuards.isEmpty();
-		var txn = stateMachine.createSpeculativeTransaction(r.Argument.getBatch(), forceSerialize);
-		try {
-			// 持 Lockey 原子校验范式 D 租约栅栏前提（含底线哨兵校验/推进、懒激活与严格单调 seq 推进）
-			if (!fenceGuards.isEmpty()) {
-				if (txn.isAborted() || !isReadLeaseFresh(prepareTerm))
-					return Procedure.RaftRetry;
-				var puts = r.Argument.getBatch().getPuts();
-				for (var ge : fenceGuards.entrySet()) {
-					var key = ge.getKey();
-					int mode = ge.getValue();
-					var cur = bucket.get(key);
-					boolean exists = cur != null && cur.size() > 0;
-					if (mode == eFenceActivateIfAbsent) {
-						if (exists)
-							puts.remove(key); // 保留已有 ACTIVE 行或 REVOKED 墓碑，绝不覆写
-					} else if (mode == eFenceAdvanceActive) {
-						var putVal = puts.get(key);
-						if (!exists || cur.size() < 9 || putVal == null || putVal.size() < 9)
-							return !txn.isAborted() && isReadLeaseFresh(prepareTerm)
-									? errorCode(eFenceRejected) : Procedure.RaftRetry;
-						var curBb = ByteBuffer.Wrap(cur);
-						int curState = LeaseFence.decodeKvFenceState(curBb);
-						long curSeq = LeaseFence.decodeKvFenceSeq(curBb);
-						long nextSeq = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
-						if (curState != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq)
-							return !txn.isAborted() && isReadLeaseFresh(prepareTerm)
-									? errorCode(eFenceRejected) : Procedure.RaftRetry;
-					} else if (mode == eFenceCheckFloor) {
-						var putVal = puts.get(key);
-						if (putVal == null || putVal.size() < 9)
-							return !txn.isAborted() && isReadLeaseFresh(prepareTerm)
-									? errorCode(eFenceRejected) : Procedure.RaftRetry;
-						long requestedEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
-						if (exists && cur.size() >= 9) {
-							long floorEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
-							if (requestedEpoch < floorEpoch)
-								return !txn.isAborted() && isReadLeaseFresh(prepareTerm)
-										? errorCode(eFenceRejected) : Procedure.RaftRetry;
-						}
-						// 仅借 Lockey(sentinelKey) 与 eFenceAdvanceFloor 串行并校验底线，不修改哨兵值
-						puts.remove(key);
-					} else if (mode == eFenceAdvanceFloor) {
-						var putVal = puts.get(key);
-						if (putVal == null || putVal.size() < 9)
-							return !txn.isAborted() && isReadLeaseFresh(prepareTerm)
-									? errorCode(eFenceRejected) : Procedure.RaftRetry;
-						long targetFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
-						if (exists && cur.size() >= 9) {
-							long curFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
-							if (curFloor >= targetFloor)
-								puts.remove(key); // 严格单调前进，已有更高底线则不倒退
-						}
-					} else {
-						return !txn.isAborted() && isReadLeaseFresh(prepareTerm)
-								? errorCode(eFenceRejected) : Procedure.RaftRetry;
-					}
-				}
-				// 校验循环结束后复核任期读租约新鲜度与推测态，防止中途失联或 InstallSnapshot 后继续追加过期写集
-				if (txn.isAborted() || !isReadLeaseFresh(prepareTerm))
-					return Procedure.RaftRetry;
-			}
-
-			var reg = stateMachine.registerSpeculativeInTransactions(tid, txn);
-			if (reg == Dbh2StateMachine.RegisterSpeculativeResult.ABORTED)
-				return Procedure.RaftRetry;
-			if (reg == Dbh2StateMachine.RegisterSpeculativeResult.DUPLICATE_TID)
-				return errorCode(eDuplicateTid);
-
-			final var pendingTxn = txn;
-			getRaft().appendLog(new LogPrepareBatch(r), r.Result, (raftLog, result) -> {
-				if (!result) {
-					stateMachine.unregisterSpeculative(pendingTxn);
-					if (stateMachine.getTransactions().remove(tid, pendingTxn))
-						pendingTxn.close();
-				}
-				r.SendResultCode(result ? 0 : Procedure.CancelException);
-			}, prepareTerm);
-
-			// 操作成功，释放所有权。see finally.
-			txn = null;
-		} finally {
-			if (null != txn) {
-				stateMachine.unregisterSpeculative(txn);
-				// 仅当映射值仍为本事务时才删除，防止重复投递时误删已存活的同名 tid 事务
-				stateMachine.getTransactions().remove(tid, txn);
-				txn.close();
-			}
-		}
+		// Lockey 获取与 fenceGuards 校验全部下沉到 Dbh2StateMachine.prepareBatch(apply) 按全局 Raft 日志序确定性执行，
+		// 彻底消除 Leader 推测锁撞 Follower fatalKill 与跨任期陈旧读提交窗口。
+		var log = new LogPrepareBatch(r);
+		getRaft().appendLog(log, r.Result, (raftLog, result)
+				-> r.SendResultCode(result ? log.getApplyResultCode() : Procedure.CancelException));
 		return 0;
 	}
 
@@ -761,8 +669,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	private void onStepDown() {
-		// 退位瞬间立即中止未落盘推测性事务释放 Lockey（无 raft.lock 依赖），网络代理与闸门清理仍转投用户任务池
-		stateMachine.abortAllSpeculativeTransactions();
+		// onStepDown 在持 raft.mutex 线程执行，禁止同步拿 Dbh2.lock() 或关闭网络代理，转投用户任务池清理
 		getRaft().executeUserTask(() -> {
 			releasePrepareGate();
 			lock();
@@ -1191,6 +1098,12 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 	}
 
+	private void deferEndSplit(boolean isMove, long serialNo) {
+		releasePrepareGate();
+		TaskSpec.ofAction(() -> getRaft().executeUserTask(
+				() -> blockPrepareUntilNoTransaction(isMove, serialNo))).schedule(1000);
+	}
+
 	private void endSplit0(boolean isMove, long serialNo) {
 		if (!raft.isLeader()) {
 			releasePrepareGate();
@@ -1201,19 +1114,14 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		//noinspection DataFlowIssue
 		var splittingMeta = stateMachine.getBucket().getSplittingMeta();
 		if (null == splittingMeta) {
-			// LogSetSplittingMeta 尚未 apply：先放行 prepareQueue 避免黑洞，1s 后重新挂闸检测
 			logger.warn("endSplit0 wait splittingMeta apply. isMove={}", isMove);
-			releasePrepareGate();
-			TaskSpec.ofAction(() -> getRaft().executeUserTask(
-					() -> blockPrepareUntilNoTransaction(isMove, serialNo))).schedule(1000);
+			deferEndSplit(isMove, serialNo);
 			return;
 		}
-		// 必须等事务同步队列全部送达后再收尾，否则后续源桶 deleteToEnd 会丢失未送达写入；延期间先放行 prepareQueue 防黑洞
+		// 必须等事务同步队列全部送达后再收尾，否则后续源桶 deleteToEnd 会丢失未送达写入
 		if (stateMachine.hasPendingSplitSync()) {
 			driveSplitSync();
-			releasePrepareGate();
-			TaskSpec.ofAction(() -> getRaft().executeUserTask(
-					() -> blockPrepareUntilNoTransaction(isMove, serialNo))).schedule(1000);
+			deferEndSplit(isMove, serialNo);
 			return;
 		}
 		var splittingAgent = dbh2Splitting;
@@ -1224,9 +1132,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		long sourceTerm = raft.getLogSequence().getTerm();
 		if (!isReadLeaseFresh(sourceTerm)) {
 			logger.warn("endSplit0 deferred: leader read lease not fresh. term={} isMove={}", sourceTerm, isMove);
-			releasePrepareGate();
-			TaskSpec.ofAction(() -> getRaft().executeUserTask(
-					() -> blockPrepareUntilNoTransaction(isMove, serialNo))).schedule(1000);
+			deferEndSplit(isMove, serialNo);
 			return;
 		}
 		endSplitStartedSerialNo = serialNo;
@@ -1405,7 +1311,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return errorCode(eSplitFenced);
 		var log = new LogSplitPut(r);
 		raft.appendLog(log,
-				(raftLog, result) -> r.SendResultCode(!result ? Procedure.CancelException : (log.isFenced() ? errorCode(eSplitFenced) : 0)));
+				(raftLog, result) -> r.SendResultCode(result ? log.getApplyResultCode() : Procedure.CancelException));
 		return 0;
 	}
 

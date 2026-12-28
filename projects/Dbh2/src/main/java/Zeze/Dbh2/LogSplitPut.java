@@ -19,11 +19,6 @@ public class LogSplitPut extends Log {
 	public static final int TypeId_ = Zeze.Transaction.Bean.hash32(LogSplitPut.class.getName());
 
 	private BSplitPut.@Nullable Data puts;
-	private transient boolean fenced;
-
-	public boolean isFenced() {
-		return fenced;
-	}
 
 	public LogSplitPut() {
 		this(null);
@@ -43,7 +38,8 @@ public class LogSplitPut extends Log {
 	@Override
 	public void apply(RaftLog holder, StateMachine stateMachine) throws Exception {
 		var sm = (Dbh2StateMachine)stateMachine;
-		fenced = !sm.applySplitPut(Objects.requireNonNull(puts));
+		if (!sm.applySplitPut(Objects.requireNonNull(puts)))
+			setApplyResultCode(sm.splitFencedErrorCode());
 	}
 
 	@Override

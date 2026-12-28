@@ -11,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.BBatch;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BSplitPut;
@@ -53,64 +52,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	// 延迟释放事务锁：确保 RocksDB WriteBatch 落盘可见后才释放 Lockey，消除并发 PrepareBatch 读到提交前旧值的窗口
 	private @Nullable Dbh2Transaction closeAfterApply;
 	private final ConcurrentHashMap<Long, Dbh2Transaction> transactions = new ConcurrentHashMap<>();
-	// 跟踪 Leader 推测性（尚未 apply）的事务：与 Follower apply/onStepDown/close 协调，避免未落盘 Lockey 触发 Follower fatalKill
-	private final ReentrantReadWriteLock speculativeLock = new ReentrantReadWriteLock();
-	private final ConcurrentHashMap.KeySetView<Dbh2Transaction, Boolean> speculativeTransactions = ConcurrentHashMap.newKeySet();
 
-	enum RegisterSpeculativeResult {
-		REGISTERED,
-		DUPLICATE_TID,
-		ABORTED
-	}
-
-	Dbh2Transaction createSpeculativeTransaction(BBatch.Data batch, boolean forceSerialize) throws InterruptedException {
-		var rl = speculativeLock.readLock();
-		rl.lock();
-		try {
-			//noinspection DataFlowIssue
-			var txn = new Dbh2Transaction(dbh2, batch, forceSerialize);
-			speculativeTransactions.add(txn);
-			return txn;
-		} finally {
-			rl.unlock();
-		}
-	}
-
-	RegisterSpeculativeResult registerSpeculativeInTransactions(long tid, Dbh2Transaction txn) {
-		var rl = speculativeLock.readLock();
-		rl.lock();
-		try {
-			if (txn.isAborted())
-				return RegisterSpeculativeResult.ABORTED;
-			if (transactions.putIfAbsent(tid, txn) != null)
-				return RegisterSpeculativeResult.DUPLICATE_TID;
-			return RegisterSpeculativeResult.REGISTERED;
-		} finally {
-			rl.unlock();
-		}
-	}
-
-	void unregisterSpeculative(Dbh2Transaction txn) {
-		speculativeTransactions.remove(txn);
-	}
-
-	/** 中止全部尚未 apply 的推测性 Leader 事务并释放其 Lockey（锁序永远在 raft.lock 之内或无 raft.lock，绝不反持 raft.lock）。 */
-	void abortAllSpeculativeTransactions() {
-		var wl = speculativeLock.writeLock();
-		wl.lock();
-		try {
-			var it = speculativeTransactions.iterator();
-			while (it.hasNext()) {
-				var st = it.next();
-				it.remove();
-				if (!st.isApplied()) {
-					transactions.remove(st.getBatch().getTid(), st);
-					st.abortSpeculative();
-				}
-			}
-		} finally {
-			wl.unlock();
-		}
+	long splitFencedErrorCode() {
+		return dbh2 != null ? dbh2.errorCode(AbstractDbh2.eSplitFenced) : -1L;
 	}
 
 	// 分桶事务同步持久队列（复用 meta 列族：5+BE seq=记录，{6}=序号，{7}=水位），随桶快照与日志复制；
@@ -675,70 +619,114 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		return batch.isFenced() || !batch.getFenceGuards().isEmpty() || isFenceBucket();
 	}
 
-	private Dbh2Transaction getOrAddTransaction(BBatch.Data batch) {
-		long tid = batch.getTid();
-		boolean forceSerialize = isFenceTransaction(batch);
-		var rl = speculativeLock.readLock();
-		rl.lock();
-		try {
-			var existing = transactions.get(tid);
-			if (existing != null && !existing.isAborted()) {
-				existing.markApplied();
-				speculativeTransactions.remove(existing);
-				return existing;
-			}
-		} finally {
-			rl.unlock();
-		}
-		Dbh2Transaction created;
-		try {
-			//noinspection DataFlowIssue
-			created = new Dbh2Transaction(dbh2, batch, forceSerialize);
-		} catch (RuntimeException lockConflict) {
-			// Follower 应用新主已提交日志时，若本地残留旧主未提交/未 apply 的推测性事务占着 Lockey，
-			// 先原子中止全部推测性事务释放 Lockey 再重试，严禁误触 fatalKill！
-			abortAllSpeculativeTransactions();
-			try {
-				//noinspection DataFlowIssue
-				created = new Dbh2Transaction(dbh2, batch, forceSerialize);
-			} catch (Exception retryEx) {
-				throw new RuntimeException(retryEx);
-			}
-		} catch (Exception e) {
-			throw new RuntimeException(e);
-		}
-		created.markApplied();
-		var prev = transactions.putIfAbsent(tid, created);
-		if (prev != null && !prev.isAborted()) {
-			created.close();
-			prev.markApplied();
-			speculativeTransactions.remove(prev);
-			return prev;
-		}
-		if (prev != null)
-			transactions.put(tid, created);
-		return created;
-	}
-
-	public void prepareBatch(BBatch.Data batch) {
+	/**
+	 * Raft apply 阶段确定性执行 PrepareBatch：按全局共识日志序统一完成去重、边界校验、Lockey 获取与 fenceGuards 校验。
+	 * <ul>
+	 *     <li>消除 Leader 侧推测锁与 Follower apply 冲突触发 {@code fatalKill}；</li>
+	 *     <li>消除跨任期（A→B→A）提交陈旧 {@code fenceGuards} 读结果的窗口；</li>
+	 *     <li>锁冲突或栅栏拒绝返回确定性非 0 错误码，随 {@code UniqueRequestState} 持久化并在重复请求时精确回放。</li>
+	 * </ul>
+	 */
+	public long prepareBatch(BBatch.Data batch) {
 		try {
 			counterPrepareBatch.incrementAndGet();
 			var b = requireBucket();
-			b.sealSplit();
-			var txn = getOrAddTransaction(batch);
-			counterPut.addAndGet(txn.getBatch().getPuts().size());
-			var totalPutValueSize = 0;
-			for (var e : txn.getBatch().getPuts().entrySet()) {
-				totalPutValueSize += e.getKey().size();
-				totalPutValueSize += e.getValue().size();
+			long tid = batch.getTid();
+			if (transactions.containsKey(tid))
+				return dbh2 != null ? dbh2.errorCode(AbstractDbh2.eDuplicateTid) : -1L;
+			var meta = b.getBucketMeta();
+			if (meta != null) {
+				for (var key : batch.getPuts().keySet()) {
+					if (!b.inBucket(meta, key))
+						return dbh2 != null ? dbh2.errorCode(AbstractDbh2.eBucketMismatch) : -1L;
+				}
+				for (var del : batch.getDeletes()) {
+					if (!b.inBucket(meta, del))
+						return dbh2 != null ? dbh2.errorCode(AbstractDbh2.eBucketMismatch) : -1L;
+				}
 			}
-			sizePut.addAndGet(totalPutValueSize);
-			counterDelete.addAndGet(txn.getBatch().getDeletes().size());
-			txn.prepareBatch(b);
+			boolean forceSerialize = isFenceTransaction(batch);
+			Dbh2Transaction txn;
+			try {
+				txn = new Dbh2Transaction(dbh2, batch, forceSerialize);
+			} catch (RuntimeException lockConflict) {
+				return Zeze.Transaction.Procedure.Exception;
+			} catch (InterruptedException ie) {
+				Thread.currentThread().interrupt();
+				return Zeze.Transaction.Procedure.Exception;
+			}
+			try {
+				var fenceGuards = batch.getFenceGuards();
+				if (!fenceGuards.isEmpty()) {
+					var puts = batch.getPuts();
+					long fenceRejected = dbh2 != null ? dbh2.errorCode(AbstractDbh2.eFenceRejected) : -1L;
+					for (var ge : fenceGuards.entrySet()) {
+						var key = ge.getKey();
+						int mode = ge.getValue();
+						var cur = b.get(key);
+						boolean exists = cur != null && cur.size() > 0;
+						if (mode == AbstractDbh2.eFenceActivateIfAbsent) {
+							if (exists)
+								puts.remove(key); // 保留已有 ACTIVE 行或 REVOKED 墓碑，绝不覆写
+						} else if (mode == AbstractDbh2.eFenceAdvanceActive) {
+							var putVal = puts.get(key);
+							if (!exists || cur.size() < 9 || putVal == null || putVal.size() < 9)
+								return fenceRejected;
+							var curBb = ByteBuffer.Wrap(cur);
+							int curState = LeaseFence.decodeKvFenceState(curBb);
+							long curSeq = LeaseFence.decodeKvFenceSeq(curBb);
+							long nextSeq = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
+							if (curState != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq)
+								return fenceRejected;
+						} else if (mode == AbstractDbh2.eFenceCheckFloor) {
+							var putVal = puts.get(key);
+							if (putVal == null || putVal.size() < 9)
+								return fenceRejected;
+							long requestedEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
+							if (exists && cur.size() >= 9) {
+								long floorEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
+								if (requestedEpoch < floorEpoch)
+									return fenceRejected;
+							}
+							// 仅借 Lockey(sentinelKey) 与 eFenceAdvanceFloor 串行并校验底线，不修改哨兵值
+							puts.remove(key);
+						} else if (mode == AbstractDbh2.eFenceAdvanceFloor) {
+							var putVal = puts.get(key);
+							if (putVal == null || putVal.size() < 9)
+								return fenceRejected;
+							long targetFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
+							if (exists && cur.size() >= 9) {
+								long curFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
+								if (curFloor >= targetFloor)
+									puts.remove(key); // 严格单调前进，已有更高底线则不倒退
+							}
+						} else {
+							return fenceRejected;
+						}
+					}
+				}
+				b.sealSplit();
+				counterPut.addAndGet(batch.getPuts().size());
+				var totalPutValueSize = 0;
+				for (var e : batch.getPuts().entrySet()) {
+					totalPutValueSize += e.getKey().size();
+					totalPutValueSize += e.getValue().size();
+				}
+				sizePut.addAndGet(totalPutValueSize);
+				counterDelete.addAndGet(batch.getDeletes().size());
+				txn.prepareBatch(b);
+				transactions.put(tid, txn);
+				txn = null;
+				return 0L;
+			} finally {
+				if (txn != null)
+					txn.close();
+			}
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
 			getRaft().fatalKill();
+			return Zeze.Transaction.Procedure.Exception;
 		}
 	}
 
@@ -1041,8 +1029,6 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void close() throws Exception {
-		// 先中止全部推测性事务，再清理已应用事务，避免句柄/锁残留
-		abortAllSpeculativeTransactions();
 		// 各清理步骤独立捕获异常，保证后续清理继续执行。
 		for (var tran : transactions.values()) {
 			try {
@@ -1166,8 +1152,12 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					undonePending.put(tid, new UndonePending(new Dbh2Transaction(batch)));
 				else {
 					try {
-						getOrAddTransaction(batch);
-					} catch (RuntimeException ex) {
+						var loaded = new Dbh2Transaction(dbh2, batch, isFenceTransaction(batch));
+						if (transactions.putIfAbsent(tid, loaded) != null)
+							loaded.close();
+					} catch (RuntimeException | InterruptedException ex) {
+						if (ex instanceof InterruptedException)
+							Thread.currentThread().interrupt();
 						// 兼容旧版无 marker 的重叠 blob：锁冲突输者降级为墓碑而非中止装载
 						logger.error("loadSnapshot live rebuild lock conflict, degrade loser to tombstone."
 								+ " tid={} (legacy overlapping blobs without marker; winner stays live)", tid, ex);
