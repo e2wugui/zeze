@@ -10,18 +10,20 @@ import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.Record.RootInfo;
 
 /**
- * Bean 是支持事务的可变数据对象。
+ * Bean 是支持事务管理的可变数据对象。
  *
  * <p>新建的 Bean 未受管，可以像普通 Java 对象一样直接读写。
- * 加入表格或受管对象后，字段修改由事务自动追踪，
+ * 加入表或受管对象后，字段修改由事务自动追踪，
  * 随事务提交或回滚。
  *
- * <p>一条表格记录由一棵 Bean 树构成，事务集合也是 Bean。
- * 每个受管 Bean 只能挂接一次。修改已有 Bean 时，
- * 直接修改其字段即可，无须重新写回父对象或集合。
+ * <p>一条表记录是一棵 Bean 树，事务集合也是 Bean。
+ * 整棵树共享同一条记录的事务管理信息。
+ * 修改任意层级的 Bean，直接修改其字段即可，
+ * 无须逐层写回父对象或集合。
  *
- * <p>需要独立副本时使用 {@link #copy()}，
- * 需要脱离事务的数据快照时使用 {@link #toData()}。
+ * <p>每个受管 Bean 只能挂接一次。
+ * 需要独立的未受管副本时使用 {@link #copy()}，
+ * 需要独立于事务的数据表示时使用 {@link #toData()}。
  *
  * @see #isManaged()
  * @see Data

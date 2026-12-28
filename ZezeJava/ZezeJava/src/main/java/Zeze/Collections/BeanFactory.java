@@ -24,7 +24,20 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Bean/Data 的 typeId 注册表与工厂：支持懒加载与动态 bean 创建。
+ * 根据类型标识（typeId）在运行时查找并创建 Bean 或 Data。
+ *
+ * <p>通常，dynamic 字段在定义时声明所有候选 Bean，
+ * 由生成器生成类型映射和对象创建代码。
+ *
+ * <p>队列、定时器等通用组件无法预先确定业务数据类型，
+ * 可以通过 BeanFactory 在运行时解析类型，
+ * 从而支持无须预先声明候选 Bean 的 dynamic 字段。
+ *
+ * <p>同一类型的 Bean 和 Data 共享 typeId，
+ * 工厂分别维护两者的类型映射。
+ *
+ * @see DynamicBean
+ * @see DynamicData
  */
 public final class BeanFactory {
 	private static final Logger logger = LogManager.getLogger(BeanFactory.class);

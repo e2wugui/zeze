@@ -4,9 +4,16 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
-/** 空 Bean：无字段占位实现，typeId 固定为 0，用作 DynamicBean 的空值语义。 */
+/**
+ * 不含业务字段的 Bean，用于表示动态字段的空值或协议中的空参数、空结果。
+ *
+ * <p>{@link DynamicBean} 用独立的 EmptyBean 实例表示空值，
+ * 因此即使字段为空，{@link DynamicBean#getBean()} 也不会返回 {@code null}。
+ * {@link DynamicData} 用 {@link EmptyBean.Data#instance} 表示空值。
+ * 两者都用类型编号 0 编码空值。
+ */
 public class EmptyBean extends Bean {
-	// 只用于协议/RPC的不可修改的共享单例,不能放入数据库中
+	/** 供协议和 RPC 共享的空值，不能挂接到受管对象树中。 */
 	public static final EmptyBean instance = new EmptyBean() {
 		@Override
 		protected void initChildrenRootInfo(Record.RootInfo root) {
@@ -72,6 +79,7 @@ public class EmptyBean extends Bean {
 		return obj != null && getClass() == obj.getClass();
 	}
 
+	/** 空值的纯数据表示，无状态，可安全共享。 */
 	public static class Data extends Zeze.Transaction.Data {
 		public static final Data instance = new Data();
 

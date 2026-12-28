@@ -4,8 +4,14 @@ import java.util.ArrayList;
 import Zeze.Serialize.Encodable;
 
 /**
- * 可作 key 使用的 Bean 接口。完整键遵守 {@link Bean} 的 BEAN 编码契约，
- * 静态 readFrom 与通用 SkipUnknownField(BEAN) 必须停在同一位置。
+ * 以字段值确定相等性和排序关系的键对象。
+ *
+ * <p>多个字段可以共同组成一个键，用于标识表中的记录或集合中的元素。
+ * 作为键使用期间，字段值必须保持不变。
+ *
+ * <p>BeanKey 不参与 Bean 的事务修改追踪。
+ *
+ * @see Bean
  */
 public interface BeanKey extends Encodable {
 	default ArrayList<VariableMeta> variables() {

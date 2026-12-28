@@ -4,7 +4,17 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
-/** DynamicBean 的纯数据形态：只保存实际值，特殊类型编号由字段映射计算。 */
+/**
+* 不参与事务管理的多态字段。
+*
+* <p>同一个字段可以持有不同类型的 Data，
+* 对当前值的修改和整体替换都直接生效。
+*
+* <p>与对应的 {@link DynamicBean} 使用相同的类型映射和编码格式，
+* 可以相互读写序列化数据。
+*
+* @see Data
+*/
 public abstract class DynamicData extends Data {
 	protected Data data = EmptyBean.Data.instance;
 

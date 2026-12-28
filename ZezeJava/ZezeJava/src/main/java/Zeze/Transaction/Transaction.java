@@ -21,7 +21,21 @@ import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Zeze 事务核心：管理保存点、修改日志与记录访问，配合记录锁驱动 redo 重试，直至最终提交或回滚。
+ * 将一次业务操作对多张表、多条记录的修改作为一个整体提交或回滚。
+ *
+ * <p>事务通过日志暂存修改，使业务代码能读到自己刚写入的值。
+ * 提交前，事务对访问过的记录加锁并校验。若发生并发冲突，
+ * 框架可能丢弃本轮修改，重新执行最外层 {@link Procedure}。
+ *
+ * <p>嵌套调用的 Procedure 共享同一事务，每层调用有自己的保存点。
+ * 内层成功时将修改合并到外层，失败时可单独回滚本层修改。
+ * 只有最外层提交后，这些修改才对其他事务生效。
+ *
+ * <p>业务代码可能重复执行。发送消息等无法随事务回滚的操作，
+ * 可通过 {@link #whileCommit(Runnable)} 延迟到提交后执行。
+ *
+ * @see TransactionLog
+ * @see Savepoint
  */
 public final class Transaction {
 	private static final Logger logger = LogManager.getLogger(Transaction.class);

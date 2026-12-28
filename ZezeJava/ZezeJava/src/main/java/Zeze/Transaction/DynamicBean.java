@@ -7,7 +7,19 @@ import Zeze.Transaction.Collections.Collection;
 import Zeze.Transaction.Collections.MapValueBean;
 import org.jspecify.annotations.Nullable;
 
-/** 动态类型 Bean 基类：运行时按 typeId 持有可替换的内部 bean，替换以 LogDynamic 日志参与事务与序列化。 */
+/**
+* 支持事务管理的多态字段。
+*
+* <p>同一个字段可以持有不同类型的 Bean。
+* 既可以修改当前 Bean 的内容，也可以将其整体替换为另一种类型的 Bean。
+* 字段受管后，这两种修改都随事务提交或回滚。
+*
+* <p>每个动态字段定义自己的类型映射。
+* 序列化时写入类型编号和对象内容，反序列化时根据类型编号
+* 创建对应类型的 Bean。编号 0 表示空值。
+*
+* @see DynamicData
+*/
 public abstract class DynamicBean extends MapValueBean implements DynamicBeanReadOnly {
 	private transient final int variableId;
 	Bean bean;

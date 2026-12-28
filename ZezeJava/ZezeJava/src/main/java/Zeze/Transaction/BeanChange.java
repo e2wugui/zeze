@@ -9,7 +9,20 @@ import Zeze.Serialize.IByteBuffer;
 import Zeze.Util.IntHashMap;
 import org.jspecify.annotations.Nullable;
 
-/** Bean 的最终变更，聚合各成员变量的变更，按 variableId 索引，随事务收集向上传递。 */
+/**
+ * 按 Bean 的字段结构组织的增量变更。
+ *
+ * <p>普通 Bean 只记录发生修改的字段，每个字段通过字段 ID
+ * 关联一个 {@link Change}。嵌套 Bean 的变更可以继续展开，
+ * 从而形成一棵与原数据结构对应的变更树。
+ *
+ * <p>例如，修改角色背包中某件物品的数量，可以沿着角色、
+ * 背包、物品逐层定位到数量的变化。
+ *
+ * <p>集合、动态 Bean 等类型由相应子类描述其特有的变更。
+ *
+ * @see Change
+ */
 public class BeanChange implements Change {
 	private final int variableId;
 	private final @Nullable Bean source;
