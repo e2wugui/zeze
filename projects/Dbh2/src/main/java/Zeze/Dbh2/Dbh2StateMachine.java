@@ -395,6 +395,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		long leaseMaxAgeNanos = raft.defaultQuorumLeaseMaxAgeNanos();
 
 		for (var e : transactions.entrySet()) {
+			if (commitAgent != agent || Thread.currentThread().isInterrupted())
+				return;
 			long termBefore = raft.getLogSequence().getTerm();
 			if (!raft.isLeaderQuorumFresh(termBefore, leaseMaxAgeNanos))
 				return;
@@ -418,6 +420,12 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				decision = agent.resolve(t.getQueryIp(), t.getQueryPort(), tid, timeoutMs);
 				deadCoordinatorBackoffUntilNanos.remove(endpointKey);
 			} catch (Exception ex) {
+				// 响应 close() -> TimerFuture.cancel(true) 中断快退，避免吞掉中断继续阻塞后续端点
+				if (commitAgent != agent || isInterruptedThrowable(ex)) {
+					if (isInterruptedThrowable(ex))
+						Thread.currentThread().interrupt();
+					return;
+				}
 				deadCoordinatorBackoffUntilNanos.put(endpointKey, System.nanoTime() + DEAD_COORDINATOR_BACKOFF_NANOS);
 				logger.warn("onTimer resolve hanging txn fail (backoff {}s). tid={} endpoint={}",
 						TimeUnit.NANOSECONDS.toSeconds(DEAD_COORDINATOR_BACKOFF_NANOS), tid, endpointKey, ex);
@@ -440,6 +448,11 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 						appended = tryAppendTimerLog(new LogUndoBatch(tid), currentTerm);
 					}
 				} catch (Exception ex) {
+					if (commitAgent != agent || isInterruptedThrowable(ex)) {
+						if (isInterruptedThrowable(ex))
+							Thread.currentThread().interrupt();
+						return;
+					}
 					logger.warn("onTimer append resolved log fail. tid={} decision={}", tid, decision, ex);
 				} finally {
 					if (!appended || !transactions.containsKey(tid))
@@ -455,6 +468,17 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				logger.warn("onTimer resolve unknown decision={} tid={} endpoint={}", decision, tid, endpointKey);
 			}
 		}
+	}
+
+	private static boolean isInterruptedThrowable(Throwable ex) {
+		if (Thread.currentThread().isInterrupted())
+			return true;
+		var cur = ex;
+		for (int depth = 0; cur != null && depth <= 32; depth++, cur = cur.getCause()) {
+			if (cur instanceof InterruptedException)
+				return true;
+		}
+		return false;
 	}
 
 	private boolean tryAppendTimerLog(Log log, long expectedTerm) throws Exception {
@@ -906,6 +930,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		try {
 			var t = timer;
 			timer = null;
+			// 先置空 commitAgent 再中断定时任务，确保正在执行 onTimer() 的线程立即可观测到关闭信号并快退
+			ca = commitAgent;
+			commitAgent = null;
 			if (null != t) {
 				try {
 					t.cancel(true);
@@ -913,9 +940,6 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					logger.error("", e);
 				}
 			}
-
-			ca = commitAgent;
-			commitAgent = null;
 
 			for (var tran : transactions.values()) {
 				try {

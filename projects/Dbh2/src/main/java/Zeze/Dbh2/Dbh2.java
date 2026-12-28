@@ -30,7 +30,6 @@ import Zeze.Raft.RaftConfig;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Action0;
-import Zeze.Util.Action2;
 import Zeze.Util.FuncLong;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.TaskOneByOneByKey;
@@ -52,10 +51,13 @@ import org.rocksdb.RocksIterator;
 public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	private static final Logger logger = LogManager.getLogger(Dbh2.class);
 	private static final long MAX_IMPORT_BATCH_BYTES = 4L * 1024 * 1024;
+	// 单页 Walk/WalkKey 响应字节预算：防止客户端 proposeLimit=5000 遇大 Value 突破 100MB 协议上限断连
+	private static final long DEFAULT_MAX_WALK_RESPONSE_BYTES = 4L * 1024 * 1024;
 	private static final int IMPORT_ATTEMPT_BITS = 20;
 	static final long MAX_IMPORT_ATTEMPT_IN_TERM = (1L << IMPORT_ATTEMPT_BITS) - 1L;
 	static final long MAX_IMPORT_FENCE_TERM = (1L << (63 - IMPORT_ATTEMPT_BITS)) - 1L;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
+	private volatile long maxWalkResponseBytes = DEFAULT_MAX_WALK_RESPONSE_BYTES;
 	private Raft raft;
 	private Dbh2StateMachine stateMachine;
 	private final @Nullable Dbh2Manager manager;
@@ -322,8 +324,18 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		return null;
 	}
 
+	void setMaxWalkResponseBytesForTest(long bytes) {
+		this.maxWalkResponseBytes = Math.max(1L, bytes);
+	}
+
+	@FunctionalInterface
+	private interface WalkFiller {
+		/** 将当前条目加入响应；若已填充至少 1 条且本条会导致响应超预算，返回 false 提前截断本页（bucketEnd=false）。 */
+		boolean accept(Binary key, RocksIterator it) throws Exception;
+	}
+
 	private boolean walkDesc(Bucket bucket, BBucketMeta.Data meta, Binary exclusiveStartKey, int proposeLimit,
-							 Binary prefix, Action2<Binary, RocksIterator> fill) throws Exception {
+							 Binary prefix, WalkFiller fill) throws Exception {
 		try (var it = bucket.getData().iterator()) {
 			var upper = meta.getKeyLast();
 			if (exclusiveStartKey.size() > 0 && (upper.size() == 0 || exclusiveStartKey.compareTo(upper) < 0))
@@ -347,7 +359,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					bucketEnd = true;
 					break;
 				}
-				fill.run(key, it);
+				if (!fill.accept(key, it))
+					break;
 				count--;
 			}
 			return bucketEnd || !RocksDatabase.isValidOrThrow(it);
@@ -355,7 +368,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 	}
 
 	private boolean walk(Bucket bucket, BBucketMeta.Data meta, Binary exclusiveStartKey, boolean hasExclusiveStartKey,
-						 int proposeLimit, boolean desc, Binary prefix, Action2<Binary, RocksIterator> fill) throws Exception {
+						 int proposeLimit, boolean desc, Binary prefix, WalkFiller fill) throws Exception {
 		if (desc) {
 			// 不存在严格小于空键 "" 的键：显式以空键为降序起点时直接返回空结果并标记桶尾
 			if (hasExclusiveStartKey && exclusiveStartKey.size() == 0)
@@ -389,7 +402,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					bucketEnd = true;
 					break;
 				}
-				fill.run(key, it);
+				if (!fill.accept(key, it))
+					break;
 				count--;
 			}
 			return bucketEnd || !RocksDatabase.isValidOrThrow(it);
@@ -412,12 +426,26 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		var startKey = r.Argument.getExclusiveStartKey();
 		if ((r.Argument.isHasExclusiveStartKey() || startKey.size() > 0) && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
+		if (r.Argument.getProposeLimit() <= 0) {
+			r.Result.setBucketEnd(true);
+			r.SendResult();
+			return 0;
+		}
 
+		long byteBudget = maxWalkResponseBytes;
+		long[] responseBytes = {0L};
 		boolean bucketEnd;
 		try {
 			bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
-					r.Argument.isDesc(), r.Argument.getPrefix(),
-					(key, it) -> r.Result.getKeyValues().add(new BWalkKeyValue.Data(key, new Binary(it.value()))));
+					r.Argument.isDesc(), r.Argument.getPrefix(), (key, it) -> {
+						var val = new Binary(it.value());
+						long entryBytes = (long)key.size() + val.size() + 16L;
+						if (!r.Result.getKeyValues().isEmpty() && responseBytes[0] + entryBytes > byteBudget)
+							return false;
+						r.Result.getKeyValues().add(new BWalkKeyValue.Data(key, val));
+						responseBytes[0] += entryBytes;
+						return true;
+					});
 		} catch (IllegalStateException ex) {
 			if (closed || bucket.getDb().isClosing()) {
 				r.Result.getKeyValues().clear();
@@ -456,12 +484,25 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		var startKey = r.Argument.getExclusiveStartKey();
 		if ((r.Argument.isHasExclusiveStartKey() || startKey.size() > 0) && !bucket.inBucket(meta, startKey))
 			return errorCode(eKeyOutOfRange);
+		if (r.Argument.getProposeLimit() <= 0) {
+			r.Result.setBucketEnd(true);
+			r.SendResult();
+			return 0;
+		}
 
+		long byteBudget = maxWalkResponseBytes;
+		long[] responseBytes = {0L};
 		boolean bucketEnd;
 		try {
 			bucketEnd = walk(bucket, meta, startKey, r.Argument.isHasExclusiveStartKey(), r.Argument.getProposeLimit(),
-					r.Argument.isDesc(), r.Argument.getPrefix(),
-					(key, it) -> r.Result.getKeys().add(key));
+					r.Argument.isDesc(), r.Argument.getPrefix(), (key, it) -> {
+						long entryBytes = (long)key.size() + 8L;
+						if (!r.Result.getKeys().isEmpty() && responseBytes[0] + entryBytes > byteBudget)
+							return false;
+						r.Result.getKeys().add(key);
+						responseBytes[0] += entryBytes;
+						return true;
+					});
 		} catch (IllegalStateException ex) {
 			if (closed || bucket.getDb().isClosing()) {
 				r.Result.getKeys().clear();

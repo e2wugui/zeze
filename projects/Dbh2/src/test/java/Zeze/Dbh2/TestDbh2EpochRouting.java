@@ -93,6 +93,49 @@ public class TestDbh2EpochRouting {
 			assertTrue(descEmptyWalkKey.Result.getKeys().isEmpty());
 			assertTrue(descEmptyWalkKey.Result.isBucketEnd());
 
+			// 服务端 proposeLimit <= 0 必须直接返回 (empty, bucketEnd=true)，杜绝矛盾的 bucketEnd=false 死循环
+			var zeroLimitWalk = agent.walk(Binary.Empty, false, 0, false, null, 7L, 3L);
+			assertEquals(0L, zeroLimitWalk.getResultCode());
+			assertTrue(zeroLimitWalk.Result.getKeyValues().isEmpty());
+			assertTrue(zeroLimitWalk.Result.isBucketEnd());
+			var negLimitWalkKey = agent.walkKey(Binary.Empty, false, -3, true, null, 7L, 3L);
+			assertEquals(0L, negLimitWalkKey.getResultCode());
+			assertTrue(negLimitWalkKey.Result.getKeys().isEmpty());
+			assertTrue(negLimitWalkKey.Result.isBucketEnd());
+
+			// 单页响应字节预算：写入 3 条 1KB 记录并设预算 1500B，即使 proposeLimit=5000 也必须按字节预算分段返回 bucketEnd=false 并可无漏翻页
+			var bigBytes = new byte[1024];
+			java.util.Arrays.fill(bigBytes, (byte)7);
+			var bigVal = new Binary(bigBytes);
+			var bigBatch = new BPrepareBatch.Data("", "db", "t1", 7L, 3L, null);
+			bigBatch.getBatch().setTid(10L);
+			bigBatch.getBatch().getPuts().put(new Binary(new byte[]{10}), bigVal);
+			bigBatch.getBatch().getPuts().put(new Binary(new byte[]{20}), bigVal);
+			bigBatch.getBatch().getPuts().put(new Binary(new byte[]{30}), bigVal);
+			assertEquals(0L, agent.prepareBatch(bigBatch).await().get().getResultCode());
+			assertEquals(0L, agent.commitBatch(10L).await().get().getResultCode());
+			for (var node : nodes)
+				node.setMaxWalkResponseBytesForTest(1500L);
+			var seenAsc = new java.util.ArrayList<Binary>();
+			Binary cursor = Binary.Empty;
+			boolean hasCursor = false;
+			int pages = 0;
+			while (true) {
+				var page = agent.walk(cursor, hasCursor, 5000, false, null, 7L, 3L);
+				assertEquals(0L, page.getResultCode());
+				pages++;
+				for (var kv : page.Result.getKeyValues()) {
+					seenAsc.add(kv.getKey());
+					cursor = kv.getKey();
+					hasCursor = true;
+				}
+				if (page.Result.isBucketEnd())
+					break;
+				assertTrue(pages <= 10, "单页字节预算分页必须严格向前推进不死循环");
+			}
+			assertEquals(4, seenAsc.size(), "按字节预算自动分页必须无漏无重扫完桶内全部 4 条记录");
+			assertTrue(pages >= 3, "受 1500B 字节预算约束应至少拆分为 3 页，而非单页 5000 条一次塞爆");
+
 			// 错误 epoch=2 -> 全部返回 EPOCH_MISMATCH
 			assertEquals(Dbh2Agent.GetStatus.EPOCH_MISMATCH, agent.get("db", "t1", k, 7L, 2L).status());
 			assertEquals(AbstractDbh2.eEpochMismatch,
