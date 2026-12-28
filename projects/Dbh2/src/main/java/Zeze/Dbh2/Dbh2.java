@@ -549,7 +549,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			if (d.state == Bucket.State.FROZEN) {
 				var status = manager.getMasterAgent().queryMigration(
 						d.meta.getDatabaseName(), d.meta.getTableName(),
-						plan.getSourceBucketId(), plan.getMigrationId());
+						plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId());
 				if (status.getStatus() == Master.eMigrationCommitted) {
 					appendFinalizeMigration(plan, startTerm);
 					return;
@@ -597,7 +597,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			var commitStatus = manager.getMasterAgent().commitMigration(
 					plan.getTargetBucket().getDatabaseName(),
 					plan.getTargetBucket().getTableName(),
-					plan.getSourceBucketId(), plan.getMigrationId());
+					plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId());
 			if (commitStatus.getStatus() == Master.eMigrationAborted) {
 				appendAbortMigration(plan.getMigrationId(), startTerm);
 				return;
@@ -755,7 +755,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			manager.getMasterAgent().abortMigration(
 					plan.getTargetBucket().getDatabaseName(),
 					plan.getTargetBucket().getTableName(),
-					plan.getSourceBucketId(), plan.getMigrationId());
+					plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId());
 		} catch (Exception ex) {
 			logger.warn("abortAtMasterQuietly fail: migrationId={}", plan.getMigrationId(), ex);
 		}

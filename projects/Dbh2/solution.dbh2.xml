@@ -62,6 +62,7 @@
 					<variable id="2" name="TableName" type="string"/>
 					<variable id="3" name="SourceBucketId" type="long"/>
 					<variable id="4" name="MigrationId" type="long"/>
+					<variable id="5" name="SourceEpoch" type="long"/>
 				</bean>
 				<bean name="BMigrationStatus">
 					<variable id="1" name="Status" type="int"/>

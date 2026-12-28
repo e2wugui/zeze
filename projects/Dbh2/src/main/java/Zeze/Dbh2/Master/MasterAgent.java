@@ -298,11 +298,13 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		return r.Result;
 	}
 
-	public BMigrationStatus.Data commitMigration(String database, String table, long sourceBucketId, long migrationId) {
+	public BMigrationStatus.Data commitMigration(String database, String table, long sourceBucketId,
+												 long sourceEpoch, long migrationId) {
 		var r = new CommitMigration();
 		r.Argument.setDatabaseName(database);
 		r.Argument.setTableName(table);
 		r.Argument.setSourceBucketId(sourceBucketId);
+		r.Argument.setSourceEpoch(sourceEpoch);
 		r.Argument.setMigrationId(migrationId);
 		r.SendForWait(service.GetSocket(), 30_000).await();
 		if (r.getResultCode() != 0)
@@ -310,22 +312,26 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		return r.Result;
 	}
 
-	public void abortMigration(String database, String table, long sourceBucketId, long migrationId) {
+	public void abortMigration(String database, String table, long sourceBucketId,
+							   long sourceEpoch, long migrationId) {
 		var r = new AbortMigration();
 		r.Argument.setDatabaseName(database);
 		r.Argument.setTableName(table);
 		r.Argument.setSourceBucketId(sourceBucketId);
+		r.Argument.setSourceEpoch(sourceEpoch);
 		r.Argument.setMigrationId(migrationId);
 		r.SendForWait(service.GetSocket(), 30_000).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("abortMigration error=" + IModule.getErrorCode(r.getResultCode()));
 	}
 
-	public BMigrationStatus.Data queryMigration(String database, String table, long sourceBucketId, long migrationId) {
+	public BMigrationStatus.Data queryMigration(String database, String table, long sourceBucketId,
+												long sourceEpoch, long migrationId) {
 		var r = new QueryMigration();
 		r.Argument.setDatabaseName(database);
 		r.Argument.setTableName(table);
 		r.Argument.setSourceBucketId(sourceBucketId);
+		r.Argument.setSourceEpoch(sourceEpoch);
 		r.Argument.setMigrationId(migrationId);
 		r.SendForWait(service.GetSocket(), 30_000).await();
 		if (r.getResultCode() != 0)

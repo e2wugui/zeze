@@ -2,7 +2,6 @@ package Zeze.Dbh2.Master;
 
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -29,14 +28,10 @@ public class MasterTable {
 	}
 
 	public static class Data extends ReentrantLock implements Serializable {
-		private static final int MAX_COMMITTED_MIGRATIONS = 256;
-
 		final TreeMap<Binary, BBucketMeta.Data> buckets = new TreeMap<>(); // key 为 meta.keyFirst
 		volatile boolean created = false;
 		// key 为 sourceBucketId：每桶严格至多一个在途迁移，随主表同批落盘
 		final HashMap<Long, ActiveMigration> activeMigrations = new HashMap<>();
-		// 有界 FIFO 已提交迁移记录（key 为 migrationId），供源桶换主/重启后 QueryMigration 精确收敛
-		final LinkedHashMap<Long, BMigrationPlan.Data> committedMigrations = new LinkedHashMap<>();
 
 		public Collection<BBucketMeta.Data> buckets() {
 			return buckets.values();
@@ -52,14 +47,6 @@ public class MasterTable {
 					return b;
 			}
 			return null;
-		}
-
-		void recordCommittedMigration(BMigrationPlan.Data plan) {
-			committedMigrations.put(plan.getMigrationId(), plan);
-			while (committedMigrations.size() > MAX_COMMITTED_MIGRATIONS) {
-				var oldest = committedMigrations.keySet().iterator().next();
-				committedMigrations.remove(oldest);
-			}
 		}
 
 		// 持锁深拷贝快照（仅包含路由所需 buckets，供 GetBuckets/CreateTable RPC 安全序列化）
@@ -147,7 +134,7 @@ public class MasterTable {
 			return bb;
 		}
 
-		// RocksDB 完整持久化编码（包含 activeMigrations 与 committedMigrations，原子写入单条记录）
+		// RocksDB 完整持久化编码（包含 buckets 与 activeMigrations，原子写入单条记录）
 		ByteBuffer encodeForRocks() {
 			var bb = ByteBuffer.Allocate();
 			encode(bb);
@@ -157,18 +144,12 @@ public class MasterTable {
 				bb.WriteLong(e.getValue().createTimeMs);
 				e.getValue().plan.encode(bb);
 			}
-			bb.WriteUInt(committedMigrations.size());
-			for (var e : committedMigrations.entrySet()) {
-				bb.WriteLong(e.getKey());
-				e.getValue().encode(bb);
-			}
 			return bb;
 		}
 
-		void decodeFromRocks(IByteBuffer bb) {
+		void decodeFromRocks(IByteBuffer bb, long restartNowMs) {
 			decode(bb);
 			activeMigrations.clear();
-			committedMigrations.clear();
 			if (bb.size() <= 0)
 				return;
 			for (var size = bb.ReadUInt(); size > 0; --size) {
@@ -176,15 +157,8 @@ public class MasterTable {
 				var createTimeMs = bb.ReadLong();
 				var plan = new BMigrationPlan.Data();
 				plan.decode(bb);
-				activeMigrations.put(sourceBucketId, new ActiveMigration(plan, createTimeMs));
-			}
-			if (bb.size() <= 0)
-				return;
-			for (var size = bb.ReadUInt(); size > 0; --size) {
-				var migrationId = bb.ReadLong();
-				var plan = new BMigrationPlan.Data();
-				plan.decode(bb);
-				committedMigrations.put(migrationId, plan);
+				// Master 重启后为在途迁移赋予重新计时的宽限起点，避免长时间停机重启后瞬间误杀健康迁移
+				activeMigrations.put(sourceBucketId, new ActiveMigration(plan, Math.max(createTimeMs, restartNowMs)));
 			}
 		}
 	}

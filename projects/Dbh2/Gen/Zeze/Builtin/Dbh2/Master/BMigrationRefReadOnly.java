@@ -23,4 +23,5 @@ public interface BMigrationRefReadOnly {
     String getTableName();
     long getSourceBucketId();
     long getMigrationId();
+    long getSourceEpoch();
 }

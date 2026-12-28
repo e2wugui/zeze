@@ -13,11 +13,13 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
     private String _TableName;
     private long _SourceBucketId;
     private long _MigrationId;
+    private long _SourceEpoch;
 
     private static final java.lang.invoke.VarHandle vh_DatabaseName;
     private static final java.lang.invoke.VarHandle vh_TableName;
     private static final java.lang.invoke.VarHandle vh_SourceBucketId;
     private static final java.lang.invoke.VarHandle vh_MigrationId;
+    private static final java.lang.invoke.VarHandle vh_SourceEpoch;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -26,6 +28,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             vh_TableName = _l_.findVarHandle(BMigrationRef.class, "_TableName", String.class);
             vh_SourceBucketId = _l_.findVarHandle(BMigrationRef.class, "_SourceBucketId", long.class);
             vh_MigrationId = _l_.findVarHandle(BMigrationRef.class, "_MigrationId", long.class);
+            vh_SourceEpoch = _l_.findVarHandle(BMigrationRef.class, "_SourceEpoch", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -115,6 +118,26 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_MigrationId, _v_));
     }
 
+    @Override
+    public long getSourceEpoch() {
+        if (!isManaged())
+            return _SourceEpoch;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _SourceEpoch;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _SourceEpoch;
+    }
+
+    public void setSourceEpoch(long _v_) {
+        if (!isManaged()) {
+            _SourceEpoch = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_SourceEpoch, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BMigrationRef() {
         _DatabaseName = "";
@@ -122,7 +145,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
     }
 
     @SuppressWarnings("deprecation")
-    public BMigrationRef(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_) {
+    public BMigrationRef(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -131,6 +154,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _TableName = _TableName_;
         _SourceBucketId = _SourceBucketId_;
         _MigrationId = _MigrationId_;
+        _SourceEpoch = _SourceEpoch_;
     }
 
     @Override
@@ -139,6 +163,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setTableName("");
         setSourceBucketId(0);
         setMigrationId(0);
+        setSourceEpoch(0);
         _unknown_ = null;
     }
 
@@ -159,6 +184,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setTableName(_o_._TableName);
         setSourceBucketId(_o_._SourceBucketId);
         setMigrationId(_o_._MigrationId);
+        setSourceEpoch(_o_._SourceEpoch);
         _unknown_ = null;
     }
 
@@ -169,6 +195,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setTableName(_o_.getTableName());
         setSourceBucketId(_o_.getSourceBucketId());
         setMigrationId(_o_.getMigrationId());
+        setSourceEpoch(_o_.getSourceEpoch());
         _unknown_ = _o_._unknown_;
     }
 
@@ -208,7 +235,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _s_.append(_i1_).append("DatabaseName=").append(getDatabaseName()).append(",\n");
         _s_.append(_i1_).append("TableName=").append(getTableName()).append(",\n");
         _s_.append(_i1_).append("SourceBucketId=").append(getSourceBucketId()).append(",\n");
-        _s_.append(_i1_).append("MigrationId=").append(getMigrationId()).append('\n');
+        _s_.append(_i1_).append("MigrationId=").append(getMigrationId()).append(",\n");
+        _s_.append(_i1_).append("SourceEpoch=").append(getSourceEpoch()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -268,6 +296,13 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            long _x_ = getSourceEpoch();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -297,6 +332,11 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setMigrationId(0);
+        if (_i_ == 5) {
+            setSourceEpoch(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setSourceEpoch(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -317,6 +357,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             return false;
         if (getMigrationId() != _b_.getMigrationId())
             return false;
+        if (getSourceEpoch() != _b_.getSourceEpoch())
+            return false;
         return true;
     }
 
@@ -325,6 +367,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         if (getSourceBucketId() < 0)
             return true;
         if (getMigrationId() < 0)
+            return true;
+        if (getSourceEpoch() < 0)
             return true;
         return false;
     }
@@ -336,6 +380,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         case 2: _TableName = _o_.ReadString(_t_); return true;
         case 3: _SourceBucketId = _o_.ReadLong(_t_); return true;
         case 4: _MigrationId = _o_.ReadLong(_t_); return true;
+        case 5: _SourceEpoch = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -351,6 +396,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             setTableName("");
         setSourceBucketId(_r_.getLong(_pn_ + "SourceBucketId"));
         setMigrationId(_r_.getLong(_pn_ + "MigrationId"));
+        setSourceEpoch(_r_.getLong(_pn_ + "SourceEpoch"));
     }
 
     @Override
@@ -360,6 +406,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _s_.appendString(_pn_ + "TableName", getTableName());
         _s_.appendLong(_pn_ + "SourceBucketId", getSourceBucketId());
         _s_.appendLong(_pn_ + "MigrationId", getMigrationId());
+        _s_.appendLong(_pn_ + "SourceEpoch", getSourceEpoch());
     }
 
     @Override
@@ -369,6 +416,7 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _v_.add(new Zeze.Transaction.VariableMeta(2, "TableName", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "SourceBucketId", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "MigrationId", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "SourceEpoch", "long", "", ""));
         return _v_;
     }
 
@@ -380,6 +428,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private String _TableName;
     private long _SourceBucketId;
     private long _MigrationId;
+    private long _SourceEpoch;
 
     public String getDatabaseName() {
         return _DatabaseName;
@@ -417,6 +466,14 @@ public static final class Data extends Zeze.Transaction.Data {
         _MigrationId = _v_;
     }
 
+    public long getSourceEpoch() {
+        return _SourceEpoch;
+    }
+
+    public void setSourceEpoch(long _v_) {
+        _SourceEpoch = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _DatabaseName = "";
@@ -424,7 +481,7 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     @SuppressWarnings("deprecation")
-    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_) {
+    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -433,6 +490,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _TableName = _TableName_;
         _SourceBucketId = _SourceBucketId_;
         _MigrationId = _MigrationId_;
+        _SourceEpoch = _SourceEpoch_;
     }
 
     @Override
@@ -441,6 +499,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _TableName = "";
         _SourceBucketId = 0;
         _MigrationId = 0;
+        _SourceEpoch = 0;
     }
 
     @Override
@@ -460,6 +519,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _TableName = _o_.getTableName();
         _SourceBucketId = _o_.getSourceBucketId();
         _MigrationId = _o_.getMigrationId();
+        _SourceEpoch = _o_.getSourceEpoch();
     }
 
     public void assign(BMigrationRef.Data _o_) {
@@ -469,6 +529,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _TableName = _o_._TableName;
         _SourceBucketId = _o_._SourceBucketId;
         _MigrationId = _o_._MigrationId;
+        _SourceEpoch = _o_._SourceEpoch;
     }
 
     @Override
@@ -508,7 +569,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("DatabaseName=").append(_DatabaseName).append(",\n");
         _s_.append(_i1_).append("TableName=").append(_TableName).append(",\n");
         _s_.append(_i1_).append("SourceBucketId=").append(_SourceBucketId).append(",\n");
-        _s_.append(_i1_).append("MigrationId=").append(_MigrationId).append('\n');
+        _s_.append(_i1_).append("MigrationId=").append(_MigrationId).append(",\n");
+        _s_.append(_i1_).append("SourceEpoch=").append(_SourceEpoch).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -553,6 +615,13 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            long _x_ = _SourceEpoch;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -580,6 +649,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _MigrationId = 0;
+        if (_i_ == 5) {
+            _SourceEpoch = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _SourceEpoch = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -601,6 +675,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_SourceBucketId != _b_._SourceBucketId)
             return false;
         if (_MigrationId != _b_._MigrationId)
+            return false;
+        if (_SourceEpoch != _b_._SourceEpoch)
             return false;
         return true;
     }

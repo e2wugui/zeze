@@ -292,6 +292,7 @@ public class TestDbh2MigrationStateMachine {
 				q1.Argument.setDatabaseName("db1");
 				q1.Argument.setTableName("t1");
 				q1.Argument.setSourceBucketId(1L);
+				q1.Argument.setSourceEpoch(1L);
 				q1.Argument.setMigrationId(500L);
 				assertEquals(0L, db.queryMigration(q1));
 				assertEquals(Master.eMigrationInProgress, q1.Result.getStatus());
@@ -319,6 +320,7 @@ public class TestDbh2MigrationStateMachine {
 				commitReq.Argument.setDatabaseName("db1");
 				commitReq.Argument.setTableName("t1");
 				commitReq.Argument.setSourceBucketId(1L);
+				commitReq.Argument.setSourceEpoch(1L);
 				commitReq.Argument.setMigrationId(500L);
 				assertEquals(0L, db.commitMigration(commitReq));
 				assertEquals(Master.eMigrationCommitted, commitReq.Result.getStatus());
@@ -327,7 +329,7 @@ public class TestDbh2MigrationStateMachine {
 				assertEquals(key(5), requireNonNull(table.getBuckets().get(Binary.Empty)).getKeyLast());
 				assertEquals(2L, requireNonNull(table.getBuckets().get(key(5))).getBucketId());
 
-				// 4. 幂等重放 CommitMigration 与 QueryMigration -> eMigrationCommitted
+				// 4. 幂等重放 CommitMigration 与 QueryMigration -> eMigrationCommitted（基于权威主表 epoch 前进判定，无有界淘汰）
 				var commitReplay = new CommitMigration();
 				commitReplay.Argument = commitReq.Argument;
 				assertEquals(0L, db.commitMigration(commitReplay));
@@ -338,11 +340,12 @@ public class TestDbh2MigrationStateMachine {
 				assertEquals(0L, db.queryMigration(q2));
 				assertEquals(Master.eMigrationCommitted, q2.Result.getStatus());
 
-				// 5. 未知 migrationId 查询 -> eMigrationAborted（供崩溃源桶安全中止）
+				// 5. 当前 epoch(2) 下未知 migrationId 查询 -> eMigrationAborted（供崩溃源桶安全中止）
 				var qUnknown = new QueryMigration();
 				qUnknown.Argument.setDatabaseName("db1");
 				qUnknown.Argument.setTableName("t1");
 				qUnknown.Argument.setSourceBucketId(1L);
+				qUnknown.Argument.setSourceEpoch(2L);
 				qUnknown.Argument.setMigrationId(999L);
 				assertEquals(0L, db.queryMigration(qUnknown));
 				assertEquals(Master.eMigrationAborted, qUnknown.Result.getStatus());
@@ -359,9 +362,85 @@ public class TestDbh2MigrationStateMachine {
 				abortReq.Argument.setDatabaseName("db1");
 				abortReq.Argument.setTableName("t1");
 				abortReq.Argument.setSourceBucketId(1L);
+				abortReq.Argument.setSourceEpoch(2L);
 				abortReq.Argument.setMigrationId(501L);
 				assertEquals(0L, db.abortMigration(abortReq));
 				assertTrue(activeMap.isEmpty());
+
+				// 7. 模拟超过 300 次后续迁移（验证彻底移除 256 上限后仍准确返回 eMigrationCommitted）以及 Move 源桶移出主表
+				for (int round = 0; round < 300; ++round) {
+					long curEpoch = requireNonNull(table.getBuckets().get(Binary.Empty)).getEpoch();
+					var nextSplit = new BMigrationPlan.Data();
+					nextSplit.setMigrationId(600L + round);
+					nextSplit.setSourceBucketId(1L);
+					nextSplit.setSourceEpoch(curEpoch);
+					nextSplit.setIsMove(false);
+					nextSplit.setSplitKey(key(5));
+					nextSplit.setNewSourceEpoch(curEpoch + 1);
+					var t = target.copy();
+					t.setBucketId(1000L + round);
+					nextSplit.setTargetBucket(t);
+					activeMap.put(1L, new MasterTable.ActiveMigration(nextSplit, System.currentTimeMillis()));
+					var cr = new CommitMigration();
+					cr.Argument.setDatabaseName("db1");
+					cr.Argument.setTableName("t1");
+					cr.Argument.setSourceBucketId(1L);
+					cr.Argument.setSourceEpoch(curEpoch);
+					cr.Argument.setMigrationId(600L + round);
+					assertEquals(0L, db.commitMigration(cr));
+					assertEquals(Master.eMigrationCommitted, cr.Result.getStatus());
+				}
+				// 300 次提交后，最早的 migrationId=500 (sourceEpoch=1) 依然准确返回 eMigrationCommitted
+				var qOldAfter300 = new QueryMigration();
+				qOldAfter300.Argument.setDatabaseName("db1");
+				qOldAfter300.Argument.setTableName("t1");
+				qOldAfter300.Argument.setSourceBucketId(1L);
+				qOldAfter300.Argument.setSourceEpoch(1L);
+				qOldAfter300.Argument.setMigrationId(500L);
+				assertEquals(0L, db.queryMigration(qOldAfter300));
+				assertEquals(Master.eMigrationCommitted, qOldAfter300.Result.getStatus());
+
+				// 8. Move 迁移提交后源桶移出主表，重放 QueryMigration 返回 eMigrationCommitted
+				var moveTarget = new BBucketMeta.Data();
+				moveTarget.setBucketId(2000L);
+				moveTarget.setEpoch(1L);
+				moveTarget.setDatabaseName("db1");
+				moveTarget.setTableName("t1");
+				moveTarget.setKeyFirst(key(5));
+				moveTarget.setKeyLast(Binary.Empty);
+				moveTarget.setRaftConfig("<raft-moved/>");
+				var movePlan = new BMigrationPlan.Data();
+				movePlan.setMigrationId(2000L);
+				movePlan.setSourceBucketId(1299L);
+				movePlan.setSourceEpoch(1L);
+				movePlan.setIsMove(true);
+				movePlan.setTargetBucket(moveTarget);
+				activeMap.put(1299L, new MasterTable.ActiveMigration(movePlan, System.currentTimeMillis()));
+				var moveCommit = new CommitMigration();
+				moveCommit.Argument.setDatabaseName("db1");
+				moveCommit.Argument.setTableName("t1");
+				moveCommit.Argument.setSourceBucketId(1299L);
+				moveCommit.Argument.setSourceEpoch(1L);
+				moveCommit.Argument.setMigrationId(2000L);
+				assertEquals(0L, db.commitMigration(moveCommit));
+				assertEquals(Master.eMigrationCommitted, moveCommit.Result.getStatus());
+				var qMove = new QueryMigration();
+				qMove.Argument.setDatabaseName("db1");
+				qMove.Argument.setTableName("t1");
+				qMove.Argument.setSourceBucketId(1299L);
+				qMove.Argument.setSourceEpoch(1L);
+				qMove.Argument.setMigrationId(2000L);
+				assertEquals(0L, db.queryMigration(qMove));
+				assertEquals(Master.eMigrationCommitted, qMove.Result.getStatus());
+
+				// 9. 登记一个“历史 createTimeMs 极老”的在途迁移，模拟 Master 长时间停机后重启：重启必须赋予宽限期，不立即超时误杀
+				var restartPlan = initialPlan.copy();
+				restartPlan.setMigrationId(3000L);
+				restartPlan.setSourceBucketId(1L);
+				restartPlan.setSourceEpoch(requireNonNull(table.getBuckets().get(Binary.Empty)).getEpoch());
+				restartPlan.setNewSourceEpoch(restartPlan.getSourceEpoch() + 1);
+				activeMap.put(1L, new MasterTable.ActiveMigration(restartPlan, 1L)); // 1970 年时间戳
+				saveMethod.invoke(db, "t1", table);
 			} finally {
 				db.close();
 			}
@@ -369,7 +448,7 @@ public class TestDbh2MigrationStateMachine {
 			master.close();
 		}
 
-		// 7. 重启 Master 后验证自动加载 db1，已提交的双桶拓扑与 committedMigrations 历史持久化完整恢复
+		// 10. 重启 Master 后验证自动加载 db1，权威主表拓扑与重启宽限期完整生效
 		var restarted = new Master(home, new Config());
 		try {
 			var dbsField = Master.class.getDeclaredField("databases");
@@ -379,11 +458,13 @@ public class TestDbh2MigrationStateMachine {
 			var db = requireNonNull(dbs.get("db1"), "Master 重启必须自动扫描恢复 db1");
 			var table = requireNonNull(db.getTable("t1"));
 			assertEquals(2, table.getBuckets().size());
-			assertEquals(2L, requireNonNull(table.getBuckets().get(Binary.Empty)).getEpoch());
+			assertEquals(302L, requireNonNull(table.getBuckets().get(Binary.Empty)).getEpoch());
+			assertEquals(0, db.abortStaleMigrations(), "Master 重启后应对恢复的在途迁移赋予完整宽限期，不得立即误杀");
 			var qAfterRestart = new QueryMigration();
 			qAfterRestart.Argument.setDatabaseName("db1");
 			qAfterRestart.Argument.setTableName("t1");
 			qAfterRestart.Argument.setSourceBucketId(1L);
+			qAfterRestart.Argument.setSourceEpoch(1L);
 			qAfterRestart.Argument.setMigrationId(500L);
 			assertEquals(0L, db.queryMigration(qAfterRestart));
 			assertEquals(Master.eMigrationCommitted, qAfterRestart.Result.getStatus());

@@ -57,10 +57,11 @@ public class MasterDatabase {
 			rocksTables = rocksDb.getOrAddTable("tables");
 
 			try (var it = rocksTables.iterator()) {
+				long loadNowMs = System.currentTimeMillis();
 				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
 					var tableName = new String(it.key(), StandardCharsets.UTF_8);
 					var bTable = new MasterTable.Data();
-					bTable.decodeFromRocks(ByteBuffer.Wrap(it.value()));
+					bTable.decodeFromRocks(ByteBuffer.Wrap(it.value()), loadNowMs);
 					tables.put(tableName, bTable);
 					logger.info("table loaded: {}.{} buckets={}", databaseName, tableName, bTable.buckets.size());
 				}
@@ -260,13 +261,9 @@ public class MasterDatabase {
 			r.Result = plan.copy();
 			r.SendResult();
 			return 0;
-		} catch (Exception e) {
-			if (!committed && managers != null && target != null && raftNames != null)
-				destroyBucketRafts(managers, target, raftNames);
-			throw e;
 		} finally {
 			if (!committed && managers != null && target != null && raftNames != null) {
-				// 并发 epoch 失配等早退分支同步清理刚创建的孤儿目标桶
+				// 未提交的所有早退/异常路径统一单次清理孤儿目标桶
 				destroyBucketRafts(managers, target, raftNames);
 			}
 			table.lock();
@@ -276,6 +273,19 @@ public class MasterDatabase {
 				table.unlock();
 			}
 		}
+	}
+
+	/**
+	 * 根据权威主表当前状态判定非活跃迁移的终局（无需有界 committedMigrations 缓存，永不因淘汰误返 ABORTED）：
+	 * 仅当源桶仍在主表且 epoch 仍等于 sourceEpoch 时判定为 ABORTED；若源桶已移走（Move）或 epoch 已前进（Split），判定为 COMMITTED。
+	 */
+	private static int resolveInactiveMigrationStatus(MasterTable.Data table, long sourceBucketId, long sourceEpoch) {
+		if (sourceEpoch <= 0)
+			return Master.eMigrationAborted;
+		var src = table.findByBucketId(sourceBucketId);
+		if (src == null || src.getEpoch() > sourceEpoch)
+			return Master.eMigrationCommitted;
+		return Master.eMigrationAborted;
 	}
 
 	/**
@@ -290,18 +300,9 @@ public class MasterDatabase {
 
 		table.lock();
 		try {
-			// 幂等重放：已提交的 migrationId 直接返回 COMMITTED
-			var alreadyCommitted = table.committedMigrations.get(arg.getMigrationId());
-			if (alreadyCommitted != null) {
-				r.Result.setStatus(Master.eMigrationCommitted);
-				r.Result.setPlan(alreadyCommitted.copy());
-				r.SendResult();
-				return 0;
-			}
-
 			var active = table.activeMigrations.get(arg.getSourceBucketId());
 			if (active == null || active.plan.getMigrationId() != arg.getMigrationId()) {
-				r.Result.setStatus(Master.eMigrationAborted);
+				r.Result.setStatus(resolveInactiveMigrationStatus(table, arg.getSourceBucketId(), arg.getSourceEpoch()));
 				r.SendResult();
 				return 0;
 			}
@@ -309,7 +310,7 @@ public class MasterDatabase {
 			var plan = active.plan;
 			var src = table.findByBucketId(plan.getSourceBucketId());
 			if (src == null || src.getEpoch() != plan.getSourceEpoch()) {
-				r.Result.setStatus(Master.eMigrationAborted);
+				r.Result.setStatus(resolveInactiveMigrationStatus(table, plan.getSourceBucketId(), plan.getSourceEpoch()));
 				r.SendResult();
 				return 0;
 			}
@@ -328,12 +329,10 @@ public class MasterDatabase {
 				oldAtTargetKey = table.buckets.put(target.getKeyFirst(), target);
 			}
 			table.activeMigrations.remove(plan.getSourceBucketId());
-			table.recordCommittedMigration(plan);
 
 			try {
 				saveTableRocks(tableName, table);
 			} catch (RocksDBException ex) {
-				// 精确恢复内存快照
 				if (oldAtSrcKey != null)
 					table.buckets.put(src.getKeyFirst(), oldAtSrcKey);
 				if (!plan.isIsMove()) {
@@ -343,7 +342,6 @@ public class MasterDatabase {
 						table.buckets.remove(target.getKeyFirst());
 				}
 				table.activeMigrations.put(plan.getSourceBucketId(), active);
-				table.committedMigrations.remove(plan.getMigrationId());
 				throw ex;
 			}
 
@@ -409,14 +407,7 @@ public class MasterDatabase {
 				r.SendResult();
 				return 0;
 			}
-			var committed = table.committedMigrations.get(arg.getMigrationId());
-			if (committed != null) {
-				r.Result.setStatus(Master.eMigrationCommitted);
-				r.Result.setPlan(committed.copy());
-				r.SendResult();
-				return 0;
-			}
-			r.Result.setStatus(Master.eMigrationAborted);
+			r.Result.setStatus(resolveInactiveMigrationStatus(table, arg.getSourceBucketId(), arg.getSourceEpoch()));
 			r.SendResult();
 			return 0;
 		} finally {
@@ -465,8 +456,11 @@ public class MasterDatabase {
 			} finally {
 				table.unlock();
 			}
-			for (var orphan : orphans)
-				destroyOrphanTarget(tableName, orphan);
+			for (var orphan : orphans) {
+				var toDestroy = orphan;
+				TaskSpec.ofAction(() -> destroyOrphanTarget(tableName, toDestroy))
+						.name("Master.DestroyStaleTarget").submitNow();
+			}
 		}
 		return aborted;
 	}
