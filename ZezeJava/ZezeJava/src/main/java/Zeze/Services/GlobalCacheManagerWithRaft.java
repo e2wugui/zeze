@@ -1032,11 +1032,14 @@ public class GlobalCacheManagerWithRaft
 						lockey.await();
 				}
 
+				long targetEp = targetHolder.permissionEpoch;
 				if (cs.getModify() != modifyServerId
 						|| targetHolder.leaseState != LeaseState.ACTIVE
 						|| targetHolder.leaderTerm != sender.leaderTerm
 						|| sessions.get(modifyServerId) != targetHolder
-						|| targetHolder.isExpired(BootClock.bootTimeNanos())) {
+						|| targetHolder.isExpired(BootClock.bootTimeNanos())
+						|| (targetEp > 0 && (leaseCoordinator.isEpochRevokedLocal(targetEp)
+								|| inFlightRevokes.contains(targetEp)))) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 					rpc.Result.setState(StateInvalid);
@@ -1233,11 +1236,14 @@ public class GlobalCacheManagerWithRaft
 						lockey.await();
 				}
 
+				long targetEp = targetHolder.permissionEpoch;
 				if (cs.getModify() != modifyServerId
 						|| targetHolder.leaseState != LeaseState.ACTIVE
 						|| targetHolder.leaderTerm != sender.leaderTerm
 						|| sessions.get(modifyServerId) != targetHolder
-						|| targetHolder.isExpired(BootClock.bootTimeNanos())) {
+						|| targetHolder.isExpired(BootClock.bootTimeNanos())
+						|| (targetEp > 0 && (leaseCoordinator.isEpochRevokedLocal(targetEp)
+								|| inFlightRevokes.contains(targetEp)))) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 					rpc.Result.setState(StateInvalid);
