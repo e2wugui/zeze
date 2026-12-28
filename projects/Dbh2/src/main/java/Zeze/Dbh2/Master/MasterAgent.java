@@ -52,8 +52,11 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	private final @Nullable ProtocolHandle<CreateBucket> createBucketHandle;
 	private final @Nullable ProtocolHandle<DestroyBucket> destroyBucketHandle;
 	private volatile @Nullable BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> commitServersListener;
-	// per-socket 单飞去重：确保每条 Master 连接上同一时刻至多 1 条在途订阅/重试链，杜绝 Master 卡顿时重试风暴
+	// per-socket 单飞去重：确保每条 Master 连接上同一时刻至多 1 条在途订阅/注册重试链，杜绝 Master 卡顿时重试风暴
 	private final AtomicReference<@Nullable AsyncSocket> subscribingSocket = new AtomicReference<>();
+	private record RegisterFlight(AsyncSocket socket, boolean draining) {
+	}
+	private final AtomicReference<@Nullable RegisterFlight> registeringFlight = new AtomicReference<>();
 
 	public void setCommitServersListener(@Nullable BiConsumer<@Nullable AsyncSocket, BCommitServerList.Data> listener) {
 		commitServersListener = listener;
@@ -222,15 +225,34 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 
 	public void registerCommitServerAsync(AsyncSocket socket, String host, int port,
 										  BooleanSupplier drainingSupplier, BooleanSupplier isStillActive) {
-		registerCommitServerAsyncWithRetry(socket, host, port, drainingSupplier, isStillActive, 1_000L);
-	}
-
-	private void registerCommitServerAsyncWithRetry(AsyncSocket socket, String host, int port,
-													BooleanSupplier drainingSupplier, BooleanSupplier isStillActive,
-													long retryDelayMs) {
 		if (socket.isClosed() || !isStillActive.getAsBoolean())
 			return;
-		boolean draining = drainingSupplier.getAsBoolean();
+		RegisterFlight flight;
+		while (true) {
+			boolean draining = drainingSupplier.getAsBoolean();
+			var current = registeringFlight.get();
+			if (current != null && !current.socket().isClosed()) {
+				if (current.socket().getSessionId() > socket.getSessionId())
+					return; // 已有更新连接在注册
+				if (current.socket() == socket && (current.draining() || !draining))
+					return; // 同连接已有在途注册/重试链且无 draining=false->true 跃迁，单飞去重
+			}
+			flight = new RegisterFlight(socket, draining);
+			if (registeringFlight.compareAndSet(current, flight))
+				break;
+		}
+		registerCommitServerAsyncWithRetry(flight, host, port, drainingSupplier, isStillActive, 1_000L);
+	}
+
+	private void registerCommitServerAsyncWithRetry(RegisterFlight flight, String host, int port,
+													BooleanSupplier drainingSupplier, BooleanSupplier isStillActive,
+													long retryDelayMs) {
+		var socket = flight.socket();
+		if (socket.isClosed() || !isStillActive.getAsBoolean() || registeringFlight.get() != flight) {
+			registeringFlight.compareAndSet(flight, null);
+			return;
+		}
+		boolean draining = flight.draining() || drainingSupplier.getAsBoolean();
 		var r = new RegisterCommitServer();
 		r.Argument.setHost(host);
 		r.Argument.setPort(port);
@@ -241,37 +263,45 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 				if (r.getResultCode() != 0) {
 					logger.warn("registerCommitServerAsync fail {}:{} draining={} rc={}, retry in {}ms",
 							host, port, draining, IModule.getErrorCode(r.getResultCode()), retryDelayMs);
-					scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+					scheduleRegisterRetry(flight, host, port, drainingSupplier, isStillActive, retryDelayMs);
 				} else if (!draining && drainingSupplier.getAsBoolean() && !socket.isClosed() && isStillActive.getAsBoolean()) {
-					// 发送 draining=false 期间若并发进入 draining，立即补发 draining=true 防覆盖
-					registerCommitServerAsyncWithRetry(socket, host, port, drainingSupplier, isStillActive, 1_000L);
+					// 发送 draining=false 期间若并发进入 draining，立即升级为 draining=true 补发防覆盖
+					var upgraded = new RegisterFlight(socket, true);
+					if (registeringFlight.compareAndSet(flight, upgraded))
+						registerCommitServerAsyncWithRetry(upgraded, host, port, drainingSupplier, isStillActive, 1_000L);
+				} else {
+					registeringFlight.compareAndSet(flight, null);
 				}
 				return 0;
 			}, 15_000);
 		} catch (Throwable ex) {
 			logger.warn("registerCommitServerAsync send threw {}:{} draining={}, retry in {}ms",
 					host, port, draining, retryDelayMs, ex);
-			scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+			scheduleRegisterRetry(flight, host, port, drainingSupplier, isStillActive, retryDelayMs);
 			return;
 		}
 		if (!sent) {
 			logger.warn("registerCommitServerAsync send fail {}:{} draining={}, retry in {}ms",
 					host, port, draining, retryDelayMs);
-			scheduleRegisterRetry(socket, host, port, drainingSupplier, isStillActive, retryDelayMs);
+			scheduleRegisterRetry(flight, host, port, drainingSupplier, isStillActive, retryDelayMs);
 		}
 	}
 
-	private void scheduleRegisterRetry(AsyncSocket socket, String host, int port,
+	private void scheduleRegisterRetry(RegisterFlight flight, String host, int port,
 									   BooleanSupplier drainingSupplier, BooleanSupplier isStillActive,
 									   long retryDelayMs) {
-		if (socket.isClosed() || !isStillActive.getAsBoolean())
+		var socket = flight.socket();
+		if (socket.isClosed() || !isStillActive.getAsBoolean() || registeringFlight.get() != flight) {
+			registeringFlight.compareAndSet(flight, null);
 			return;
+		}
 		long nextDelay = Math.min(5_000L, retryDelayMs * 2L);
 		try {
 			TaskSpec.ofAction(() -> registerCommitServerAsyncWithRetry(
-					socket, host, port, drainingSupplier, isStillActive, nextDelay))
+					flight, host, port, drainingSupplier, isStillActive, nextDelay))
 					.name("MasterAgent.RetryRegisterCommitServer").scheduleNow(retryDelayMs);
 		} catch (Throwable ex) {
+			registeringFlight.compareAndSet(flight, null);
 			logger.warn("scheduleRegisterRetry fail {}:{}", host, port, ex);
 		}
 	}

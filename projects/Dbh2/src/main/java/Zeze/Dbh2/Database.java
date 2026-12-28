@@ -697,6 +697,12 @@ public class Database extends Zeze.Transaction.Database {
 			return Database.this;
 		}
 
+		private static boolean sameBucketRoute(BBucketMeta.Data a, BBucketMeta.Data b) {
+			return a.getBucketId() == b.getBucketId()
+					&& a.getEpoch() == b.getEpoch()
+					&& a.getRaftConfig().equals(b.getRaftConfig());
+		}
+
 		@Override
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
@@ -707,8 +713,31 @@ public class Database extends Zeze.Transaction.Database {
 						Database.this.masterAgent, Database.this.masterName,
 						Database.this.databaseName, name, bKey);
 				var agent = dbh2AgentManager.openBucket(bucketMeta.getRaftConfig());
-				var res = agent.get(Database.this.databaseName, name, bKey,
-						bucketMeta.getBucketId(), bucketMeta.getEpoch());
+				Dbh2Agent.GetResult res;
+				try {
+					res = agent.get(Database.this.databaseName, name, bKey,
+							bucketMeta.getBucketId(), bucketMeta.getEpoch());
+				} catch (RuntimeException ex) {
+					// 冷桶 Move 后经 30 分钟宽限被回收摘除时，ProxyServer 回 ProviderNotExist 致 RpcTimeoutException；
+					// 重载路由并仅当新桶路由确已变更时无缝重试新桶，拓扑未变则立即原样重抛避免空等
+					if (Thread.currentThread().isInterrupted() || (attempt > 0 && (deadline - System.nanoTime()) <= 0))
+						throw ex;
+					try {
+						dbh2AgentManager.reload(
+								Database.this.masterAgent, Database.this.masterName,
+								Database.this.databaseName, name);
+						var nextMeta = dbh2AgentManager.locateBucketMeta(
+								Database.this.masterAgent, Database.this.masterName,
+								Database.this.databaseName, name, bKey);
+						if (!sameBucketRoute(bucketMeta, nextMeta)) {
+							attempt++;
+							continue;
+						}
+					} catch (Throwable reloadEx) {
+						ex.addSuppressed(reloadEx);
+					}
+					throw ex;
+				}
 				if (res.status() == Dbh2Agent.GetStatus.OK)
 					return res.value();
 

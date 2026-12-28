@@ -347,4 +347,211 @@ public class TestDbh2EpochRouting {
 			stubAgent.close();
 		}
 	}
+
+	@Test
+	void testReclaimedColdBucketReloadsOnTimeoutAndOnMasterCommitServersResetsVersion(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var oldRaft = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19620"/>
+					<node Host="127.0.0.1" Port="19621"/>
+					<node Host="127.0.0.1" Port="19622"/>
+				</raft>
+				""";
+		var newRaft = """
+				<?xml version="1.0" encoding="utf-8"?>
+				<raft Name="">
+					<node Host="127.0.0.1" Port="19630"/>
+					<node Host="127.0.0.1" Port="19631"/>
+					<node Host="127.0.0.1" Port="19632"/>
+				</raft>
+				""";
+		var oldMeta = new BBucketMeta.Data();
+		oldMeta.setBucketId(1L);
+		oldMeta.setEpoch(1L);
+		oldMeta.setDatabaseName("db");
+		oldMeta.setTableName("t1");
+		oldMeta.setRaftConfig(oldRaft);
+		oldMeta.setKeyFirst(Binary.Empty);
+		oldMeta.setKeyLast(Binary.Empty);
+		var oldTable = new MasterTable.Data();
+		oldTable.getBuckets().put(Binary.Empty, oldMeta);
+
+		var newMeta = oldMeta.copy();
+		newMeta.setBucketId(2L);
+		newMeta.setEpoch(1L);
+		newMeta.setRaftConfig(newRaft);
+		var newTable = new MasterTable.Data();
+		newTable.getBuckets().put(Binary.Empty, newMeta);
+
+		var migrated = new java.util.concurrent.atomic.AtomicBoolean(false);
+		var oldGetCalls = new AtomicInteger();
+		var newGetCalls = new AtomicInteger();
+		var stubMaster = new MasterAgent(new Config()) {
+			@Override
+			public void createTableAsync(String database, String tableName,
+										 Zeze.Util.Action3<Integer, Boolean, MasterTable.@org.jspecify.annotations.Nullable Data> callback) {
+				try {
+					callback.run(0, true, oldTable);
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			}
+
+			@Override
+			public MasterTable.Data getBuckets(String databaseName, String tableName) {
+				return migrated.get() ? newTable : oldTable;
+			}
+		};
+		var deadOldAgent = new Dbh2Agent(oldRaft) {
+			@Override
+			public GetResult get(String databaseName, String tableName, Binary key,
+								 long expectedBucketId, long expectedEpoch) {
+				oldGetCalls.incrementAndGet();
+				throw new RuntimeException("RpcTimeoutException: reclaimed dead bucket");
+			}
+
+			@Override
+			public Zeze.Builtin.Dbh2.Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc,
+											   byte @org.jspecify.annotations.Nullable [] prefix,
+											   long expectedBucketId, long expectedEpoch) {
+				throw new RuntimeException("RpcTimeoutException: reclaimed dead bucket");
+			}
+		};
+		var liveNewAgent = new Dbh2Agent(newRaft) {
+			@Override
+			public GetResult get(String databaseName, String tableName, Binary key,
+								 long expectedBucketId, long expectedEpoch) {
+				newGetCalls.incrementAndGet();
+				return new GetResult(GetStatus.OK, Zeze.Serialize.ByteBuffer.Wrap(new byte[]{88}));
+			}
+
+			@Override
+			public Zeze.Builtin.Dbh2.Walk walk(Binary exclusiveStartKey, int proposeLimit, boolean desc,
+											   byte @org.jspecify.annotations.Nullable [] prefix,
+											   long expectedBucketId, long expectedEpoch) {
+				var w = new Zeze.Builtin.Dbh2.Walk();
+				w.Result.getKeyValues().add(new Zeze.Builtin.Dbh2.BWalkKeyValue.Data(
+						new Binary(new byte[]{5}), new Binary(new byte[]{88})));
+				w.Result.setBucketEnd(true);
+				return w;
+			}
+		};
+
+		var cfgXml = Dbh2AgentStubSupport.writeRemoteCommitConfig(tempDir);
+		var manager = new Dbh2AgentManager(Config.load(cfgXml.toString())) {
+			@Override
+			public MasterAgent openDatabase(String masterName, String databaseName) {
+				return stubMaster;
+			}
+
+			@Override
+			public Dbh2Agent openBucket(String raftConfig) {
+				return raftConfig.equals(oldRaft) ? deadOldAgent : liveNewAgent;
+			}
+		};
+		try {
+			manager.putBuckets(oldTable, "127.0.0.1_11000", "db", "t1");
+			var dbConf = new Config.DatabaseConf();
+			dbConf.setDatabaseType(Config.DbType.Dbh2);
+			dbConf.setDatabaseUrl("dbh2://127.0.0.1_11000/db");
+			dbConf.setName("dbh2");
+			var database = new Database(null, manager, dbConf);
+			var table = (Database.Dbh2Table)database.openTable("t1", 1);
+			table.waitReady();
+
+			// 1. 路由未变更时，异常立即重抛不空等二次超时
+			assertThrows(RuntimeException.class, () -> table.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{5})));
+			assertEquals(1, oldGetCalls.get());
+
+			// 2. 冷桶 Move 并回收后：find() 与 walk() 捕获死桶异常 -> 自动 reload 切换新桶并一次成功
+			migrated.set(true);
+			var found = table.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{5}));
+			assertNotNull(found);
+			assertEquals(88, found.Bytes[found.ReadIndex]);
+			assertEquals(1, newGetCalls.get());
+
+			// 恢复旧缓存验证 walk() 同样从死桶超时异常自愈到新桶
+			var bucketsField = Dbh2AgentManager.class.getDeclaredField("buckets");
+			bucketsField.setAccessible(true);
+			((java.util.Map<?, ?>)bucketsField.get(manager)).clear();
+			manager.putBuckets(oldTable, "127.0.0.1_11000", "db", "t1");
+			var walked = new AtomicInteger();
+			table.walk(null, 10, (k, v) -> {
+				walked.incrementAndGet();
+				return true;
+			});
+			assertEquals(1, walked.get(), "walkPage 遇已回收死桶超时后必须重载路由并无缝切至新桶");
+
+			// 3. onMasterCommitServers 拦截已关闭 source，且首次从 null 绑定 activeMasterSocket 时重置版本基线
+			var svc = new Zeze.Net.Service("test-on-master-cs");
+			var closedOldSock = new Zeze.Net.AsyncSocket(svc) {
+				@Override
+				public Type getType() {
+					return Type.eServerSocket;
+				}
+
+				@Override
+				protected void doClose(@org.jspecify.annotations.Nullable Throwable ex, boolean gracefully) {
+				}
+
+				@Override
+				public boolean Send(byte[] bytes, int offset, int length) {
+					return false;
+				}
+
+				@Override
+				public Zeze.Util.@org.jspecify.annotations.Nullable TimeThrottle getTimeThrottle() {
+					return null;
+				}
+
+				@Override
+				public java.net.@org.jspecify.annotations.Nullable SocketAddress getRemoteAddress() {
+					return null;
+				}
+			};
+			closedOldSock.close(null);
+			var liveNewSock = new Zeze.Net.AsyncSocket(svc) {
+				@Override
+				public Type getType() {
+					return Type.eServerSocket;
+				}
+
+				@Override
+				protected void doClose(@org.jspecify.annotations.Nullable Throwable ex, boolean gracefully) {
+				}
+
+				@Override
+				public boolean Send(byte[] bytes, int offset, int length) {
+					return true;
+				}
+
+				@Override
+				public Zeze.Util.@org.jspecify.annotations.Nullable TimeThrottle getTimeThrottle() {
+					return null;
+				}
+
+				@Override
+				public java.net.@org.jspecify.annotations.Nullable SocketAddress getRemoteAddress() {
+					return null;
+				}
+			};
+			var staleHigh = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			staleHigh.setVersion(5L);
+			manager.onMasterCommitServers(closedOldSock, staleHigh);
+
+			var restartedLow = new Zeze.Builtin.Dbh2.Master.BCommitServerList.Data();
+			restartedLow.setVersion(1L);
+			restartedLow.getServers().add(new Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data("127.0.0.1", 29001, false));
+			manager.onMasterCommitServers(liveNewSock, restartedLow);
+			assertEquals(1, manager.getCommitServers().size(),
+					"首次绑定活跃 Master socket 必须重置版本基线并接受重启后的低版本 v=1 列表");
+			assertEquals(29001, manager.getCommitServers().get(0).getValue());
+		} finally {
+			manager.stop();
+			deadOldAgent.close();
+			liveNewAgent.close();
+		}
+	}
 }

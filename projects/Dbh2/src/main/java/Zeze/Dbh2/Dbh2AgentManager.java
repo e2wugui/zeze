@@ -145,15 +145,19 @@ public class Dbh2AgentManager extends ReentrantLock {
 			if (stopped)
 				return;
 			var activeSo = activeMasterSocket;
-			if (activeSo == null && source != null && !source.isClosed()) {
-				// 首次建连同步拉取/推送先于 OnMasterConnected 到达时提前绑定 activeMasterSocket，
-				// 防止滞后到达的 OnMasterConnected(source) 误将同连接已推进的 lastCommitServersVersion 归零
-				activeMasterSocket = source;
-				masterConnectedNanos = System.nanoTime();
-				activeSo = source;
+			if (source != null) {
+				if (source.isClosed())
+					return;
+				if (activeSo == null) {
+					// 首次绑定活跃 Master socket 时同步重置版本基线，杜绝此前旧会话残留高版本阻断 Master 重启后推送
+					activeMasterSocket = source;
+					masterConnectedNanos = System.nanoTime();
+					lastCommitServersVersion = -1L;
+					activeSo = source;
+				} else if (source != activeSo) {
+					return;
+				}
 			}
-			if (source != null && activeSo != null && source != activeSo)
-				return;
 			long version = list.getVersion();
 			if (version < lastCommitServersVersion)
 				return;
@@ -313,6 +317,12 @@ public class Dbh2AgentManager extends ReentrantLock {
 				} catch (InterruptedException ie) {
 					Thread.currentThread().interrupt();
 				}
+				reloadTablesForBatches(batches);
+				throw ex;
+			} catch (Zeze.Transaction.LeaseFence.FenceRejectedException ex) {
+				throw ex;
+			} catch (RuntimeException ex) {
+				// 若冷桶已 Move 并被宽限回收导致提交超时/失败，及时刷新表路由确保后续重试命中新桶而不误触 TAINTED_HALT
 				reloadTablesForBatches(batches);
 				throw ex;
 			}
@@ -835,7 +845,31 @@ public class Dbh2AgentManager extends ReentrantLock {
 				exclusiveForBucket = ex;
 				hasExclusiveForBucket = ex.size() > 0;
 			}
-			var result = fetch.fetch(openBucket(bucket.getRaftConfig()), bucket, exclusiveForBucket, hasExclusiveForBucket, limit);
+			FetchResult result;
+			try {
+				result = fetch.fetch(openBucket(bucket.getRaftConfig()), bucket, exclusiveForBucket, hasExclusiveForBucket, limit);
+			} catch (RuntimeException ex) {
+				// 冷桶 Move 后经宽限被回收摘除时重载路由；仅当桶路由确已演进且未超上限时切换新桶续扫，否则原样重抛
+				if (Thread.currentThread().isInterrupted() || ++retryCount > 255)
+					throw ex;
+				try {
+					reload(masterAgent, masterName, databaseName, tableName);
+					locateKey = locateStartKeyForWalk(exclusiveKey != null ? exclusiveKey : Binary.Empty, desc, prefixBin, prefixUpper);
+					bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, locateKey, desc);
+					if (!bucketIt.hasNext())
+						return null;
+					var nextBucket = bucketIt.next();
+					if (nextBucket.getBucketId() != bucket.getBucketId()
+							|| nextBucket.getEpoch() != bucket.getEpoch()
+							|| !nextBucket.getRaftConfig().equals(bucket.getRaftConfig())) {
+						bucket = nextBucket;
+						continue;
+					}
+				} catch (Throwable reloadEx) {
+					ex.addSuppressed(reloadEx);
+				}
+				throw ex;
+			}
 			if (result.needReload) {
 				if (++retryCount > 255)
 					throw new RuntimeException("walkPage epoch/migrating retry limit exceeded: master="
