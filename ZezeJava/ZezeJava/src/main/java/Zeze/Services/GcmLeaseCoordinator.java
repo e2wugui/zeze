@@ -726,7 +726,7 @@ public final class GcmLeaseCoordinator {
 				final var finalCb = releaseCb;
 				var transitioned = new boolean[1];
 				trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
-					if (cur.stage == EpochStage.RECLAIM_PENDING) {
+					if (cur.stage == EpochStage.RECLAIM_PENDING || cur.stage == EpochStage.CLEAN_CLOSING) {
 						cur.stage = EpochStage.REVOKING;
 						cur.safeReleaseBootNanos = 0L; // RECLAIM 超时或已有死亡证明，落墓碑后即可立即放权
 						cur.appendOnReleased(finalCb);
