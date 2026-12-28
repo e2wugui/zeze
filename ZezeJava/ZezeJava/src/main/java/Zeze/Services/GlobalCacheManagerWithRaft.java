@@ -515,10 +515,10 @@ public class GlobalCacheManagerWithRaft
 			return;
 
 		long epoch = session.permissionEpoch;
-		if (epoch > 0 && !inFlightRevokes.add(epoch))
-			return;
+		boolean addedInFlight = false;
 		try {
-			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING（含因瞬态 RaftRetry 滞留的 CLOSING）、任期匹配且满足过期条件（t1）
+			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING（含因瞬态 RaftRetry 滞留的 CLOSING）、任期匹配且满足过期条件（t1），
+			// 再复核多数派新鲜度（t2 >= t1）后才登记 inFlightRevokes，防止终止路径污染并发正常请求
 			session.lock();
 			try {
 				if ((session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING)
@@ -526,13 +526,16 @@ public class GlobalCacheManagerWithRaft
 					return;
 				if (requireExpired && !session.isExpired(BootClock.bootTimeNanos()))
 					return;
+				if (!isActiveFreshLeader(raft, fireTerm))
+					return;
+				if (epoch > 0) {
+					if (!inFlightRevokes.add(epoch))
+						return;
+					addedInFlight = true;
+				}
 			} finally {
 				session.unlock();
 			}
-
-			// 抗 GC 停顿顺序：先确认已过期（t1），再在写库前复核多数派新鲜度（t2 >= t1），杜绝分区旧主误写墓碑！
-			if (!isActiveFreshLeader(raft, fireTerm))
-				return;
 
 			// 1. 先执行带控制面任期围栏的 D-Direct 数据库墓碑吊销（失权旧 Raft 主写库前即被 TermPreemptedException 拦截；fail-closed）
 			if (epoch > 0) {
@@ -614,7 +617,7 @@ public class GlobalCacheManagerWithRaft
 				slotLock.unlock();
 			}
 		} finally {
-			if (epoch > 0)
+			if (addedInFlight)
 				inFlightRevokes.remove(epoch);
 		}
 	}
@@ -1499,7 +1502,7 @@ public class GlobalCacheManagerWithRaft
 			sender.lock();
 			try {
 				long ep = sender.permissionEpoch;
-				if (ep > 0 && (leaseCoordinator.isEpochRevokedLocal(ep) || inFlightRevokes.contains(ep))) {
+				if (ep > 0 && leaseCoordinator.isEpochRevokedLocal(ep)) {
 					rejectRc = SessionRevoked;
 				} else {
 					var curRaft = rocks.getRaft();
@@ -1507,6 +1510,9 @@ public class GlobalCacheManagerWithRaft
 							|| curRaft == null || !curRaft.isLeader()
 							|| curRaft.getLogSequence().getTerm() != term) {
 						rejectRc = Zeze.Transaction.Procedure.RaftRetry;
+					} else if (ep > 0 && inFlightRevokes.contains(ep)) {
+						rejectRc = isActiveFreshLeader(curRaft, term)
+								? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
 					} else if (sender.leaseState != LeaseState.ACTIVE) {
 						rejectRc = sender.resolveInactiveErrorCode();
 					} else if (sender.generation != generation || sender.sessionId != expectedSessionId) {
