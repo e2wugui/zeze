@@ -290,10 +290,15 @@ public class TestStaleSplitPutNoRestart {
 			Assertions.assertEquals(0, leader.splitPutNext(false, timedOutSplitPut(), newIterator(leader), 100),
 					"身份有效回调正常返回0");
 
-			// 保留原语义：本机leader且serialNo==当前时hasError必须重试startSplit
+			// 保留原语义：本机leader且serialNo==当前时hasError必须异步重试startSplit
 			//（splitSerialNo被startSplit重取自manager.atomicSerialNo，断言只看"发生变化"）。
-			Assertions.assertNotEquals(before, getSplitSerialNo(leader),
-					"身份有效（serialNo==当前轮）的hasError回调必须保持重试语义");
+			waitUntil(() -> {
+				try {
+					return getSplitSerialNo(leader) != before;
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			}, 10_000, "身份有效（serialNo==当前轮）的hasError回调必须保持重试语义");
 			waitUntil(() -> server.checkFreeManagerRequests.get() >= 1, 10_000,
 					"重试的startSplit必须进入prepare段（checkFreeManager已发出）");
 		} finally {

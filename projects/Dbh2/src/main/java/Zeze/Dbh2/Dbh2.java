@@ -859,6 +859,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				startSplit(isMove);
 			} catch (Exception e) {
 				logger.error("startSplitAsync isMove={}", isMove, e);
+				if (!closed && raft.isLeader()) {
+					var bucket = stateMachine.getBucket();
+					if (bucket != null && bucket.getSplittingMeta() != null)
+						scheduleSplitRetry(isMove, splitSerialNo);
+				}
 			}
 		});
 	}
@@ -874,6 +879,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				startSplit(isMove);
 			} catch (Exception e) {
 				logger.error("scheduleSplitRetry startSplit fail. isMove={}", isMove, e);
+				if (!closed && raft.isLeader() && bucket.getSplittingMeta() != null)
+					scheduleSplitRetry(isMove, splitSerialNo);
 			}
 		})).name("Dbh2.SplitRetry").scheduleNow(1000);
 	}
@@ -1014,15 +1021,15 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			var hasError = r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied;
 			if (!raft.isLeader() || dbh2Splitting == null || serialNo != splitSerialNo) {
 				it.close();
-				// 仅在本机仍为 leader 且回调属于当前轮次时重试，避免陈旧轮次回调触发新一轮分桶
+				// 仅在本机仍为 leader 且回调属于当前轮次时异步重试，避免在关键线程池阻塞或由陈旧回调触发新一轮分桶
 				if (hasError && raft.isLeader() && serialNo == splitSerialNo)
-					startSplit(isMove);
+					startSplitAsync(isMove);
 				return 0;
 			}
 
 			if (hasError) {
 				it.close();
-				startSplit(isMove);
+				startSplitAsync(isMove);
 				return 0;
 			}
 
@@ -1047,14 +1054,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		} catch (Exception ex) {
 			it.close();
 			logger.error("isMove={}", isMove, ex);
-			// 本轮仍有效时重入 startSplit 续走 resume，防止同任期内分桶悬挂
-			if (raft.isLeader() && serialNo == splitSerialNo) {
-				try {
-					startSplit(isMove);
-				} catch (Exception e) {
-					logger.error("splitPutNext retry startSplit fail. isMove={}", isMove, e);
-				}
-			}
+			// 本轮仍有效时异步重入 startSplit 续走 resume，防止同任期内分桶悬挂
+			if (raft.isLeader() && serialNo == splitSerialNo)
+				startSplitAsync(isMove);
 		}
 		return 0;
 	}
@@ -1193,14 +1195,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return 0;
 		}
 		if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied) {
-			try {
-				startSplit(isMove);
-			} catch (Exception e) {
-				logger.error("isMove={}", isMove, e);
-				releasePrepareGate();
-				if (raft.isLeader())
-					scheduleSplitRetry(isMove, splitSerialNo);
-			}
+			releasePrepareGate();
+			startSplitAsync(isMove);
 			return 0;
 		}
 
