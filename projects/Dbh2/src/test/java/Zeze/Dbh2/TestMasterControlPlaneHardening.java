@@ -66,7 +66,8 @@ public class TestMasterControlPlaneHardening {
 
 	@Test
 	void testTryLockLeaseExpiryAndUnlock(@TempDir Path tempDir) throws Exception {
-		var master = new Master(tempDir.resolve("master-lock").toString(), new Config());
+		var lockHome = tempDir.resolve("master-lock").toString();
+		var master = new Master(lockHome, new Config());
 		try {
 			var procTryLock = Master.class.getDeclaredMethod("ProcessTryLockRequest", TryLock.class);
 			procTryLock.setAccessible(true);
@@ -77,7 +78,18 @@ public class TestMasterControlPlaneHardening {
 			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
 			assertEquals(master.errorCode(TryLock.eLockNotExists), procTryLock.invoke(master, new TryLock()));
 
-			// 2. 写入已过期租期（模拟前任持锁节点崩溃超时）：新节点必须可成功接管
+			// 2. 运行期单调时钟到期即可接管（即使墙钟不变）
+			var expireNanosField = Master.class.getDeclaredField("lockExpireNanos");
+			expireNanosField.setAccessible(true);
+			expireNanosField.setLong(master, System.nanoTime() - 1L);
+			assertEquals(0L, procTryLock.invoke(master, new TryLock()),
+					"单调租期到期后必须允许接管，避免永久死锁");
+
+			// 3. UnLock 释放后可立即再次 TryLock
+			assertEquals(0L, procUnLock.invoke(master, new UnLock()));
+			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
+
+			// 4. 写入已过期持久化租期（模拟前任持锁节点崩溃后 Master 重启）：重启加载后必须可立即接管
 			var dataTableField = Master.class.getDeclaredField("zezeDataTable");
 			dataTableField.setAccessible(true);
 			var dataTable = (RocksDatabase.Table)dataTableField.get(master);
@@ -88,13 +100,56 @@ public class TestMasterControlPlaneHardening {
 			expired.encode(bb);
 			dataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
 					DatabaseMySql.keyOfLock.length, bb.Bytes, 0, bb.size());
+		} finally {
+			master.close();
+		}
 
-			assertEquals(0L, procTryLock.invoke(master, new TryLock()),
-					"TryLock 租期过期后必须允许接管，避免永久死锁");
+		var restarted = new Master(lockHome, new Config());
+		try {
+			var procTryLock = Master.class.getDeclaredMethod("ProcessTryLockRequest", TryLock.class);
+			procTryLock.setAccessible(true);
+			assertEquals(0L, procTryLock.invoke(restarted, new TryLock()),
+					"重启加载已过期租期后必须允许接管");
+		} finally {
+			restarted.close();
+		}
+	}
 
-			// 3. UnLock 释放后可立即再次 TryLock
-			assertEquals(0L, procUnLock.invoke(master, new UnLock()));
-			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
+	@Test
+	void testHalfOpenOlderSocketCannotRevertNewerDrainingCommitServer(@TempDir Path tempDir) throws Exception {
+		var master = new Master(tempDir.resolve("master-half-open").toString(), new Config());
+		try {
+			var procReg = Master.class.getDeclaredMethod("ProcessRegisterCommitServerRequest",
+					Zeze.Builtin.Dbh2.Master.RegisterCommitServer.class);
+			procReg.setAccessible(true);
+			var service = new Service("test-half-open");
+			var olderSock = stubSocket(service);
+			var newerSock = stubSocket(service);
+			assertTrue(newerSock.getSessionId() > olderSock.getSessionId());
+
+			// 新连接先注册 draining=true
+			var rNew = new Zeze.Builtin.Dbh2.Master.RegisterCommitServer();
+			rNew.setSender(newerSock);
+			rNew.Argument.setHost("127.0.0.1");
+			rNew.Argument.setPort(24001);
+			rNew.Argument.setDraining(true);
+			assertEquals(0L, procReg.invoke(master, rNew));
+
+			// 半开旧连接迟到发送 draining=false 必须被拦截，不得复活该节点
+			var rOld = new Zeze.Builtin.Dbh2.Master.RegisterCommitServer();
+			rOld.setSender(olderSock);
+			rOld.Argument.setHost("127.0.0.1");
+			rOld.Argument.setPort(24001);
+			rOld.Argument.setDraining(false);
+			assertEquals(0L, procReg.invoke(master, rOld));
+
+			var csField = Master.class.getDeclaredField("commitServers");
+			csField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var map = (java.util.Map<AsyncSocket, Zeze.Builtin.Dbh2.Master.BCommitServerInfo.Data>)csField.get(master);
+			assertEquals(1, map.size());
+			assertTrue(map.containsKey(newerSock), "半开旧连接不得驱逐更新的 socket 条目");
+			assertTrue(map.get(newerSock).isDraining(), "已排空节点不得被半开旧连接复活");
 		} finally {
 			master.close();
 		}

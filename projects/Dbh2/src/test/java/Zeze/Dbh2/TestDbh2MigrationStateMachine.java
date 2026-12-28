@@ -350,6 +350,27 @@ public class TestDbh2MigrationStateMachine {
 				assertEquals(0L, db.queryMigration(qUnknown));
 				assertEquals(Master.eMigrationAborted, qUnknown.Result.getStatus());
 
+				// 5b. 同 (sourceBucketId=1, sourceEpoch=1) 下未被提交的另一 migrationId=499 及未知 sourceBucketId=9999 均返回 eMigrationAborted
+				var qAbortedSameEpoch = new QueryMigration();
+				qAbortedSameEpoch.Argument.setDatabaseName("db1");
+				qAbortedSameEpoch.Argument.setTableName("t1");
+				qAbortedSameEpoch.Argument.setSourceBucketId(1L);
+				qAbortedSameEpoch.Argument.setSourceEpoch(1L);
+				qAbortedSameEpoch.Argument.setMigrationId(499L);
+				assertEquals(0L, db.queryMigration(qAbortedSameEpoch));
+				assertEquals(Master.eMigrationAborted, qAbortedSameEpoch.Result.getStatus(),
+						"同 (sourceBucketId, sourceEpoch) 中止后由其他 migrationId 提交时，旧 migrationId 必须返回 eMigrationAborted");
+
+				var qUnknownBucket = new QueryMigration();
+				qUnknownBucket.Argument.setDatabaseName("db1");
+				qUnknownBucket.Argument.setTableName("t1");
+				qUnknownBucket.Argument.setSourceBucketId(9999L);
+				qUnknownBucket.Argument.setSourceEpoch(1L);
+				qUnknownBucket.Argument.setMigrationId(500L);
+				assertEquals(0L, db.queryMigration(qUnknownBucket));
+				assertEquals(Master.eMigrationAborted, qUnknownBucket.Result.getStatus(),
+						"未知 sourceBucketId 不得误判为 eMigrationCommitted");
+
 				// 6. AbortMigration 测试（登记新迁移 501 后中止）
 				var plan501 = initialPlan.copy();
 				plan501.setMigrationId(501L);

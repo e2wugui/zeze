@@ -20,10 +20,13 @@ public class MasterTable {
 	public static final class ActiveMigration {
 		public final BMigrationPlan.Data plan;
 		public final long createTimeMs;
+		// 单调时钟起点：运行期与重启恢复均使用 nanoTime 判定超时，免疫 NTP 墙钟跳变
+		public final long createTimeNanos;
 
 		public ActiveMigration(BMigrationPlan.Data plan, long createTimeMs) {
 			this.plan = plan;
 			this.createTimeMs = createTimeMs;
+			this.createTimeNanos = System.nanoTime();
 		}
 	}
 
@@ -157,8 +160,8 @@ public class MasterTable {
 				var createTimeMs = bb.ReadLong();
 				var plan = new BMigrationPlan.Data();
 				plan.decode(bb);
-				// Master 重启后为在途迁移赋予重新计时的宽限起点，避免长时间停机重启后瞬间误杀健康迁移
-				activeMigrations.put(sourceBucketId, new ActiveMigration(plan, Math.max(createTimeMs, restartNowMs)));
+				// Master 重启后为在途迁移赋予重新计时的单调宽限起点（钳制历史异常墙钟），避免误杀健康迁移或永不超时
+				activeMigrations.put(sourceBucketId, new ActiveMigration(plan, restartNowMs));
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.AbortMigration;
@@ -36,12 +37,18 @@ import org.rocksdb.RocksDBException;
  */
 public class MasterDatabase {
 	private static final Logger logger = LogManager.getLogger(MasterDatabase.class);
+	private static final class RefLock extends ReentrantLock {
+		int refs;
+	}
+
 	private final String databaseName;
 	private final RocksDatabase rocksDb;
 	private final ConcurrentHashMap<String, MasterTable.Data> tables = new ConcurrentHashMap<>();
-	// 按表名串行化首次建表流程（与 tables 隔离，建表 RPC 期间既不向 tables 暴露半成品也不阻塞其它操作）
-	private final ConcurrentHashMap<String, ReentrantLock> creatingTableLocks = new ConcurrentHashMap<>();
+	// 按表名引用计数串行化首次建表流程（与 tables 隔离，成功/失败路径归零自动回收零泄漏）
+	private final ConcurrentHashMap<String, RefLock> creatingTableLocks = new ConcurrentHashMap<>();
 	private final RocksDatabase.Table rocksTables;
+	// 独立列族精确记录 (tableName, sourceBucketId, sourceEpoch) -> committedMigrationId（无淘汰上限，精确区分同 epoch 中止/提交）
+	private final RocksDatabase.Table rocksCommittedMigrations;
 	// 正在锁外建目标桶的 sourceBucketId 预占位集合，避免持 table.lock() 跨 30s CreateBucket/InitBucket RPC
 	private final ConcurrentHashMap<String, Set<Long>> inFlightMigrations = new ConcurrentHashMap<>();
 	private final Master master;
@@ -58,6 +65,7 @@ public class MasterDatabase {
 			opening = new RocksDatabase(Path.of(master.getHome(), databaseName).toString());
 			rocksDb = opening;
 			rocksTables = rocksDb.getOrAddTable("tables");
+			rocksCommittedMigrations = rocksDb.getOrAddTable("committed_migrations");
 
 			try (var it = rocksTables.iterator()) {
 				long loadNowMs = System.currentTimeMillis();
@@ -117,7 +125,11 @@ public class MasterDatabase {
 			return existing;
 		}
 
-		var createLock = creatingTableLocks.computeIfAbsent(tableName, __ -> new ReentrantLock());
+		var createLock = creatingTableLocks.compute(tableName, (k, existingLock) -> {
+			var rl = existingLock != null ? existingLock : new RefLock();
+			rl.refs++;
+			return rl;
+		});
 		createLock.lock();
 		try {
 			existing = tables.get(tableName);
@@ -162,9 +174,8 @@ public class MasterDatabase {
 			logger.info("create table new: {}.{}", databaseName, tableName);
 			return table;
 		} finally {
-			if (tables.containsKey(tableName))
-				creatingTableLocks.remove(tableName, createLock);
 			createLock.unlock();
+			creatingTableLocks.computeIfPresent(tableName, (k, rl) -> --rl.refs == 0 ? null : rl);
 		}
 	}
 
@@ -274,34 +285,49 @@ public class MasterDatabase {
 			r.SendResult();
 			return 0;
 		} finally {
-			if (!committed && managers != null && target != null && raftNames != null) {
-				// 未提交的所有早退/异常路径统一单次清理孤儿目标桶
-				destroyBucketRafts(managers, target, raftNames);
-			}
-			table.lock();
 			try {
-				inFlight.remove(srcSnapshot.getBucketId());
+				if (!committed && managers != null && target != null && raftNames != null) {
+					// 未提交的所有早退/异常路径统一单次清理孤儿目标桶
+					destroyBucketRafts(managers, target, raftNames);
+				}
 			} finally {
-				table.unlock();
+				table.lock();
+				try {
+					inFlight.remove(srcSnapshot.getBucketId());
+				} finally {
+					table.unlock();
+				}
 			}
 		}
 	}
 
+	private static byte[] committedMigrationKey(String tableName, long sourceBucketId, long sourceEpoch) {
+		var nameBytes = tableName.getBytes(StandardCharsets.UTF_8);
+		var out = new byte[nameBytes.length + 1 + 16];
+		System.arraycopy(nameBytes, 0, out, 0, nameBytes.length);
+		out[nameBytes.length] = 0;
+		ByteBuffer.longBeHandler.set(out, nameBytes.length + 1, sourceBucketId);
+		ByteBuffer.longBeHandler.set(out, nameBytes.length + 9, sourceEpoch);
+		return out;
+	}
+
 	/**
-	 * 根据权威主表当前状态判定非活跃迁移的终局（无需有界 committedMigrations 缓存，永不因淘汰误返 ABORTED）：
-	 * 仅当源桶仍在主表且 epoch 仍等于 sourceEpoch 时判定为 ABORTED；若源桶已移走（Move）或 epoch 已前进（Split），判定为 COMMITTED。
+	 * 基于持久化独立列族 committed_migrations 精确判定非活跃迁移终局：
+	 * 仅当 (tableName, sourceBucketId, sourceEpoch) 实际提交的 migrationId 精确等于查询 migrationId 时返 COMMITTED；
+	 * 彻底解决同 epoch 中止 A 后提交 B 误判 A 为 COMMITTED、及未知 sourceBucketId 误判问题，且无 256 淘汰上限。
 	 */
-	private static int resolveInactiveMigrationStatus(MasterTable.Data table, long sourceBucketId, long sourceEpoch) {
-		if (sourceEpoch <= 0)
+	private int resolveInactiveMigrationStatus(String tableName, long sourceBucketId,
+											   long sourceEpoch, long migrationId) throws RocksDBException {
+		if (sourceEpoch <= 0 || migrationId <= 0)
 			return Master.eMigrationAborted;
-		var src = table.findByBucketId(sourceBucketId);
-		if (src == null || src.getEpoch() > sourceEpoch)
+		var raw = rocksCommittedMigrations.get(committedMigrationKey(tableName, sourceBucketId, sourceEpoch));
+		if (raw != null && raw.length == 8 && ByteBuffer.ToLongBE(raw, 0) == migrationId)
 			return Master.eMigrationCommitted;
 		return Master.eMigrationAborted;
 	}
 
 	/**
-	 * 阶段 3（唯一拓扑原子提交点）：单批次更新主表区间并递增 Epoch，天然保证主表互不重叠。
+	 * 阶段 3（唯一拓扑原子提交点）：单批次更新主表区间、递增 Epoch 并持久化已提交 migrationId。
 	 */
 	public long commitMigration(CommitMigration r) throws Exception {
 		var arg = r.Argument;
@@ -314,7 +340,8 @@ public class MasterDatabase {
 		try {
 			var active = table.activeMigrations.get(arg.getSourceBucketId());
 			if (active == null || active.plan.getMigrationId() != arg.getMigrationId()) {
-				r.Result.setStatus(resolveInactiveMigrationStatus(table, arg.getSourceBucketId(), arg.getSourceEpoch()));
+				r.Result.setStatus(resolveInactiveMigrationStatus(
+						tableName, arg.getSourceBucketId(), arg.getSourceEpoch(), arg.getMigrationId()));
 				r.SendResult();
 				return 0;
 			}
@@ -322,12 +349,13 @@ public class MasterDatabase {
 			var plan = active.plan;
 			var src = table.findByBucketId(plan.getSourceBucketId());
 			if (src == null || src.getEpoch() != plan.getSourceEpoch()) {
-				r.Result.setStatus(resolveInactiveMigrationStatus(table, plan.getSourceBucketId(), plan.getSourceEpoch()));
+				r.Result.setStatus(resolveInactiveMigrationStatus(
+						tableName, plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId()));
 				r.SendResult();
 				return 0;
 			}
 
-			// 先改内存再同步写 RocksDB，异常时精确回滚内存
+			// 先改内存再同步单批写 RocksDB（主表 + committed_migrations 同批提交），异常时精确回滚内存
 			var oldAtSrcKey = table.buckets.get(src.getKeyFirst());
 			var target = plan.getTargetBucket();
 			BBucketMeta.Data oldAtTargetKey = null;
@@ -343,7 +371,8 @@ public class MasterDatabase {
 			table.activeMigrations.remove(plan.getSourceBucketId());
 
 			try {
-				saveTableRocks(tableName, table);
+				saveTableAndCommittedMigrationRocks(
+						tableName, table, plan.getSourceBucketId(), plan.getSourceEpoch(), plan.getMigrationId());
 			} catch (RocksDBException ex) {
 				if (oldAtSrcKey != null)
 					table.buckets.put(src.getKeyFirst(), oldAtSrcKey);
@@ -419,7 +448,8 @@ public class MasterDatabase {
 				r.SendResult();
 				return 0;
 			}
-			r.Result.setStatus(resolveInactiveMigrationStatus(table, arg.getSourceBucketId(), arg.getSourceEpoch()));
+			r.Result.setStatus(resolveInactiveMigrationStatus(
+					arg.getTableName(), arg.getSourceBucketId(), arg.getSourceEpoch(), arg.getMigrationId()));
 			r.SendResult();
 			return 0;
 		} finally {
@@ -427,10 +457,10 @@ public class MasterDatabase {
 		}
 	}
 
-	/** 周期安全中止超龄未提交的在途迁移（仅未提交的目标桶才在 activeMigrations 中，绝不会触碰主表在役桶）。 */
+	/** 周期安全中止超龄未提交的在途迁移（单调时钟判定，免疫 NTP 墙钟跳变；绝不触碰主表在役桶）。 */
 	public int abortStaleMigrations() {
-		long now = System.currentTimeMillis();
-		long timeoutMs = master.getDbh2Config().getMigrationTimeoutMs();
+		long nowNanos = System.nanoTime();
+		long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(master.getDbh2Config().getMigrationTimeoutMs());
 		int aborted = 0;
 		for (var e : tables.entrySet()) {
 			var tableName = e.getKey();
@@ -440,7 +470,7 @@ public class MasterDatabase {
 			try {
 				var staleIds = new ArrayList<Long>();
 				for (var me : table.activeMigrations.entrySet()) {
-					if (now - me.getValue().createTimeMs >= timeoutMs)
+					if ((nowNanos - me.getValue().createTimeNanos) >= timeoutNanos)
 						staleIds.add(me.getKey());
 				}
 				if (!staleIds.isEmpty()) {
@@ -460,7 +490,8 @@ public class MasterDatabase {
 					}
 					for (var m : removed) {
 						logger.warn("abortStaleMigrations aborted stale migrationId={} table={}.{} ageMs={}",
-								m.plan.getMigrationId(), databaseName, tableName, now - m.createTimeMs);
+								m.plan.getMigrationId(), databaseName, tableName,
+								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.createTimeNanos));
 						orphans.add(m.plan.getTargetBucket().copy());
 						aborted++;
 					}
@@ -535,23 +566,31 @@ public class MasterDatabase {
 										   BBucketMeta.Data bucket, ArrayList<String> raftNames) {
 		var rpcs = new ArrayList<DestroyBucket>();
 		var futures = new ArrayList<TaskCompletionSource<?>>();
+		var managerIndices = new ArrayList<Integer>();
 		for (var i = 0; i < managers.size(); ++i) {
 			var r = new DestroyBucket();
 			r.Argument.assign(bucket);
 			r.Argument.setRaftConfig(bucket.getRaftConfig().replace("RaftName", raftNames.get(i)));
-			rpcs.add(r);
-			futures.add(r.SendForWait(managers.get(i).socket, 30_000));
+			try {
+				futures.add(r.SendForWait(managers.get(i).socket, 30_000));
+				rpcs.add(r);
+				managerIndices.add(i);
+			} catch (Throwable ex) {
+				logger.error("DestroyBucket send fail. manager={}",
+						managers.get(i).data.getDbh2RaftAcceptorName(), ex);
+			}
 		}
 		for (var j = 0; j < futures.size(); ++j) {
+			int mgrIdx = managerIndices.get(j);
 			try {
 				futures.get(j).await();
 				var rc = rpcs.get(j).getResultCode();
 				if (rc != 0)
 					logger.error("DestroyBucket fail. manager={} rc={}",
-							managers.get(j).data.getDbh2RaftAcceptorName(), IModule.getErrorCode(rc));
-			} catch (Exception ex) {
+							managers.get(mgrIdx).data.getDbh2RaftAcceptorName(), IModule.getErrorCode(rc));
+			} catch (Throwable ex) {
 				logger.error("DestroyBucket await fail. manager={}",
-						managers.get(j).data.getDbh2RaftAcceptorName(), ex);
+						managers.get(mgrIdx).data.getDbh2RaftAcceptorName(), ex);
 			}
 		}
 	}
@@ -592,5 +631,20 @@ public class MasterDatabase {
 		var bbValue = table.encodeForRocks();
 		var key = tableName.getBytes(StandardCharsets.UTF_8);
 		rocksTables.put(RocksDatabase.getSyncWriteOptions(), key, 0, key.length, bbValue.Bytes, 0, bbValue.WriteIndex);
+	}
+
+	private void saveTableAndCommittedMigrationRocks(String tableName, MasterTable.Data table,
+													 long sourceBucketId, long sourceEpoch,
+													 long migrationId) throws RocksDBException {
+		var bbValue = table.encodeForRocks();
+		var key = tableName.getBytes(StandardCharsets.UTF_8);
+		var migKey = committedMigrationKey(tableName, sourceBucketId, sourceEpoch);
+		var migVal = new byte[8];
+		ByteBuffer.longBeHandler.set(migVal, 0, migrationId);
+		try (var batch = rocksDb.borrowBatch()) {
+			rocksTables.put(batch, key, 0, key.length, bbValue.Bytes, 0, bbValue.WriteIndex);
+			rocksCommittedMigrations.put(batch, migKey, 0, migKey.length, migVal, 0, migVal.length);
+			batch.commit(RocksDatabase.getSyncWriteOptions());
+		}
 	}
 }

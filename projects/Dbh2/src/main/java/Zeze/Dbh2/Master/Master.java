@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.Master.*;
 import Zeze.Config;
 import Zeze.Dbh2.Dbh2Config;
@@ -64,6 +65,9 @@ public class Master extends AbstractMaster {
 	private final LinkedHashMap<AsyncSocket, BCommitServerInfo.Data> commitServers = new LinkedHashMap<>();
 	private final HashSet<AsyncSocket> commitServerSubscribers = new HashSet<>();
 	private long commitServersVersion = 0L;
+	// TryLock 运行期单调租期截止点（免疫 NTP 墙钟跳变），首次访问时由持久化的 Unix 秒租期钳制初始化
+	private boolean lockLeaseLoaded = false;
+	private long lockExpireNanos = 0L;
 	private final RocksDatabase masterDb;
 	private final AutoKeyServer autoKeyServer;
 	private final RocksDatabase.Table seedTable;
@@ -320,8 +324,19 @@ public class Master extends AbstractMaster {
 			if (sender.isClosed()) {
 				ignoredClosed = true;
 			} else {
+				// 拦截半开旧连接滞留包：若同 (host, port) 已由更新连接（sessionId 更大）登记，忽略旧连接包防复活已排空节点
+				boolean staleSocket = false;
+				for (var e : commitServers.entrySet()) {
+					if (e.getKey() != sender
+							&& e.getValue().getHost().equals(arg.getHost())
+							&& e.getValue().getPort() == arg.getPort()
+							&& e.getKey().getSessionId() > sender.getSessionId()) {
+						staleSocket = true;
+						break;
+					}
+				}
 				var existingSame = commitServers.get(sender);
-				if (existingSame != null && existingSame.isDraining() && !arg.isDraining()) {
+				if (staleSocket || (existingSame != null && existingSame.isDraining() && !arg.isDraining())) {
 					ignoredRegression = true;
 				} else {
 					var before = activeCommitServersLocked();
@@ -787,15 +802,28 @@ public class Master extends AbstractMaster {
 	protected long ProcessTryLockRequest(TryLock r) throws Exception {
 		lock();
 		try {
-			// 锁记录 version 存租期到期 Unix 秒数（0=空闲，>0=持锁至该时刻），到期即可接管
+			// 运行期使用单调时钟 lockExpireNanos 判定锁租期（彻底免疫 NTP 跳变），
+			// 同时持久化 Unix 到期秒数供 Master 重启恢复（启动首次加载将剩余租期钳制到 [0, LOCK_LEASE_SECONDS]）
 			long nowSec = System.currentTimeMillis() / 1000L;
-			long expireSec = nowSec + LOCK_LEASE_SECONDS;
+			long nowNanos = System.nanoTime();
 			var exist = zezeDataTable.get(DatabaseMySql.keyOfLock);
+			if (!lockLeaseLoaded) {
+				lockLeaseLoaded = true;
+				if (exist != null) {
+					var dvInit = Database.DataWithVersion.decode(exist);
+					long remainSec = Math.max(0L, Math.min(LOCK_LEASE_SECONDS, dvInit.version - nowSec));
+					lockExpireNanos = nowNanos + TimeUnit.SECONDS.toNanos(remainSec);
+				} else {
+					lockExpireNanos = nowNanos;
+				}
+			}
+			if ((lockExpireNanos - nowNanos) > 0)
+				return errorCode(TryLock.eLockNotExists);
+
+			long expireSec = nowSec + LOCK_LEASE_SECONDS;
 			var bbData = ByteBuffer.Allocate();
 			if (exist != null) {
 				var dvExist = Database.DataWithVersion.decode(exist);
-				if (dvExist.version > nowSec)
-					return errorCode(TryLock.eLockNotExists);
 				dvExist.version = expireSec;
 				dvExist.encode(bbData);
 			} else {
@@ -806,6 +834,7 @@ public class Master extends AbstractMaster {
 			}
 			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
 					DatabaseMySql.keyOfLock.length, bbData.Bytes, bbData.ReadIndex, bbData.size());
+			lockExpireNanos = nowNanos + TimeUnit.SECONDS.toNanos(LOCK_LEASE_SECONDS);
 			r.SendResult();
 			return 0;
 		} finally {
@@ -826,6 +855,8 @@ public class Master extends AbstractMaster {
 			dv.encode(bbData);
 			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
 					DatabaseMySql.keyOfLock.length, bbData.Bytes, bbData.ReadIndex, bbData.size());
+			lockLeaseLoaded = true;
+			lockExpireNanos = System.nanoTime();
 			r.SendResult();
 			return 0;
 		} finally {
