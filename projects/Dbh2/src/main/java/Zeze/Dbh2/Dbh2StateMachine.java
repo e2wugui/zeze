@@ -249,7 +249,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	public void setupOneShotIfNoTransaction(Runnable handle) {
 		noTransactionLock.lock();
 		try {
-			if (transactions.isEmpty())
+			if (transactions.isEmpty() && undonePending.isEmpty())
 				handle.run(); // 异步网络调用，持锁执行无阻塞风险
 			else
 				noTransactionHandle = handle;
@@ -285,7 +285,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		Runnable handle;
 		noTransactionLock.lock();
 		try {
-			if (!transactions.isEmpty() || null == noTransactionHandle)
+			if (!transactions.isEmpty() || !undonePending.isEmpty() || null == noTransactionHandle)
 				return;
 			handle = noTransactionHandle;
 			noTransactionHandle = null;
@@ -487,7 +487,19 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 
 	public void setBucketMeta(BBucketMeta.Data argument) {
 		try {
-			requireBucket().setBucketMeta(argument);
+			var b = requireBucket();
+			if (!b.isSetBucketMetaAllowed(argument)) {
+				logger.warn("setBucketMeta rejected by split fence: sealed={} maxSourceTerm={} reqSourceTerm={} cur={} req={}",
+						b.isSplitSealed(), b.getMaxSplitSourceTerm(), argument.getSourceTerm(),
+						b.getBucketMeta(), argument);
+				return;
+			}
+			if (argument.getSourceTerm() > 0)
+				b.advanceMaxSplitSourceTerm(argument.getSourceTerm());
+			var cleanMeta = argument.getSourceTerm() == 0 ? argument : argument.copy();
+			if (cleanMeta.getSourceTerm() != 0)
+				cleanMeta.setSourceTerm(0);
+			b.setBucketMeta(cleanMeta);
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
@@ -606,6 +618,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	public void prepareBatch(BBatch.Data batch) {
 		try {
 			counterPrepareBatch.incrementAndGet();
+			var b = requireBucket();
+			b.sealSplit();
 			var txn = getOrAddTransaction(batch);
 			counterPut.addAndGet(txn.getBatch().getPuts().size());
 			var totalPutValueSize = 0;
@@ -615,7 +629,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			}
 			sizePut.addAndGet(totalPutValueSize);
 			counterDelete.addAndGet(txn.getBatch().getDeletes().size());
-			txn.prepareBatch(requireBucket());
+			txn.prepareBatch(b);
 		} catch (RocksDBException e) {
 			logger.error("", e);
 			//noinspection DataFlowIssue
@@ -766,7 +780,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 		// 记录与计数器加入同一 apply 批次，提交后才唤醒投递链
 		var seq = splitSyncSeq + 1;
 		var bb = ByteBuffer.Allocate();
-		new BSplitPut.Data(true, puts).encode(bb);
+		new BSplitPut.Data(true, puts, 0L).encode(bb);
 		var key = splitSyncRecordKey(seq);
 		requireBucket().put(Objects.requireNonNull(splitSyncTable), key, 0, key.length, bb.Bytes, bb.ReadIndex, bb.WriteIndex);
 		splitSyncSeq = seq;
@@ -816,7 +830,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 					count++;
 				}
 			}
-			return lastSeq == watermark ? null : new SplitSyncBatch(new BSplitPut.Data(true, puts), lastSeq, generation);
+			return lastSeq == watermark ? null : new SplitSyncBatch(new BSplitPut.Data(true, puts, 0L), lastSeq, generation);
 		} finally {
 			splitSyncLock.unlock();
 		}
@@ -1079,14 +1093,23 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 
 	public void applySplitPut(BSplitPut.Data puts) {
 		try {
-			var table = requireBucket().getData();
+			var b = requireBucket();
+			if (!b.isSplitSourceAllowed(puts.getSourceTerm())) {
+				logger.warn("applySplitPut rejected by split fence: sealed={} maxSourceTerm={} reqSourceTerm={} fromTxn={} count={}",
+						b.isSplitSealed(), b.getMaxSplitSourceTerm(), puts.getSourceTerm(),
+						puts.isFromTransaction(), puts.getPuts().size());
+				return;
+			}
+			if (puts.getSourceTerm() > 0)
+				b.advanceMaxSplitSourceTerm(puts.getSourceTerm());
+			var table = b.getData();
 			if (puts.isFromTransaction()) {
 				// 事务同步流：直接覆盖写入，空值作为墓碑原样落盘以拦截迟到的复制流 putIfAbsent（读路径视空值为不存在）
 				for (var e : puts.getPuts().entrySet()) {
 					var key = e.getKey();
 					var value = e.getValue();
 
-					requireBucket().put(table, key.bytesUnsafe(), key.getOffset(), key.size(),
+					b.put(table, key.bytesUnsafe(), key.getOffset(), key.size(),
 							value.bytesUnsafe(), value.getOffset(), value.size());
 				}
 				return;
@@ -1098,7 +1121,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				var value = e.getValue();
 
 				if (table.get(key.bytesUnsafe(), key.getOffset(), key.size()) == null) {
-					requireBucket().put(table, key.bytesUnsafe(), key.getOffset(), key.size(),
+					b.put(table, key.bytesUnsafe(), key.getOffset(), key.size(),
 							value.bytesUnsafe(), value.getOffset(), value.size());
 				}
 			}

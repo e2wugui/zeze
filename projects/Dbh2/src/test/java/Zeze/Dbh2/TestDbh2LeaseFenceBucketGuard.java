@@ -1383,6 +1383,113 @@ public class TestDbh2LeaseFenceBucketGuard {
 				"R7 P2-5: Commit.ProcessQueryRequest after stop() must throw IllegalStateException, not NPE");
 	}
 
+	@Test
+	void testSplitFenceSealsLiveBucketAndBlocksStaleSourceTermAndUndonePendingFinalize(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var taskOneByOne = new Zeze.Util.TaskOneByOneByKey();
+		var raftConfig = buildRaftConfig(allocatePorts(3));
+		var db = new RocksDatabase(tempDir.resolve("split_fence_seal").toString());
+		var nodes = new ArrayList<Dbh2>();
+		for (var nodeCfg : Zeze.Raft.RaftConfig.loadFromString(raftConfig).getNodes().values()) {
+			var nodeXml = raftConfig.replaceFirst("<raft ",
+					"<raft DbHome=\"" + java.util.regex.Matcher.quoteReplacement(
+							tempDir.resolve("sf_" + nodeCfg.getName().replace(':', '_')).toString()) + "\" ");
+			nodes.add(new Dbh2(null, nodeCfg.getName(), db,
+					Zeze.Raft.RaftConfig.loadFromString(nodeXml), null, taskOneByOne));
+		}
+		var agent = new Dbh2Agent(raftConfig);
+		try {
+			RaftBucketTopologySupport.awaitFreshLeader(nodes);
+			var leader = nodes.stream().filter(n -> n.getRaft().isLeader()).findFirst().orElseThrow();
+			long splitFencedCode = leader.errorCode(AbstractDbh2.eSplitFenced);
+			var slotKey = fenceKey("dep-split-seal", 7L, 0);
+
+			// 1. 源桶 Term 2 写入 SplitPut 后推进 maxSplitSourceTerm=2；陈旧源桶 Term 1 的 SplitPut 与 SetBucketMeta 必须返回 eSplitFenced
+			var spTerm2 = new Zeze.Builtin.Dbh2.SplitPut();
+			spTerm2.Argument.setFromTransaction(true);
+			spTerm2.Argument.setSourceTerm(2L);
+			spTerm2.Argument.getPuts().put(slotKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			agent.getRaftAgent().sendForWait(spTerm2).await();
+			Assertions.assertEquals(0L, spTerm2.getResultCode());
+
+			var spTerm1 = new Zeze.Builtin.Dbh2.SplitPut();
+			spTerm1.Argument.setFromTransaction(true);
+			spTerm1.Argument.setSourceTerm(1L);
+			spTerm1.Argument.getPuts().put(slotKey, fenceVal(LeaseFence.STATE_ACTIVE, 99L));
+			agent.getRaftAgent().sendForWait(spTerm1).await();
+			Assertions.assertEquals(splitFencedCode, spTerm1.getResultCode(),
+					"Stale sourceTerm=1 SplitPut must be fenced after sourceTerm=2");
+
+			var metaTerm2 = new BBucketMeta.Data();
+			metaTerm2.setDatabaseName("db");
+			metaTerm2.setTableName(LeaseFence.TABLE_NAME);
+			metaTerm2.setRaftConfig(raftConfig);
+			metaTerm2.setKeyFirst(Binary.Empty);
+			metaTerm2.setKeyLast(Binary.Empty);
+			metaTerm2.setSourceTerm(2L);
+			agent.setBucketMeta(metaTerm2);
+
+			// 非幂等 SetBucketMeta（不同边界）即使携带更高 sourceTerm=3 也必须拒绝
+			var badMeta = metaTerm2.copy();
+			badMeta.setKeyLast(new Binary(new byte[]{1}));
+			badMeta.setSourceTerm(3L);
+			var badMetaRpc = new Zeze.Builtin.Dbh2.SetBucketMeta();
+			badMetaRpc.Argument = badMeta;
+			agent.getRaftAgent().sendForWait(badMetaRpc).await();
+			Assertions.assertEquals(splitFencedCode, badMetaRpc.getResultCode(),
+					"Non-idempotent SetBucketMeta on already-initialized bucket must be rejected");
+
+			// 2. 桶上线接收首笔客户端 PrepareBatch（写入 STATE_REVOKED）后永久封桶：任何 sourceTerm 的 SplitPut 严禁复活 REVOKED 墓碑
+			var revokeBatch = new BPrepareBatch.Data("", "db", LeaseFence.TABLE_NAME, null);
+			revokeBatch.getBatch().setTid(501L);
+			revokeBatch.getBatch().setFenced(true);
+			revokeBatch.getBatch().getPuts().put(slotKey, fenceVal(LeaseFence.STATE_REVOKED, Long.MAX_VALUE));
+			var prepF = agent.prepareBatch(revokeBatch);
+			prepF.await();
+			Assertions.assertEquals(0L, prepF.get().getResultCode());
+			agent.commitBatch(501L).await();
+
+			var spAfterLive = new Zeze.Builtin.Dbh2.SplitPut();
+			spAfterLive.Argument.setFromTransaction(true);
+			spAfterLive.Argument.setSourceTerm(3L);
+			spAfterLive.Argument.getPuts().put(slotKey, fenceVal(LeaseFence.STATE_ACTIVE, 1L));
+			agent.getRaftAgent().sendForWait(spAfterLive).await();
+			Assertions.assertEquals(splitFencedCode, spAfterLive.getResultCode(),
+					"Sealed live bucket must reject any SplitPut regardless of sourceTerm");
+
+			var readBack = agent.get("db", LeaseFence.TABLE_NAME, slotKey);
+			Assertions.assertTrue(readBack.getKey());
+			Assertions.assertEquals(LeaseFence.STATE_REVOKED,
+					LeaseFence.decodeKvFenceState(java.util.Objects.requireNonNull(readBack.getValue())),
+					"STATE_REVOKED tombstone must never be resurrected by late SplitPut");
+
+			// 3. setupOneShotIfNoTransaction 在 undonePending 非空时不得提前放行收尾，待其清空后触发
+			var sm = leader.getStateMachine();
+			@SuppressWarnings("unchecked")
+			var undoneMap = (java.util.concurrent.ConcurrentHashMap<Long, Object>)readPrivateField(sm, "undonePending");
+			var undoneClass = Class.forName("Zeze.Dbh2.Dbh2StateMachine$UndonePending");
+			var undoneCtor = undoneClass.getDeclaredConstructor(Dbh2Transaction.class);
+			undoneCtor.setAccessible(true);
+			var dummyBatch = new Zeze.Builtin.Dbh2.BBatch.Data();
+			dummyBatch.setTid(9001L);
+			undoneMap.put(9001L, undoneCtor.newInstance(new Dbh2Transaction(dummyBatch)));
+			var fired = new java.util.concurrent.atomic.AtomicBoolean();
+			try {
+				sm.setupOneShotIfNoTransaction(() -> fired.set(true));
+				Assertions.assertFalse(fired.get(),
+						"Split finalization gate must not fire while undonePending still holds tombstoned txns");
+			} finally {
+				undoneMap.remove(9001L);
+				sm.clearNoTransactionHandle();
+			}
+			sm.setupOneShotIfNoTransaction(() -> fired.set(true));
+			Assertions.assertTrue(fired.get(),
+					"Split finalization gate must fire once both transactions and undonePending are empty");
+		} finally {
+			RaftBucketTopologySupport.stopBucket(nodes, agent, db);
+		}
+	}
+
 	private static Object readPrivateField(Object obj, String name) throws Exception {
 		Class<?> c = obj.getClass();
 		while (c != null) {

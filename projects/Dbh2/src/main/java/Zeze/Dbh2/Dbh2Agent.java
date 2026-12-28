@@ -74,7 +74,17 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 		raftClient.send(r, handle);
 	}
 
+	private final ThreadLocal<@Nullable String> lastRedirectRaftConfig = new ThreadLocal<>();
+
+	public @Nullable String consumeLastRedirectRaftConfig() {
+		var redirect = lastRedirectRaftConfig.get();
+		if (redirect != null)
+			lastRedirectRaftConfig.remove();
+		return redirect;
+	}
+
 	public KV<Boolean, @Nullable ByteBuffer> get(String databaseName, String tableName, Binary key) {
+		lastRedirectRaftConfig.remove();
 		// 桶未就绪或切主中属于瞬时态，在 NotReadyRetryMaxMs 内退避重试
 		var deadline = System.currentTimeMillis() + NotReadyRetryMaxMs;
 		while (true) {
@@ -85,8 +95,12 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 			r.setTimeout(config.getRpcTimeout());
 			raftClient.sendForWait(r).await(config.getRpcTimeout() + SendForWaitGraceMs, TimeUnit.MILLISECONDS);
 
-			if (r.getResultCode() == errorCode(eBucketMismatch))
+			if (r.getResultCode() == errorCode(eBucketMismatch)) {
+				var redirect = r.Result.getRedirectRaftConfig();
+				if (!redirect.isEmpty())
+					lastRedirectRaftConfig.set(redirect);
 				return KV.create(false, null);
+			}
 
 			if ((r.getResultCode() == errorCode(eBucketNotReady) || r.getResultCode() == Procedure.RaftRetry)
 					&& System.currentTimeMillis() < deadline) {

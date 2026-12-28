@@ -700,18 +700,37 @@ public class Database extends Zeze.Transaction.Database {
 		@Override
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			var bKey = new Binary(key.Bytes, key.ReadIndex, key.size());
-			// 最多执行两次。
-			for (int i = 0; i < 2; ++i) {
-				var raft = dbh2AgentManager.locateBucket(
+			String redirectRaft = null;
+			long deadline = System.nanoTime() + Dbh2Agent.NotReadyRetryMaxMs * 1_000_000L;
+			for (int attempt = 0; attempt < 32; ++attempt) {
+				var raft = redirectRaft != null ? redirectRaft : dbh2AgentManager.locateBucket(
 						Database.this.masterAgent, Database.this.masterName,
 						Database.this.databaseName, name,
 						bKey);
+				redirectRaft = null;
 				var agent = dbh2AgentManager.openBucket(raft);
 				var kv = agent.get(Database.this.databaseName, name, bKey);
 				if (kv.getKey())
 					return kv.getValue();
 
-				// 桶不匹配，刷新路由后重试
+				var redirect = agent.consumeLastRedirectRaftConfig();
+				if (redirect != null && !redirect.equals(raft)) {
+					redirectRaft = redirect;
+					dbh2AgentManager.startRefreshMasterTable(
+							Database.this.masterName, Database.this.databaseName, name);
+					continue;
+				}
+				// 桶不匹配且未带重定向目标：刷新 Master 路由，在异步 settle 窗口内限时退避重试
+				if (attempt > 0 && System.nanoTime() >= deadline)
+					break;
+				if (attempt > 0) {
+					try {
+						Thread.sleep(Math.min(200L, 20L * attempt));
+					} catch (InterruptedException ex) {
+						Thread.currentThread().interrupt();
+						throw new RuntimeException("find interrupted during bucket mismatch retry", ex);
+					}
+				}
 				dbh2AgentManager.reload(
 						Database.this.masterAgent, Database.this.masterName,
 						Database.this.databaseName, name);

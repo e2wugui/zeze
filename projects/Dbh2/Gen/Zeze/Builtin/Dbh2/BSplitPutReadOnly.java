@@ -21,4 +21,5 @@ public interface BSplitPutReadOnly {
 
     boolean isFromTransaction();
     Zeze.Transaction.Collections.PMap1ReadOnly<Zeze.Net.Binary, Zeze.Net.Binary> getPutsReadOnly();
+    long getSourceTerm();
 }

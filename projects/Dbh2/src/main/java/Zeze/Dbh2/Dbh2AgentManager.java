@@ -1,6 +1,7 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Objects;
 
 import java.util.HashSet;
@@ -67,19 +68,20 @@ public class Dbh2AgentManager extends ReentrantLock {
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private volatile @Nullable Commit commit;
 	private volatile @Nullable CommitAgent commitAgent;
-	private @Nullable Future<?> refreshMasterTableTask;
+	private final HashMap<String, Future<?>> refreshMasterTableTasks = new HashMap<>();
 	// stop 后置位且不可复位；后台刷新任务体持管理器锁仅用于启停与清理句柄，Master RPC 在锁外执行
 	private volatile boolean stopped;
 
 	public void startRefreshMasterTable(String masterName, String databaseName, String tableName) {
+		String key = masterName + '\0' + databaseName + '\0' + tableName;
 		lock();
 		try {
 			if (stopped)
 				return;
-			if (null != refreshMasterTableTask)
+			if (refreshMasterTableTasks.containsKey(key))
 				return;
 
-			refreshMasterTableTask = TaskSpec.ofAction(() -> {
+			var task = TaskSpec.ofAction(() -> {
 				try {
 					if (stopped)
 						return;
@@ -91,12 +93,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 					// 无论成败均须在锁内复位，避免异常后永久阻塞后续刷新调度
 					lock();
 					try {
-						refreshMasterTableTask = null;
+						refreshMasterTableTasks.remove(key);
 					} finally {
 						unlock();
 					}
 				}
 			}).scheduleNow(200);
+			refreshMasterTableTasks.put(key, task);
 		} finally {
 			unlock();
 		}
@@ -203,7 +206,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 
 	public void stop() throws Exception {
 		boolean alreadyStopped;
-		Future<?> refreshTask;
+		ArrayList<Future<?>> refreshTasks;
 		Future<?> reclaimTask;
 		MasterConnection connection;
 		ArrayList<Dbh2Agent> agentsSnapshot;
@@ -215,8 +218,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 		try {
 			alreadyStopped = stopped;
 			stopped = true;
-			refreshTask = refreshMasterTableTask;
-			refreshMasterTableTask = null;
+			refreshTasks = new ArrayList<>(refreshMasterTableTasks.values());
+			refreshMasterTableTasks.clear();
 			reclaimTask = idleReclaimTask;
 			idleReclaimTask = null;
 			connection = master;
@@ -233,7 +236,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 			unlock();
 		}
 
-		if (null != refreshTask)
+		for (var refreshTask : refreshTasks)
 			refreshTask.cancel(false);
 		if (null != reclaimTask)
 			reclaimTask.cancel(false);
@@ -636,6 +639,14 @@ public class Dbh2AgentManager extends ReentrantLock {
 					throw new RuntimeException("walkPage bucket refused too many redirect: master="
 						+ masterName + " database=" + databaseName + " table=" + tableName
 						+ " refusedCount=" + refusedCount);
+				if (refusedCount > 1) {
+					try {
+						Thread.sleep(Math.min(100L, refusedCount * 10L));
+					} catch (InterruptedException ex) {
+						Thread.currentThread().interrupt();
+						throw new RuntimeException("walkPage interrupted during bucket refuse retry", ex);
+					}
+				}
 				// 分桶后本地路由过期，重新装载并重定位
 				reload(masterAgent, masterName, databaseName, tableName);
 				bucketIt = locateBucketIterator(masterAgent, masterName, databaseName, tableName, exclusiveKey, desc);

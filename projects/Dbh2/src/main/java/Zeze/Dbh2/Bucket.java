@@ -40,6 +40,9 @@ public class Bucket {
 	private final byte[] metaSplittingKey = new byte[]{2};
 	private final byte[] metaSplitKeyHistory = new byte[]{3};
 	private final byte[] metaPendingSettleKey = new byte[]{4};
+	private final byte[] metaSplitFenceKey = new byte[]{5};
+	private volatile boolean splitSealed;
+	private volatile long maxSplitSourceTerm;
 
 	// splitMetaHistory 上限：本桶连续分裂边界严格递减，超限时淘汰最老世代（最大 keyFirst）
 	private static final int SplitMetaHistoryMaxEntries = 64;
@@ -193,6 +196,12 @@ public class Bucket {
 				var bb = ByteBuffer.Wrap(tidValue);
 				tid = bb.ReadLong();
 			}
+			var splitFenceValue = meta.get(metaSplitFenceKey);
+			if (null != splitFenceValue) {
+				var bb = ByteBuffer.Wrap(splitFenceValue);
+				splitSealed = bb.ReadBool();
+				maxSplitSourceTerm = bb.ReadLong();
+			}
 		} catch (Throwable ex) {
 			// 元数据损坏也必须释放句柄，才能回退restore/reset。
 			if (openingBatch != null) {
@@ -263,7 +272,52 @@ public class Bucket {
 		pendingSettle = null;
 	}
 
-	private static boolean sameMeta(BBucketMeta.Data a, BBucketMeta.Data b) {
+	public boolean isSplitSealed() {
+		return splitSealed;
+	}
+
+	public long getMaxSplitSourceTerm() {
+		return maxSplitSourceTerm;
+	}
+
+	private void saveSplitFenceState(boolean sealed, long maxTerm) throws RocksDBException {
+		var bb = ByteBuffer.Allocate(10);
+		bb.WriteBool(sealed);
+		bb.WriteLong(maxTerm);
+		put(meta, metaSplitFenceKey, 0, metaSplitFenceKey.length, bb.Bytes, 0, bb.WriteIndex);
+		this.splitSealed = sealed;
+		this.maxSplitSourceTerm = maxTerm;
+	}
+
+	/** 桶进入线上客户端事务写入后永久封桶，禁止任何旧/分区源桶的 SplitPut 或 SetBucketMeta 回写覆盖。 */
+	public void sealSplit() throws RocksDBException {
+		if (!splitSealed)
+			saveSplitFenceState(true, maxSplitSourceTerm);
+	}
+
+	public void advanceMaxSplitSourceTerm(long sourceTerm) throws RocksDBException {
+		if (sourceTerm > maxSplitSourceTerm)
+			saveSplitFenceState(splitSealed, sourceTerm);
+	}
+
+	public boolean isSplitSourceAllowed(long sourceTerm) {
+		if (sourceTerm > 0)
+			return !splitSealed && sourceTerm >= maxSplitSourceTerm;
+		return maxSplitSourceTerm == 0;
+	}
+
+	public boolean isSetBucketMetaAllowed(BBucketMeta.Data argument) {
+		long sourceTerm = argument.getSourceTerm();
+		if (sourceTerm > 0) {
+			if (splitSealed || sourceTerm < maxSplitSourceTerm)
+				return false;
+			var current = bucketMeta;
+			return current == null || sameMeta(current, argument);
+		}
+		return maxSplitSourceTerm == 0;
+	}
+
+	static boolean sameMeta(BBucketMeta.Data a, BBucketMeta.Data b) {
 		return a.getDatabaseName().equals(b.getDatabaseName())
 				&& a.getTableName().equals(b.getTableName())
 				&& a.getKeyFirst().equals(b.getKeyFirst())

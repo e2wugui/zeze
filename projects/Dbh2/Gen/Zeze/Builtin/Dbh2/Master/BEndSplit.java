@@ -231,6 +231,15 @@ public final class BEndSplit extends Zeze.Transaction.Bean implements BEndSplitR
     }
 
     @Override
+    public boolean negativeCheck() {
+        if (_From.negativeCheck())
+            return true;
+        if (_To.negativeCheck())
+            return true;
+        return false;
+    }
+
+    @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _From.applyDelta(_t_, _o_); return true;

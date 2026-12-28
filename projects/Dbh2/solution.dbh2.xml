@@ -155,6 +155,8 @@
 			<enum name="eBucketNotReady" value="4"/>
 			<!-- 范式 D 租约栅栏校验拒绝（已被吊销、缺失或 seq 倒退） -->
 			<enum name="eFenceRejected" value="5"/>
+			<!-- 分裂目标桶已封桶或已由更高源桶任期接管，拒绝过期 SplitPut/SetBucketMeta -->
+			<enum name="eSplitFenced" value="6"/>
 			<enum name="eFenceActivateIfAbsent" value="1"/>
 			<enum name="eFenceAdvanceActive" value="2"/>
 			<enum name="eFenceCheckFloor" value="3"/>
@@ -167,11 +169,15 @@
 				<variable id="4" name="KeyLast" type="binary"/>
 				<variable id="5" name="RaftConfig" type="string"/>
 				<variable id="6" name="Host2Raft" type="map[string, string]"/>
+				<!-- 源桶发起分裂/迁移时的 Raft 任期号（>0 触发目标桶单调任期与封桶围栏；0 表示初始建桶或测试直设） -->
+				<variable id="7" name="SourceTerm" type="long"/>
 			</bean>
 
 			<bean name="BSplitPut">
 				<variable id="1" name="fromTransaction" type="bool"/>
 				<variable id="2" name="Puts" type="map[binary, binary]"/> 包含delete，用Binary.Empty表示。
+				<!-- 源桶发起 SplitPut 时的 Raft 任期号（>0 触发目标桶单调任期与封桶围栏） -->
+				<variable id="3" name="SourceTerm" type="long"/>
 			</bean>
 			<!-- 桶(raftNode)创建出来的第一条操作，以后分桶时也需要重新设置 -->
 			<rpc name="SetBucketMeta" argument="BBucketMeta" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
@@ -186,6 +192,8 @@
 			<bean name="BGetResult">
 				<variable id="1" name="Null" type="bool"/>
 				<variable id="2" name="Value" type="binary"/>
+				<!-- 桶边界收窄/置死返回 eBucketMismatch 时附带的重定向目标桶 RaftConfig -->
+				<variable id="3" name="RedirectRaftConfig" type="string"/>
 			</bean>
 			<rpc name="Get" argument="BGetArgument" result="BGetResult" base="Zeze.Raft.RaftRpc" UseData="true" handle="server"/>
 

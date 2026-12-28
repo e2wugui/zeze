@@ -14,12 +14,16 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
     private static final Zeze.Transaction.Collections.Map1Meta<Zeze.Net.Binary, Zeze.Net.Binary> meta2_Puts
             = Zeze.Transaction.Collections.Map1Meta.get(Zeze.Net.Binary.class, Zeze.Net.Binary.class);
 
+    private long _SourceTerm;
+
     private static final java.lang.invoke.VarHandle vh_fromTransaction;
+    private static final java.lang.invoke.VarHandle vh_SourceTerm;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
         try {
             vh_fromTransaction = _l_.findVarHandle(BSplitPut.class, "_fromTransaction", boolean.class);
+            vh_SourceTerm = _l_.findVarHandle(BSplitPut.class, "_SourceTerm", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -54,6 +58,26 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
         return new Zeze.Transaction.Collections.PMap1ReadOnly<>(_Puts);
     }
 
+    @Override
+    public long getSourceTerm() {
+        if (!isManaged())
+            return _SourceTerm;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _SourceTerm;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 3);
+        return log != null ? log.value : _SourceTerm;
+    }
+
+    public void setSourceTerm(long _v_) {
+        if (!isManaged()) {
+            _SourceTerm = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_SourceTerm, _v_));
+    }
+
     @SuppressWarnings("deprecation")
     public BSplitPut() {
         _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
@@ -61,16 +85,18 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
     }
 
     @SuppressWarnings("deprecation")
-    public BSplitPut(boolean _fromTransaction_) {
+    public BSplitPut(boolean _fromTransaction_, long _SourceTerm_) {
         _fromTransaction = _fromTransaction_;
         _Puts = new Zeze.Transaction.Collections.PMap1<>(meta2_Puts);
         _Puts.variableId(2);
+        _SourceTerm = _SourceTerm_;
     }
 
     @Override
     public void reset() {
         setFromTransaction(false);
         _Puts.clear();
+        setSourceTerm(0);
         _unknown_ = null;
     }
 
@@ -89,6 +115,7 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
     public void assign(BSplitPut.Data _o_) {
         setFromTransaction(_o_._fromTransaction);
         _Puts.assignData(_o_._Puts);
+        setSourceTerm(_o_._SourceTerm);
         _unknown_ = null;
     }
 
@@ -97,6 +124,7 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
             return;
         setFromTransaction(_o_.isFromTransaction());
         _Puts.assign(_o_._Puts);
+        setSourceTerm(_o_.getSourceTerm());
         _unknown_ = _o_._unknown_;
     }
 
@@ -149,7 +177,8 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
             }
             _s_.append(_i1_);
         }
-        _s_.append("}\n");
+        _s_.append("},\n");
+        _s_.append(_i1_).append("SourceTerm=").append(getSourceTerm()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -200,6 +229,13 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
                 });
             }
         }
+        {
+            long _x_ = getSourceTerm();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -229,6 +265,11 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Puts.clear();
+        if (_i_ == 3) {
+            setSourceTerm(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setSourceTerm(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -245,6 +286,8 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
             return false;
         if (!_Puts.equals(_b_._Puts))
             return false;
+        if (getSourceTerm() != _b_.getSourceTerm())
+            return false;
         return true;
     }
 
@@ -259,10 +302,18 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
     }
 
     @Override
+    public boolean negativeCheck() {
+        if (getSourceTerm() < 0)
+            return true;
+        return false;
+    }
+
+    @Override
     protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
         switch (_i_) {
         case 1: _fromTransaction = _o_.ReadBool(_t_); return true;
         case 2: _Puts.applyDelta(_t_, _o_); return true;
+        case 3: _SourceTerm = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -272,6 +323,7 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         setFromTransaction(_r_.getBoolean(_pn_ + "fromTransaction"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "Puts", _Puts, _r_.getString(_pn_ + "Puts"));
+        setSourceTerm(_r_.getLong(_pn_ + "SourceTerm"));
     }
 
     @Override
@@ -279,6 +331,7 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendBoolean(_pn_ + "fromTransaction", isFromTransaction());
         _s_.appendString(_pn_ + "Puts", Zeze.Serialize.Helper.encodeJson(_Puts));
+        _s_.appendLong(_pn_ + "SourceTerm", getSourceTerm());
     }
 
     @Override
@@ -286,6 +339,7 @@ public final class BSplitPut extends Zeze.Transaction.Bean implements BSplitPutR
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "fromTransaction", "bool", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Puts", "map", "binary", "binary"));
+        _v_.add(new Zeze.Transaction.VariableMeta(3, "SourceTerm", "long", "", ""));
         return _v_;
     }
 
@@ -295,6 +349,7 @@ public static final class Data extends Zeze.Transaction.Data {
 
     private boolean _fromTransaction;
     private java.util.HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts; // 包含delete，用Binary.Empty表示。
+    private long _SourceTerm;
 
     public boolean isFromTransaction() {
         return _fromTransaction;
@@ -314,23 +369,33 @@ public static final class Data extends Zeze.Transaction.Data {
         _Puts = _v_;
     }
 
+    public long getSourceTerm() {
+        return _SourceTerm;
+    }
+
+    public void setSourceTerm(long _v_) {
+        _SourceTerm = _v_;
+    }
+
     @SuppressWarnings("deprecation")
     public Data() {
         _Puts = new java.util.HashMap<>();
     }
 
     @SuppressWarnings("deprecation")
-    public Data(boolean _fromTransaction_, java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_) {
+    public Data(boolean _fromTransaction_, java.util.@Nullable HashMap<Zeze.Net.Binary, Zeze.Net.Binary> _Puts_, long _SourceTerm_) {
         _fromTransaction = _fromTransaction_;
         if (_Puts_ == null)
             _Puts_ = new java.util.HashMap<>();
         _Puts = _Puts_;
+        _SourceTerm = _SourceTerm_;
     }
 
     @Override
     public void reset() {
         _fromTransaction = false;
         _Puts.clear();
+        _SourceTerm = 0;
     }
 
     @Override
@@ -349,6 +414,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _fromTransaction = _o_.isFromTransaction();
         _Puts.clear();
         _o_._Puts.forEach(_Puts::put);
+        _SourceTerm = _o_.getSourceTerm();
     }
 
     public void assign(BSplitPut.Data _o_) {
@@ -357,6 +423,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _fromTransaction = _o_._fromTransaction;
         _Puts.clear();
         _Puts.putAll(_o_._Puts);
+        _SourceTerm = _o_._SourceTerm;
     }
 
     @Override
@@ -409,7 +476,8 @@ public static final class Data extends Zeze.Transaction.Data {
             }
             _s_.append(_i1_);
         }
-        _s_.append("}\n");
+        _s_.append("},\n");
+        _s_.append(_i1_).append("SourceTerm=").append(_SourceTerm).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -448,6 +516,13 @@ public static final class Data extends Zeze.Transaction.Data {
                     throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
             }
         }
+        {
+            long _x_ = _SourceTerm;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -475,6 +550,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Puts.clear();
+        if (_i_ == 3) {
+            _SourceTerm = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _SourceTerm = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -492,6 +572,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_fromTransaction != _b_._fromTransaction)
             return false;
         if (!_Puts.equals(_b_._Puts))
+            return false;
+        if (_SourceTerm != _b_._SourceTerm)
             return false;
         return true;
     }

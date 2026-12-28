@@ -216,6 +216,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 			RegisterProtocols(raft.getServer());
 			raft.setOnLeaderReady(this::recoverSplitting);
+			raft.setOnStepDown(this::onStepDown);
 			raft.setOnFollowerReceiveKeepAlive(this::onFollowerReceiveKeepAlive);
 			raft.getServer().start();
 		} catch (Exception ex) {
@@ -256,14 +257,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			first = e;
 			logger.error("closeRaft: raft.shutdown fail. {}", raft.getName(), e);
 		}
-		try {
-			stateMachine.close();
-		} catch (Exception e) {
-			logger.error("closeRaft: stateMachine.close fail. {}", raft.getName(), e);
-			if (null == first)
-				first = e;
-		}
-		// 必须在 raft.shutdown 之后关闭分桶代理，避免超时回调以 leader 身份重入 startSplit
+		// 必须在 raft.shutdown 之后、stateMachine.close 之前关闭分桶代理：
+		// 既避免超时回调以 leader 身份重入 startSplit，又立即中止在途 SplitPut 释放 RocksIterator 避免关库卡 30s。
 		var splittingAgent = dbh2Splitting;
 		dbh2Splitting = null;
 		if (null != splittingAgent) {
@@ -275,12 +270,22 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					first = e;
 			}
 		}
+		try {
+			stateMachine.close();
+		} catch (Exception e) {
+			logger.error("closeRaft: stateMachine.close fail. {}", raft.getName(), e);
+			if (null == first)
+				first = e;
+		}
 		if (null != first)
 			throw new RuntimeException(first);
 	}
 
 	@Override
 	protected long ProcessSetBucketMetaRequest(SetBucketMeta r) {
+		var bucket = stateMachine.getBucket();
+		if (bucket != null && !bucket.isSetBucketMetaAllowed(r.Argument))
+			return errorCode(eSplitFenced);
 		var log = new LogSetBucketMeta(r);
 		raft.appendLog(log, r.Result, (raftLog, result)
 				-> r.SendResultCode(result ? 0 : Procedure.CancelException));
@@ -292,6 +297,14 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (r == null)
 			return true;
 		return r.isLeaderQuorumFresh(expectedTerm, r.defaultQuorumLeaseMaxAgeNanos());
+	}
+
+	private long sendGetBucketMismatch(Zeze.Builtin.Dbh2.Get r, Bucket bucket, BBucketMeta.Data currentMeta) {
+		var locate = bucket.getSplitMetaHistory().locate(r.Argument.getKey());
+		if (locate != null && !isLocateSelf(currentMeta, locate))
+			r.Result.setRedirectRaftConfig(locate.getRaftConfig());
+		r.SendResultCode(errorCode(eBucketMismatch));
+		return 0;
 	}
 
 	@Override
@@ -307,7 +320,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		// 读前快照 meta；miss 时复核引用，若期间发生收尾换代则返回 eBucketMismatch 重路由（endSplit/endMove 先切 meta 后 deleteToEnd）
 		var metaOnCheck = Objects.requireNonNull(bucket.getBucketMeta());
 		if (!bucket.inBucket(metaOnCheck, r.Argument.getDatabase(), r.Argument.getTable(), r.Argument.getKey()))
-			return errorCode(eBucketMismatch);
+			return sendGetBucketMismatch(r, bucket, metaOnCheck);
 		var value = bucket.get(r.Argument.getKey());
 		if (!isReadLeaseFresh(readTerm))
 			return Procedure.RaftRetry;
@@ -315,7 +328,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			var metaOnMiss = bucket.getBucketMeta();
 			if (metaOnMiss != metaOnCheck
 					|| !bucket.inBucket(metaOnMiss, r.Argument.getDatabase(), r.Argument.getTable(), r.Argument.getKey()))
-				return errorCode(eBucketMismatch);
+				return sendGetBucketMismatch(r, bucket, metaOnMiss != null ? metaOnMiss : metaOnCheck);
 			r.Result.setNull(true);
 		} else {
 			r.Result.setValue(value);
@@ -392,6 +405,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		try {
 			// 持 Lockey 原子校验范式 D 租约栅栏前提（含底线哨兵校验/推进、懒激活与严格单调 seq 推进）
 			if (!fenceGuards.isEmpty()) {
+				long readTerm = raft != null ? raft.getLogSequence().getTerm() : 0L;
+				if (!isReadLeaseFresh(readTerm))
+					return Procedure.RaftRetry;
 				var puts = r.Argument.getBatch().getPuts();
 				for (var ge : fenceGuards.entrySet()) {
 					var key = ge.getKey();
@@ -404,29 +420,29 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 					} else if (mode == eFenceAdvanceActive) {
 						var putVal = puts.get(key);
 						if (!exists || cur.size() < 9 || putVal == null || putVal.size() < 9)
-							return errorCode(eFenceRejected);
+							return isReadLeaseFresh(readTerm) ? errorCode(eFenceRejected) : Procedure.RaftRetry;
 						var curBb = ByteBuffer.Wrap(cur);
 						int curState = LeaseFence.decodeKvFenceState(curBb);
 						long curSeq = LeaseFence.decodeKvFenceSeq(curBb);
 						long nextSeq = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
 						if (curState != LeaseFence.STATE_ACTIVE || curSeq >= nextSeq)
-							return errorCode(eFenceRejected);
+							return isReadLeaseFresh(readTerm) ? errorCode(eFenceRejected) : Procedure.RaftRetry;
 					} else if (mode == eFenceCheckFloor) {
 						var putVal = puts.get(key);
 						if (putVal == null || putVal.size() < 9)
-							return errorCode(eFenceRejected);
+							return isReadLeaseFresh(readTerm) ? errorCode(eFenceRejected) : Procedure.RaftRetry;
 						long requestedEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
 						if (exists && cur.size() >= 9) {
 							long floorEpoch = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
 							if (requestedEpoch < floorEpoch)
-								return errorCode(eFenceRejected);
+								return isReadLeaseFresh(readTerm) ? errorCode(eFenceRejected) : Procedure.RaftRetry;
 						}
 						// 仅借 Lockey(sentinelKey) 与 eFenceAdvanceFloor 串行并校验底线，不修改哨兵值
 						puts.remove(key);
 					} else if (mode == eFenceAdvanceFloor) {
 						var putVal = puts.get(key);
 						if (putVal == null || putVal.size() < 9)
-							return errorCode(eFenceRejected);
+							return isReadLeaseFresh(readTerm) ? errorCode(eFenceRejected) : Procedure.RaftRetry;
 						long targetFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(putVal));
 						if (exists && cur.size() >= 9) {
 							long curFloor = LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(cur));
@@ -434,7 +450,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 								puts.remove(key); // 严格单调前进，已有更高底线则不倒退
 						}
 					} else {
-						return errorCode(eFenceRejected);
+						return isReadLeaseFresh(readTerm) ? errorCode(eFenceRejected) : Procedure.RaftRetry;
 					}
 				}
 			}
@@ -719,6 +735,35 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		stateMachine.setLoadSwitch(true);
 	}
 
+	private void onStepDown() {
+		// onStepDown 在持 raft.mutex 线程执行，禁止同步拿 Dbh2.lock() 或关闭网络代理，转投用户任务池清理
+		getRaft().executeUserTask(() -> {
+			releasePrepareGate();
+			lock();
+			try {
+				if (raft.isLeader())
+					return;
+				closeStaleSplittingAgentLocked(null);
+			} finally {
+				unlock();
+			}
+		});
+	}
+
+	private void closeStaleSplittingAgentLocked(@Nullable String expectedRaftConfig) {
+		var stale = dbh2Splitting;
+		if (stale == null)
+			return;
+		if (expectedRaftConfig != null && expectedRaftConfig.equals(stale.getRaftConfigString()))
+			return;
+		dbh2Splitting = null;
+		try {
+			stale.close();
+		} catch (Exception ex) {
+			logger.warn("closeStaleSplittingAgent fail. {}", raft.getName(), ex);
+		}
+	}
+
 	private void recoverSplitting() {
 		if (!raft.isLeader())
 			return;
@@ -739,6 +784,19 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			// onLeaderReady 在持 raft.mutex 线程执行，须异步转投用户任务池避免 ABBA 死锁
 			startSplitAsync(isMove);
 			return;
+		}
+		if (dbh2Splitting != null) {
+			// 前一任期残留的分桶目标代理已无对应 splittingMeta，异步关闭防止跨代复用篡改已上线旧目标桶
+			getRaft().executeUserTask(() -> {
+				lock();
+				try {
+					var b = stateMachine.getBucket();
+					if (b == null || b.getSplittingMeta() == null)
+						closeStaleSplittingAgentLocked(null);
+				} finally {
+					unlock();
+				}
+			});
 		}
 
 		// splittingMeta 已清空但 pendingSettle 仍在：迁移已 commit 但结算未终局，幂等补发结算通知
@@ -922,6 +980,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 						isMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
 			}
 
+			closeStaleSplittingAgentLocked(splitting.getRaftConfig());
 			if (null == dbh2Splitting) {
 				dbh2Splitting = new Dbh2Agent(splitting.getRaftConfig(), RaftAgentNetClient::new);
 				//noinspection DataFlowIssue
@@ -960,8 +1019,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				logger.info("splitting restart... isMove={} {}->{}",
 						isMove, formatMeta(bucket.getBucketMeta()), formatMeta(splitting));
 
+			long sourceTerm = raft.getLogSequence().getTerm();
+			if (!isReadLeaseFresh(sourceTerm)) {
+				logger.warn("splitting copy deferred: leader read lease not fresh. term={} isMove={}", sourceTerm, isMove);
+				return;
+			}
 			// 开始同步数据，这个阶段对于rocks时同步访问的，对于网络是异步的。
-			var puts = buildSplitPut(it);
+			var puts = buildSplitPut(it, sourceTerm);
 			var fit = it;
 			//noinspection DataFlowIssue
 			Objects.requireNonNull(dbh2Splitting.getRaftAgent()).send(puts, (p) -> splitPutNext(isMove, (SplitPut)p, fit, serialNo));
@@ -975,9 +1039,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		}
 	}
 
-	private SplitPut buildSplitPut(RocksIterator it) {
+	private SplitPut buildSplitPut(RocksIterator it, long sourceTerm) {
 		var r = new SplitPut();
 		r.Argument.setFromTransaction(false);
+		r.Argument.setSourceTerm(sourceTerm);
 		var count = dbh2Config.getSplitPutCount();
 		for (; RocksDatabase.isValidOrThrow(it) && count > 0; it.next(), --count) {
 			r.Argument.getPuts().put(new Binary(it.key()), new Binary(it.value()));
@@ -987,6 +1052,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	public long splitPutNext(boolean isMove, SplitPut r, RocksIterator it, long serialNo) {
 		try {
+			if (r.getResultCode() == errorCode(eSplitFenced)) {
+				it.close();
+				logger.warn("splitPutNext fenced by target bucket, stop stale split. isMove={}", isMove);
+				return 0;
+			}
 			// 重发命中去重存根返回 RaftApplied，视为成功
 			var hasError = r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied;
 			if (!raft.isLeader() || dbh2Splitting == null || serialNo != splitSerialNo) {
@@ -1003,7 +1073,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				return 0;
 			}
 
-			var puts = buildSplitPut(it);
+			long sourceTerm = raft.getLogSequence().getTerm();
+			if (!isReadLeaseFresh(sourceTerm)) {
+				it.close();
+				logger.warn("splitPutNext aborted: leader read lease not fresh. term={} isMove={}", sourceTerm, isMove);
+				return 0;
+			}
+			var puts = buildSplitPut(it, sourceTerm);
 			if (puts.Argument.getPuts().isEmpty()) {
 				it.close();
 
@@ -1103,8 +1179,17 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			releasePrepareGate();
 			return;
 		}
-		// 第一步，设置新桶的meta
-		splittingAgent.setBucketMetaAsync(splittingMeta, (p) -> endSplit1(p, isMove, serialNo));
+		long sourceTerm = raft.getLogSequence().getTerm();
+		if (!isReadLeaseFresh(sourceTerm)) {
+			logger.warn("endSplit0 deferred: leader read lease not fresh. term={} isMove={}", sourceTerm, isMove);
+			TaskSpec.ofAction(() -> getRaft().executeUserTask(
+					() -> stateMachine.setupOneShotIfNoTransaction(() -> endSplit0(isMove, serialNo)))).schedule(1000);
+			return;
+		}
+		// 第一步，设置新桶的meta（携带当前源桶 Raft 任期，由目标桶单调任期+封桶围栏拦截分区旧主）
+		var metaToSend = splittingMeta.copy();
+		metaToSend.setSourceTerm(sourceTerm);
+		splittingAgent.setBucketMetaAsync(metaToSend, (p) -> endSplit1(p, isMove, serialNo));
 	}
 
 	private long endSplit1(Protocol<?> p, boolean isMove, long serialNo) {
@@ -1116,6 +1201,11 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			return 0;
 
 		var r = (SetBucketMeta)p;
+		if (r.getResultCode() == errorCode(eSplitFenced)) {
+			logger.warn("endSplit1 fenced by target bucket, abort stale split. isMove={}", isMove);
+			releasePrepareGate();
+			return 0;
+		}
 		if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied) {
 			try {
 				startSplit(isMove);
@@ -1207,6 +1297,12 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				splitSyncInFlight.set(false);
 				return;
 			}
+			long sourceTerm = raft.getLogSequence().getTerm();
+			if (!isReadLeaseFresh(sourceTerm)) {
+				splitSyncInFlight.set(false);
+				TaskSpec.ofAction(this::driveSplitSync).schedule(1000);
+				return;
+			}
 			var delay = splitLeaderReadyTime + splitSyncFenceDelayMs(agent) - System.currentTimeMillis();
 			if (delay > 0) {
 				splitSyncInFlight.set(false);
@@ -1219,7 +1315,13 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				return;
 			}
 			var r = new SplitPut(batch.data);
+			r.Argument.setSourceTerm(sourceTerm);
 			agent.getRaftAgent().send(r, (p) -> {
+				if (r.getResultCode() == errorCode(eSplitFenced)) {
+					logger.warn("driveSplitSync fenced by target bucket, stop stale split sync.");
+					splitSyncInFlight.set(false);
+					return 0;
+				}
 				// 重发命中去重存根返回 RaftApplied，视为已落盘
 				if (r.getResultCode() != 0 && r.getResultCode() != Procedure.RaftApplied) {
 					splitSyncInFlight.set(false);
@@ -1252,6 +1354,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 
 	@Override
 	protected long ProcessSplitPutRequest(SplitPut r) {
+		var bucket = stateMachine.getBucket();
+		if (bucket != null && !bucket.isSplitSourceAllowed(r.Argument.getSourceTerm()))
+			return errorCode(eSplitFenced);
 		raft.appendLog(new LogSplitPut(r),
 				(raftLog, result) -> r.SendResultCode(result ? 0 : Procedure.CancelException));
 		return 0;

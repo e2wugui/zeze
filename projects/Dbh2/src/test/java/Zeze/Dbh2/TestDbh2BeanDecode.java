@@ -23,6 +23,7 @@ public class TestDbh2BeanDecode {
 					new Class<?>[]{ResultSet.class}, (proxy, method, args) -> switch (method.getName()) {
 						case "getBoolean" -> false;
 						case "getBytes" -> bytes;
+						case "getString" -> "";
 						default -> throw new UnsupportedOperationException(method.getName());
 					});
 			row.decodeResultSet(new ArrayList<>(), resultSet);

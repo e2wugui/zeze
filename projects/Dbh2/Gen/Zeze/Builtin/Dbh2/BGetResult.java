@@ -11,15 +11,18 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
 
     private boolean _Null;
     private Zeze.Net.Binary _Value;
+    private String _RedirectRaftConfig;
 
     private static final java.lang.invoke.VarHandle vh_Null;
     private static final java.lang.invoke.VarHandle vh_Value;
+    private static final java.lang.invoke.VarHandle vh_RedirectRaftConfig;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
         try {
             vh_Null = _l_.findVarHandle(BGetResult.class, "_Null", boolean.class);
             vh_Value = _l_.findVarHandle(BGetResult.class, "_Value", Zeze.Net.Binary.class);
+            vh_RedirectRaftConfig = _l_.findVarHandle(BGetResult.class, "_RedirectRaftConfig", String.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -67,23 +70,50 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 2, vh_Value, _v_));
     }
 
-    @SuppressWarnings("deprecation")
-    public BGetResult() {
-        _Value = Zeze.Net.Binary.Empty;
+    @Override
+    public String getRedirectRaftConfig() {
+        if (!isManaged())
+            return _RedirectRaftConfig;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _RedirectRaftConfig;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 3);
+        return log != null ? log.stringValue() : _RedirectRaftConfig;
+    }
+
+    public void setRedirectRaftConfig(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _RedirectRaftConfig = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_RedirectRaftConfig, _v_));
     }
 
     @SuppressWarnings("deprecation")
-    public BGetResult(boolean _Null_, Zeze.Net.@Nullable Binary _Value_) {
+    public BGetResult() {
+        _Value = Zeze.Net.Binary.Empty;
+        _RedirectRaftConfig = "";
+    }
+
+    @SuppressWarnings("deprecation")
+    public BGetResult(boolean _Null_, Zeze.Net.@Nullable Binary _Value_, @Nullable String _RedirectRaftConfig_) {
         _Null = _Null_;
         if (_Value_ == null)
             _Value_ = Zeze.Net.Binary.Empty;
         _Value = _Value_;
+        if (_RedirectRaftConfig_ == null)
+            _RedirectRaftConfig_ = "";
+        _RedirectRaftConfig = _RedirectRaftConfig_;
     }
 
     @Override
     public void reset() {
         setNull(false);
         setValue(Zeze.Net.Binary.Empty);
+        setRedirectRaftConfig("");
         _unknown_ = null;
     }
 
@@ -102,6 +132,7 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
     public void assign(BGetResult.Data _o_) {
         setNull(_o_._Null);
         setValue(_o_._Value);
+        setRedirectRaftConfig(_o_._RedirectRaftConfig);
         _unknown_ = null;
     }
 
@@ -110,6 +141,7 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
             return;
         setNull(_o_.isNull());
         setValue(_o_.getValue());
+        setRedirectRaftConfig(_o_.getRedirectRaftConfig());
         _unknown_ = _o_._unknown_;
     }
 
@@ -147,7 +179,8 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("Zeze.Builtin.Dbh2.BGetResult: {\n");
         _s_.append(_i1_).append("Null=").append(isNull()).append(",\n");
-        _s_.append(_i1_).append("Value=").append(getValue()).append('\n');
+        _s_.append(_i1_).append("Value=").append(getValue()).append(",\n");
+        _s_.append(_i1_).append("RedirectRaftConfig=").append(getRedirectRaftConfig()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -193,6 +226,13 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
                 _o_.WriteBinary(_x_);
             }
         }
+        {
+            String _x_ = getRedirectRaftConfig();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -212,6 +252,11 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setValue(Zeze.Net.Binary.Empty);
+        if (_i_ == 3) {
+            setRedirectRaftConfig(_o_.ReadString(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setRedirectRaftConfig("");
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -228,6 +273,8 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
             return false;
         if (!getValue().equals(_b_.getValue()))
             return false;
+        if (!getRedirectRaftConfig().equals(_b_.getRedirectRaftConfig()))
+            return false;
         return true;
     }
 
@@ -236,6 +283,7 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         switch (_i_) {
         case 1: _Null = _o_.ReadBool(_t_); return true;
         case 2: _Value = _o_.ReadBinary(_t_); return true;
+        case 3: _RedirectRaftConfig = _o_.ReadString(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -248,6 +296,9 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
             var _bytes_ = _r_.getBytes(_pn_ + "Value");
             setValue(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
         }
+        setRedirectRaftConfig(_r_.getString(_pn_ + "RedirectRaftConfig"));
+        if (getRedirectRaftConfig() == null)
+            setRedirectRaftConfig("");
     }
 
     @Override
@@ -255,6 +306,7 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
         _s_.appendBoolean(_pn_ + "Null", isNull());
         _s_.appendBinary(_pn_ + "Value", getValue());
+        _s_.appendString(_pn_ + "RedirectRaftConfig", getRedirectRaftConfig());
     }
 
     @Override
@@ -262,6 +314,7 @@ public final class BGetResult extends Zeze.Transaction.Bean implements BGetResul
         var _v_ = super.variables();
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Null", "bool", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "Value", "binary", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(3, "RedirectRaftConfig", "string", "", ""));
         return _v_;
     }
 
@@ -271,6 +324,7 @@ public static final class Data extends Zeze.Transaction.Data {
 
     private boolean _Null;
     private Zeze.Net.Binary _Value;
+    private String _RedirectRaftConfig;
 
     public boolean isNull() {
         return _Null;
@@ -290,23 +344,38 @@ public static final class Data extends Zeze.Transaction.Data {
         _Value = _v_;
     }
 
-    @SuppressWarnings("deprecation")
-    public Data() {
-        _Value = Zeze.Net.Binary.Empty;
+    public String getRedirectRaftConfig() {
+        return _RedirectRaftConfig;
+    }
+
+    public void setRedirectRaftConfig(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        _RedirectRaftConfig = _v_;
     }
 
     @SuppressWarnings("deprecation")
-    public Data(boolean _Null_, Zeze.Net.@Nullable Binary _Value_) {
+    public Data() {
+        _Value = Zeze.Net.Binary.Empty;
+        _RedirectRaftConfig = "";
+    }
+
+    @SuppressWarnings("deprecation")
+    public Data(boolean _Null_, Zeze.Net.@Nullable Binary _Value_, @Nullable String _RedirectRaftConfig_) {
         _Null = _Null_;
         if (_Value_ == null)
             _Value_ = Zeze.Net.Binary.Empty;
         _Value = _Value_;
+        if (_RedirectRaftConfig_ == null)
+            _RedirectRaftConfig_ = "";
+        _RedirectRaftConfig = _RedirectRaftConfig_;
     }
 
     @Override
     public void reset() {
         _Null = false;
         _Value = Zeze.Net.Binary.Empty;
+        _RedirectRaftConfig = "";
     }
 
     @Override
@@ -324,6 +393,7 @@ public static final class Data extends Zeze.Transaction.Data {
     public void assign(BGetResult _o_) {
         _Null = _o_.isNull();
         _Value = _o_.getValue();
+        _RedirectRaftConfig = _o_.getRedirectRaftConfig();
     }
 
     public void assign(BGetResult.Data _o_) {
@@ -331,6 +401,7 @@ public static final class Data extends Zeze.Transaction.Data {
             return;
         _Null = _o_._Null;
         _Value = _o_._Value;
+        _RedirectRaftConfig = _o_._RedirectRaftConfig;
     }
 
     @Override
@@ -368,7 +439,8 @@ public static final class Data extends Zeze.Transaction.Data {
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("Zeze.Builtin.Dbh2.BGetResult: {\n");
         _s_.append(_i1_).append("Null=").append(_Null).append(",\n");
-        _s_.append(_i1_).append("Value=").append(_Value).append('\n');
+        _s_.append(_i1_).append("Value=").append(_Value).append(",\n");
+        _s_.append(_i1_).append("RedirectRaftConfig=").append(_RedirectRaftConfig).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -399,6 +471,13 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteBinary(_x_);
             }
         }
+        {
+            String _x_ = _RedirectRaftConfig;
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -416,6 +495,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Value = Zeze.Net.Binary.Empty;
+        if (_i_ == 3) {
+            _RedirectRaftConfig = _o_.ReadString(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _RedirectRaftConfig = "";
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -433,6 +517,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Null != _b_._Null)
             return false;
         if (!_Value.equals(_b_._Value))
+            return false;
+        if (!_RedirectRaftConfig.equals(_b_._RedirectRaftConfig))
             return false;
         return true;
     }

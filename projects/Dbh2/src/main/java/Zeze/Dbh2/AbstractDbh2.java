@@ -21,6 +21,7 @@ public abstract class AbstractDbh2 implements Zeze.IModule {
     public static final int eDuplicateTid = 3;
     public static final int eBucketNotReady = 4;
     public static final int eFenceRejected = 5;
+    public static final int eSplitFenced = 6;
     public static final int eFenceActivateIfAbsent = 1;
     public static final int eFenceAdvanceActive = 2;
     public static final int eFenceCheckFloor = 3;
