@@ -674,6 +674,8 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		stateMachine.clearNoTransactionHandle();
 		// onStepDown 在持 raft.mutex 线程执行，禁止同步拿 Dbh2.lock() 或关闭网络代理，转投用户任务池清理
 		getRaft().executeUserTask(() -> {
+			if (raft.isLeader())
+				return;
 			releasePrepareGate();
 			lock();
 			try {
@@ -1338,11 +1340,15 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			}
 			var r = new SplitPut(batch.data);
 			r.Argument.setSourceTerm(sourceTerm);
+			final long expectedSerial = splitSerialNo;
 			agent.getRaftAgent().send(r, (p) -> {
 				if (r.getResultCode() == errorCode(eSplitFenced)) {
 					logger.warn("driveSplitSync fenced by target bucket, stop stale split sync.");
 					splitSyncInFlight.set(false);
-					getRaft().executeUserTask(this::releasePrepareGate);
+					getRaft().executeUserTask(() -> {
+						if (expectedSerial != 0 && expectedSerial == splitSerialNo)
+							releasePrepareGate();
+					});
 					return 0;
 				}
 				// 重发命中去重存根返回 RaftApplied，视为已落盘
