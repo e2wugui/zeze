@@ -114,6 +114,10 @@ public class AchillesHeelDaemon {
 			agent.markTaintedAndHalt("AchillesHeelDaemon detected lease expiry on shard=" + index);
 			return nowBoot;
 		}
+		if (zeze.isFatalStopping()) {
+			// haltAfterCheckpoint 期间截止时间固定，严禁发 KeepAlive 续租或触发软保护刷盘
+			return Math.min(deadline, nowBoot + TimeUnit.MILLISECONDS.toNanos(50));
+		}
 		long durNanos = agent.getLeaseDurationNanos();
 		long lastSend = agent.getLastConfirmedSendBootNanos();
 		long idleNanos = nowBoot - lastSend;

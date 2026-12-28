@@ -480,7 +480,7 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 
 		@Override
 		public void keepAlive() {
-			if (activeClose)
+			if (activeClose || zeze.isFatalStopping() || globalCacheManagerWithRaftAgent.isAnyLeaseTainted())
 				return;
 			assertLeaseValidOrHalt();
 			// 若已有在途 Login/ReLogin（如刚切主或重连退避中），跳过心跳探测，避免回复 AcquireNotLogin 反复打断在途 ReLogin

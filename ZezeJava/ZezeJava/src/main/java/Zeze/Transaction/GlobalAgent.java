@@ -284,7 +284,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 		@Override
 		public void keepAlive() {
-			if (activeClose)
+			if (activeClose || zeze.isFatalStopping() || owner.isAnyLeaseTainted())
 				return;
 			assertLeaseValidOrHalt();
 			var so = connector.TryGetReadySocket();
