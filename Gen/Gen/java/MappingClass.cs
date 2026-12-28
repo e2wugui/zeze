@@ -58,12 +58,7 @@ namespace Zeze.Gen.java
             else
             {
                 var dDynamic = (TypeDynamic)dVar.VariableType;
-                foreach (var subCls in dDynamic.DynamicParams.Beans)
-                {
-                    var beanWithSpecialTypeIdArray = subCls.Split(':');
-                    var subBean = Types.Type.Compile(bean.Space, beanWithSpecialTypeIdArray[0]) as Bean;
-                    subBeans.Add(subBean);
-                }
+                subBeans.AddRange(dDynamic.RealBeans.Values);
 
                 // 创建本级switch
                 var basep = $"base{inherits.Count - 1}";

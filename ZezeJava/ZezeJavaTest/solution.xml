@@ -76,19 +76,34 @@
 			<variable id="3" name="string3" type="string"/> com aa
 			<variable id="4" name="removed" type="BRemoved2"/> com aa
 		</bean>
+		<dynamic name="ItemSubclass">
+			<value bean="demo.Bean1:1" />
+			<value bean="BSimple:2" />
+			<value bean="BFood:3"/>
+		</dynamic>
 		<bean name="BItem" MappingClass="true">
-			<variable id="14" name="Subclass" type="dynamic">
-				<value bean="demo.Bean1:1" />
-				<value bean="BSimple:2" />
-				<value bean="BFood:3"/>
-			</variable>
+			<variable id="14" name="Subclass" type="ItemSubclass"/>
 		</bean>
+		<dynamic name="FoodSubclass">
+			<value bean="demo.Bean1:1" />
+			<value bean="BSimple:2" />
+		</dynamic>
 		<bean name="BFood">
-			<variable id="14" name="Subclass" type="dynamic">
-				<value bean="demo.Bean1:1" />
-				<value bean="BSimple:2" />
-			</variable>
+			<variable id="14" name="Subclass" type="FoodSubclass"/>
 		</bean>
+		<dynamic name="CustomPayload">
+			<GetSpecialTypeIdFromBean value="demo.Module1.ModuleModule1::getSpecialTypeIdFromBean"/>
+			<CreateBeanFromSpecialTypeId value="demo.Module1.ModuleModule1::createBeanFromSpecialTypeId"/>
+			<CreateDataFromSpecialTypeId value="demo.Module1.ModuleModule1::createDataFromSpecialTypeId"/>
+		</dynamic>
+		<dynamic name="SimpleFamily">
+			<value bean="BSimple"/>
+		</dynamic>
+		<dynamic name="ValuePayload">
+			<value bean="demo.Bean1:1"/>
+			<value bean="BSimple:2"/>
+			<value bean="BItem:3"/>
+		</dynamic>
 		<bean name="BValue" version="version" equals="true" interface="Zeze.ILong2">
 			<enum name="Enum1" value="4" comment="enum的注释"/>
 
@@ -105,11 +120,7 @@
 			<variable id="11" name="map11" type="map" key="long" value="demo.Module2.BValue"/> com aa
 			<variable id="12" name="bean12" type="BSimple"/> simple
 			<variable id="13" name="byte13" type="byte"/> com aa
-			<variable id="14" name="dynamic14" type="dynamic">
-				<value bean="demo.Bean1:1"/>
-				<value bean="BSimple:2"/>
-				<value bean="BItem:3"/>
-			</variable>
+			<variable id="14" name="dynamic14" type="ValuePayload"/>
 			<variable id="15" name="map15" type="map" key="long" value="long"/> com aa
 			<variable id="16" name="map16" type="map" key="Key" value="BSimple"/> com aa
 
@@ -119,16 +130,12 @@
 			<variable id="20" name="vector3Int" type="vector3int" />
 			<variable id="21" name="vector4" type="vector4" />
 			<variable id="22" name="quaternion" type="quaternion" />
-			<variable id="23" name="dynamic23" type="dynamic">
-				<GetSpecialTypeIdFromBean value="demo.Module1.ModuleModule1::getSpecialTypeIdFromBean"/>
-				<CreateBeanFromSpecialTypeId value="demo.Module1.ModuleModule1::createBeanFromSpecialTypeId"/>
-				<CreateDataFromSpecialTypeId value="demo.Module1.ModuleModule1::createDataFromSpecialTypeId"/>
-			</variable>
+			<variable id="23" name="dynamic23" type="CustomPayload"/>
 
 			<variable id="24" name="listVector2Int" type="list" value="vector2int"/>
 			<variable id="25" name="map25" type="map[Key,BSimple]"/>
-			<variable id="26" name="map26" type="map[Key,dynamic:BSimple]"/>
-			<variable id="27" name="dynamic27" type="dynamic:BSimple"/>
+			<variable id="26" name="map26" type="map[Key,SimpleFamily]"/>
+			<variable id="27" name="dynamic27" type="SimpleFamily"/>
 			<variable id="28" name="key28" type="Key"/>
 			<variable id="29" name="array29" type="array[float]"/>
 
@@ -145,7 +152,7 @@
 			<variable id="40" name="map40"  type="map[int,int]"      javaType="IntHashMap"/>
 			<variable id="41" name="map41"  type="map[long,BSimple]" javaType="LongHashMap"/>
 			<variable id="42" name="map42Recursive" type="map[long, BValue]"/>
-			<variable id="43" name="list43" type="list[dynamic:BSimple]"/>
+			<variable id="43" name="list43" type="list[SimpleFamily]"/>
 			<variable id="44" name="jsonObject" type="string" value="JSON_OBJECT"/>
 			<variable id="45" name="jsonArray" type="string" value="JSON_ARRAY"/>
 			<variable id="46" name="relationalMappingAlter" type="long"/>
@@ -230,6 +237,10 @@
 			<variable id="2" name="StackLimit" type="int"/>
 			<variable id="3" name="BatchTag" type="string"/>
 		</bean>
+		<dynamic name="ItemExtra">
+			<value bean="BItemExtraEquip:1"/>
+			<value bean="BItemExtraConsumable:2"/>
+		</dynamic>
 		<bean name="BItem">
 			<variable id="1" name="ItemId" type="int"/>
 			<variable id="2" name="Count" type="int"/>
@@ -239,10 +250,7 @@
 			<variable id="6" name="Price" type="int"/>
 			<variable id="7" name="Uid" type="long"/>
 			<variable id="8" name="Quality" type="int"/>
-			<variable id="9" name="Extra" type="dynamic">
-				<value bean="BItemExtraEquip:1"/>
-				<value bean="BItemExtraConsumable:2"/>
-			</variable>
+			<variable id="9" name="Extra" type="ItemExtra"/>
 		</bean>
 		<bean name="BQuestState">
 			<variable id="1" name="QuestId" type="int"/>
@@ -416,11 +424,14 @@
 	</module>
 
 	<module name="ModuleGTable" id="100">
+		<dynamic name="Bean1Family">
+			<value bean="Bean1"/>
+		</dynamic>
 		<bean name="BValue">
 			<variable id="1" name="gTable" type="gtable[int, int, int]"/>
 			<variable id="2" name="gTable2" type="gtable[int, string, int]"/>
-			<variable id="3" name="gTable3" type="gtable[int, int, dynamic:Bean1]"/>
-			<variable id="4" name="gTable4" type="gtable[int, string, dynamic:Bean1]"/>
+			<variable id="3" name="gTable3" type="gtable[int, int, Bean1Family]"/>
+			<variable id="4" name="gTable4" type="gtable[int, string, Bean1Family]"/>
 		</bean>
 		<bean name="Bean1">
 			<variable id="1" name="IntVar" type="int"/>

@@ -23,6 +23,7 @@ import Zeze.Transaction.TestLogOneDeclaredTypeMeta.BeanBase;
 import Zeze.Util.Id128;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
+import demo.Module1.ValuePayload;
 import harness.Fast;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -121,7 +122,7 @@ public class TestNativeDeltaBoundaries {
 				{0x16, 0, 0}, {0x17, 1, 0, 0x17, 1, 0, 0}, {0x37, 1, 0, 0}, {0x17, 1, 0},
 		}) {
 			for (var in : new IByteBuffer[]{ByteBuffer.Wrap(bytes), NioByteBuffer.Wrap(bytes)})
-				assertThrows(IllegalStateException.class, () -> new BValue.DynamicBean_dynamic14().applyDelta(in),
+				assertThrows(IllegalStateException.class, () -> new ValuePayload().applyDelta(in),
 						HexFormat.of().formatHex(bytes));
 		}
 	}
@@ -150,12 +151,12 @@ public class TestNativeDeltaBoundaries {
 			assertSame(original, target.getValue());
 			assertEquals(12, original.x);
 		});
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		var log = new LogDynamic(owner, 14, dynamic);
-		checkDelta(log, in -> new BValue.DynamicBean_dynamic14().applyDelta(in));
+		checkDelta(log, in -> new ValuePayload().applyDelta(in));
 		log.setValue(new demo.Bean1(7));
 		checkDelta(log, in -> {
-			var target = new BValue.DynamicBean_dynamic14();
+			var target = new ValuePayload();
 			target.applyDelta(in);
 			assertEquals(7, ((demo.Bean1)target.getBean()).getV1());
 			assertSame(target, target.getBean().parent());
@@ -167,7 +168,7 @@ public class TestNativeDeltaBoundaries {
 		editChild.addChild(dynamic.getBean(), Map2TestSupport.intLog(1, 12));
 		change.addChild(dynamic, editChild);
 		checkDelta(change, in -> {
-			var target = new BValue.DynamicBean_dynamic14();
+			var target = new ValuePayload();
 			var original = new demo.Bean1(7);
 			target.setBean(original);
 			target.applyDelta(in);

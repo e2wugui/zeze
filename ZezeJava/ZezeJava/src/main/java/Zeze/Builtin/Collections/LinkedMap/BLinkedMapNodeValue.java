@@ -10,32 +10,7 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
     public static final long TYPEID = -6110801358414370128L;
 
     private String _Id; // LinkedMap的Key转成字符串类型
-    private final Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue.DynamicBean_Value _Value;
-
-    public static final class DynamicBean_Value extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Value> {
-        public DynamicBean_Value() {
-            super(2);
-        }
-
-        private DynamicBean_Value(Zeze.Transaction.Bean value) {
-            super(2, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Value(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Collections.LinkedMap.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Collections.LinkedMap.createBeanFromSpecialTypeId(_t_);
-        }
-    }
+    private final Zeze.Builtin.Collections.LinkedMap.LinkedMapValue _Value;
 
     private static final java.lang.invoke.VarHandle vh_Id;
 
@@ -70,7 +45,7 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 1, vh_Id, _v_));
     }
 
-    public Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue.DynamicBean_Value getValue() {
+    public Zeze.Builtin.Collections.LinkedMap.LinkedMapValue getValue() {
         return _Value;
     }
 
@@ -81,14 +56,14 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
 
     public BLinkedMapNodeValue() {
         _Id = "";
-        _Value = new DynamicBean_Value();
+        _Value = new Zeze.Builtin.Collections.LinkedMap.LinkedMapValue(2);
     }
 
     public BLinkedMapNodeValue(@Nullable String _Id_) {
         if (_Id_ == null)
             _Id_ = "";
         _Id = _Id_;
-        _Value = new DynamicBean_Value();
+        _Value = new Zeze.Builtin.Collections.LinkedMap.LinkedMapValue(2);
     }
 
     @Override

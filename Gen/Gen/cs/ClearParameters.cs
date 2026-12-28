@@ -9,8 +9,6 @@ namespace Zeze.Gen.cs
         {
             sw.WriteLine(prefix + "public override void ClearParameters()");
             sw.WriteLine(prefix + "{");
-            if (bean.BaseBean != null && Project.MakingInstance.Platform.StartsWith("conf+cs"))
-                sw.WriteLine(prefix + "    base.ClearParameters();");
             foreach (Variable var in bean.VariablesIdOrder)
             {
                 ClearParameters e = new ClearParameters(var, sw, prefix + "    ");

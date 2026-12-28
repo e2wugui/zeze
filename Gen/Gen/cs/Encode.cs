@@ -29,13 +29,7 @@ namespace Zeze.Gen.cs
                 v.VariableType.Accept(new Encode(varNameUpper ? v.NameUpper1 : v.Name, v.Id, "_o_", sw, prefix + "        ", v.NameUpper1));
                 sw.WriteLine(prefix + "    }");
             }
-            if (bean.Base != "")
-            {
-                sw.WriteLine(prefix + "    _o_.WriteByte(1);");
-                sw.WriteLine(prefix + "    base.Encode(_o_);");
-            }
-            else
-                sw.WriteLine(prefix + "    _o_.WriteByte(0);");
+            sw.WriteLine(prefix + "    _o_.WriteByte(0);");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }

@@ -6,42 +6,29 @@
         <bean name="Quantity">
             <variable id="1" name="quantity" type="int"/>
         </bean>
+        <dynamic name="AmountValue">
+            <value bean="Amount:7"/>
+        </dynamic>
         <bean name="Line">
-            <variable id="2" name="Amounts" type="list" value="dynamic">
-                <value bean="Amount:7"/>
-            </variable>
+            <variable id="2" name="Amounts" type="list" value="AmountValue"/>
         </bean>
+        <dynamic name="LineValue">
+            <value bean="Line:11"/>
+        </dynamic>
+        <dynamic name="QuantityValue">
+            <value bean="Quantity:7"/>
+        </dynamic>
         <bean name="Order" extendable="true">
-            <variable id="1" name="Amounts" type="list" value="dynamic">
-                <value bean="Amount:7"/>
-            </variable>
-            <variable id="2" name="Quantities" type="list" value="dynamic">
-                <value bean="Quantity:7"/>
-            </variable>
-            <variable id="3" name="Lines" type="list" value="dynamic">
-                <value bean="Line:11"/>
-            </variable>
-            <variable id="4" name="AmountGrid" type="gtable[int,int,dynamic]">
-                <value bean="Amount:7"/>
-            </variable>
-            <variable id="5" name="QuantityGrid" type="gtable[int,int,dynamic]">
-                <value bean="Quantity:7"/>
-            </variable>
-            <variable id="6" name="DirectAmount" type="dynamic">
-                <value bean="Amount:7"/>
-            </variable>
-            <variable id="7" name="DirectQuantity" type="dynamic">
-                <value bean="Quantity:7"/>
-            </variable>
-            <variable id="8" name="QuantityMap" type="map[int,dynamic]">
-                <value bean="Quantity:7"/>
-            </variable>
-            <variable id="9" name="AmountSorted" type="sortedmap[int,dynamic]">
-                <value bean="Amount:7"/>
-            </variable>
-            <variable id="10" name="QuantityGridSource" type="gtable[int,int,dynamic]">
-                <value bean="Quantity:7"/>
-            </variable>
+            <variable id="1" name="Amounts" type="list" value="AmountValue"/>
+            <variable id="2" name="Quantities" type="list" value="QuantityValue"/>
+            <variable id="3" name="Lines" type="list" value="LineValue"/>
+            <variable id="4" name="AmountGrid" type="gtable[int,int,AmountValue]"/>
+            <variable id="5" name="QuantityGrid" type="gtable[int,int,QuantityValue]"/>
+            <variable id="6" name="DirectAmount" type="AmountValue"/>
+            <variable id="7" name="DirectQuantity" type="QuantityValue"/>
+            <variable id="8" name="QuantityMap" type="map[int,QuantityValue]"/>
+            <variable id="9" name="AmountSorted" type="sortedmap[int,AmountValue]"/>
+            <variable id="10" name="QuantityGridSource" type="gtable[int,int,QuantityValue]"/>
         </bean>
     </module>
 </solution>

@@ -13,6 +13,7 @@ namespace Zeze.Gen.Types
         public abstract void Accept(Visitor visitor);
 
 		public abstract string Name { get; }
+		public virtual string SchemaName => Name;
 
 		public abstract bool IsImmutable { get; } // most for deep copy.
 		public virtual bool IsJavaPrimitive => true;
@@ -62,6 +63,8 @@ namespace Zeze.Gen.Types
 
 		public static Type Compile(ModuleSpace space, string name, string key, string value, Variable var)
 		{
+			if (name == "dynamic" || name.StartsWith("dynamic:"))
+				throw new Exception($"Anonymous dynamic is no longer supported at {space.Path()}.{var?.Name}. Declare <dynamic name=\"...\"> and reference its name.");
 			Type type;
 
 			if (Types.TryGetValue(name, out type))
@@ -103,8 +106,6 @@ namespace Zeze.Gen.Types
 			Reg(new TypeList());
 			Reg(new TypeArray());
 			Reg(new TypeSet());
-
-			Reg(new TypeDynamic());
 
 			Reg(new TypeQuaternion());
 			Reg(new TypeVector2());

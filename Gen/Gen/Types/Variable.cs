@@ -28,43 +28,18 @@ namespace Zeze.Gen.Types
 		public string FixSize { get; }
 		public string JavaType { get; private set; }
 
-		public DynamicParams DynamicParams { get; } = new();
-
 		public static string GetTypeFullName(Type type)
 		{
 			if (type is Bean bean)
 				return bean.FullName;
 			if (type is BeanKey beanKey)
 				return beanKey.FullName;
-			return type.Name;
+			return type.SchemaName;
 		}
 
         public string GetBeanFullName()
 		{
 			return GetTypeFullName(Bean);
-		}
-
-		string ParseDynamicBase(string type)
-		{
-			var dbase = type.Trim().Split(':');
-			if (dbase.Length == 0)
-				throw new Exception($"error type define, no type: '{type}'"); // impossible
-			if (dbase.Length == 1)
-				return dbase[0].Trim(); // ��ͨ���ͻ���û��ָ�������dynamic
-			if (dbase.Length > 2)
-				throw new Exception($"error type define, too many base: '{type}'");
-
-			dbase[0] = dbase[0].Trim();
-			dbase[1] = dbase[1].Trim();
-
-			if (false == string.IsNullOrEmpty(DynamicParams.Base))
-				throw new Exception($"error type define, '{type}'");
-			DynamicParams.Base = dbase[1];
-			if (!DynamicParams.Base.Contains('.'))
-				DynamicParams.Base = ((Bean)Bean).Space.Path(".", DynamicParams.Base);
-			if (false == dbase[0].Equals("dynamic"))
-				throw new Exception($"error type define, only dynamic has base: '{type}'");
-			return dbase[0];
 		}
 
 		void ParseType()
@@ -74,10 +49,10 @@ namespace Zeze.Gen.Types
 				throw new Exception($"error type define: no type, impossible. '{Type}'");
 
 			var typesaved = Type;
-			Type = ParseDynamicBase(typeTemplate[0]);
+			Type = typeTemplate[0].Trim();
 
 			if (typeTemplate.Length == 1)
-				return; // ��ģ�����͡�
+				return;
 
 			if (typeTemplate.Length > 2 || false == typeTemplate[1].EndsWith("]"))
 				throw new Exception($"error type define: '{Type}'");
@@ -91,7 +66,7 @@ namespace Zeze.Gen.Types
 				case 1:
 					if (Value.Length > 0)
 						throw new Exception($"error type define, value has present.");
-					Value = ParseDynamicBase(keyvalue[0]);
+					Value = keyvalue[0].Trim();
 					break;
 
 				case 2:
@@ -100,7 +75,7 @@ namespace Zeze.Gen.Types
 					if (Value.Length > 0)
 						throw new Exception($"error type define, value has present.");
 					Key = keyvalue[0].Trim();
-					Value = ParseDynamicBase(keyvalue[1]);
+					Value = keyvalue[1].Trim();
 					break;
 
 				case 3:
@@ -109,13 +84,12 @@ namespace Zeze.Gen.Types
                     if (Value.Length > 0)
                         throw new Exception($"error type define, value has present.");
                     Key = keyvalue[0].Trim() + "," + keyvalue[1].Trim();
-                    Value = ParseDynamicBase(keyvalue[2]);
+                    Value = keyvalue[2].Trim();
                     break;
 
                 default:
 					throw new Exception($"error type define, too many template params: '{typesaved}'");
 			}
-			// ParseDynamicBase ��������˶�Σ�ֻ��ɹ�һ�Ρ�
 		}
 
 		public static void BeautifulVariableId(XmlElement self, int varId)
@@ -170,42 +144,15 @@ namespace Zeze.Gen.Types
 
 			ParseType();
 
-			XmlNodeList childNodes = self.ChildNodes;
-			foreach (XmlNode node in childNodes)
-			{
-				if (XmlNodeType.Element != node.NodeType)
-					continue;
-
-				XmlElement e = (XmlElement)node;
-                string nodename = e.Name;
-				switch (e.Name)
-				{
-					case "value":
-						DynamicParams.Beans.Add(e.GetAttribute("bean"));
-						break;
-					case "GetSpecialTypeIdFromBean":
-						DynamicParams.GetSpecialTypeIdFromBean = e.GetAttribute("value");
-						break;
-					case "CreateBeanFromSpecialTypeId":
-						DynamicParams.CreateBeanFromSpecialTypeId = e.GetAttribute("value");
-						break;
-					case "CreateDataFromSpecialTypeId":
-						DynamicParams.CreateDataFromSpecialTypeId = e.GetAttribute("value");
-						break;
-					default:
-						throw new Exception("node=" + nodename);
-				}
-			}
-			// ����֧��ֱ����Attribute�ж���dynamic������Bean���͡�XXX ��ô������
-			//foreach (string b in Value.Split(','))
-			//	dynamicValue.Add(b.Trim());
+			foreach (XmlNode node in self.ChildNodes)
+				if (node is XmlElement e)
+					throw new Exception($"Unexpected <{e.Name}> on {GetBeanFullName()}.{Name}. Declare dynamic mappings on a named <dynamic>.");
 		}
 
 		public Type VariableType { get; private set; }
 
 		public void Compile(ModuleSpace space)
 		{
-			DynamicParams.Compile(space);
             VariableType = Types.Type.Compile(space, Type, Key, Value, this);
 			if (!Transient && !string.IsNullOrEmpty(Initial) && VariableType is BeanKey key && key is not ExternalBeanKey
 				&& Bean is not Types.Bean { RedirectResult: true })

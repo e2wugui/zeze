@@ -23,7 +23,6 @@ namespace Zeze.Gen.confcs
                 return;
 
             var preClass = bean.Extendable ? "" : "sealed ";
-            var baseClass = bean.Base == "" ? "Zeze.Util.ConfBean" : bean.Base;
             var extraInterface = bean.Interface == "" ? "" : ", " + bean.Interface;
 
             sw.WriteLine("// auto-generated");
@@ -38,7 +37,7 @@ namespace Zeze.Gen.confcs
             sw.WriteLine("namespace " + bean.Space.Path());
             sw.WriteLine("{");
             sw.WriteLine("    [System.Serializable]");
-            sw.WriteLine($"    public {preClass}class {bean.Name} : {baseClass}{extraInterface}");
+            sw.WriteLine($"    public {preClass}class {bean.Name} : Zeze.Util.ConfBean{extraInterface}");
             sw.WriteLine("    {");
             WriteDefine(sw);
             sw.WriteLine("    }");
@@ -77,10 +76,7 @@ namespace Zeze.Gen.confcs
             // sw.WriteLine("            b.Assign(save);");
             // sw.WriteLine("        }");
             // sw.WriteLine();
-            if (bean.Base == "")
-                sw.WriteLine("        public const long TYPEID = " + bean.TypeId + ";");
-            else
-                sw.WriteLine("        public new const long TYPEID = " + bean.TypeId + ";");
+            sw.WriteLine("        public const long TYPEID = " + bean.TypeId + ";");
             sw.WriteLine("        public override long TypeId => " + bean.TypeId + ";");
             sw.WriteLine();
             var macro = project.MacroEditor;

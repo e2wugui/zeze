@@ -178,7 +178,10 @@ namespace Zeze.Gen
         public SortedDictionary<string, Types.Bean> AllBeans { get; } = new();
         public SortedDictionary<string, Types.BeanKey> AllBeanKeys { get; } = new();
 
-        public void Make()
+        internal bool SkipBuiltin(string fullName) => BuiltinNotGen && fullName.StartsWith("Zeze.Builtin.", StringComparison.Ordinal);
+        internal string JavaCommonDir => this is Component || string.IsNullOrEmpty(CommonDir) ? GenDir : CommonDir;
+
+        internal void Prepare(java.DynamicMapping mappings)
         {
             if (Platform.Length == 0)
                 Platform = "java";
@@ -189,7 +192,7 @@ namespace Zeze.Gen
             var _AllProtocols = new HashSet<Protocol>();
             foreach (Module mod in AllOrderDefineModules) // 这里本不该用 AllModules。只要第一层的即可，里面会递归。
             {
-                if (mod.FullName.StartsWith("Zeze.Builtin.") && BuiltinNotGen)
+                if (SkipBuiltin(mod.FullName))
                     continue;
                 mod.Depends(_AllProtocols);
             }
@@ -199,7 +202,7 @@ namespace Zeze.Gen
             var _AllTables = new HashSet<Table>();
             foreach (Module mod in AllOrderDefineModules) // 这里本不该用 AllModules。只要第一层的即可，里面会递归。
             {
-                if (mod.FullName.StartsWith("Zeze.Builtin.") && BuiltinNotGen)
+                if (SkipBuiltin(mod.FullName))
                     continue;
                 mod.Depends(_AllTables);
             }
@@ -225,7 +228,7 @@ namespace Zeze.Gen
                     foreach (Module mod in AllOrderDefineModules)
                     {
                         var parent1 = parent != null ? parent + ".Module(" + mod.FullName + ')' : null;
-                        if (mod.FullName.StartsWith("Zeze.Builtin.") && BuiltinNotGen)
+                        if (SkipBuiltin(mod.FullName))
                             continue;
                         foreach (var b in mod.BeanKeys.Values)
                             b.Depends(depends, parent1);
@@ -248,9 +251,6 @@ namespace Zeze.Gen
                 {
                     Program.GetNamedObject<Types.BeanKey>(n).Depends(depends, parent);
                 }
-
-                if (Platform == "conf+cs+net")
-                    IncludeBeanBases(depends, parent);
 
                 foreach (Types.Type type in depends)
                 {
@@ -278,44 +278,58 @@ namespace Zeze.Gen
                 b.DetectCircle(new HashSet<Types.Type>());
             }
 
+            DeleteBuiltinIf(AllBeanKeys);
+            DeleteBuiltinIf(AllBeans);
+            DeleteBuiltinIf(AllProtocols);
+            DeleteBuiltinIf(AllTables);
+
+            if (Platform == "java" || Platform == "zeze+java")
+                WithSolutionName(() => mappings.Collect(this));
+        }
+
+        internal void Make()
+        {
+            MakingInstance = this;
             // 设置Module被哪个Service引用。必须在Make前设置。换 Project 会覆盖调引用。
             foreach (Service service in Services.Values)
             {
                 service.SetModuleReference();
             }
 
+            WithSolutionName(MakePlatform);
+        }
+
+        internal void WithSolutionName(Action generate)
+        {
+            if (string.IsNullOrEmpty(SolutionName))
+            {
+                generate();
+                return;
+            }
             var saved = new Dictionary<Solution, string>();
-            // save
             foreach (var sol in Program.Solutions.Values)
             {
-                if (!sol.Name.Equals("Zeze"))
-                    saved.Add(sol, sol.Name);
+                if (sol.Name == "Zeze")
+                    continue;
+                saved.Add(sol, sol.Name);
+                sol.Name = SolutionName + sol.Name;
             }
-
-            // replace
-            if (false == string.IsNullOrEmpty(SolutionName))
+            try
+            {
+                generate();
+            }
+            finally
             {
                 foreach (var e in saved)
-                    e.Key.Name = SolutionName + e.Key.Name;
+                    e.Key.Name = e.Value;
             }
-
-            DeleteBuiltinIf(AllBeanKeys);
-            DeleteBuiltinIf(AllBeans);
-            DeleteBuiltinIf(AllProtocols);
-            DeleteBuiltinIf(AllTables);
-
-            MakePlatform();
-
-            // rollback
-            foreach (var e in saved)
-                e.Key.Name = e.Value;
         }
 
         private void DeleteBuiltinIf<T>(SortedDictionary<string, T> all)
         {
             var collect = new List<string>();
             foreach (var key in all.Keys)
-                if (key.StartsWith("Zeze.Builtin.") && BuiltinNotGen)
+                if (SkipBuiltin(key))
                     collect.Add(key);
             foreach (var key in collect)
                 all.Remove(key);
@@ -329,54 +343,6 @@ namespace Zeze.Gen
                     return true;
             }
             return false;
-        }
-
-        private static void IncludeBeanBases(HashSet<Types.Type> depends, string parent)
-        {
-            var pending = new Queue<Bean>();
-            foreach (var type in depends)
-            {
-                if (type is Bean bean)
-                    pending.Enqueue(bean);
-            }
-
-            while (pending.TryDequeue(out var bean))
-            {
-                if (bean.BaseBean is not Bean baseBean || depends.Contains(baseBean))
-                    continue;
-
-                var inherited = new HashSet<Types.Type>();
-                baseBean.Depends(inherited, parent);
-                foreach (var type in inherited)
-                {
-                    if (depends.Add(type) && type is Bean dependency)
-                        pending.Enqueue(dependency);
-                }
-            }
-        }
-
-        protected static void ValidateDeltaFieldIds(IEnumerable<Bean> beans)
-        {
-            foreach (var bean in beans)
-            {
-                if (bean.BaseBean == null)
-                    continue;
-
-                // Delta dispatches all field edits by variableId, including fields declared in a base bean.
-                var fields = new Dictionary<int, string>();
-                for (var declaring = bean; declaring != null; declaring = declaring.BaseBean)
-                {
-                    foreach (var variable in declaring.Variables)
-                    {
-                        if (variable.Transient)
-                            continue;
-                        var field = $"{declaring.FullName}.{variable.Name}";
-                        if (!fields.TryAdd(variable.Id, field))
-                            throw new InvalidOperationException(
-                                $"Delta field id {variable.Id} is shared by {fields[variable.Id]} and {field}.");
-                    }
-                }
-            }
         }
 
         protected virtual void MakePlatform()
@@ -416,7 +382,6 @@ namespace Zeze.Gen
                     break;
                 case "conf+cs+net":
                     {
-                        ValidateDeltaFieldIds(AllBeans.Values);
                         // 警告，confcs.Maker为了简化，没有生成Gen目录，而是直接放到ProjectName下，这样和需要实现的代码混在一起，
                         // 会导致自己实现代码被删除，所以不能直接使用confcs.Maker。
                         // 这个platform有网络协议以及模块。需要重新写一份MakeConfCsNet，

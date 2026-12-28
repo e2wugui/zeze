@@ -9,400 +9,86 @@ import org.jspecify.annotations.Nullable;
 public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final long TYPEID = 7473753921427161578L;
 
-    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Amounts> _Amounts;
-
-    public static final class DynamicBean_Amounts extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Amounts> {
-        public DynamicBean_Amounts() {
-            super(1);
-        }
-
-        private DynamicBean_Amounts(Zeze.Transaction.Bean value) {
-            super(1, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Amounts(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 5587247785002748608L)
-                return 7L; // dynamicred.Demo.Amount
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:Amounts:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Amount();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Order.DynamicBean_Amounts> meta1_Amounts
-            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.Order.DynamicBean_Amounts.class);
-
-    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Quantities> _Quantities;
-
-    public static final class DynamicBean_Quantities extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Quantities> {
-        public DynamicBean_Quantities() {
-            super(2);
-        }
-
-        private DynamicBean_Quantities(Zeze.Transaction.Bean value) {
-            super(2, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Quantities(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4144526925789372221L)
-                return 7L; // dynamicred.Demo.Quantity
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:Quantities:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Quantity();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Order.DynamicBean_Quantities> meta1_Quantities
-            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.Order.DynamicBean_Quantities.class);
-
-    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Lines> _Lines;
-
-    public static final class DynamicBean_Lines extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Lines> {
-        public DynamicBean_Lines() {
-            super(3);
-        }
-
-        private DynamicBean_Lines(Zeze.Transaction.Bean value) {
-            super(3, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Lines(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 5260758296393585156L)
-                return 11L; // dynamicred.Demo.Line
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:Lines:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 11L)
-                return new dynamicred.Demo.Line();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.Order.DynamicBean_Lines> meta1_Lines
-            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.Order.DynamicBean_Lines.class);
-
-    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly> _AmountGrid;
-
-    public static final class DynamicBean_AmountGrid extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_AmountGrid> {
-        public DynamicBean_AmountGrid() {
-            super(4);
-        }
-
-        private DynamicBean_AmountGrid(Zeze.Transaction.Bean value) {
-            super(4, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_AmountGrid(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 5587247785002748608L)
-                return 7L; // dynamicred.Demo.Amount
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:AmountGrid:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Amount();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly> factory_AmountGrid
-            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicred.Demo.Order.DynamicBean_AmountGrid.class);
-
-    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGrid;
-
-    public static final class DynamicBean_QuantityGrid extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityGrid> {
-        public DynamicBean_QuantityGrid() {
-            super(5);
-        }
-
-        private DynamicBean_QuantityGrid(Zeze.Transaction.Bean value) {
-            super(5, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_QuantityGrid(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4144526925789372221L)
-                return 7L; // dynamicred.Demo.Quantity
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:QuantityGrid:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Quantity();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly> factory_QuantityGrid
-            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicred.Demo.Order.DynamicBean_QuantityGrid.class);
-
-    private final dynamicred.Demo.Order.DynamicBean_DirectAmount _DirectAmount;
-
-    public static final long DynamicTypeId_DirectAmount_dynamicred_Demo_Amount = 7L;
-
-    public static final class DynamicBean_DirectAmount extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_DirectAmount> {
-        public DynamicBean_DirectAmount() {
-            super(6);
-        }
-
-        private DynamicBean_DirectAmount(Zeze.Transaction.Bean value) {
-            super(6, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_DirectAmount(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 5587247785002748608L)
-                return 7L; // dynamicred.Demo.Amount
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:DirectAmount:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Amount();
-            return null;
-        }
-    }
-
-    private final dynamicred.Demo.Order.DynamicBean_DirectQuantity _DirectQuantity;
-
-    public static final long DynamicTypeId_DirectQuantity_dynamicred_Demo_Quantity = 7L;
-
-    public static final class DynamicBean_DirectQuantity extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_DirectQuantity> {
-        public DynamicBean_DirectQuantity() {
-            super(7);
-        }
-
-        private DynamicBean_DirectQuantity(Zeze.Transaction.Bean value) {
-            super(7, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_DirectQuantity(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4144526925789372221L)
-                return 7L; // dynamicred.Demo.Quantity
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:DirectQuantity:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Quantity();
-            return null;
-        }
-    }
-
-    private final Zeze.Transaction.Collections.PMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap> _QuantityMap;
-
-    public static final class DynamicBean_QuantityMap extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityMap> {
-        public DynamicBean_QuantityMap() {
-            super(8);
-        }
-
-        private DynamicBean_QuantityMap(Zeze.Transaction.Bean value) {
-            super(8, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_QuantityMap(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4144526925789372221L)
-                return 7L; // dynamicred.Demo.Quantity
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:QuantityMap:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Quantity();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.Map2Meta<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap> meta2_QuantityMap
-            = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, dynamicred.Demo.Order.DynamicBean_QuantityMap.class);
-
-    private final Zeze.Transaction.Collections.PSortedMap2<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted> _AmountSorted;
-
-    public static final class DynamicBean_AmountSorted extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_AmountSorted> {
-        public DynamicBean_AmountSorted() {
-            super(9);
-        }
-
-        private DynamicBean_AmountSorted(Zeze.Transaction.Bean value) {
-            super(9, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_AmountSorted(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 5587247785002748608L)
-                return 7L; // dynamicred.Demo.Amount
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:AmountSorted:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Amount();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.SortedMap2Meta<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted> meta2_AmountSorted
-            = Zeze.Transaction.Collections.SortedMap2Meta.get(Integer.class, dynamicred.Demo.Order.DynamicBean_AmountSorted.class);
-
-    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGridSource;
-
-    public static final class DynamicBean_QuantityGridSource extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_QuantityGridSource> {
-        public DynamicBean_QuantityGridSource() {
-            super(10);
-        }
-
-        private DynamicBean_QuantityGridSource(Zeze.Transaction.Bean value) {
-            super(10, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_QuantityGridSource(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4144526925789372221L)
-                return 7L; // dynamicred.Demo.Quantity
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.Order:QuantityGridSource:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7L)
-                return new dynamicred.Demo.Quantity();
-            return null;
-        }
-    }
-
-    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly> factory_QuantityGridSource
-            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicred.Demo.Order.DynamicBean_QuantityGridSource.class);
-
-    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Amounts> getAmounts() {
+    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.AmountValue> _Amounts;
+    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.AmountValue> meta1_Amounts
+            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.AmountValue.class);
+
+    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.QuantityValue> _Quantities;
+    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.QuantityValue> meta1_Quantities
+            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.QuantityValue.class);
+
+    private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.LineValue> _Lines;
+    private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.LineValue> meta1_Lines
+            = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.LineValue.class);
+
+    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly> _AmountGrid;
+    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly> factory_AmountGrid
+            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicred.Demo.AmountValue.class);
+
+    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGrid;
+    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> factory_QuantityGrid
+            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicred.Demo.QuantityValue.class);
+
+    private final dynamicred.Demo.AmountValue _DirectAmount;
+    private final dynamicred.Demo.QuantityValue _DirectQuantity;
+    private final Zeze.Transaction.Collections.PMap2<Integer, dynamicred.Demo.QuantityValue> _QuantityMap;
+    private static final Zeze.Transaction.Collections.Map2Meta<Integer, dynamicred.Demo.QuantityValue> meta2_QuantityMap
+            = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, dynamicred.Demo.QuantityValue.class);
+
+    private final Zeze.Transaction.Collections.PSortedMap2<Integer, dynamicred.Demo.AmountValue> _AmountSorted;
+    private static final Zeze.Transaction.Collections.SortedMap2Meta<Integer, dynamicred.Demo.AmountValue> meta2_AmountSorted
+            = Zeze.Transaction.Collections.SortedMap2Meta.get(Integer.class, dynamicred.Demo.AmountValue.class);
+
+    private final Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> _QuantityGridSource;
+    private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> factory_QuantityGridSource
+            = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, dynamicred.Demo.QuantityValue.class);
+
+    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.AmountValue> getAmounts() {
         return _Amounts;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Order.DynamicBean_Amounts, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly() {
+    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly> getAmountsReadOnly() {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Amounts);
     }
 
-    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Quantities> getQuantities() {
+    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.QuantityValue> getQuantities() {
         return _Quantities;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Order.DynamicBean_Quantities, Zeze.Transaction.DynamicBeanReadOnly> getQuantitiesReadOnly() {
+    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> getQuantitiesReadOnly() {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Quantities);
     }
 
-    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.Order.DynamicBean_Lines> getLines() {
+    public Zeze.Transaction.Collections.PList2<dynamicred.Demo.LineValue> getLines() {
         return _Lines;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.Order.DynamicBean_Lines, Zeze.Transaction.DynamicBeanReadOnly> getLinesReadOnly() {
+    public Zeze.Transaction.Collections.PList2ReadOnly<dynamicred.Demo.LineValue, Zeze.Transaction.DynamicBeanReadOnly> getLinesReadOnly() {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_Lines);
     }
 
-    public Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly> getAmountGrid() {
+    public Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly> getAmountGrid() {
         return _AmountGrid;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_AmountGrid, Zeze.Transaction.DynamicBeanReadOnly>> getAmountGridReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly>> getAmountGridReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_AmountGrid.getPMap2());
     }
 
-    public Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly> getQuantityGrid() {
+    public Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> getQuantityGrid() {
         return _QuantityGrid;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGrid, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_QuantityGrid.getPMap2());
     }
 
-    public dynamicred.Demo.Order.DynamicBean_DirectAmount getDirectAmount() {
+    public dynamicred.Demo.AmountValue getDirectAmount() {
         return _DirectAmount;
     }
 
@@ -424,7 +110,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         return (dynamicred.Demo.Amount)_DirectAmount.getBean();
     }
 
-    public dynamicred.Demo.Order.DynamicBean_DirectQuantity getDirectQuantity() {
+    public dynamicred.Demo.QuantityValue getDirectQuantity() {
         return _DirectQuantity;
     }
 
@@ -446,30 +132,30 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         return (dynamicred.Demo.Quantity)_DirectQuantity.getBean();
     }
 
-    public Zeze.Transaction.Collections.PMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap> getQuantityMap() {
+    public Zeze.Transaction.Collections.PMap2<Integer, dynamicred.Demo.QuantityValue> getQuantityMap() {
         return _QuantityMap;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_QuantityMap, Zeze.Transaction.DynamicBeanReadOnly> getQuantityMapReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> getQuantityMapReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_QuantityMap);
     }
 
-    public Zeze.Transaction.Collections.PSortedMap2<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted> getAmountSorted() {
+    public Zeze.Transaction.Collections.PSortedMap2<Integer, dynamicred.Demo.AmountValue> getAmountSorted() {
         return _AmountSorted;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PSortedMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_AmountSorted, Zeze.Transaction.DynamicBeanReadOnly> getAmountSortedReadOnly() {
+    public Zeze.Transaction.Collections.PSortedMap2ReadOnly<Integer, dynamicred.Demo.AmountValue, Zeze.Transaction.DynamicBeanReadOnly> getAmountSortedReadOnly() {
         return new Zeze.Transaction.Collections.PSortedMap2ReadOnly<>(_AmountSorted);
     }
 
-    public Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly> getQuantityGridSource() {
+    public Zeze.Transaction.GTable.GTable2<Integer, Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly> getQuantityGridSource() {
         return _QuantityGridSource;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.Order.DynamicBean_QuantityGridSource, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridSourceReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<Integer, Zeze.Transaction.GTable.BeanMap2<Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly>, Zeze.Transaction.GTable.BeanMap2ReadOnly<Integer, dynamicred.Demo.QuantityValue, Zeze.Transaction.DynamicBeanReadOnly>> getQuantityGridSourceReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_QuantityGridSource.getPMap2());
     }
 
@@ -479,8 +165,8 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         _Lines = new Zeze.Transaction.Collections.PList2<>(3, meta1_Lines);
         _AmountGrid = new Zeze.Transaction.GTable.GTable2<>(4, factory_AmountGrid);
         _QuantityGrid = new Zeze.Transaction.GTable.GTable2<>(5, factory_QuantityGrid);
-        _DirectAmount = new DynamicBean_DirectAmount();
-        _DirectQuantity = new DynamicBean_DirectQuantity();
+        _DirectAmount = new dynamicred.Demo.AmountValue(6);
+        _DirectQuantity = new dynamicred.Demo.QuantityValue(7);
         _QuantityMap = new Zeze.Transaction.Collections.PMap2<>(8, meta2_QuantityMap);
         _AmountSorted = new Zeze.Transaction.Collections.PSortedMap2<>(9, meta2_AmountSorted);
         _QuantityGridSource = new Zeze.Transaction.GTable.GTable2<>(10, factory_QuantityGridSource);
@@ -823,7 +509,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = new dynamicred.Demo.Order.DynamicBean_Amounts();
+                    var _e_ = new dynamicred.Demo.AmountValue();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }
@@ -837,7 +523,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = new dynamicred.Demo.Order.DynamicBean_Quantities();
+                    var _e_ = new dynamicred.Demo.QuantityValue();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }
@@ -851,7 +537,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = new dynamicred.Demo.Order.DynamicBean_Lines();
+                    var _e_ = new dynamicred.Demo.LineValue();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }
@@ -907,7 +593,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadInt(_s_);
-                    var _v_ = new dynamicred.Demo.Order.DynamicBean_QuantityMap();
+                    var _v_ = new dynamicred.Demo.QuantityValue();
                     _o_.ReadDynamic(_v_, _t_);
                     _x_.put(_k_, _v_);
                 }
@@ -923,7 +609,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadInt(_s_);
-                    var _v_ = new dynamicred.Demo.Order.DynamicBean_AmountSorted();
+                    var _v_ = new dynamicred.Demo.AmountValue();
                     _o_.ReadDynamic(_v_, _t_);
                     _x_.put(_k_, _v_);
                 }
@@ -1068,9 +754,9 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
         var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
-        Zeze.Serialize.Helper.decodeJsonList(_Amounts, dynamicred.Demo.Order.DynamicBean_Amounts.class, _r_.getString(_pn_ + "Amounts"));
-        Zeze.Serialize.Helper.decodeJsonList(_Quantities, dynamicred.Demo.Order.DynamicBean_Quantities.class, _r_.getString(_pn_ + "Quantities"));
-        Zeze.Serialize.Helper.decodeJsonList(_Lines, dynamicred.Demo.Order.DynamicBean_Lines.class, _r_.getString(_pn_ + "Lines"));
+        Zeze.Serialize.Helper.decodeJsonList(_Amounts, dynamicred.Demo.AmountValue.class, _r_.getString(_pn_ + "Amounts"));
+        Zeze.Serialize.Helper.decodeJsonList(_Quantities, dynamicred.Demo.QuantityValue.class, _r_.getString(_pn_ + "Quantities"));
+        Zeze.Serialize.Helper.decodeJsonList(_Lines, dynamicred.Demo.LineValue.class, _r_.getString(_pn_ + "Lines"));
         Zeze.Serialize.Helper.decodeJsonGTable2(this, "AmountGrid", _AmountGrid, _r_.getString(_pn_ + "AmountGrid"));
         Zeze.Serialize.Helper.decodeJsonGTable2(this, "QuantityGrid", _QuantityGrid, _r_.getString(_pn_ + "QuantityGrid"));
         Zeze.Serialize.Helper.decodeJsonDynamic(_DirectAmount, _r_.getString(_pn_ + "DirectAmount"));

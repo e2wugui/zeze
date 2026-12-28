@@ -14,9 +14,12 @@ import Zeze.Builtin.Online.BAny;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import dynamicred.Demo.Amount;
+import dynamicred.Demo.AmountValue;
 import dynamicred.Demo.Line;
+import dynamicred.Demo.LineValue;
 import dynamicred.Demo.Order;
 import dynamicred.Demo.Quantity;
+import dynamicred.Demo.QuantityValue;
 import harness.Fast;
 import harness.Regression;
 import harness.FastServerIds;
@@ -221,12 +224,12 @@ public class TestDynamicListIncrementalApply {
 		private static void changeNestedValues(Application app, TableDynamic<Long, Order> orders) {
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var order = Objects.requireNonNull(orders.get(1001L));
-				order.getLines().add(value(new Order.DynamicBean_Lines(), new Line()));
-				order.getLines().add(value(new Order.DynamicBean_Lines(), new Line()));
-				order.getAmountGrid().put(1, 1, value(new Order.DynamicBean_AmountGrid(), new Amount(30)));
-				order.getQuantityGridSource().put(1, 1, value(new Order.DynamicBean_QuantityGridSource(), new Quantity(40)));
+				order.getLines().add(value(new LineValue(), new Line()));
+				order.getLines().add(value(new LineValue(), new Line()));
+				order.getAmountGrid().put(1, 1, value(new AmountValue(), new Amount(30)));
+				order.getQuantityGridSource().put(1, 1, value(new QuantityValue(), new Quantity(40)));
 				var sameFieldGrid = new Order().getQuantityGrid();
-				sameFieldGrid.put(1, 1, value(new Order.DynamicBean_QuantityGrid(), new Quantity(40)));
+				sameFieldGrid.put(1, 1, value(new QuantityValue(), new Quantity(40)));
 				order.getQuantityGrid().assign(sameFieldGrid);
 				return Procedure.Success;
 			}, "InsertLinesAndGridRows").call());
@@ -234,13 +237,13 @@ public class TestDynamicListIncrementalApply {
 				var order = Objects.requireNonNull(orders.get(1001L));
 				order.getLines().remove(0);
 				var line = (Line)order.getLines().get(0).getBean();
-				line.getAmounts().add(value(new Line.DynamicBean_Amounts(), new Amount(21)));
+				line.getAmounts().add(value(new AmountValue(), new Amount(21)));
 				Objects.requireNonNull(order.getQuantityGrid().get(1, 1)).setBean(new Quantity(41));
-				order.getQuantityGrid().put(1, 2, value(new Order.DynamicBean_QuantityGrid(), new Quantity(42)));
+				order.getQuantityGrid().put(1, 2, value(new QuantityValue(), new Quantity(42)));
 				order.getDirectAmount().setBean(new Amount(51));
 				order.getDirectQuantity().setBean(new Quantity(52));
-				order.getQuantityMap().put(1, value(new Order.DynamicBean_QuantityMap(), new Quantity(61)));
-				order.getAmountSorted().put(1, value(new Order.DynamicBean_AmountSorted(), new Amount(62)));
+				order.getQuantityMap().put(1, value(new QuantityValue(), new Quantity(61)));
+				order.getAmountSorted().put(1, value(new AmountValue(), new Amount(62)));
 				return Procedure.Success;
 			}, "ChangeNestedValues").call());
 		}
@@ -287,7 +290,7 @@ public class TestDynamicListIncrementalApply {
 					var order = Objects.requireNonNull(orders.get(1001L));
 					var quantity = new Quantity();
 					quantity.setQuantity(42);
-					var item = new Order.DynamicBean_Quantities();
+					var item = new QuantityValue();
 					item.setBean(quantity);
 					order.getQuantities().add(item);
 					return Procedure.Success;

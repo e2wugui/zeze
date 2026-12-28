@@ -13,22 +13,17 @@ namespace Zeze.Gen.java
         readonly StreamWriter sw;
         readonly string prefix;
         readonly string typeVarName;
-        readonly bool withUnknown;
 
         string Getter => var != null ? var.Getter : tmpvarname;
         string NamePrivate => var != null ? var.NamePrivate : tmpvarname;
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix, bool withUnknown)
+        public static void Make(Bean bean, StreamWriter sw, string prefix)
         {
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void decode(IByteBuffer _o_) {");
-            if (withUnknown)
-                sw.WriteLine(prefix + "    ByteBuffer _u_ = null;");
+            sw.WriteLine(prefix + "    ByteBuffer _u_ = null;");
             sw.WriteLine(prefix + "    int _t_ = _o_.ReadByte();");
-            if (bean.VariablesIdOrder.Count > 0 || withUnknown)
-                sw.WriteLine(prefix + "    int _i_ = _o_.ReadTagSize(_t_);");
-            else
-                sw.WriteLine(prefix + "    _o_.ReadTagSize(_t_);");
+            sw.WriteLine(prefix + "    int _i_ = _o_.ReadTagSize(_t_);");
 
             int lastId = 0;
             foreach (Variable v in bean.VariablesIdOrder)
@@ -43,10 +38,7 @@ namespace Zeze.Gen.java
                     if (v.Id - lastId > 1)
                     {
                         sw.WriteLine(prefix + "    while ((_t_ & 0xff) > 1 && _i_ < " + v.Id + ") {");
-                        if (withUnknown)
-                            sw.WriteLine(prefix + "        _u_ = _o_.readUnknownField(_i_, _t_, _u_);");
-                        else
-                            sw.WriteLine(prefix + "        _o_.SkipUnknownField(_t_);");
+                        sw.WriteLine(prefix + "        _u_ = _o_.readUnknownField(_i_, _t_, _u_);");
                         sw.WriteLine(prefix + "        _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());");
                         sw.WriteLine(prefix + "    }");
                     }
@@ -55,7 +47,7 @@ namespace Zeze.Gen.java
                 }
                 else
                     sw.WriteLine(prefix + "    {");
-                v.VariableType.Accept(new Decode(v, v.Id, "_o_", sw, prefix + "        ", withUnknown));
+                v.VariableType.Accept(new Decode(v, v.Id, "_o_", sw, prefix + "        "));
                 if (v.Id > 0)
                 {
                     sw.WriteLine(prefix + "        _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());");
@@ -65,27 +57,8 @@ namespace Zeze.Gen.java
                     sw.WriteLine(prefix + "    }");
             }
 
-            if (bean.Base == "")
-            {
-                if (withUnknown)
-                {
-                    sw.WriteLine(prefix + "    //noinspection ConstantValue");
-                    sw.WriteLine(prefix + "    _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);");
-                }
-                else
-                    sw.WriteLine(prefix + "    _o_.skipAllUnknownFields(_t_);");
-            }
-            else
-            {
-                sw.WriteLine(prefix + "    while (_t_ != 0) {");
-                sw.WriteLine(prefix + "        if (_t_ == 1) {");
-                sw.WriteLine(prefix + "            base.decode(_o_);");
-                sw.WriteLine(prefix + "            return;");
-                sw.WriteLine(prefix + "        }");
-                sw.WriteLine(prefix + "        _o_.SkipUnknownField(_t_);");
-                sw.WriteLine(prefix + "        _o_.ReadTagSize(_t_ = _o_.ReadByte());");
-                sw.WriteLine(prefix + "    }");
-            }
+            sw.WriteLine(prefix + "    //noinspection ConstantValue");
+            sw.WriteLine(prefix + "    _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }
@@ -154,7 +127,7 @@ namespace Zeze.Gen.java
                 }
                 else
                     sw.WriteLine(prefix + "    {");
-                v.VariableType.Accept(new Decode(v, v.Id, "_o_", sw, prefix + "        ", false));
+                v.VariableType.Accept(new Decode(v, v.Id, "_o_", sw, prefix + "        "));
                 if (v.Id > 0)
                 {
                     sw.WriteLine(prefix + "        _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());");
@@ -240,7 +213,7 @@ namespace Zeze.Gen.java
             return $"{buffer}.ReadBeanKey({tag}, {typeName}.class, {reader}, {fallback})";
         }
 
-        public Decode(Variable var, int id, string bufname, StreamWriter sw, string prefix, bool withUnknown)
+        public Decode(Variable var, int id, string bufname, StreamWriter sw, string prefix)
         {
             this.var = var;
             this.tmpvarname = null;
@@ -249,10 +222,9 @@ namespace Zeze.Gen.java
             this.sw = sw;
             this.prefix = prefix;
             this.typeVarName = "_t_";
-            this.withUnknown = withUnknown;
         }
 
-        public Decode(string tmpvarname, int id, string bufname, StreamWriter sw, string prefix, bool withUnknown, string typeVarName = null)
+        public Decode(string tmpvarname, int id, string bufname, StreamWriter sw, string prefix, string typeVarName = null)
         {
             this.var = null;
             this.tmpvarname = tmpvarname;
@@ -261,7 +233,6 @@ namespace Zeze.Gen.java
             this.sw = sw;
             this.prefix = prefix;
             this.typeVarName = typeVarName ?? "_t_";
-            this.withUnknown = withUnknown;
         }
 
         string AssignText(string value)
@@ -411,7 +382,7 @@ namespace Zeze.Gen.java
             {
                 sw.WriteLine(" {");
                 vt.Accept(new Define("_e_", sw, prefix + "        "));
-                vt.Accept(new Decode("_e_", 0, bufname, sw, prefix + "        ", withUnknown));
+                vt.Accept(new Decode("_e_", 0, bufname, sw, prefix + "        "));
                 sw.WriteLine($"{prefix}        _x_.add(_e_);");
                 sw.WriteLine($"{prefix}    }}");
             }
@@ -448,7 +419,7 @@ namespace Zeze.Gen.java
             if (IsOldStyleEncodeDecodeType(kt))
             {
                 kt.Accept(new Define("_k_", sw, prefix + "        "));
-                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", withUnknown, "_s_"));
+                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", "_s_"));
             }
             else
             {
@@ -457,7 +428,7 @@ namespace Zeze.Gen.java
             if (IsOldStyleEncodeDecodeType(vt))
             {
                 vt.Accept(new Define("_v_", sw, prefix + "        "));
-                vt.Accept(new Decode("_v_", 0, bufname, sw, prefix + "        ", withUnknown));
+                vt.Accept(new Decode("_v_", 0, bufname, sw, prefix + "        "));
             }
             else
             {
@@ -483,7 +454,7 @@ namespace Zeze.Gen.java
             if (IsOldStyleEncodeDecodeType(kt))
             {
                 kt.Accept(new Define("_k_", sw, prefix + "        "));
-                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", withUnknown, "_s_"));
+                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", "_s_"));
             }
             else
             {
@@ -492,7 +463,7 @@ namespace Zeze.Gen.java
             if (IsOldStyleEncodeDecodeType(vt))
             {
                 vt.Accept(new Define("_v_", sw, prefix + "        "));
-                vt.Accept(new Decode("_v_", 0, bufname, sw, prefix + "        ", withUnknown));
+                vt.Accept(new Decode("_v_", 0, bufname, sw, prefix + "        "));
             }
             else
             {
@@ -575,7 +546,7 @@ namespace Zeze.Gen.java
             if (IsOldStyleEncodeDecodeType(kt))
             {
                 kt.Accept(new Define("_k_", sw, prefix + "        "));
-                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", withUnknown, "_s_"));
+                kt.Accept(new Decode("_k_", 0, bufname, sw, prefix + "        ", "_s_"));
             }
             else
             {

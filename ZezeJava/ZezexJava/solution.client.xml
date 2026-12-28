@@ -68,11 +68,12 @@
 	</module>
 
 	<module name="Skill" id="5">
+		<dynamic name="SkillExtra">
+			<value bean="BSkillAttackExtra"/>
+		</dynamic>
 		<bean name="BSkill">
 			<variable id="1" name="Id" type="int"/>
-			<variable id="2" name="Extra" type="dynamic">
-				<value bean="BSkillAttackExtra"/>
-			</variable>
+			<variable id="2" name="Extra" type="SkillExtra"/>
 		</bean>
 		<bean name="BSkills">
 			<variable id="1" name="Skills" type="map" key="int" value="BSkill"/>
@@ -85,13 +86,14 @@
 
 	<module name="Buf" id="6">
 		<!-- buf 应该尽量通过配置控制：冲突，覆盖，增加属性，生命期等 -->
+		<dynamic name="BuffPayload">
+			<value bean="BBufExtra"/>
+		</dynamic>
 		<bean name="BBuf">
 			<variable id="1" name="Id" type="int"/>
 			<variable id="2" name="AttachTime" type="long"/> 加入时间
 			<variable id="3" name="ContinueTime" type="long"/> 持续时间
-			<variable id="4" name="Extra" type="dynamic"> 保存具体buf的不同属性
-				<value bean="BBufExtra"/>
-			</variable>
+			<variable id="4" name="Extra" type="BuffPayload"/> 保存具体buf的不同属性
 		</bean>
 		<bean name="BBufs">
 			<variable id="1" name="Bufs" type="map" key="int" value="BBuf"/>
@@ -131,14 +133,15 @@
 		<rpc name="Equipement" argument="BEquipement" handle="server"/>
 		<rpc name="Unequipement" argument="BUnequipement" handle="server"/>
 
+		<dynamic name="ItemExtra">
+			<value bean="Game.Item.BHorseExtra"/>
+			<value bean="Game.Item.BFoodExtra"/>
+			<value bean="Game.Equip.BEquipExtra"/>
+		</dynamic>
 		<bean name="BItem">
 			<variable id="1" name="Id" type="int"/>
 			<variable id="2" name="Number" type="int"/>
-			<variable id="3" name="Extra" type="dynamic">
-				<value bean="Game.Item.BHorseExtra"/>
-				<value bean="Game.Item.BFoodExtra"/>
-				<value bean="Game.Equip.BEquipExtra"/>
-			</variable>
+			<variable id="3" name="Extra" type="ItemExtra"/>
 		</bean>
 		<bean name="BChangedResult">
 			<enum name="ChangeTagNormalChanged" value="0"/> 普通增量修改。

@@ -111,7 +111,7 @@ namespace Zeze.Gen.ts
         {
             // string tName = TypeName.GetName(type);
             var bean = (Bean)type.Variable.Bean;
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
             {
                 sw.WriteLine($"{prefix}const {varname} = new Zeze.DynamicBean("
                 + $"{bean.Space.Path("_", bean.Name)}.GetSpecialTypeIdFromBean_{type.Variable.Id}, "
@@ -121,7 +121,7 @@ namespace Zeze.Gen.ts
             else
             {
                 sw.WriteLine($"{prefix}const {varname} = new Zeze.DynamicBean"
-                    + $"(0, {type.DynamicParams.GetSpecialTypeIdFromBeanCsharp}, {type.DynamicParams.CreateBeanFromSpecialTypeIdCsharp});");
+                    + $"(0, {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}, {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)});");
             }
         }
 

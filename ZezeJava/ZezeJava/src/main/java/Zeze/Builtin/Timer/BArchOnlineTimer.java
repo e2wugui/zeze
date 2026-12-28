@@ -12,46 +12,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
 
     private String _Account; // 所属的账号名
     private String _ClientId; // 所属的客户端ID
-    private final Zeze.Builtin.Timer.BArchOnlineTimer.DynamicBean_TimerObj _TimerObj;
-
-    public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
-
-    public static final long DynamicTypeId_TimerObj_Zeze_Builtin_Timer_BSimpleTimer = 1832177636612857692L;
-
-    public static final class DynamicBean_TimerObj extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_TimerObj> {
-        public DynamicBean_TimerObj() {
-            super(3);
-        }
-
-        private DynamicBean_TimerObj(Zeze.Transaction.Bean value) {
-            super(3, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_TimerObj(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == -6995089347718168392L)
-                return -6995089347718168392L; // Zeze.Builtin.Timer.BCronTimer
-            if (_t_ == 1832177636612857692L)
-                return 1832177636612857692L; // Zeze.Builtin.Timer.BSimpleTimer
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@Zeze.Builtin.Timer.BArchOnlineTimer:TimerObj:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == -6995089347718168392L)
-                return new Zeze.Builtin.Timer.BCronTimer();
-            if (_t_ == 1832177636612857692L)
-                return new Zeze.Builtin.Timer.BSimpleTimer();
-            return null;
-        }
-    }
-
+    private final Zeze.Builtin.Timer.TimerObj _TimerObj; // 定时器参数
     private long _LoginVersion; // 创建时从tlocal.LoginVersion赋值, 用于触发时再与tonline.LoginVersion验证是否一致
     private long _SerialId; // 创建时从AutoKey("Zeze.Component.Timer.SerialId")分配, 用于触发后验证是否重置了该定时器
 
@@ -116,7 +77,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 2, vh_ClientId, _v_));
     }
 
-    public Zeze.Builtin.Timer.BArchOnlineTimer.DynamicBean_TimerObj getTimerObj() {
+    public Zeze.Builtin.Timer.TimerObj getTimerObj() {
         return _TimerObj;
     }
 
@@ -194,7 +155,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
     public BArchOnlineTimer() {
         _Account = "";
         _ClientId = "";
-        _TimerObj = new DynamicBean_TimerObj();
+        _TimerObj = new Zeze.Builtin.Timer.TimerObj(3);
     }
 
     public BArchOnlineTimer(@Nullable String _Account_, @Nullable String _ClientId_, long _LoginVersion_, long _SerialId_) {
@@ -204,7 +165,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         if (_ClientId_ == null)
             _ClientId_ = "";
         _ClientId = _ClientId_;
-        _TimerObj = new DynamicBean_TimerObj();
+        _TimerObj = new Zeze.Builtin.Timer.TimerObj(3);
         _LoginVersion = _LoginVersion_;
         _SerialId = _SerialId_;
     }

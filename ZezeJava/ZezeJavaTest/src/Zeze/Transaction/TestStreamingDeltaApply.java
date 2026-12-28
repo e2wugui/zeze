@@ -10,6 +10,7 @@ import Zeze.Transaction.Logs.LogString;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Table1;
+import demo.Module1.ValuePayload;
 import harness.Fast;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -113,7 +114,7 @@ public class TestStreamingDeltaApply {
 		var sourceBean = new demo.Bean1();
 		var deltaPayload = ByteBuffer.Allocate(64);
 		deltaPayload.WriteTag(0, 2, IByteBuffer.DYNAMIC);
-		deltaPayload.WriteLong(BValue.DynamicTypeId_Dynamic14_demo_Bean1);
+		deltaPayload.WriteLong(ValuePayload.TYPEID_demo_Bean1);
 		var editLog = new BeanChange(sourceBean);
 		editLog.addChild(EmptyBean.instance, new LogInt(sourceBean, 1, null, 888));
 		editLog.encode(deltaPayload);
@@ -121,7 +122,7 @@ public class TestStreamingDeltaApply {
 		byte[] bytes = deltaPayload.Copy();
 
 		// 目标当前持有 BSimple（类型分歧），应抛 IllegalStateException 且不污染 BSimple
-		var followerWithOtherType = new BValue.DynamicBean_dynamic14();
+		var followerWithOtherType = new ValuePayload();
 		var existing = new BSimple();
 		existing.setInt_1(123);
 		followerWithOtherType.setBean(existing);
@@ -130,12 +131,12 @@ public class TestStreamingDeltaApply {
 		assertEquals(123, existing.getInt_1());
 
 		// 目标当前为 EmptyBean（类型分歧），同样必须拒绝
-		var followerEmpty = new BValue.DynamicBean_dynamic14();
+		var followerEmpty = new ValuePayload();
 		assertThrows(IllegalStateException.class, () -> followerEmpty.applyDelta(ByteBuffer.Wrap(bytes)));
 		assertTrue(followerEmpty.isEmpty());
 
 		// 正控：目标持有匹配的 demo.Bean1 时，原地应用成功
-		var followerMatched = new BValue.DynamicBean_dynamic14();
+		var followerMatched = new ValuePayload();
 		var matched = new demo.Bean1();
 		matched.setV1(1);
 		followerMatched.setBean(matched);

@@ -167,11 +167,7 @@ namespace Zeze.Gen.Types
 		public long TypeId { get; }
 		public bool Extendable { get; private set; }
 		public bool GenEquals { get; private set; }
-		public string Base { get; }
-		internal Bean BaseBean => Base.Length != 0 && Program.NamedObjects.TryGetValue(Base.ToLower(), out var type)
-			? type as Bean : null;
 		public string Interface { get; private set; }
-		public List<string> Derives = new();
 		public string Version { get; }
 		public bool MappingClass { get; }
 		public bool UseData { get; private set; }
@@ -236,9 +232,8 @@ namespace Zeze.Gen.Types
 			string attr = self.GetAttribute("TypeId");
 			Extendable = self.GetAttribute("extendable") == "true";
 			GenEquals = space.GenEquals || self.GetAttribute("equals") == "true";
-			Base = self.GetAttribute("base");
-			if (Base != "" && !Base.Contains('.'))
-				Base = Space.Path(".", Base);
+			if (self.HasAttribute("base"))
+				throw new Exception($"bean.base is no longer supported at {FullName}. Declare fields directly or use composition.");
             Interface = self.GetAttribute("interface").Trim();
             var hashTypeId = Util.FixedHash.Hash64(space.Path(".", _name));
 			TypeId = attr.Length > 0 ? int.Parse(attr) : hashTypeId;
@@ -441,24 +436,27 @@ namespace Zeze.Gen.Types
         }
 
         public bool RecursiveCheckDynamicCountLessThanOrEqual(int n)
-		{
-			var dynamicCount = 0;
-            foreach (var var in Variables)
-			{
-				if (var.VariableType is TypeDynamic dVar)
-				{
-					++dynamicCount;
-                    foreach (var bean in dVar.DynamicParams.Beans)
-					{
-                        var beanWithSpecialTypeIdArray = bean.Split(':');
-                        var dBean = Type.Compile(Space, beanWithSpecialTypeIdArray[0]) as Bean;
-						if (false == dBean.RecursiveCheckDynamicCountLessThanOrEqual(n))
-							return false;
-					}
-				}
+        {
+            return CheckDynamicCount(n, new HashSet<Bean>());
+        }
 
+        private bool CheckDynamicCount(int n, HashSet<Bean> path)
+        {
+            if (!path.Add(this))
+                throw new Exception($"MappingClass cycle at {FullName}");
+            var dynamicCount = 0;
+            foreach (var var in Variables)
+            {
+                if (var.VariableType is not TypeDynamic dynamicType)
+                    continue;
+                if (++dynamicCount > n)
+                    return false;
+                foreach (var bean in dynamicType.RealBeans.Values)
+                    if (!bean.CheckDynamicCount(n, path))
+                        return false;
             }
-			return dynamicCount <= n;
+            path.Remove(this);
+            return true;
         }
 
         public string MappingClassName(List<Types.Bean> inherits)

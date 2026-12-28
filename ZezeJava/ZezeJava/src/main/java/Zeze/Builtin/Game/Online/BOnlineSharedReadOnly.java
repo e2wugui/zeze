@@ -4,7 +4,6 @@ package Zeze.Builtin.Game.Online;
 import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.TableKey;
 
-// tables
 public interface BOnlineSharedReadOnly {
     long typeId();
     int preAllocSize();

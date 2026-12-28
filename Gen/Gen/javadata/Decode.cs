@@ -60,13 +60,6 @@ namespace Zeze.Gen.javadata
             }
 
             sw.WriteLine(prefix + "    while (_t_ != 0) {");
-            if (bean.Base != "")
-            {
-                sw.WriteLine(prefix + "        if (_t_ == 1) {");
-                sw.WriteLine(prefix + "            base.decode(_o_);");
-                sw.WriteLine(prefix + "            return;");
-                sw.WriteLine(prefix + "        }");
-            }
             sw.WriteLine(prefix + "        _o_.SkipUnknownField(_t_);");
             sw.WriteLine(prefix + "        _o_.ReadTagSize(_t_ = _o_.ReadByte());");
             sw.WriteLine(prefix + "    }");

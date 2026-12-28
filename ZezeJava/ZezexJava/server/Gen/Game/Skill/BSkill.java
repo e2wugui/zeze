@@ -10,39 +10,7 @@ public final class BSkill extends Zeze.Transaction.Collections.MapValueBean impl
     public static final long TYPEID = -567310546869368175L;
 
     private int _Id;
-    private final Game.Skill.BSkill.DynamicBean_Extra _Extra;
-
-    public static final long DynamicTypeId_Extra_Game_Skill_BSkillAttackExtra = 5301582953788202231L;
-
-    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Extra> {
-        public DynamicBean_Extra() {
-            super(2);
-        }
-
-        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
-            super(2, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Extra(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 5301582953788202231L)
-                return 5301582953788202231L; // Game.Skill.BSkillAttackExtra
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Skill.BSkill:Extra:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 5301582953788202231L)
-                return new Game.Skill.BSkillAttackExtra();
-            return null;
-        }
-    }
+    private final Game.Skill.SkillExtra _Extra;
 
     private static final java.lang.invoke.VarHandle vh_Id;
 
@@ -75,7 +43,7 @@ public final class BSkill extends Zeze.Transaction.Collections.MapValueBean impl
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 1, vh_Id, _v_));
     }
 
-    public Game.Skill.BSkill.DynamicBean_Extra getExtra() {
+    public Game.Skill.SkillExtra getExtra() {
         return _Extra;
     }
 
@@ -98,12 +66,12 @@ public final class BSkill extends Zeze.Transaction.Collections.MapValueBean impl
     }
 
     public BSkill() {
-        _Extra = new DynamicBean_Extra();
+        _Extra = new Game.Skill.SkillExtra(2);
     }
 
     public BSkill(int _Id_) {
         _Id = _Id_;
-        _Extra = new DynamicBean_Extra();
+        _Extra = new Game.Skill.SkillExtra(2);
     }
 
     @Override

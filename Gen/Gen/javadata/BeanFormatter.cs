@@ -32,37 +32,6 @@ namespace Zeze.Gen.javadata
             sw.WriteLine("}");
         }
 
-        private void GenDynamicDataClass(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
-        {
-            sw.WriteLine();
-            sw.WriteLine($"{prefix}public static final class DynamicData_{var.Name} extends Zeze.Transaction.DynamicData.Typed<DynamicData_{var.Name}> {{");
-            prefix += "    ";
-            var hasConst = false;
-            if (var.VariableType is TypeDynamic)
-            {
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}public static final long DynamicTypeId_{var.NameUpper1}_{real.Value.Space.Path("_", real.Value.Name)} = {real.Key}L;");
-                    hasConst = true;
-                }
-            }
-            if (hasConst)
-                sw.WriteLine();
-            java.DynamicMapping.Write(sw, prefix, type, isData: true);
-            if (!bean.OnlyData)
-            {
-                sw.WriteLine();
-                sw.WriteLine($"{prefix}@Override");
-                sw.WriteLine($"{prefix}public {bean.FullName}.DynamicBean_{var.Name} toBean() {{");
-                sw.WriteLine($"{prefix}    var _b_ = new {bean.FullName}.DynamicBean_{var.Name}();");
-                sw.WriteLine($"{prefix}    _b_.assign(this);");
-                sw.WriteLine($"{prefix}    return _b_;");
-                sw.WriteLine($"{prefix}}}");
-            }
-            sw.WriteLine($"{prefix[..^4]}}}");
-            sw.WriteLine();
-        }
-
         public void WriteDefine(StreamWriter sw)
         {
             var className = bean.OnlyData ? bean.Name : bean.Name + ".Data";
@@ -79,25 +48,19 @@ namespace Zeze.Gen.javadata
             }
 
             // declare variables
-            bool addBlankLine = false;
             foreach (Variable v in bean.Variables)
             {
                 Type vt = v.VariableType;
                 string final = vt is TypeDynamic ? "final " : "";
 
                 sw.WriteLine($"    private {final}{TypeName.GetName(vt)} {v.NamePrivate};{v.Comment}");
-
-                var dynamicType = java.DynamicMapping.GetType(vt, isData: true);
-                if (dynamicType != null)
-                    GenDynamicDataClass(sw, "    ", v, dynamicType);
-                addBlankLine = dynamicType == null;
             }
-            if (addBlankLine)
+            if (bean.Variables.Count > 0)
                 sw.WriteLine();
 
             Property.Make(bean, sw, "    ");
             Construct.Make(bean, sw, "    ");
-            java.Reset.Make(bean, sw, "    ", true, false);
+            java.Reset.Make(bean, sw, "    ", true);
             java.Assign.MakeData(bean, sw, "    ");
             // Copy
             sw.WriteLine("    @Override");

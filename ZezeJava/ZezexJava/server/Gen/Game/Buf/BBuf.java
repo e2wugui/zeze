@@ -5,7 +5,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
-// buf 应该尽量通过配置控制：冲突，覆盖，增加属性，生命期等
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
 public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implements BBufReadOnly {
     public static final long TYPEID = -4634900835369009583L;
@@ -13,39 +12,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
     private int _Id;
     private long _AttachTime; // 加入时间
     private long _ContinueTime; // 持续时间
-    private final Game.Buf.BBuf.DynamicBean_Extra _Extra;
-
-    public static final long DynamicTypeId_Extra_Game_Buf_BBufExtra = 7506982410669108623L;
-
-    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Extra> {
-        public DynamicBean_Extra() {
-            super(4);
-        }
-
-        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
-            super(4, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Extra(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 7506982410669108623L)
-                return 7506982410669108623L; // Game.Buf.BBufExtra
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Buf.BBuf:Extra:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 7506982410669108623L)
-                return new Game.Buf.BBufExtra();
-            return null;
-        }
-    }
+    private final Game.Buf.BuffPayload _Extra; // 保存具体buf的不同属性
 
     private static final java.lang.invoke.VarHandle vh_Id;
     private static final java.lang.invoke.VarHandle vh_AttachTime;
@@ -122,7 +89,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 3, vh_ContinueTime, _v_));
     }
 
-    public Game.Buf.BBuf.DynamicBean_Extra getExtra() {
+    public Game.Buf.BuffPayload getExtra() {
         return _Extra;
     }
 
@@ -145,14 +112,14 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
     }
 
     public BBuf() {
-        _Extra = new DynamicBean_Extra();
+        _Extra = new Game.Buf.BuffPayload(4);
     }
 
     public BBuf(int _Id_, long _AttachTime_, long _ContinueTime_) {
         _Id = _Id_;
         _AttachTime = _AttachTime_;
         _ContinueTime = _ContinueTime_;
-        _Extra = new DynamicBean_Extra();
+        _Extra = new Game.Buf.BuffPayload(4);
     }
 
     @Override

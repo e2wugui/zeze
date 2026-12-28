@@ -33,6 +33,7 @@ import demo.Bean1;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
+import demo.Module1.SimpleFamily;
 import demo.Module1.tflush;
 import harness.Fast;
 import harness.FastServerIds;
@@ -223,8 +224,8 @@ public class TestCollectionAssignCopyToData {
 		bean.getMap41().put(41L, simple(410));
 		bean.getSortedmap1().put(1, 11);
 		bean.getSortedmap2().put(2, simple(22));
-		bean.getList43().add(new BValue.DynamicBean_list43());
-		bean.getMap26().put(key1, new BValue.DynamicBean_map26());
+		bean.getList43().add(new SimpleFamily());
+		bean.getMap26().put(key1, new SimpleFamily());
 
 		var data = bean.toData();
 		var dataCopy = data.copy();

@@ -9,34 +9,9 @@ import org.jspecify.annotations.Nullable;
 public final class BAny extends Zeze.Transaction.Collections.MapValueBean implements BAnyReadOnly {
     public static final long TYPEID = 5253251427600819301L;
 
-    private final Zeze.Builtin.Online.BAny.DynamicBean_Any _Any;
+    private final Zeze.Builtin.Online.AnyValue _Any;
 
-    public static final class DynamicBean_Any extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Any> {
-        public DynamicBean_Any() {
-            super(1);
-        }
-
-        private DynamicBean_Any(Zeze.Transaction.Bean value) {
-            super(1, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Any(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Arch.Online.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Arch.Online.createBeanFromSpecialTypeId(_t_);
-        }
-    }
-
-    public Zeze.Builtin.Online.BAny.DynamicBean_Any getAny() {
+    public Zeze.Builtin.Online.AnyValue getAny() {
         return _Any;
     }
 
@@ -46,7 +21,7 @@ public final class BAny extends Zeze.Transaction.Collections.MapValueBean implem
     }
 
     public BAny() {
-        _Any = new DynamicBean_Any();
+        _Any = new Zeze.Builtin.Online.AnyValue(1);
     }
 
     @Override

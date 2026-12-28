@@ -3,13 +3,14 @@
 <solution name="metagame" ModuleIdAllowRanges="10001-10050">
 	<module name="builtin" id="10001">
 		<module name="World" id="10002" UseData="true" DefaultTransactionLevel="None">
+			<dynamic name="ObjectData">
+				<GetSpecialTypeIdFromBean value="metagame.World.World::getSpecialTypeIdFromBean"/>
+				<CreateBeanFromSpecialTypeId value="metagame.World.World::createBeanFromSpecialTypeId"/>
+				<CreateDataFromSpecialTypeId value="metagame.World.World::createDataFromSpecialTypeId"/>
+			</dynamic>
 			<bean name="BObject">
 				<!-- 自定义数据。 -->
-				<variable id="1" name="Data"      type="dynamic">
-					<GetSpecialTypeIdFromBean value="metagame.World.World::getSpecialTypeIdFromBean"/>
-					<CreateBeanFromSpecialTypeId value="metagame.World.World::createBeanFromSpecialTypeId"/>
-					<CreateDataFromSpecialTypeId value="metagame.World.World::createDataFromSpecialTypeId"/>
-				</variable>
+				<variable id="1" name="Data"      type="ObjectData"/>
 
 				<!-- 命令型移动同步可以直接使用这个结构，如果其他模式，这里面部分变量可能未用。 -->
 				<variable id="2" name="Moving"      type="BMove"/>
@@ -197,17 +198,19 @@
 			<protocol name="TaskRemoved" argument="BTaskId" handle="client"/>
 			<protocol name="TaskChanged" argument="BTaskDescription" handle="client"/> 这里分解成Accepted等明确操作更灵活，但这样应该足够了。
 			
+			<dynamic name="TaskExtension">
+				<GetSpecialTypeIdFromBean value="metagame.Task.TaskModule::getSpecialTypeIdFromBean"/>
+				<CreateBeanFromSpecialTypeId value="metagame.Task.TaskModule::createBeanFromSpecialTypeId"/>
+				<CreateDataFromSpecialTypeId value="metagame.Task.TaskModule::createDataFromSpecialTypeId"/>
+			</dynamic>
 			<bean name="BTaskConfig" UseData="true">
 				<variable id="1" name="TaskId"  type="int"/>
 				<variable id="2" name="PreposeTasks"  type="set[int]"/> 前置任务
 				<variable id="3" name="FollowTasks"  type="set[int]"/> 后续任务
 				<variable id="4" name="AcceptNpc"  type="int"/> 接受任务的NpcId
 				<variable id="5" name="FinishNpc"  type="int"/> 完成任务的NpcId
-				<variable id="6" name="ExtendData"  type="dynamic"> 任务自定义属性
-					<GetSpecialTypeIdFromBean value="metagame.Task.TaskModule::getSpecialTypeIdFromBean"/>
-					<CreateBeanFromSpecialTypeId value="metagame.Task.TaskModule::createBeanFromSpecialTypeId"/>
-					<CreateDataFromSpecialTypeId value="metagame.Task.TaskModule::createDataFromSpecialTypeId"/>
-				</variable>
+				<!-- 任务自定义属性 -->
+				<variable id="6" name="ExtendData"  type="TaskExtension"/>
 				<variable id="7" name="TaskConditions" type="BTask"/> 任务条件
 				<variable id="8" name="PreposeRequired" type="int"/> 需要的前置任务完成数量，0表示全部。
 				<variable id="9" name="Repeatable" type="bool"/> 任务是否可重复完成

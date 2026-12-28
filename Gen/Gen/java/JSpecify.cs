@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.IO;
-using Zeze.Gen.Types;
 
 namespace Zeze.Gen.java
 {
@@ -15,7 +14,7 @@ namespace Zeze.Gen.java
         public const string NullableImport = "import org.jspecify.annotations.Nullable;";
 
         // 同一 (space, baseDir) 只写一次；OpenStreamWriter 自身也按全路径去重，这里是省掉重复开销。
-        static readonly ConcurrentDictionary<string, bool> PackageInfos = new();
+        static readonly ConcurrentDictionary<string, bool> PackageInfos = new(Program.PathComparer);
 
         /// <summary>
         /// 为生成目录下的包写 package-info.java（@NullMarked）。
@@ -53,46 +52,6 @@ namespace Zeze.Gen.java
             if (lastDot < 0)
                 return "@Nullable " + qualifiedType;
             return qualifiedType.Substring(0, lastDot + 1) + "@Nullable " + qualifiedType.Substring(lastDot + 1);
-        }
-
-        /// <summary>
-        /// bean 文件是否需要 import org.jspecify.annotations.Nullable：
-        /// ① 顶层普通 bean（Base 为空）——unknown 字段支持生成 byte @Nullable [] _unknown_ 与 unknown()；
-        /// ② 存在 switch 变体的 dynamic 变量——工厂兜底 return null 标 @Nullable。
-        /// 转发变体（DynamicParams 指定目标方法）不标 @Nullable，不算数。
-        /// OnlyData bean 走 javadata 路径：没有 unknown 字段和 mapKey，只有 toData 兜底用 @Nullable。
-        /// </summary>
-        public static bool BeanNeedsNullableImport(Bean bean)
-        {
-            if (bean.GenEquals || Program.isOnlyData(bean) || Program.isData(bean))
-                return true;
-            // 构造器为引用类型的 null 实参创建默认值（不同于 setter 的非空防御契约）。
-            foreach (var v in bean.Variables)
-            {
-                if (!bean.Version.Equals(v.Name) && !v.VariableType.IsJavaPrimitive)
-                    return true;
-            }
-            if (Program.isOnlyData(bean))
-            {
-                foreach (var v in bean.Variables)
-                {
-                    var dy = DynamicMapping.GetType(v.VariableType, isData: true);
-                    if (dy != null && string.IsNullOrEmpty(dy.DynamicParams.CreateDataFromSpecialTypeId))
-                        return true;
-                }
-                return false;
-            }
-
-            if (bean.Base == "")
-                return true;
-
-            foreach (var v in bean.Variables)
-            {
-                var dy = DynamicMapping.GetType(v.VariableType);
-                if (dy != null && string.IsNullOrEmpty(dy.DynamicParams.CreateBeanFromSpecialTypeId))
-                    return true;
-            }
-            return false;
         }
     }
 }

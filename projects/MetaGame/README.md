@@ -42,3 +42,5 @@ I* 是现有的interface。
 ## 使用说明
 
 运行 `gen.bat` 生成代码。`gradle.properties` 中的 `zezeVersion` 同时指定 Java 框架依赖和生成器版本。脚本从本地 Git 标签（例如 `v2.0.4`）提取对应的 `Gen.exe`，并缓存到 `build/gen/<标签>/`。若本地缺少该标签，先运行 `git fetch origin tag v2.0.4`。升级时更新 `zezeVersion`，再用新版本重新生成代码。WorldDemo 使用同一个生成器版本。
+
+2.0.4 版生成器只识别字段内的动态类型声明。`gen.bat` 会通过 `gen-2.0.4.ps1` 将本项目两个具名动态类型的工厂配置展开到 `build/gen/v2.0.4/xml/` 中的临时 XML。修改类型时请编辑项目根目录的 `solution.xml`。

@@ -17,45 +17,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
     private int _Price;
     private long _Uid;
     private int _Quality;
-    private final demo.Game.BItem.DynamicBean_Extra _Extra;
-
-    public static final long DynamicTypeId_Extra_demo_Game_BItemExtraEquip = 1L;
-
-    public static final long DynamicTypeId_Extra_demo_Game_BItemExtraConsumable = 2L;
-
-    public static final class DynamicBean_Extra extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Extra> {
-        public DynamicBean_Extra() {
-            super(9);
-        }
-
-        private DynamicBean_Extra(Zeze.Transaction.Bean value) {
-            super(9, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Extra(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 8689734535489661637L)
-                return 1L; // demo.Game.BItemExtraEquip
-            if (_t_ == 2950450135948092824L)
-                return 2L; // demo.Game.BItemExtraConsumable
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Game.BItem:Extra:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 1L)
-                return new demo.Game.BItemExtraEquip();
-            if (_t_ == 2L)
-                return new demo.Game.BItemExtraConsumable();
-            return null;
-        }
-    }
+    private final demo.Game.ItemExtra _Extra;
 
     private static final java.lang.invoke.VarHandle vh_ItemId;
     private static final java.lang.invoke.VarHandle vh_Count;
@@ -242,7 +204,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 8, vh_Quality, _v_));
     }
 
-    public demo.Game.BItem.DynamicBean_Extra getExtra() {
+    public demo.Game.ItemExtra getExtra() {
         return _Extra;
     }
 
@@ -278,7 +240,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
     }
 
     public BItem() {
-        _Extra = new DynamicBean_Extra();
+        _Extra = new demo.Game.ItemExtra(9);
     }
 
     public BItem(int _ItemId_, int _Count_, int _Atk_, int _Def_, int _AddHp_, int _Price_, long _Uid_, int _Quality_) {
@@ -290,7 +252,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
         _Price = _Price_;
         _Uid = _Uid_;
         _Quality = _Quality_;
-        _Extra = new DynamicBean_Extra();
+        _Extra = new demo.Game.ItemExtra(9);
     }
 
     @Override

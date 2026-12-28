@@ -76,8 +76,8 @@ namespace Zeze.Gen.cxx
 
         private void AddIf(HashSet<string> result, TypeDynamic d)
         {
-            GetInclude(result, d.DynamicParams.CreateBeanFromSpecialTypeId);
-            GetInclude(result, d.DynamicParams.GetSpecialTypeIdFromBean);
+            GetInclude(result, d.Definition.CreateBeanFromSpecialTypeId);
+            GetInclude(result, d.Definition.GetSpecialTypeIdFromBean);
         }
 
         public void MakeCpp(string baseDir)
@@ -135,14 +135,14 @@ namespace Zeze.Gen.cxx
         private void GenDynamicSpecialMethodCpp(StreamWriter sw, string prefix, Variable var, TypeDynamic type, bool isCollection)
         {
             sw.WriteLine($"{prefix}Zeze::DynamicBean {bean.Name}::constructDynamicBean_{var.NameUpper1}() {{");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
                 sw.WriteLine($"{prefix}    return Zeze::DynamicBean({bean.Name}::GetSpecialTypeIdFromBean_{var.Id}, {bean.Name}::CreateBeanFromSpecialTypeId_{var.Id});");
             else
-                sw.WriteLine($"{prefix}    return Zeze::DynamicBean({type.DynamicParams.GetSpecialTypeIdFromBean.Replace(".", "::")}, {type.DynamicParams.CreateBeanFromSpecialTypeId.Replace(".", "::")});");
+                sw.WriteLine($"{prefix}    return Zeze::DynamicBean({type.Definition.GetSpecialTypeIdFromBean.Replace(".", "::")}, {type.Definition.CreateBeanFromSpecialTypeId.Replace(".", "::")});");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}int64_t {bean.Name}::GetSpecialTypeIdFromBean_{var.Id}(const Zeze::Bean* bean) {{");
-            if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
+            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
             {
                 // 根据配置的实际类型生成switch。
                 sw.WriteLine($"{prefix}    auto _typeId_ = bean->TypeId();");
@@ -158,13 +158,13 @@ namespace Zeze.Gen.cxx
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.GetSpecialTypeIdFromBean.Replace(".", "::")}(bean);");
+                sw.WriteLine($"{prefix}    return {type.Definition.GetSpecialTypeIdFromBean.Replace(".", "::")}(bean);");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}Zeze::Bean* {bean.Name}::CreateBeanFromSpecialTypeId_{var.Id}(int64_t typeId) {{");
             //sw.WriteLine($"{prefix}    case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId))
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
             {
                 // 根据配置的实际类型生成switch。
                 foreach (var real in type.RealBeans)
@@ -177,7 +177,7 @@ namespace Zeze.Gen.cxx
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.CreateBeanFromSpecialTypeId.Replace(".", "::")}(typeId);");
+                sw.WriteLine($"{prefix}    return {type.Definition.CreateBeanFromSpecialTypeId.Replace(".", "::")}(typeId);");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();

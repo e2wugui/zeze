@@ -21,18 +21,6 @@ namespace Zeze.Gen.cs
             }
         }
 
-        string GetFullName(Types.Type type)
-        {
-            if (type.IsBean)
-            {
-                if (type.IsKeyable)
-                    return (type as Types.BeanKey).FullName;
-                if (type is TypeDynamic)
-                    return "Zeze.Transaction.DynamicBean";
-                return (type as Types.Bean).FullName;
-            }
-            return type.Name;
-        }
         public void Make()
         {
             using System.IO.StreamWriter sw = Project.Solution.OpenWriter(GenDir, "Schemas.cs");
@@ -55,8 +43,8 @@ namespace Zeze.Gen.cs
                     sw.WriteLine("            base.AddTable(new Zeze.Schemas.Table()");
                     sw.WriteLine("            {");
                     sw.WriteLine($"                Name = \"{table.Space.Path("_", table.Name)}\",");
-                    sw.WriteLine($"                KeyName = \"{GetFullName(table.KeyType)}\",");
-                    sw.WriteLine($"                ValueName = \"{GetFullName(table.ValueType)}\",");
+                    sw.WriteLine($"                KeyName = \"{Variable.GetTypeFullName(table.KeyType)}\",");
+                    sw.WriteLine($"                ValueName = \"{Variable.GetTypeFullName(table.ValueType)}\",");
                     sw.WriteLine("            });");
                 }
             }
@@ -91,18 +79,18 @@ namespace Zeze.Gen.cs
                 sw.WriteLine($"                {{");
                 sw.WriteLine($"                    Id = {v.Id},");
                 sw.WriteLine($"                    Name = \"{v.Name}\",");
-                sw.WriteLine($"                    TypeName = \"{GetFullName(v.VariableType)}\",");
+                sw.WriteLine($"                    TypeName = \"{Variable.GetTypeFullName(v.VariableType)}\",");
                 if (v.VariableType is Types.TypeCollection collection)
-                    sw.WriteLine($"                    ValueName = \"{GetFullName(collection.ValueType)}\",");
+                    sw.WriteLine($"                    ValueName = \"{Variable.GetTypeFullName(collection.ValueType)}\",");
                 else if (v.VariableType is Types.TypeMap map)
                 {
-                    sw.WriteLine($"                    KeyName = \"{GetFullName(map.KeyType)}\",");
-                    sw.WriteLine($"                    ValueName = \"{GetFullName(map.ValueType)}\",");
+                    sw.WriteLine($"                    KeyName = \"{Variable.GetTypeFullName(map.KeyType)}\",");
+                    sw.WriteLine($"                    ValueName = \"{Variable.GetTypeFullName(map.ValueType)}\",");
                 }
                 else if (v.VariableType is Types.TypeSortedMap smap)
                 {
-                    sw.WriteLine($"                    KeyName = \"{GetFullName(smap.KeyType)}\",");
-                    sw.WriteLine($"                    ValueName = \"{GetFullName(smap.ValueType)}\",");
+                    sw.WriteLine($"                    KeyName = \"{Variable.GetTypeFullName(smap.KeyType)}\",");
+                    sw.WriteLine($"                    ValueName = \"{Variable.GetTypeFullName(smap.ValueType)}\",");
                 }
                 sw.WriteLine($"                }});");
             }

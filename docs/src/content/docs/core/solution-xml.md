@@ -100,9 +100,7 @@ Java 的生成键通过静态工厂 `KeyType.readFrom(buffer)` 或 `KeyType.read
 
 ```xml
 <variable id="1" name="Name" type="string"/>
-<variable id="2" name="Extra" type="dynamic">
-  <value bean="BSkillAttackExtra"/>
-</variable>
+<variable id="2" name="Extra" type="SkillExtra"/>
 <variable id="3" name="Items" type="map" key="int" value="BItem"/>
 <variable id="4" name="Tags" type="set[long]"/>
 ```
@@ -113,7 +111,7 @@ Java 的生成键通过静态工厂 `KeyType.readFrom(buffer)` 或 `KeyType.read
 | **name** | 是 | 字段名称 |
 | **type** | 是 | 字段类型（见下方类型一览） |
 | **key** | 条件必填 | 当 type 为 `map` 或 `set` 时需要，指定键类型 |
-| **value** | 条件必填 | 当 type 为 `map`、`list`、`set`、`dynamic` 时需要，指定值类型 |
+| **value** | 条件必填 | 当 type 为 `map`、`list`、`set` 时需要，指定值类型 |
 | **default** | 否 | 字段默认值 |
 | **AllowNegative** | 否 | 设为 `"true"` 允许该字段存储负数（默认整型不允许负数） |
 | **transient** | 否 | 设为 `"true"` 表示该字段不参与持久化存储 |
@@ -121,37 +119,48 @@ Java 的生成键通过静态工厂 `KeyType.readFrom(buffer)` 或 `KeyType.read
 
 ### dynamic 动态 Bean
 
-`type="dynamic"` 声明一个**动态 Bean** 字段，运行时可持有不同的 Bean 实例。需要通过 `<value>` 子元素声明所有可能的 Bean 类型，并可以指定 typeId 编号。
+在 `solution` 或 `module` 中与 `bean` 并列声明 `dynamic`。多个字段可以按名称复用同一组候选类型。跨模块引用时使用限定名。名称不能是 `dynamic` 或内置类型名（如 `long`、`list`）。Java 包装类还要避开同包的其他生成文件，例如已有 `BItem` 生成的 `BItemReadOnly.java`。
 
 ```xml
-<variable id="3" name="Extra" type="dynamic">
-  <value bean="BSkillAttackExtra"/>
-  <value bean="Game.Item.BHorseExtra"/>
-  <value bean="Game.Equip.BEquipExtra"/>
-</variable>
+<dynamic name="SkillExtra">
+  <value bean="BSkillAttackExtra:1"/>
+  <value bean="Game.Item.BHorseExtra:2"/>
+</dynamic>
+<bean name="BSkill">
+  <variable id="3" name="Extra" type="SkillExtra"/>
+  <variable id="4" name="History" type="list[SkillExtra]"/>
+  <variable id="5" name="ById" type="map[long,SkillExtra]"/>
+</bean>
 ```
 
-`<value bean="..."/>` 中可以使用完全限定名（`模块名.Bean名`）跨模块引用。也可以显式指定 typeId：
+同一个动态类型的候选项要么全部显式编号，要么全部使用 Bean 自身的 typeId。显式编号必须为正且唯一，0 表示空值。不同动态类型可各自使用相同的编号。
+
+Java 生成器会合并同一次运行中写入同一文件的所有项目需求。若多个项目共用动态包装类，请在一次调用中生成这些项目。不同输出目录可以各自只生成所需的 Bean 或 Data。
+
+Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头，也不能使用 `class`、`record`、`var` 等保留名称或注解名 `Nullable`。同一动态类型中，候选 Bean 的全名将点替换为下划线后必须互不相同，否则会生成同名的 `TYPEID_` 常量。项目设置 `BuiltinNG="true"` 时，引用 `Zeze.Builtin` 下的动态类型不会在该项目中重复生成包装类。
+
+需要生成内部类 `Data` 时，动态类型本身也不能命名为 `Data`。只要生成 Java 事务 Bean 包装类，所有显式候选都必须能创建事务 Bean，即使用了自定义工厂也一样。若候选项声明了 `UseData="only"`，可以改用 `UseData="true"` 同时生成 Bean 和 Data，或将该动态类型仅用于 Data。
+
+自定义工厂在动态类型上声明。没有静态候选时，Java 必须提供 `GetSpecialTypeIdFromBean`，并按生成目标提供 `CreateBeanFromSpecialTypeId` 和/或 `CreateDataFromSpecialTypeId`。每种工厂方法最多声明一次，声明时 `value` 必须填写非空的方法名。
 
 ```xml
-<value bean="demo.Bean1:1"/>
-<value bean="BSimple:2"/>
-```
-
-dynamic 还支持简写语法和自定义工厂方法：
-
-```xml
-<!-- 简写：用方括号直接指定 key/value -->
-<variable id="25" name="map25" type="map[Key,BSimple]"/>
-<variable id="27" name="dynamic27" type="dynamic:BSimple"/>
-
-<!-- 自定义 typeId 工厂 -->
-<variable id="23" name="dynamic23" type="dynamic">
+<dynamic name="SimpleFamily">
+  <value bean="BSimple"/>
+</dynamic>
+<dynamic name="CustomPayload">
   <GetSpecialTypeIdFromBean value="demo.Module1.ModuleModule1::getSpecialTypeIdFromBean"/>
   <CreateBeanFromSpecialTypeId value="demo.Module1.ModuleModule1::createBeanFromSpecialTypeId"/>
   <CreateDataFromSpecialTypeId value="demo.Module1.ModuleModule1::createDataFromSpecialTypeId"/>
-</variable>
+</dynamic>
 ```
+
+#### 迁移已有字段
+
+生成器不再接受匿名声明。将字段内的候选项和工厂移到具名定义中。原先的 `dynamic:BSimple` 若只有一个候选，可改用上面的 `SimpleFamily`。保留原字段 ID、候选 Bean 和编号映射，尤其不要给原本使用全局 typeId 的候选项重新编号。合并定义前应确认映射和工厂语义相同。
+
+`bean` 和 `dynamic` 不再接受 `base` 属性。原先自动收集的每个候选都要显式列出。原来依赖 Bean 继承的字段需要改用组合或直接声明，注意为同一 Bean 的字段分配唯一编号。旧 confcs 继承编码包含单独的父类字段段落，不能靠删除属性直接迁移。若存在这类历史数据，应先用旧模型读取，再按新模型转换并写回。
+
+具名类型沿用原有的 dynamic 编码和 Schema 类型名，存储中不会增加包装类型的编号。Java 普通事务 Bean 的动态包装类改为独立类，例如 `SkillExtra`。若同时生成 Data，对应类型为 `SkillExtra.Data`。显式引用旧内部类和编号常量的代码需要更新并重新编译。
 
 ## 支持的类型一览
 
@@ -214,7 +223,7 @@ variable 的 `type` 属性支持以下类型：
 | type | 说明 |
 |------|------|
 | Bean 名称 | 引用另一个 Bean，如 `type="BRole"` |
-| `dynamic` | 动态 Bean，运行时多态。参见 [dynamic 动态 Bean](#dynamic-动态-bean) |
+| 具名 dynamic 类型 | 动态 Bean，运行时多态。参见 [dynamic 动态 Bean](#dynamic-动态-bean) |
 | beankey 名称 | 引用一个 beankey 作为字段类型，如 `type="BFighterId"` |
 
 ### JSON 类型

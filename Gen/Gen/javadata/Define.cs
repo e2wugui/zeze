@@ -105,7 +105,7 @@ namespace Zeze.Gen.javadata
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine($"{prefix}var {varname} = new DynamicData_{type.Variable.Name}();");
+            sw.WriteLine($"{prefix}var {varname} = new {type.FullName}.Data();");
         }
 
         public void Visit(TypeQuaternion type)

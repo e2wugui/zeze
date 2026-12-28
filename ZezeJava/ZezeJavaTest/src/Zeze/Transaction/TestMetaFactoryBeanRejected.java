@@ -16,6 +16,7 @@ import Zeze.Transaction.GTable.GTable2;
 import demo.Module1.AutoKey;
 import demo.Module1.BValue;
 import demo.Module1.Key;
+import demo.Module1.SimpleFamily;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -99,10 +100,10 @@ public class TestMetaFactoryBeanRejected {
 		assertRejected(
 				() -> Map2Meta.get(MyBean.class, BValue.class),
 				() -> Map2Meta.create(MyBean.class, BValue.class, BValue::new),
-				() -> Map2Meta.get(MyBean.class, BValue.DynamicBean_map26.class),
+				() -> Map2Meta.get(MyBean.class, SimpleFamily.class),
 				() -> SortedMap2Meta.get(MyBean.class, BValue.class),
 				() -> SortedMap2Meta.create(MyBean.class, BValue.class, BValue::new),
-				() -> SortedMap2Meta.get(MyBean.class, BValue.DynamicBean_map26.class));
+				() -> SortedMap2Meta.get(MyBean.class, SimpleFamily.class));
 	}
 
 	@Test
@@ -110,9 +111,9 @@ public class TestMetaFactoryBeanRejected {
 		Assertions.assertAll("legal meta factories",
 				() -> Assertions.assertNotNull(Map2Meta.get(Long.class, BValue.class)),
 				() -> Assertions.assertNotNull(Map2Meta.create(Long.class, BValue.class, BValue::new)),
-				() -> Assertions.assertNotNull(Map2Meta.get(Long.class, BValue.DynamicBean_map26.class)),
-				() -> Assertions.assertNotNull(SortedMap2Meta.get(Long.class, BValue.DynamicBean_map26.class)),
-				() -> Assertions.assertNotNull(List2Meta.get(BValue.DynamicBean_list43.class)),
+				() -> Assertions.assertNotNull(Map2Meta.get(Long.class, SimpleFamily.class)),
+				() -> Assertions.assertNotNull(SortedMap2Meta.get(Long.class, SimpleFamily.class)),
+				() -> Assertions.assertNotNull(List2Meta.get(SimpleFamily.class)),
 				() -> Assertions.assertNotNull(Map1Meta.get(Long.class, Long.class)),
 				() -> Assertions.assertNotNull(SortedMap1Meta.get(Long.class, Long.class)),
 				() -> Assertions.assertNotNull(List2Meta.get(BValue.class)),
@@ -142,9 +143,9 @@ public class TestMetaFactoryBeanRejected {
 		assertRejected(
 				() -> List2Meta.get(DynamicBean.class),
 				() -> Map2Meta.get(Long.class, DynamicBean.class),
-				() -> Map2Meta.create(Long.class, DynamicBean.class, BValue.DynamicBean_map26::new),
+				() -> Map2Meta.create(Long.class, DynamicBean.class, SimpleFamily::new),
 				() -> SortedMap2Meta.get(Long.class, DynamicBean.class),
-				() -> SortedMap2Meta.create(Long.class, DynamicBean.class, BValue.DynamicBean_map26::new),
+				() -> SortedMap2Meta.create(Long.class, DynamicBean.class, SimpleFamily::new),
 				() -> List2Meta.get(AbstractBean.class),
 				() -> Map2Meta.get(Long.class, AbstractBean.class),
 				() -> SortedMap2Meta.get(Long.class, AbstractBean.class),

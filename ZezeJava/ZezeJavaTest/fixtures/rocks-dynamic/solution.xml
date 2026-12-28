@@ -14,10 +14,11 @@
             <variable id="3" name="Map" type="map[int,Quantity]"/>
             <variable id="4" name="SortedMap" type="sortedmap[int,Quantity]"/>
         </bean>
+        <dynamic name="QuantityValue">
+            <value bean="Quantity:7"/>
+        </dynamic>
         <bean name="Nested" kind="rocks">
-            <variable id="1" name="Payload" type="dynamic">
-                <value bean="Quantity:7"/>
-            </variable>
+            <variable id="1" name="Payload" type="QuantityValue"/>
             <variable id="2" name="SortedNumbers" type="sortedmap[int,long]"/>
             <variable id="3" name="ScratchNumber" type="int" transient="true"/>
         </bean>
@@ -28,33 +29,31 @@
             <variable id="4" name="Position" type="vector2" default="1, 2"/>
             <variable id="5" name="Override" type="Quantity" default="9"/>
         </bean>
+        <dynamic name="AmountValue">
+            <value bean="Amount:7"/>
+        </dynamic>
+        <dynamic name="ValueAmount">
+            <value bean="Amount:7"/>
+            <value bean="Quantity:8"/>
+        </dynamic>
+        <dynamic name="ValueAmounts">
+            <value bean="Amount:7"/>
+            <value bean="CustomPayload:8"/>
+        </dynamic>
+        <dynamic name="ValueCustom">
+            <value bean="CustomPayload:7"/>
+            <GetSpecialTypeIdFromBean value="rocksdynamic.Fixture.DynamicFixture::identifyCustomPayload"/>
+            <CreateBeanFromSpecialTypeId value="rocksdynamic.Fixture.DynamicFixture::createCustomPayload"/>
+        </dynamic>
         <bean name="Value" kind="rocks">
-            <variable id="1" name="Amount" type="dynamic">
-                <value bean="Amount:7"/>
-                <value bean="Quantity:8"/>
-            </variable>
-            <variable id="2" name="Quantity" type="dynamic">
-                <value bean="Quantity:7"/>
-            </variable>
-            <variable id="3" name="Amounts" type="list[dynamic]">
-                <value bean="Amount:7"/>
-                <value bean="CustomPayload:8"/>
-            </variable>
-            <variable id="4" name="Quantities" type="map[int,dynamic]">
-                <value bean="Quantity:7"/>
-            </variable>
-            <variable id="5" name="SortedAmounts" type="sortedmap[int,dynamic]">
-                <value bean="Amount:7"/>
-            </variable>
+            <variable id="1" name="Amount" type="ValueAmount"/>
+            <variable id="2" name="Quantity" type="QuantityValue"/>
+            <variable id="3" name="Amounts" type="list[ValueAmounts]"/>
+            <variable id="4" name="Quantities" type="map[int,QuantityValue]"/>
+            <variable id="5" name="SortedAmounts" type="sortedmap[int,AmountValue]"/>
             <variable id="6" name="Nested" type="Nested"/>
-            <variable id="7" name="Scratch" type="dynamic" transient="true">
-                <value bean="Amount:7"/>
-            </variable>
-            <variable id="8" name="Custom" type="dynamic">
-                <value bean="CustomPayload:7"/>
-                <GetSpecialTypeIdFromBean value="rocksdynamic.Fixture.DynamicFixture::identifyCustomPayload"/>
-                <CreateBeanFromSpecialTypeId value="rocksdynamic.Fixture.DynamicFixture::createCustomPayload"/>
-            </variable>
+            <variable id="7" name="Scratch" type="AmountValue" transient="true"/>
+            <variable id="8" name="Custom" type="ValueCustom"/>
             <variable id="9" name="Defaults" type="Defaults"/>
         </bean>
         <beankey name="LegacyDecodeKey">

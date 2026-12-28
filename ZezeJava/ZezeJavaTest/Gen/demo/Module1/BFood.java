@@ -9,54 +9,9 @@ import org.jspecify.annotations.Nullable;
 public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly {
     public static final long TYPEID = -3820308016141122965L;
 
-    private final demo.Module1.BFood.DynamicBean_Subclass _Subclass;
+    private final demo.Module1.FoodSubclass _Subclass;
 
-    public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
-
-    public static final long DynamicTypeId_Subclass_demo_Module1_BSimple = 2L;
-
-    public static final class DynamicBean_Subclass extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Subclass> {
-        public DynamicBean_Subclass() {
-            super(14);
-        }
-
-        private DynamicBean_Subclass(Zeze.Transaction.Bean value) {
-            super(14, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Subclass(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == -410057899348847631L)
-                return 1L; // demo.Bean1
-            if (_t_ == 4513771153805810055L)
-                return 2L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BFood:Subclass:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 1L)
-                return new demo.Bean1();
-            if (_t_ == 2L)
-                return new demo.Module1.BSimple();
-            return null;
-        }
-
-        @Override
-        public Data.DynamicData_Subclass toData() {
-            var _d_ = new Data.DynamicData_Subclass();
-            _d_.assign(this);
-            return _d_;
-        }
-    }
-
-    public demo.Module1.BFood.DynamicBean_Subclass getSubclass() {
+    public demo.Module1.FoodSubclass getSubclass() {
         return _Subclass;
     }
 
@@ -92,7 +47,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
     }
 
     public BFood() {
-        _Subclass = new DynamicBean_Subclass();
+        _Subclass = new demo.Module1.FoodSubclass(14);
     }
 
     @Override
@@ -289,40 +244,9 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = -3820308016141122965L;
 
-    private final DynamicData_Subclass _Subclass;
+    private final demo.Module1.FoodSubclass.Data _Subclass;
 
-    public static final class DynamicData_Subclass extends Zeze.Transaction.DynamicData.Typed<DynamicData_Subclass> {
-        public static final long DynamicTypeId_Subclass_demo_Bean1 = 1L;
-        public static final long DynamicTypeId_Subclass_demo_Module1_BSimple = 2L;
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            var _typeId_ = _d_.typeId();
-            if (_typeId_ == -410057899348847631L)
-                return 1L; // demo.Bean1
-            if (_typeId_ == 4513771153805810055L)
-                return 2L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BFood:Subclass:" + _typeId_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
-            if (_t_ == 1L)
-                return new demo.Bean1.Data();
-            if (_t_ == 2L)
-                return new demo.Module1.BSimple.Data();
-            return null;
-        }
-
-        @Override
-        public demo.Module1.BFood.DynamicBean_Subclass toBean() {
-            var _b_ = new demo.Module1.BFood.DynamicBean_Subclass();
-            _b_.assign(this);
-            return _b_;
-        }
-    }
-
-    public DynamicData_Subclass getSubclass() {
+    public demo.Module1.FoodSubclass.Data getSubclass() {
         return _Subclass;
     }
 
@@ -343,12 +267,12 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public Data() {
-        _Subclass = new DynamicData_Subclass();
+        _Subclass = new demo.Module1.FoodSubclass.Data();
     }
 
-    public Data(@Nullable DynamicData_Subclass _Subclass_) {
+    public Data(demo.Module1.FoodSubclass.@Nullable Data _Subclass_) {
         if (_Subclass_ == null)
-            _Subclass_ = new DynamicData_Subclass();
+            _Subclass_ = new demo.Module1.FoodSubclass.Data();
         _Subclass = _Subclass_;
     }
 

@@ -23,6 +23,11 @@ exit /b %genExitCode%
 
 :generate
 if "%~1"=="" exit /b 0
+if "%zezeGenVersion%"=="2.0.4" (
+    powershell.exe -NoProfile -File "%~dp0gen-2.0.4.ps1" "%zezeGenExe%" %*
+    if errorlevel 1 exit /b 1
+    exit /b 0
+)
 echo -------- Gen %~1 ...
 "%zezeGenExe%" "%~1"
 if errorlevel 1 exit /b %errorlevel%

@@ -90,27 +90,23 @@ C# 客户端在 `solution.xml` 中通过 `<project>` 节点进行配置。以 `c
 
 ## Dynamic Bean
 
-动态 Bean 用于实现可扩展的继承体系，定义方式如下：
-
 ```xml
-<!-- 定义可被继承的基类 -->
-<bean name="Base" extendable="true">
-
-<!-- 定义继承 Base 的子类 -->
-<bean name="Derive" base="Base" extendable="true">
-
-<!-- 声明一个动态类型变量，基类约束为 Base -->
-<variable type="dynamic:Base">
-    <value bean="Base:1"/>
-    <value bean="Derive:2"/>
-</variable>
+<bean name="Pet">
+    <variable id="1" name="level" type="int"/>
+</bean>
+<bean name="Mount">
+    <variable id="1" name="speed" type="int"/>
+</bean>
+<dynamic name="Partner">
+    <value bean="Pet:1"/>
+    <value bean="Mount:2"/>
+</dynamic>
+<bean name="Role">
+    <variable id="1" name="partner" type="Partner"/>
+</bean>
 ```
 
-要点：
-
-- `extendable="true"` 表示允许该 Bean 被继承。
-- `dynamic:Base` 指定动态类型的基类约束，运行时只能取已注册的子类实例。
-- `<value bean="Base:1"/>` 注册具体子类及其类型编号。
+confcs 将动态字段声明为 `Zeze.Util.ConfBean`，读取时按编号创建具体类型。上例中编号 1 对应 `Pet`，编号 2 对应 `Mount`。候选 Bean 独立声明。需要共享字段时可使用组合，共享行为可使用 `interface`。`extendable="true"` 仍允许手写代码扩展生成类。XML 中的 `bean` 和 `dynamic` 均不接受 `base`。
 
 ## Unity 接入
 

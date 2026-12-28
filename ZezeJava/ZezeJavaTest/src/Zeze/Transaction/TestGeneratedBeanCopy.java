@@ -14,6 +14,7 @@ import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
 import demo.Module1.Table1;
+import demo.Module1.ValuePayload;
 import harness.Fast;
 import harness.FastServerIds;
 import org.junit.jupiter.api.Test;
@@ -103,7 +104,7 @@ public class TestGeneratedBeanCopy {
 		source.setDynamic14(simple(22));
 		source.setKey28(new Key((short)3, "key"));
 		var field = source.getDynamic14();
-		new PMap2<>(Integer.class, BValue.DynamicBean_dynamic14.class).put(42, field);
+		new PMap2<>(Integer.class, ValuePayload.class).put(42, field);
 		assertEquals(42, field.mapKey());
 		var direct = source.getDynamic14().copy();
 		assertEquals(2L, direct.getTypeId());
@@ -112,7 +113,7 @@ public class TestGeneratedBeanCopy {
 		assertEquals(field.variableId(), direct.variableId());
 
 		var copy = source.copy();
-		assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Module1_BSimple, copy.getDynamic14().getTypeId());
+		assertEquals(ValuePayload.TYPEID_demo_Module1_BSimple, copy.getDynamic14().getTypeId());
 		assertEquals(source.getKey28(), copy.getKey28());
 		assertNotSame(source.getBean12().getRemoved(), copy.getBean12().getRemoved());
 		assertNotEquals(source.getBean12().objectId(), copy.getBean12().objectId());

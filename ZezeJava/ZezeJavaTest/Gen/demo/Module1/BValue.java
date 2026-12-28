@@ -33,59 +33,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
 
     private final Zeze.Transaction.Collections.CollOne<demo.Module1.BSimple> _bean12; // simple
     private byte _byte13; // com aa
-    private final demo.Module1.BValue.DynamicBean_dynamic14 _dynamic14;
-
-    public static final long DynamicTypeId_Dynamic14_demo_Bean1 = 1L;
-
-    public static final long DynamicTypeId_Dynamic14_demo_Module1_BSimple = 2L;
-
-    public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
-
-    public static final class DynamicBean_dynamic14 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic14> {
-        public DynamicBean_dynamic14() {
-            super(14);
-        }
-
-        private DynamicBean_dynamic14(Zeze.Transaction.Bean value) {
-            super(14, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_dynamic14(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == -410057899348847631L)
-                return 1L; // demo.Bean1
-            if (_t_ == 4513771153805810055L)
-                return 2L; // demo.Module1.BSimple
-            if (_t_ == -1770669781233931946L)
-                return 3L; // demo.Module1.BItem
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic14:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 1L)
-                return new demo.Bean1();
-            if (_t_ == 2L)
-                return new demo.Module1.BSimple();
-            if (_t_ == 3L)
-                return new demo.Module1.BItem();
-            return null;
-        }
-
-        @Override
-        public Data.DynamicData_dynamic14 toData() {
-            var _d_ = new Data.DynamicData_dynamic14();
-            _d_.assign(this);
-            return _d_;
-        }
-    }
-
+    private final demo.Module1.ValuePayload _dynamic14;
     private final Zeze.Transaction.Collections.PMap1<Long, Long> _map15; // com aa
     private static final Zeze.Transaction.Collections.Map1Meta<Long, Long> meta2_map15
             = Zeze.Transaction.Collections.Map1Meta.get(Long.class, Long.class);
@@ -100,40 +48,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
     private Zeze.Serialize.Vector3Int _vector3Int;
     private Zeze.Serialize.Vector4 _vector4;
     private Zeze.Serialize.Quaternion _quaternion;
-    private final demo.Module1.BValue.DynamicBean_dynamic23 _dynamic23;
-
-    public static final class DynamicBean_dynamic23 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic23> {
-        public DynamicBean_dynamic23() {
-            super(23);
-        }
-
-        private DynamicBean_dynamic23(Zeze.Transaction.Bean value) {
-            super(23, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_dynamic23(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return demo.Module1.ModuleModule1.createBeanFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        public Data.DynamicData_dynamic23 toData() {
-            var _d_ = new Data.DynamicData_dynamic23();
-            _d_.assign(this);
-            return _d_;
-        }
-    }
-
+    private final demo.Module1.CustomPayload _dynamic23;
     private final Zeze.Transaction.Collections.PList1<Zeze.Serialize.Vector2Int> _listVector2Int;
     private static final Zeze.Transaction.Collections.List1Meta<Zeze.Serialize.Vector2Int> meta1_listVector2Int
             = Zeze.Transaction.Collections.List1Meta.get(Zeze.Serialize.Vector2Int.class);
@@ -142,89 +57,11 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
     private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, demo.Module1.BSimple> meta2_map25
             = Zeze.Transaction.Collections.Map2Meta.get(demo.Module1.Key.class, demo.Module1.BSimple.class);
 
-    private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> _map26;
+    private final Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.SimpleFamily> _map26;
+    private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, demo.Module1.SimpleFamily> meta2_map26
+            = Zeze.Transaction.Collections.Map2Meta.get(demo.Module1.Key.class, demo.Module1.SimpleFamily.class);
 
-    public static final class DynamicBean_map26 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_map26> {
-        public DynamicBean_map26() {
-            super(26);
-        }
-
-        private DynamicBean_map26(Zeze.Transaction.Bean value) {
-            super(26, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_map26(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4513771153805810055L)
-                return 4513771153805810055L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:map26:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 4513771153805810055L)
-                return new demo.Module1.BSimple();
-            return null;
-        }
-
-        @Override
-        public Data.DynamicData_map26 toData() {
-            var _d_ = new Data.DynamicData_map26();
-            _d_.assign(this);
-            return _d_;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.Map2Meta<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> meta2_map26
-            = Zeze.Transaction.Collections.Map2Meta.get(demo.Module1.Key.class, demo.Module1.BValue.DynamicBean_map26.class);
-
-    private final demo.Module1.BValue.DynamicBean_dynamic27 _dynamic27;
-
-    public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
-
-    public static final class DynamicBean_dynamic27 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_dynamic27> {
-        public DynamicBean_dynamic27() {
-            super(27);
-        }
-
-        private DynamicBean_dynamic27(Zeze.Transaction.Bean value) {
-            super(27, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_dynamic27(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4513771153805810055L)
-                return 4513771153805810055L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic27:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 4513771153805810055L)
-                return new demo.Module1.BSimple();
-            return null;
-        }
-
-        @Override
-        public Data.DynamicData_dynamic27 toData() {
-            var _d_ = new Data.DynamicData_dynamic27();
-            _d_.assign(this);
-            return _d_;
-        }
-    }
-
+    private final demo.Module1.SimpleFamily _dynamic27;
     private demo.Module1.Key _key28;
     private final Zeze.Transaction.Collections.PList1<Float> _array29;
     private static final Zeze.Transaction.Collections.List1Meta<Float> meta1_array29
@@ -282,47 +119,9 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
     private static final Zeze.Transaction.Collections.Map2Meta<Long, demo.Module1.BValue> meta2_map42Recursive
             = Zeze.Transaction.Collections.Map2Meta.get(Long.class, demo.Module1.BValue.class);
 
-    private final Zeze.Transaction.Collections.PList2<demo.Module1.BValue.DynamicBean_list43> _list43;
-
-    public static final class DynamicBean_list43 extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_list43> {
-        public DynamicBean_list43() {
-            super(43);
-        }
-
-        private DynamicBean_list43(Zeze.Transaction.Bean value) {
-            super(43, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_list43(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            var _t_ = _b_.typeId();
-            if (_t_ == 4513771153805810055L)
-                return 4513771153805810055L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:list43:" + _t_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-            if (_t_ == 4513771153805810055L)
-                return new demo.Module1.BSimple();
-            return null;
-        }
-
-        @Override
-        public Data.DynamicData_list43 toData() {
-            var _d_ = new Data.DynamicData_list43();
-            _d_.assign(this);
-            return _d_;
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.List2Meta<demo.Module1.BValue.DynamicBean_list43> meta1_list43
-            = Zeze.Transaction.Collections.List2Meta.get(demo.Module1.BValue.DynamicBean_list43.class);
+    private final Zeze.Transaction.Collections.PList2<demo.Module1.SimpleFamily> _list43;
+    private static final Zeze.Transaction.Collections.List2Meta<demo.Module1.SimpleFamily> meta1_list43
+            = Zeze.Transaction.Collections.List2Meta.get(demo.Module1.SimpleFamily.class);
 
     private String _jsonObject;
     private String _jsonArray;
@@ -611,7 +410,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _t_.putLog(new Zeze.Transaction.Logs.LogByte(this, 13, vh_byte13, _v_));
     }
 
-    public demo.Module1.BValue.DynamicBean_dynamic14 getDynamic14() {
+    public demo.Module1.ValuePayload getDynamic14() {
         return _dynamic14;
     }
 
@@ -809,7 +608,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _t_.putLog(new Zeze.Transaction.Logs.LogQuaternion(this, 22, vh_quaternion, _v_));
     }
 
-    public demo.Module1.BValue.DynamicBean_dynamic23 getDynamic23() {
+    public demo.Module1.CustomPayload getDynamic23() {
         return _dynamic23;
     }
 
@@ -836,16 +635,16 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map25);
     }
 
-    public Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26> getMap26() {
+    public Zeze.Transaction.Collections.PMap2<demo.Module1.Key, demo.Module1.SimpleFamily> getMap26() {
         return _map26;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, demo.Module1.BValue.DynamicBean_map26, Zeze.Transaction.DynamicBeanReadOnly> getMap26ReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<demo.Module1.Key, demo.Module1.SimpleFamily, Zeze.Transaction.DynamicBeanReadOnly> getMap26ReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map26);
     }
 
-    public demo.Module1.BValue.DynamicBean_dynamic27 getDynamic27() {
+    public demo.Module1.SimpleFamily getDynamic27() {
         return _dynamic27;
     }
 
@@ -1016,12 +815,12 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_map42Recursive);
     }
 
-    public Zeze.Transaction.Collections.PList2<demo.Module1.BValue.DynamicBean_list43> getList43() {
+    public Zeze.Transaction.Collections.PList2<demo.Module1.SimpleFamily> getList43() {
         return _list43;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PList2ReadOnly<demo.Module1.BValue.DynamicBean_list43, Zeze.Transaction.DynamicBeanReadOnly> getList43ReadOnly() {
+    public Zeze.Transaction.Collections.PList2ReadOnly<demo.Module1.SimpleFamily, Zeze.Transaction.DynamicBeanReadOnly> getList43ReadOnly() {
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_list43);
     }
 
@@ -1181,7 +980,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _set10 = new Zeze.Transaction.Collections.PSet1<>(10, meta1_set10);
         _map11 = new Zeze.Transaction.Collections.PMap2<>(11, meta2_map11);
         _bean12 = new Zeze.Transaction.Collections.CollOne<>(12, new demo.Module1.BSimple(), demo.Module1.BSimple::new);
-        _dynamic14 = new DynamicBean_dynamic14();
+        _dynamic14 = new demo.Module1.ValuePayload(14);
         _map15 = new Zeze.Transaction.Collections.PMap1<>(15, meta2_map15);
         _map16 = new Zeze.Transaction.Collections.PMap2<>(16, meta2_map16);
         _vector2 = Zeze.Serialize.Vector2.ZERO;
@@ -1190,11 +989,11 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _vector3Int = Zeze.Serialize.Vector3Int.ZERO;
         _vector4 = Zeze.Serialize.Vector4.ZERO;
         _quaternion = Zeze.Serialize.Quaternion.ZERO;
-        _dynamic23 = new DynamicBean_dynamic23();
+        _dynamic23 = new demo.Module1.CustomPayload(23);
         _listVector2Int = new Zeze.Transaction.Collections.PList1<>(24, meta1_listVector2Int);
         _map25 = new Zeze.Transaction.Collections.PMap2<>(25, meta2_map25);
         _map26 = new Zeze.Transaction.Collections.PMap2<>(26, meta2_map26);
-        _dynamic27 = new DynamicBean_dynamic27();
+        _dynamic27 = new demo.Module1.SimpleFamily(27);
         _key28 = new demo.Module1.Key();
         _array29 = new Zeze.Transaction.Collections.PList1<>(29, meta1_array29);
         _list30 = new Zeze.Transaction.Collections.PList1<>(30, meta1_list30);
@@ -1236,7 +1035,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _map11 = new Zeze.Transaction.Collections.PMap2<>(11, meta2_map11);
         _bean12 = new Zeze.Transaction.Collections.CollOne<>(12, new demo.Module1.BSimple(), demo.Module1.BSimple::new);
         _byte13 = _byte13_;
-        _dynamic14 = new DynamicBean_dynamic14();
+        _dynamic14 = new demo.Module1.ValuePayload(14);
         _map15 = new Zeze.Transaction.Collections.PMap1<>(15, meta2_map15);
         _map16 = new Zeze.Transaction.Collections.PMap2<>(16, meta2_map16);
         if (_vector2_ == null)
@@ -1257,11 +1056,11 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         if (_quaternion_ == null)
             _quaternion_ = Zeze.Serialize.Quaternion.ZERO;
         _quaternion = _quaternion_;
-        _dynamic23 = new DynamicBean_dynamic23();
+        _dynamic23 = new demo.Module1.CustomPayload(23);
         _listVector2Int = new Zeze.Transaction.Collections.PList1<>(24, meta1_listVector2Int);
         _map25 = new Zeze.Transaction.Collections.PMap2<>(25, meta2_map25);
         _map26 = new Zeze.Transaction.Collections.PMap2<>(26, meta2_map26);
-        _dynamic27 = new DynamicBean_dynamic27();
+        _dynamic27 = new demo.Module1.SimpleFamily(27);
         if (_key28_ == null)
             _key28_ = new demo.Module1.Key();
         _key28 = _key28_;
@@ -2697,7 +2496,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadBeanKey(_s_, demo.Module1.Key.class, demo.Module1.Key::readFrom, demo.Module1.Key::new);
-                    var _v_ = new demo.Module1.BValue.DynamicBean_map26();
+                    var _v_ = new demo.Module1.SimpleFamily();
                     _o_.ReadDynamic(_v_, _t_);
                     _x_.put(_k_, _v_);
                 }
@@ -2887,7 +2686,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = new demo.Module1.BValue.DynamicBean_list43();
+                    var _e_ = new demo.Module1.SimpleFamily();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }
@@ -3420,7 +3219,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         Zeze.Serialize.Helper.decodeJsonMap(this, "map40", _map40, _r_.getString(_pn_ + "map40"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "map41", _map41, _r_.getString(_pn_ + "map41"));
         Zeze.Serialize.Helper.decodeJsonMap(this, "map42Recursive", _map42Recursive, _r_.getString(_pn_ + "map42Recursive"));
-        Zeze.Serialize.Helper.decodeJsonList(_list43, demo.Module1.BValue.DynamicBean_list43.class, _r_.getString(_pn_ + "list43"));
+        Zeze.Serialize.Helper.decodeJsonList(_list43, demo.Module1.SimpleFamily.class, _r_.getString(_pn_ + "list43"));
         setJsonObject(_r_.getString(_pn_ + "jsonObject"));
         if (getJsonObject() == null)
             setJsonObject("");
@@ -3580,44 +3379,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private java.util.HashMap<Long, demo.Module2.BValue.Data> _map11; // com aa
     private demo.Module1.BSimple.Data _bean12; // simple
     private byte _byte13; // com aa
-    private final DynamicData_dynamic14 _dynamic14;
-
-    public static final class DynamicData_dynamic14 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic14> {
-        public static final long DynamicTypeId_Dynamic14_demo_Bean1 = 1L;
-        public static final long DynamicTypeId_Dynamic14_demo_Module1_BSimple = 2L;
-        public static final long DynamicTypeId_Dynamic14_demo_Module1_BItem = 3L;
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            var _typeId_ = _d_.typeId();
-            if (_typeId_ == -410057899348847631L)
-                return 1L; // demo.Bean1
-            if (_typeId_ == 4513771153805810055L)
-                return 2L; // demo.Module1.BSimple
-            if (_typeId_ == -1770669781233931946L)
-                return 3L; // demo.Module1.BItem
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic14:" + _typeId_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
-            if (_t_ == 1L)
-                return new demo.Bean1.Data();
-            if (_t_ == 2L)
-                return new demo.Module1.BSimple.Data();
-            if (_t_ == 3L)
-                return new demo.Module1.BItem.Data();
-            return null;
-        }
-
-        @Override
-        public demo.Module1.BValue.DynamicBean_dynamic14 toBean() {
-            var _b_ = new demo.Module1.BValue.DynamicBean_dynamic14();
-            _b_.assign(this);
-            return _b_;
-        }
-    }
-
+    private final demo.Module1.ValuePayload.Data _dynamic14;
     private java.util.HashMap<Long, Long> _map15; // com aa
     private java.util.HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map16; // com aa
     private Zeze.Serialize.Vector2 _vector2;
@@ -3626,83 +3388,11 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private Zeze.Serialize.Vector3Int _vector3Int;
     private Zeze.Serialize.Vector4 _vector4;
     private Zeze.Serialize.Quaternion _quaternion;
-    private final DynamicData_dynamic23 _dynamic23;
-
-    public static final class DynamicData_dynamic23 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic23> {
-        @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_d_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Data toData(long _t_) {
-            return demo.Module1.ModuleModule1.createDataFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        public demo.Module1.BValue.DynamicBean_dynamic23 toBean() {
-            var _b_ = new demo.Module1.BValue.DynamicBean_dynamic23();
-            _b_.assign(this);
-            return _b_;
-        }
-    }
-
+    private final demo.Module1.CustomPayload.Data _dynamic23;
     private java.util.ArrayList<Zeze.Serialize.Vector2Int> _listVector2Int;
     private java.util.HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map25;
-    private java.util.HashMap<demo.Module1.Key, DynamicData_map26> _map26;
-
-    public static final class DynamicData_map26 extends Zeze.Transaction.DynamicData.Typed<DynamicData_map26> {
-        @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            var _typeId_ = _d_.typeId();
-            if (_typeId_ == 4513771153805810055L)
-                return 4513771153805810055L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:map26:" + _typeId_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
-            if (_t_ == 4513771153805810055L)
-                return new demo.Module1.BSimple.Data();
-            return null;
-        }
-
-        @Override
-        public demo.Module1.BValue.DynamicBean_map26 toBean() {
-            var _b_ = new demo.Module1.BValue.DynamicBean_map26();
-            _b_.assign(this);
-            return _b_;
-        }
-    }
-
-    private final DynamicData_dynamic27 _dynamic27;
-
-    public static final class DynamicData_dynamic27 extends Zeze.Transaction.DynamicData.Typed<DynamicData_dynamic27> {
-        public static final long DynamicTypeId_Dynamic27_demo_Module1_BSimple = 4513771153805810055L;
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            var _typeId_ = _d_.typeId();
-            if (_typeId_ == 4513771153805810055L)
-                return 4513771153805810055L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:dynamic27:" + _typeId_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
-            if (_t_ == 4513771153805810055L)
-                return new demo.Module1.BSimple.Data();
-            return null;
-        }
-
-        @Override
-        public demo.Module1.BValue.DynamicBean_dynamic27 toBean() {
-            var _b_ = new demo.Module1.BValue.DynamicBean_dynamic27();
-            _b_.assign(this);
-            return _b_;
-        }
-    }
-
+    private java.util.HashMap<demo.Module1.Key, demo.Module1.SimpleFamily.Data> _map26;
+    private final demo.Module1.SimpleFamily.Data _dynamic27;
     private demo.Module1.Key _key28;
     private java.util.ArrayList<Float> _array29;
     private Zeze.Util.IntList _list30;
@@ -3718,32 +3408,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
     private Zeze.Util.IntHashMap<Integer> _map40;
     private Zeze.Util.LongHashMap<demo.Module1.BSimple.Data> _map41;
     private java.util.HashMap<Long, demo.Module1.BValue.Data> _map42Recursive;
-    private java.util.ArrayList<DynamicData_list43> _list43;
-
-    public static final class DynamicData_list43 extends Zeze.Transaction.DynamicData.Typed<DynamicData_list43> {
-        @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            var _typeId_ = _d_.typeId();
-            if (_typeId_ == 4513771153805810055L)
-                return 4513771153805810055L; // demo.Module1.BSimple
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.BValue:list43:" + _typeId_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
-            if (_t_ == 4513771153805810055L)
-                return new demo.Module1.BSimple.Data();
-            return null;
-        }
-
-        @Override
-        public demo.Module1.BValue.DynamicBean_list43 toBean() {
-            var _b_ = new demo.Module1.BValue.DynamicBean_list43();
-            _b_.assign(this);
-            return _b_;
-        }
-    }
-
+    private java.util.ArrayList<demo.Module1.SimpleFamily.Data> _list43;
     private String _jsonObject;
     private String _jsonArray;
     private long _relationalMappingAlter;
@@ -3868,7 +3533,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _byte13 = _v_;
     }
 
-    public DynamicData_dynamic14 getDynamic14() {
+    public demo.Module1.ValuePayload.Data getDynamic14() {
         return _dynamic14;
     }
 
@@ -3976,7 +3641,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _quaternion = _v_;
     }
 
-    public DynamicData_dynamic23 getDynamic23() {
+    public demo.Module1.CustomPayload.Data getDynamic23() {
         return _dynamic23;
     }
 
@@ -4000,17 +3665,17 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _map25 = _v_;
     }
 
-    public java.util.HashMap<demo.Module1.Key, DynamicData_map26> getMap26() {
+    public java.util.HashMap<demo.Module1.Key, demo.Module1.SimpleFamily.Data> getMap26() {
         return _map26;
     }
 
-    public void setMap26(java.util.HashMap<demo.Module1.Key, DynamicData_map26> _v_) {
+    public void setMap26(java.util.HashMap<demo.Module1.Key, demo.Module1.SimpleFamily.Data> _v_) {
         if (_v_ == null)
             throw new IllegalArgumentException();
         _map26 = _v_;
     }
 
-    public DynamicData_dynamic27 getDynamic27() {
+    public demo.Module1.SimpleFamily.Data getDynamic27() {
         return _dynamic27;
     }
 
@@ -4172,11 +3837,11 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _map42Recursive = _v_;
     }
 
-    public java.util.ArrayList<DynamicData_list43> getList43() {
+    public java.util.ArrayList<demo.Module1.SimpleFamily.Data> getList43() {
         return _list43;
     }
 
-    public void setList43(java.util.ArrayList<DynamicData_list43> _v_) {
+    public void setList43(java.util.ArrayList<demo.Module1.SimpleFamily.Data> _v_) {
         if (_v_ == null)
             throw new IllegalArgumentException();
         _list43 = _v_;
@@ -4255,7 +3920,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _set10 = new java.util.HashSet<>();
         _map11 = new java.util.HashMap<>();
         _bean12 = new demo.Module1.BSimple.Data();
-        _dynamic14 = new DynamicData_dynamic14();
+        _dynamic14 = new demo.Module1.ValuePayload.Data();
         _map15 = new java.util.HashMap<>();
         _map16 = new java.util.HashMap<>();
         _vector2 = Zeze.Serialize.Vector2.ZERO;
@@ -4264,11 +3929,11 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _vector3Int = Zeze.Serialize.Vector3Int.ZERO;
         _vector4 = Zeze.Serialize.Vector4.ZERO;
         _quaternion = Zeze.Serialize.Quaternion.ZERO;
-        _dynamic23 = new DynamicData_dynamic23();
+        _dynamic23 = new demo.Module1.CustomPayload.Data();
         _listVector2Int = new java.util.ArrayList<>();
         _map25 = new java.util.HashMap<>();
         _map26 = new java.util.HashMap<>();
-        _dynamic27 = new DynamicData_dynamic27();
+        _dynamic27 = new demo.Module1.SimpleFamily.Data();
         _key28 = new demo.Module1.Key();
         _array29 = new java.util.ArrayList<>();
         _list30 = new Zeze.Util.IntList();
@@ -4292,7 +3957,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _LongList = new java.util.ArrayList<>();
     }
 
-    public Data(int _int_1_, long _long2_, @Nullable String _string3_, boolean _bool4_, short _short5_, float _float6_, double _double7_, Zeze.Net.@Nullable Binary _bytes8_, java.util.@Nullable ArrayList<demo.Bean1.Data> _list9_, java.util.@Nullable HashSet<Integer> _set10_, java.util.@Nullable HashMap<Long, demo.Module2.BValue.Data> _map11_, demo.Module1.BSimple.@Nullable Data _bean12_, byte _byte13_, @Nullable DynamicData_dynamic14 _dynamic14_, java.util.@Nullable HashMap<Long, Long> _map15_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map16_, Zeze.Serialize.@Nullable Vector2 _vector2_, Zeze.Serialize.@Nullable Vector2Int _vector2Int_, Zeze.Serialize.@Nullable Vector3 _vector3_, Zeze.Serialize.@Nullable Vector3Int _vector3Int_, Zeze.Serialize.@Nullable Vector4 _vector4_, Zeze.Serialize.@Nullable Quaternion _quaternion_, @Nullable DynamicData_dynamic23 _dynamic23_, java.util.@Nullable ArrayList<Zeze.Serialize.Vector2Int> _listVector2Int_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map25_, java.util.@Nullable HashMap<demo.Module1.Key, DynamicData_map26> _map26_, @Nullable DynamicData_dynamic27 _dynamic27_, demo.Module1.@Nullable Key _key28_, java.util.@Nullable ArrayList<Float> _array29_, Zeze.Util.@Nullable IntList _list30_, Zeze.Util.@Nullable LongList _list31_, Zeze.Util.@Nullable FloatList _list32_, Zeze.Util.@Nullable Vector2List _list33_, Zeze.Util.@Nullable Vector3List _list34_, Zeze.Util.@Nullable Vector4List _list35_, Zeze.Util.@Nullable Vector2IntList _list36_, Zeze.Util.@Nullable Vector3IntList _list37_, Zeze.Util.@Nullable IntHashSet _set38_, Zeze.Util.@Nullable LongHashSet _set39_, Zeze.Util.@Nullable IntHashMap<Integer> _map40_, Zeze.Util.@Nullable LongHashMap<demo.Module1.BSimple.Data> _map41_, java.util.@Nullable HashMap<Long, demo.Module1.BValue.Data> _map42Recursive_, java.util.@Nullable ArrayList<DynamicData_list43> _list43_, @Nullable String _jsonObject_, @Nullable String _jsonArray_, long _relationalMappingAlter_, java.util.@Nullable TreeMap<Integer, Integer> _sortedmap1_, java.util.@Nullable TreeMap<Integer, demo.Module1.BSimple.Data> _sortedmap2_, java.util.@Nullable ArrayList<Long> _LongList_) {
+    public Data(int _int_1_, long _long2_, @Nullable String _string3_, boolean _bool4_, short _short5_, float _float6_, double _double7_, Zeze.Net.@Nullable Binary _bytes8_, java.util.@Nullable ArrayList<demo.Bean1.Data> _list9_, java.util.@Nullable HashSet<Integer> _set10_, java.util.@Nullable HashMap<Long, demo.Module2.BValue.Data> _map11_, demo.Module1.BSimple.@Nullable Data _bean12_, byte _byte13_, demo.Module1.ValuePayload.@Nullable Data _dynamic14_, java.util.@Nullable HashMap<Long, Long> _map15_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map16_, Zeze.Serialize.@Nullable Vector2 _vector2_, Zeze.Serialize.@Nullable Vector2Int _vector2Int_, Zeze.Serialize.@Nullable Vector3 _vector3_, Zeze.Serialize.@Nullable Vector3Int _vector3Int_, Zeze.Serialize.@Nullable Vector4 _vector4_, Zeze.Serialize.@Nullable Quaternion _quaternion_, demo.Module1.CustomPayload.@Nullable Data _dynamic23_, java.util.@Nullable ArrayList<Zeze.Serialize.Vector2Int> _listVector2Int_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.BSimple.Data> _map25_, java.util.@Nullable HashMap<demo.Module1.Key, demo.Module1.SimpleFamily.Data> _map26_, demo.Module1.SimpleFamily.@Nullable Data _dynamic27_, demo.Module1.@Nullable Key _key28_, java.util.@Nullable ArrayList<Float> _array29_, Zeze.Util.@Nullable IntList _list30_, Zeze.Util.@Nullable LongList _list31_, Zeze.Util.@Nullable FloatList _list32_, Zeze.Util.@Nullable Vector2List _list33_, Zeze.Util.@Nullable Vector3List _list34_, Zeze.Util.@Nullable Vector4List _list35_, Zeze.Util.@Nullable Vector2IntList _list36_, Zeze.Util.@Nullable Vector3IntList _list37_, Zeze.Util.@Nullable IntHashSet _set38_, Zeze.Util.@Nullable LongHashSet _set39_, Zeze.Util.@Nullable IntHashMap<Integer> _map40_, Zeze.Util.@Nullable LongHashMap<demo.Module1.BSimple.Data> _map41_, java.util.@Nullable HashMap<Long, demo.Module1.BValue.Data> _map42Recursive_, java.util.@Nullable ArrayList<demo.Module1.SimpleFamily.Data> _list43_, @Nullable String _jsonObject_, @Nullable String _jsonArray_, long _relationalMappingAlter_, java.util.@Nullable TreeMap<Integer, Integer> _sortedmap1_, java.util.@Nullable TreeMap<Integer, demo.Module1.BSimple.Data> _sortedmap2_, java.util.@Nullable ArrayList<Long> _LongList_) {
         _int_1 = _int_1_;
         _long2 = _long2_;
         if (_string3_ == null)
@@ -4319,7 +3984,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _bean12 = _bean12_;
         _byte13 = _byte13_;
         if (_dynamic14_ == null)
-            _dynamic14_ = new DynamicData_dynamic14();
+            _dynamic14_ = new demo.Module1.ValuePayload.Data();
         _dynamic14 = _dynamic14_;
         if (_map15_ == null)
             _map15_ = new java.util.HashMap<>();
@@ -4346,7 +4011,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
             _quaternion_ = Zeze.Serialize.Quaternion.ZERO;
         _quaternion = _quaternion_;
         if (_dynamic23_ == null)
-            _dynamic23_ = new DynamicData_dynamic23();
+            _dynamic23_ = new demo.Module1.CustomPayload.Data();
         _dynamic23 = _dynamic23_;
         if (_listVector2Int_ == null)
             _listVector2Int_ = new java.util.ArrayList<>();
@@ -4358,7 +4023,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
             _map26_ = new java.util.HashMap<>();
         _map26 = _map26_;
         if (_dynamic27_ == null)
-            _dynamic27_ = new DynamicData_dynamic27();
+            _dynamic27_ = new demo.Module1.SimpleFamily.Data();
         _dynamic27 = _dynamic27_;
         if (_key28_ == null)
             _key28_ = new demo.Module1.Key();
@@ -5864,7 +5529,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadBeanKey(_s_, demo.Module1.Key.class, demo.Module1.Key::readFrom, demo.Module1.Key::new);
-                    var _v_ = new DynamicData_map26();
+                    var _v_ = new demo.Module1.SimpleFamily.Data();
                     _o_.ReadDynamic(_v_, _t_);
                     _x_.put(_k_, _v_);
                 }
@@ -6102,7 +5767,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--) {
-                    var _e_ = new DynamicData_list43();
+                    var _e_ = new demo.Module1.SimpleFamily.Data();
                     _o_.ReadDynamic(_e_, _t_);
                     _x_.add(_e_);
                 }

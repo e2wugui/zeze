@@ -1,5 +1,6 @@
 package Infinite;
 
+import demo.ModuleGTable.Bean1Family;
 import org.jspecify.annotations.Nullable;
 import java.util.Objects;
 import java.util.ArrayList;
@@ -190,8 +191,8 @@ public final class Tasks {
 			value.getGTable3().put(
 				Random.getInstance().nextInt(5),
 				Random.getInstance().nextInt(5),
-				new demo.ModuleGTable.BValue.DynamicBean_gTable3());
-			var table3dynamic = new demo.ModuleGTable.BValue.DynamicBean_gTable3();
+				new Bean1Family());
+			var table3dynamic = new Bean1Family();
 			table3dynamic.setBean(new demo.ModuleGTable.Bean1());
 			value.getGTable3().put(
 				Random.getInstance().nextInt(5),
@@ -200,7 +201,7 @@ public final class Tasks {
 			value.getGTable4().put(
 				Random.getInstance().nextInt(5),
 				String.valueOf(Random.getInstance().nextInt(5)),
-				new demo.ModuleGTable.BValue.DynamicBean_gTable4());
+				new Bean1Family());
 			var value2 = getApp().demo_ModuleGTable.getGTable2().getOrAdd(key);
 			value2.getGTable().put(
 				Random.getInstance().nextInt(5),

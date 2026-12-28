@@ -89,7 +89,7 @@ namespace Zeze.Gen.luaClient
                         Enqueue(pending, k.Enums);
                         break;
                     case Variable v:
-                        _map[v] = new ScriptObject { {"name", v.Name}, {"id", v.Id}, {"type", v.Type}, {"initial", v.Initial} };
+                        _map[v] = new ScriptObject { {"name", v.Name}, {"id", v.Id}, {"type", v.VariableType is TypeDynamic ? v.VariableType.SchemaName : v.Type}, {"initial", v.Initial} };
                         pending.Push(v.VariableType);
                         break;
                     case Rpc r:
@@ -109,7 +109,8 @@ namespace Zeze.Gen.luaClient
                     {
                         // full_name=Name：模板 variable_type.full_name ?? variable_type 取到 full_name(=Name)，
                         // 等价旧反射版（Type 无 full_name 属性→null，fallback 到 Type.ToString()=Name）。Bean 类型的 variable_type 走上面的 Bean case。
-                        var so = new ScriptObject { {"name", t.Name}, {"is_bean", t.IsBean}, {"is_collection", t.IsCollection}, {"full_name", t.Name} };
+                        var name = t.SchemaName;
+                        var so = new ScriptObject { {"name", name}, {"is_bean", t.IsBean}, {"is_collection", t.IsCollection}, {"full_name", name} };
                         _map[t] = so;
                         if (t is TypeMap m) { pending.Push(m.KeyType); pending.Push(m.ValueType); }
                         else if (t is TypeSortedMap sm) { pending.Push(sm.KeyType); pending.Push(sm.ValueType); }

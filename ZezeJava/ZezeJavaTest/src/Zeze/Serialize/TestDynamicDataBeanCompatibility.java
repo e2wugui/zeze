@@ -9,6 +9,8 @@ import Zeze.Util.Json;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
+import demo.Module1.SimpleFamily;
+import demo.Module1.ValuePayload;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -67,14 +69,14 @@ public class TestDynamicDataBeanCompatibility {
 
 	@Test
 	public void generatedCopiesPreserveFieldTypesAndOwnTheirPayloads() {
-		var bean = new BValue.DynamicBean_dynamic14();
+		var bean = new ValuePayload();
 		var simple = new BSimple();
 		simple.setInt_1(77);
 		bean.setBean(simple);
 		var data = bean.toData();
 
-		BValue.DynamicBean_dynamic14 beanCopy = bean.copy();
-		BValue.Data.DynamicData_dynamic14 dataCopy = data.copy();
+		ValuePayload beanCopy = bean.copy();
+		ValuePayload.Data dataCopy = data.copy();
 		assertNotEquals(bean.objectId(), beanCopy.objectId());
 		assertEquals(bean.variableId(), beanCopy.variableId());
 		assertEquals(bean.getTypeId(), beanCopy.getTypeId());
@@ -129,7 +131,7 @@ public class TestDynamicDataBeanCompatibility {
 
 	@Test
 	public void dynamicTargetsRejectBeanTagWithoutReplacingPayload() {
-		var target = new BValue.DynamicBean_dynamic14();
+		var target = new ValuePayload();
 		var original = new BSimple();
 		target.setBean(original);
 		var data = target.toData();
@@ -147,7 +149,7 @@ public class TestDynamicDataBeanCompatibility {
 
 	@Test
 	public void beanTargetsRejectDynamicTagBeforeReadingTypeId() {
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		dynamic.setBean(new BSimple());
 		var input = ByteBuffer.Allocate();
 		dynamic.encode(input);
@@ -162,22 +164,22 @@ public class TestDynamicDataBeanCompatibility {
 	public void generatedDynamicBeanAndDynamicDataConvertBidirectionally() {
 		var simple = new BSimple();
 		simple.setInt_1(77);
-		var dynamicBean = new BValue.DynamicBean_dynamic14();
+		var dynamicBean = new ValuePayload();
 		dynamicBean.setBean(simple);
 
-		BValue.Data.DynamicData_dynamic14 data = dynamicBean.toData();
-		assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Module1_BSimple, data.getTypeId());
+		ValuePayload.Data data = dynamicBean.toData();
+		assertEquals(ValuePayload.TYPEID_demo_Module1_BSimple, data.getTypeId());
 		assertEquals(77, assertInstanceOf(BSimple.Data.class, data.getData()).getInt_1());
 
-		BValue.DynamicBean_dynamic14 restored = data.toBean();
-		assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Module1_BSimple, restored.getTypeId());
+		ValuePayload restored = data.toBean();
+		assertEquals(ValuePayload.TYPEID_demo_Module1_BSimple, restored.getTypeId());
 		assertEquals(77, assertInstanceOf(BSimple.class, restored.getBean()).getInt_1());
 
 		var host = new BValue();
-		var listElem = new BValue.DynamicBean_list43();
+		var listElem = new SimpleFamily();
 		listElem.setBean(simple.copy());
 		host.getList43().add(listElem);
-		var dataList = host.getList43().<BValue.Data.DynamicData_list43>toDataList();
+		var dataList = host.getList43().<SimpleFamily.Data>toDataList();
 		assertEquals(1, dataList.size());
 		assertEquals(77, assertInstanceOf(BSimple.Data.class, dataList.get(0).getData()).getInt_1());
 
@@ -186,11 +188,11 @@ public class TestDynamicDataBeanCompatibility {
 		assertEquals(1, targetHost.getList43().size());
 		assertEquals(77, assertInstanceOf(BSimple.class, targetHost.getList43().get(0).getBean()).getInt_1());
 
-		var mapElem = new BValue.DynamicBean_map26();
+		var mapElem = new SimpleFamily();
 		mapElem.setBean(simple.copy());
 		var key = new Key((short)9, "k");
 		host.getMap26().put(key, mapElem);
-		var dataMap = new HashMap<Key, BValue.Data.DynamicData_map26>();
+		var dataMap = new HashMap<Key, SimpleFamily.Data>();
 		host.getMap26().toDataMap(dataMap);
 		targetHost.getMap26().putAllData(dataMap);
 		assertEquals(77, assertInstanceOf(BSimple.class, targetHost.getMap26().get(key).getBean()).getInt_1());

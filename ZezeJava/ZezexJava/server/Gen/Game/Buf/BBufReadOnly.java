@@ -4,7 +4,6 @@ package Game.Buf;
 import org.jspecify.annotations.Nullable;
 import Zeze.Transaction.TableKey;
 
-// buf 应该尽量通过配置控制：冲突，覆盖，增加属性，生命期等
 public interface BBufReadOnly {
     long typeId();
     int preAllocSize();

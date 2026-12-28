@@ -99,7 +99,7 @@ namespace Zeze.Gen.cxx
 
         public void Visit(TypeDynamic type)
         {
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
             {
                 sw.WriteLine($"{prefix}Zeze::DynamicBean {varname}"
                     + $"({type.Variable.Bean.Name}::GetSpecialTypeIdFromBean_{type.Variable.Id}, "
@@ -108,7 +108,7 @@ namespace Zeze.Gen.cxx
             else
             {
                 sw.WriteLine($"{prefix}Zeze::DynamicBean {varname}"
-                    + $"({type.DynamicParams.GetSpecialTypeIdFromBean}, {type.DynamicParams.CreateBeanFromSpecialTypeId});");
+                    + $"({type.Definition.GetSpecialTypeIdFromBean}, {type.Definition.CreateBeanFromSpecialTypeId});");
             }
         }
 

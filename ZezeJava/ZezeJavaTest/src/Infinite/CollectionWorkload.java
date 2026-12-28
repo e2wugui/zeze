@@ -17,6 +17,7 @@ import demo.Module1.BRemoved2;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
+import demo.Module1.SimpleFamily;
 import org.jspecify.annotations.Nullable;
 
 public class CollectionWorkload {
@@ -538,7 +539,7 @@ public class CollectionWorkload {
 			} else {
 				switch (getRandom().nextInt(3)) {
 				case 0: // put, maybe replace.
-					map.put(Map16.randKey(), new BValue.DynamicBean_map26());
+					map.put(Map16.randKey(), new SimpleFamily());
 					break;
 
 				case 1: // remove, maybe remove nothing
@@ -547,7 +548,7 @@ public class CollectionWorkload {
 
 				case 2: // modify.
 					if (map.isEmpty())
-						map.put(Map16.randKey(), new BValue.DynamicBean_map26()); // ensure modify
+						map.put(Map16.randKey(), new SimpleFamily()); // ensure modify
 					var randItem = getRandItem(map);
 					assert randItem != null;
 					var bean = randItem.getBean();

@@ -29,7 +29,9 @@ import Zeze.Util.Vector3List;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Key;
+import demo.Module1.SimpleFamily;
 import dynamicred.Demo.Amount;
+import dynamicred.Demo.AmountValue;
 import dynamicred.Demo.Order;
 
 @Fast
@@ -45,13 +47,13 @@ public class TestJsonZeze {
 	@Test
 	public void dynamicFieldsInEitherOrder() {
 		for (String text : dynamicOrders("bean", BSimple.TYPEID, PAYLOAD)) {
-			var bean = Json.parse(text, BValue.DynamicBean_map26.class);
+			var bean = Json.parse(text, SimpleFamily.class);
 			assertNotNull(bean);
 			assertEquals(BSimple.TYPEID, bean.getTypeId());
 			assertEquals(456, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
 		}
 		for (String text : dynamicOrders("data", BSimple.TYPEID, PAYLOAD)) {
-			var data = Json.parse(text, BValue.Data.DynamicData_map26.class);
+			var data = Json.parse(text, SimpleFamily.Data.class);
 			assertNotNull(data);
 			assertEquals(BSimple.TYPEID, data.getTypeId());
 			assertEquals(456, assertInstanceOf(BSimple.Data.class, data.getData()).getInt_1());
@@ -60,7 +62,7 @@ public class TestJsonZeze {
 
 	@Test
 	public void dynamicWritesTypeIdFirst() {
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		bean.setBean(new BSimple());
 		String prefix = "{\"typeId\":" + BSimple.TYPEID + ",";
 		assertTrue(Json.toCompactString(bean).startsWith(prefix + "\"bean\":"));
@@ -71,14 +73,14 @@ public class TestJsonZeze {
 	public void dynamicRespectsNestingLimit() {
 		for (String text : dynamicOrders("bean", BSimple.TYPEID, PAYLOAD)) {
 			assertThrows(IllegalStateException.class,
-					() -> new JsonReader().setMaxDepth(1).buf(text).parse(BValue.DynamicBean_map26.class));
+					() -> new JsonReader().setMaxDepth(1).buf(text).parse(SimpleFamily.class));
 		}
 	}
 
 	@Test
 	public void dynamicDeferredPayloadRestoresReaderPosition() throws ReflectiveOperationException {
 		var list = new JsonReader().buf("[{bean:" + PAYLOAD + ",typeId:" + BSimple.TYPEID + "},{typeId:0,bean:{}}]")
-				.parseArray(null, BValue.DynamicBean_map26.class);
+				.parseArray(null, SimpleFamily.class);
 		assertNotNull(list);
 		assertEquals(2, list.size());
 		var iter = list.iterator();
@@ -88,7 +90,7 @@ public class TestJsonZeze {
 
 	@Test
 	public void dynamicUnknownIdPreservesExistingValue() {
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		bean.setBean(new BSimple());
 		var data = bean.toData();
 		var oldBean = bean.getBean();
@@ -107,7 +109,7 @@ public class TestJsonZeze {
 
 	@Test
 	public void dynamicMissingOrZeroIdResetsValue() {
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		bean.setBean(new BSimple());
 		var data = bean.toData();
 		Json.parse("{}", bean);
@@ -121,7 +123,7 @@ public class TestJsonZeze {
 
 	@Test
 	public void dynamicMissingOrNullPayloadKeepsFactoryDefault() {
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		Json.parse("{typeId:" + BSimple.TYPEID + "}", bean);
 		assertInstanceOf(BSimple.class, bean.getBean());
 		for (String text : dynamicOrders("bean", BSimple.TYPEID, "null")) {
@@ -134,7 +136,7 @@ public class TestJsonZeze {
 
 	@Test
 	public void dynamicNonObjectPreservesExistingValue() {
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		var old = new BSimple();
 		bean.setBean(old);
 		for (String text : new String[]{"[]", "42", "'text'"}) {
@@ -145,7 +147,7 @@ public class TestJsonZeze {
 
 	@Test
 	public void dynamicDuplicatesDoNotRollBackEarlierFields() {
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		bean.setBean(new BSimple());
 		var data = bean.toData();
 		var old = data.getData();
@@ -160,7 +162,7 @@ public class TestJsonZeze {
 
 	private static final class ExtendedData extends DynamicData {
 		long revision;
-		final BValue.Data.DynamicData_map26 nested = new BValue.Data.DynamicData_map26();
+		final SimpleFamily.Data nested = new SimpleFamily.Data();
 
 		@Override
 		public long toTypeId(Data value) {
@@ -187,7 +189,7 @@ public class TestJsonZeze {
 	@Test
 	public void dynamicFilteredFieldsStayAbsent() throws ReflectiveOperationException {
 		var json = new Json();
-		var bean = new BValue.DynamicBean_map26();
+		var bean = new SimpleFamily();
 		bean.setBean(new BSimple());
 		String text = "{bean:" + PAYLOAD + ",typeId:" + BSimple.TYPEID + "}";
 		json.fieldNameFilter = (type, field) -> field.getName().equals("typeId") ? null : field.getName();
@@ -203,7 +205,7 @@ public class TestJsonZeze {
 	public void dynamicDataParserCanKeepOrClearPayload() throws ReflectiveOperationException {
 		var json = new Json();
 		var meta = json.getClassMeta(BSimple.Data.class);
-		var data = new BValue.Data.DynamicData_map26();
+		var data = new SimpleFamily.Data();
 		for (String text : dynamicOrders("data", BSimple.TYPEID, "{}")) {
 			meta.setParser((reader, cm, field, obj, parent) -> {
 				assertSame(data, parent);
@@ -237,7 +239,7 @@ public class TestJsonZeze {
 		});
 		String id = "kind:" + BSimple.TYPEID;
 		for (String text : new String[]{"{" + id + ",body:{_int_1:1}}", "{body:{_int_1:1}," + id + "}"}) {
-			var bean = new JsonReader().buf(text).parse(json, BValue.DynamicBean_map26.class);
+			var bean = new JsonReader().buf(text).parse(json, SimpleFamily.class);
 			assertNotNull(bean);
 			assertEquals(1, assertInstanceOf(BSimple.class, bean.getBean()).getInt_1());
 		}
@@ -249,15 +251,15 @@ public class TestJsonZeze {
 		var json = new Json();
 		// 下方用默认实例写入，两个实例需采用相同的字段命名规则。
 		json.fieldNameFilter = Json.instance.fieldNameFilter;
-		var dataClass = BValue.Data.DynamicData_map26.class;
-		var beanClass = BValue.DynamicBean_map26.class;
+		var dataClass = SimpleFamily.Data.class;
+		var beanClass = SimpleFamily.class;
 		var dataMeta = json.getClassMeta(dataClass);
 		assertNotNull(dataMeta.getParser());
 		assertNotNull(json.getClassMeta(beanClass).getParser());
 
 		var value = new BSimple.Data();
 		value.setInt_1(456);
-		var data = new BValue.Data.DynamicData_map26();
+		var data = new SimpleFamily.Data();
 		data.setData(value);
 		var text = Json.toCompactString(data);
 		var parsed = new JsonReader().buf(text).parse(json, dataClass);
@@ -280,7 +282,7 @@ public class TestJsonZeze {
 	@Test
 	public void testDynamicBean() throws ReflectiveOperationException {
 		BValue v = new BValue();
-		BValue.DynamicBean_map26 db = new BValue.DynamicBean_map26();
+		SimpleFamily db = new SimpleFamily();
 		BSimple s = new BSimple();
 		s.setInt_1(456);
 		db.setBean(s);
@@ -289,7 +291,7 @@ public class TestJsonZeze {
 		BValue v2 = new JsonReader().buf(j).parse(new BValue());
 		assertNotNull(v2);
 		assertEquals(1, v2.getMap26().size());
-		Map.Entry<Key, BValue.DynamicBean_map26> e = v2.getMap26().iterator().next();
+		Map.Entry<Key, SimpleFamily> e = v2.getMap26().iterator().next();
 		assertEquals(Key.class, e.getKey().getClass());
 		assertEquals(123, e.getKey().getS());
 		assertEquals(BSimple.TYPEID, e.getValue().typeId());
@@ -297,7 +299,7 @@ public class TestJsonZeze {
 		assertEquals(456, ((BSimple)e.getValue().getBean()).getInt_1());
 
 		String standaloneJson = Json.toCompactString(db);
-		BValue.DynamicBean_map26 standaloneParsed = Json.parse(standaloneJson, BValue.DynamicBean_map26.class);
+		SimpleFamily standaloneParsed = Json.parse(standaloneJson, SimpleFamily.class);
 		assertNotNull(standaloneParsed);
 		assertEquals(BSimple.TYPEID, standaloneParsed.getTypeId());
 		assertEquals(456, assertInstanceOf(BSimple.class, standaloneParsed.getBean()).getInt_1());
@@ -307,14 +309,14 @@ public class TestJsonZeze {
 	@Test
 	public void sortedDynamicAmountsRoundTrip() throws ReflectiveOperationException {
 		Order order = new Order();
-		Order.DynamicBean_AmountSorted sortedElem = new Order.DynamicBean_AmountSorted();
+		AmountValue sortedElem = new AmountValue();
 		sortedElem.setBean(new Amount(88));
 		order.getAmountSorted().put(3, sortedElem);
 		String orderJson = Json.toCompactString(order);
 		Order parsedOrder = Json.parse(orderJson, new Order());
 		assertNotNull(parsedOrder);
 		assertEquals(1, parsedOrder.getAmountSorted().size());
-		Order.DynamicBean_AmountSorted parsedSorted = parsedOrder.getAmountSorted().get(3);
+		AmountValue parsedSorted = parsedOrder.getAmountSorted().get(3);
 		assertNotNull(parsedSorted);
 		assertEquals(88, assertInstanceOf(Amount.class, parsedSorted.getBean()).getAmount());
 
@@ -323,7 +325,7 @@ public class TestJsonZeze {
 	@Test
 	public void dynamicDataMapRoundTrips() throws ReflectiveOperationException {
 		BValue.Data d = new BValue.Data();
-		BValue.Data.DynamicData_map26 dd = new BValue.Data.DynamicData_map26();
+		SimpleFamily.Data dd = new SimpleFamily.Data();
 		BSimple.Data sd = new BSimple.Data();
 		sd.setInt_1(456);
 		dd.setData(sd);
@@ -332,7 +334,7 @@ public class TestJsonZeze {
 		BValue.Data v2 = new JsonReader().buf(j).parse(new BValue.Data());
 		assertNotNull(v2);
 		assertEquals(1, v2.getMap26().size());
-		Map.Entry<Key, BValue.Data.DynamicData_map26> e = v2.getMap26().entrySet().iterator().next();
+		Map.Entry<Key, SimpleFamily.Data> e = v2.getMap26().entrySet().iterator().next();
 		assertEquals(Key.class, e.getKey().getClass());
 		assertEquals(123, e.getKey().getS());
 		assertEquals(BSimple.Data.TYPEID, e.getValue().typeId());

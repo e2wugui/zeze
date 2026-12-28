@@ -10,34 +10,9 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBean implements BOnlineCustomReadOnly {
     public static final long TYPEID = 4804037996721232525L;
 
-    private final Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData _CustomData;
+    private final Zeze.Builtin.Timer.OnlineTimerData _CustomData;
 
-    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_CustomData> {
-        public DynamicBean_CustomData() {
-            super(1);
-        }
-
-        private DynamicBean_CustomData(Zeze.Transaction.Bean value) {
-            super(1, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_CustomData(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Component.Timer.getOnlineSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
-        }
-    }
-
-    public Zeze.Builtin.Timer.BOnlineCustom.DynamicBean_CustomData getCustomData() {
+    public Zeze.Builtin.Timer.OnlineTimerData getCustomData() {
         return _CustomData;
     }
 
@@ -47,7 +22,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBe
     }
 
     public BOnlineCustom() {
-        _CustomData = new DynamicBean_CustomData();
+        _CustomData = new Zeze.Builtin.Timer.OnlineTimerData(1);
     }
 
     @Override

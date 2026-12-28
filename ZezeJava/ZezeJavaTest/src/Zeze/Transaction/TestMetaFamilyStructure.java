@@ -31,7 +31,9 @@ import Zeze.Transaction.Collections.SortedMap2Meta;
 import Zeze.Transaction.GTable.GTable1;
 import Zeze.Transaction.GTable.GTable2;
 import demo.Module1.BValue;
+import dynamicred.Demo.AmountValue;
 import dynamicred.Demo.Order;
+import dynamicred.Demo.QuantityValue;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -132,8 +134,8 @@ public class TestMetaFamilyStructure {
 			Assertions.assertEquals(2, copy.size());
 			Assertions.assertEquals(1, map.size());
 		}
-		order.getQuantityMap().put(1, new Order.DynamicBean_QuantityMap());
-		order.getAmountSorted().put(1, new Order.DynamicBean_AmountSorted());
+		order.getQuantityMap().put(1, new QuantityValue());
+		order.getAmountSorted().put(1, new AmountValue());
 		Assertions.assertNotNull(order.getQuantityMap().copy().get(1));
 		Assertions.assertNotNull(order.getAmountSorted().copy().get(1));
 		var map = new PMap1<>(Map1Meta.get(Long.class, String.class));

@@ -31,6 +31,10 @@
 			<variable id="1" name="ref" type="Simple"/>
 		</bean>
 
+		<dynamic name="ValuePayload">
+			<value bean="luatest.Bean1:1"/>
+			<value bean="Simple:2"/>
+		</dynamic>
 		<bean name="Value">
 			<enum name="Enum1" value="4"/>
 			<variable id="1" name="int1" type="int" AllowNegative="true"/>
@@ -43,10 +47,7 @@
 			<variable id="9" name="list9" type="list[luatest.Bean1]"/>
 			<variable id="10" name="set10" type="set[int]"/>
 			<variable id="11" name="map11" type="map[long,Simple]"/>
-			<variable id="14" name="dynamic14" type="dynamic">
-				<value bean="luatest.Bean1:1"/>
-				<value bean="Simple:2"/>
-			</variable>
+			<variable id="14" name="dynamic14" type="ValuePayload"/>
 			<variable id="17" name="vector2" type="vector2"/>
 			<variable id="19" name="vector3" type="vector3"/>
 		</bean>
@@ -63,10 +64,11 @@
 			<bean name="Base" extendable="true">
 				<variable id="1" name="baseInt" type="int"/>
 			</bean>
+			<dynamic name="BaseVariant">
+				<value bean="Base:1"/>
+			</dynamic>
 			<bean name="Dynamic">
-				<variable id="1" name="dyn" type="dynamic:Base">
-					<value bean="Base:1"/>
-				</variable>
+				<variable id="1" name="dyn" type="BaseVariant"/>
 			</bean>
 		</module>
 	</module>

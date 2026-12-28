@@ -64,7 +64,7 @@ Bean 有两种状态：
 
 ### DynamicBean：运行时多态字段
 
-有时你希望一个字段在不同时刻持有不同类型的 Bean。`dynamic` 类型就是为此而生：用 `type="dynamic"` 声明一个 variable，再用 `<value>` 列出它可能持有的 Bean 类型。运行时框架通过 `typeId()` 标识当前实际持有的是哪一种。
+有时你希望一个字段在不同时刻持有不同类型的 Bean。在模块中用 `<dynamic name="Partner">` 定义动态类型，用 `<value>` 列出候选 Bean。字段通过 `type="Partner"` 引用该定义。运行时框架通过 `typeId()` 标识当前实际持有的是哪一种。
 
 几个细节：未设置时内部用 `EmptyBean`（`typeId=0`）表示；**不支持嵌套 DynamicBean**（dynamic 字段里再套一个 dynamic 是不行的）。
 

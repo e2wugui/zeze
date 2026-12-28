@@ -12,7 +12,9 @@ namespace Zeze.Gen
 {
     public static class Program
     {
-        public static Dictionary<string, Solution> Solutions { get; } = new();
+        internal static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        public static Dictionary<string, Solution> Solutions { get; } = new(PathComparer);
         public static readonly AtomicLong IdGen = new();
         public static readonly Regex namePattern = new("^[\\w_]+$");
         public static readonly Regex fullNamePattern = new("^[\\w_.]+$");
@@ -83,9 +85,10 @@ namespace Zeze.Gen
             return string.Concat(name[..1].ToUpper(), name.AsSpan(1));
         }
 
-        // 把 '.' 分隔的全路径名，最后一个名字的首字母转换成大写。
-        public static string Upper1LastName(string fullName)
+        // C# 和 TypeScript 工厂使用点分隔路径，限定方法名首字母大写。
+        internal static string PascalCaseFactory(string name)
         {
+            var fullName = name.Replace("::", ".");
             var lastIndex = fullName.LastIndexOf('.');
             if (lastIndex >= 0)
                 return fullName.Substring(0, lastIndex + 1) + Upper1(fullName.Substring(lastIndex + 1));
@@ -124,23 +127,6 @@ namespace Zeze.Gen
                 throw new Exception("NamedObject is not " + fullName); // 怎么得到模板参数类型？
             }
             throw new Exception("NamedObject not found(Not Case Sensitive): " + fullName);
-        }
-
-        static void GenDerives()
-        {
-            foreach (var e in NamedObjects)
-            {
-                if (e.Value is Bean bean)
-                {
-                    for (var baseName = bean.Base; baseName != "";)
-                    {
-                        if (!NamedObjects.TryGetValue(baseName.ToLower(), out var baseType) || baseType is not Bean baseBean)
-                            break;
-                        baseBean.Derives.Add(bean.FullName);
-                        baseName = baseBean.Base;
-                    }
-                }
-            }
         }
 
         private static List<string> SavedCurrentDirectory = new List<string>();
@@ -234,7 +220,6 @@ namespace Zeze.Gen
                 ImportSolution(file);
             }
 
-            GenDerives();
             foreach (Solution sol in Solutions.Values) // compile all .包含从文件中 import 进来的。
             {
                 sol.Compile();
@@ -247,6 +232,7 @@ namespace Zeze.Gen
             // 使其在 Make 期间成为只读、避免并发读写共享的模型状态。
             WarmUpCaches();
 
+            var projects = new List<Project>();
             foreach (string file in xmlFileList) // make 参数指定的 Solution
             {
                 if (Solutions.TryGetValue(Path.GetFullPath(file), out var sol))
@@ -267,11 +253,20 @@ namespace Zeze.Gen
                     }
                     else
                     {
-                        sol.Make();
+                        projects.AddRange(sol.Projects.Values);
                     }
                 }
             }
 
+            // Validate shared Java mappings across all requested projects before writing any files.
+            var mappings = new java.DynamicMapping();
+            foreach (var project in projects)
+                project.Prepare(mappings);
+            mappings.Validate();
+            foreach (var project in projects)
+                project.Make();
+            mappings.EmitAll();
+            FlushOutputs();
             if (DeleteOldFile)
                 DeleteOldFileInGenDirs();
         }
@@ -487,9 +482,9 @@ namespace Zeze.Gen
             return null;
         }
 
-        private static Dictionary<string, StreamWriterOverwriteWhenChange> Outputs { get; } = new();
-        private static HashSet<string> GenDirs { get; } = new();
-        private static HashSet<string> OutputsAll { get; } = new();
+        private static Dictionary<string, StreamWriterOverwriteWhenChange> Outputs { get; } = new(PathComparer);
+        private static HashSet<string> GenDirs { get; } = new(PathComparer);
+        private static HashSet<string> OutputsAll { get; } = new(PathComparer);
 
         // 多线程生成时，保护上面三个共享集合以及控制台输出。
         // OpenWriterNoPath 内部会调用 OpenStreamWriter，同一线程对同一锁可重入，无死锁。

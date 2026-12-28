@@ -3,6 +3,7 @@ package Zeze.Transaction;
 import org.junit.jupiter.api.Test;
 
 import demo.ModuleGTable.BValue;
+import demo.ModuleGTable.Bean1Family;
 import harness.Fast;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -19,7 +20,7 @@ public class TestGTableDynamicGen {
 		var v = assertDoesNotThrow(BValue::new, "生成factory必须可初始化");
 		assertNotNull(v.getGTable3());
 		assertNotNull(v.getGTable4());
-		var dyn = new BValue.DynamicBean_gTable3();
+		var dyn = new Bean1Family();
 		dyn.setBean(new demo.ModuleGTable.Bean1());
 		v.getGTable3().put(1, 2, dyn);
 

@@ -258,7 +258,7 @@ public class DepartmentTree<
 	private TManager getOrAddRootManager(String account) {
 		var dRoot = module._tDepartment.getOrAdd(name);
 		return (TManager)dRoot.getManagers().computeIfAbsent(account, key -> {
-			var value = new BDepartmentRoot.DynamicBean_Managers();
+			var value = new DepartmentValue();
 			value.setBean(beanFactory.createBeanFromSpecialTypeId(managerTypeId));
 			return value;
 		}).getBean();
@@ -273,7 +273,7 @@ public class DepartmentTree<
 		if (null == d)
 			throw new IllegalArgumentException("department not found: " + departmentId);
 		return (TManager)d.getManagers().computeIfAbsent(name, key -> {
-			var value = new BDepartmentTreeNode.DynamicBean_Managers();
+			var value = new DepartmentValue();
 			value.setBean(beanFactory.createBeanFromSpecialTypeId(managerTypeId));
 			return value;
 		}).getBean();

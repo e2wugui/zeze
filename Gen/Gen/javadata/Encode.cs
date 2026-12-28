@@ -35,13 +35,7 @@ namespace Zeze.Gen.javadata
                 sw.WriteLine(prefix + "    }");
             }
 
-            if (bean.Base != "")
-            {
-                sw.WriteLine(prefix + "    _o_.WriteByte(1);");
-                sw.WriteLine(prefix + "    super.encode(_o_);");
-            }
-            else
-                sw.WriteLine(prefix + "    _o_.WriteByte(0);");
+            sw.WriteLine(prefix + "    _o_.WriteByte(0);");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }

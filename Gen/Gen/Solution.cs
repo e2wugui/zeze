@@ -28,6 +28,9 @@ namespace Zeze.Gen
                 XmlElement e = (XmlElement)node;
                 switch (e.Name)
                 {
+                    case "dynamic":
+                        new Types.DynamicDefinition(this, e);
+                        break;
                     case "bean":
                         new Types.Bean(this, e);
                         break;
@@ -89,14 +92,6 @@ namespace Zeze.Gen
                 project.Compile();
             }
             base.Compile();
-        }
-
-        public void Make()
-        {
-            foreach (Project project in Projects.Values)
-            {
-                project.Make();
-            }
         }
     }
 }

@@ -77,7 +77,7 @@ for (int i = 0; i < 44; i++)
 
 static int? Number(ConfBean bean) => ((Quantity)bean)?.Value;
 
-var derived = new DerivedOrder();
+var order = new Order();
 var mixed = ByteBuffer.Allocate();
 mixed.WriteTag(0, 10, ByteBuffer.BEAN);
 mixed.WriteTag(0, 2, ByteBuffer.BEAN);
@@ -88,10 +88,10 @@ mixed.WriteByte(0);
 mixed.WriteTag(10, 11, ByteBuffer.INTEGER);
 mixed.WriteInt(7);
 mixed.WriteByte(0);
-derived.ApplyDelta(mixed);
-Check(mixed.Size == 0 && derived.Detail.Revision == 5 && derived.LocalRevision == 7, "inherited fields");
-derived.ClearParameters();
-Check(derived.Detail.Revision == 0 && derived.LocalRevision == 0, "clear inherited and local fields");
+order.ApplyDelta(mixed);
+Check(mixed.Size == 0 && order.Detail.Revision == 5 && order.LocalRevision == 7, "nested and direct fields");
+order.ClearParameters();
+Check(order.Detail.Revision == 0 && order.LocalRevision == 0, "clear nested and direct fields");
 
 var reusable = new Order { DirectQuantity = new Quantity { Value = 9 } };
 reusable.ApplyDelta(ByteBuffer.Wrap(new byte[] { 0x76, 0x17, 0, 0, 0, 0 }));
@@ -102,9 +102,9 @@ reusable.ClearParameters();
 Check(reusable.DirectQuantity == null, "clear populated dynamic field");
 
 var stream = ByteBuffer.Wrap(new byte[] { 2, 0, 2, 0x36, 0x17, 7, 0x10, 9, 0, 0, 0, 0 });
-Check(ReferenceEquals(derived, ChangesRecord.Apply(derived, stream, () => new DerivedOrder())), "empty edit");
-derived = ChangesRecord.Apply(derived, stream, () => new DerivedOrder());
-Check(ChangesRecord.Apply(derived, stream, () => new DerivedOrder()) == null && stream.Size == 0,
+Check(ReferenceEquals(order, ChangesRecord.Apply(order, stream, () => new Order())), "empty edit");
+order = ChangesRecord.Apply(order, stream, () => new Order());
+Check(ChangesRecord.Apply(order, stream, () => new Order()) == null && stream.Size == 0,
     "unknown nested field and consecutive records");
 
 var wrapper = new WrappedQuantity();
@@ -140,7 +140,7 @@ static void Check(bool condition, string message)
 
 sealed class Orders : ChangesTable
 {
-    public DerivedOrder Value { get; private set; }
+    public Order Value { get; private set; }
 
     public object DecodeKey(ByteBuffer bb)
     {
@@ -150,9 +150,9 @@ sealed class Orders : ChangesTable
         return key;
     }
 
-    public ConfBean NewValueBean() => new DerivedOrder();
+    public ConfBean NewValueBean() => new Order();
     public ConfBean Get(object key) => Value;
-    public void Put(object key, ConfBean value) => Value = (DerivedOrder)value;
+    public void Put(object key, ConfBean value) => Value = (Order)value;
     public void Remove(object key) => Value = null;
 }
 

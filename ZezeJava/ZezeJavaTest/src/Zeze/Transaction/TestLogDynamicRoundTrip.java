@@ -3,6 +3,7 @@ package Zeze.Transaction;
 import Zeze.Serialize.ByteBuffer;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
+import demo.Module1.ValuePayload;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
@@ -18,25 +19,25 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testValueReplaceApplyDelta() {
 		var parent = new BValue();
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		dynamic.initRootInfo(newRootInfo(), parent);
 		var value = new demo.Bean1();
 		value.setV1(42);
 		var log = new LogDynamic(parent, 14, dynamic);
 		log.setValue(value);
 
-		var target = new BValue.DynamicBean_dynamic14();
+		var target = new ValuePayload();
 		var bb = ByteBuffer.Wrap(encode(log));
 		target.applyDelta(bb);
 		assertTrue(bb.isEmpty());
-		assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Bean1, target.getTypeId());
+		assertEquals(ValuePayload.TYPEID_demo_Bean1, target.getTypeId());
 		assertEquals(42, assertInstanceOf(demo.Bean1.class, target.getBean()).getV1());
 	}
 
 	@Test
 	public void testEditApplyDeltaAndTypeMismatchGuard() {
 		var parent = new BValue();
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		var inner = new demo.Bean1();
 		dynamic.setBean(inner);
 		dynamic.initRootInfo(newRootInfo(), parent);
@@ -52,7 +53,7 @@ public class TestLogDynamicRoundTrip {
 		assertEquals(2, dynamic.getTypeId());
 		var bytes = encode(log);
 
-		var target = new BValue.DynamicBean_dynamic14();
+		var target = new ValuePayload();
 		target.setBean(new demo.Bean1());
 		var bb = ByteBuffer.Wrap(bytes);
 		target.applyDelta(bb);
@@ -60,17 +61,17 @@ public class TestLogDynamicRoundTrip {
 		assertEquals(77, assertInstanceOf(demo.Bean1.class, target.getBean()).getV1());
 
 		// 目标 DynamicBean 当前类型与增量中记录的 expectedTypeId 不一致时必须立即报错，不得静默套用字段。
-		var mismatched = new BValue.DynamicBean_dynamic14();
+		var mismatched = new ValuePayload();
 		assertThrows(IllegalStateException.class, () -> mismatched.applyDelta(ByteBuffer.Wrap(bytes)));
 	}
 
 	@Test
 	public void testEmptyApplyDeltaIsNoOp() {
 		var parent = new BValue();
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		dynamic.initRootInfo(newRootInfo(), parent);
 
-		var target = new BValue.DynamicBean_dynamic14();
+		var target = new ValuePayload();
 		var bean = new demo.Bean1();
 		bean.setV1(9);
 		target.setBean(bean);
@@ -102,7 +103,7 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testWriterRequiresTransactionTarget() {
 		var parent = new BValue();
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		dynamic.initRootInfo(newRootInfo(), parent);
 
 		assertThrows(NullPointerException.class, () -> new LogDynamic(null, 14, dynamic));
@@ -111,7 +112,7 @@ public class TestLogDynamicRoundTrip {
 
 	@Test
 	public void testParentlessDynamicRejectsLogCreationAndReplacement() {
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		dynamic.initRootInfo(newRootInfo(), null);
 		var value = new demo.Bean1();
 
@@ -124,7 +125,7 @@ public class TestLogDynamicRoundTrip {
 	@Test
 	public void testLogWithoutReplacementKeepsBeanAndType() {
 		var parent = new BValue();
-		var dynamic = new BValue.DynamicBean_dynamic14();
+		var dynamic = new ValuePayload();
 		var value = new demo.Bean1();
 		dynamic.setBean(value);
 		dynamic.initRootInfo(newRootInfo(), parent);
@@ -133,7 +134,7 @@ public class TestLogDynamicRoundTrip {
 		try {
 			txn.putLog(new LogDynamic(parent, dynamic.variableId(), dynamic));
 			assertSame(value, dynamic.getBean());
-			assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Bean1, dynamic.getTypeId());
+			assertEquals(ValuePayload.TYPEID_demo_Bean1, dynamic.getTypeId());
 		} finally {
 			Transaction.destroy();
 		}

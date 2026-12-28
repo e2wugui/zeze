@@ -119,7 +119,7 @@ namespace Zeze.Gen.java
             else
             {
                 table.KeyType.Accept(new Define("_v_", sw, "        "));
-                table.KeyType.Accept(new Decode("_v_", -1, "_os_", sw, "        ", false));
+                table.KeyType.Accept(new Decode("_v_", -1, "_os_", sw, "        "));
                 sw.WriteLine("        return _v_;");
             }
             sw.WriteLine("    }");

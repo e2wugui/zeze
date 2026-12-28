@@ -57,18 +57,7 @@ namespace Zeze.Gen.python
                 }
             }
 
-            if (bean.Base == "")
-                sw.WriteLine($"{prefix}    _o_.skip_all_unknown_fields(_t_)");
-            else
-            {
-                sw.WriteLine($"{prefix}    while _t_ != 0:");
-                sw.WriteLine($"{prefix}        if _t_ == 1:");
-                sw.WriteLine($"{prefix}            super().decode(_o_)");
-                sw.WriteLine($"{prefix}            return");
-                sw.WriteLine($"{prefix}        _o_.skip_unknown_field(_t_)");
-                sw.WriteLine($"{prefix}        _t_ = _o_.read_byte()");
-                sw.WriteLine($"{prefix}        _o_.read_tag_size(_t_)");
-            }
+            sw.WriteLine($"{prefix}    _o_.skip_all_unknown_fields(_t_)");
         }
 
         public static void Make(BeanKey bean, StreamWriter sw, string prefix)

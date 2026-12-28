@@ -103,7 +103,7 @@ namespace Zeze.Gen.confcs
 
         public void Visit(TypeDynamic type)
         {
-            name = string.IsNullOrEmpty(type.DynamicParams.Base) ? "Zeze.Util.ConfBean" : type.DynamicParams.Base;
+            name = "Zeze.Util.ConfBean";
         }
 
         public void Visit(TypeQuaternion type)

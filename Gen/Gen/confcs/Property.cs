@@ -124,10 +124,9 @@ namespace Zeze.Gen.confcs
             // if (type.RealBeans.Count > 0)
             //     sw.WriteLine();
 
-            var baseType = string.IsNullOrEmpty(type.DynamicParams.Base) ? "Zeze.Util.ConfBean" : type.DynamicParams.Base;
-            sw.WriteLine($"{prefix}public static long GetSpecialTypeIdFromBean_{var.Id}({baseType} bean)");
+            sw.WriteLine($"{prefix}public static long GetSpecialTypeIdFromBean_{var.Id}(Zeze.Util.ConfBean bean)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
+            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
             {
                 // 根据配置的实际类型生成switch。
                 if (type.RealBeans.Count > 0)
@@ -147,13 +146,13 @@ namespace Zeze.Gen.confcs
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.GetSpecialTypeIdFromBeanCsharp.Replace("::", ".")}(bean);");
+                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}(bean);");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
-            sw.WriteLine($"{prefix}public static {baseType} CreateBeanFromSpecialTypeId_{var.Id}(long typeId)");
+            sw.WriteLine($"{prefix}public static Zeze.Util.ConfBean CreateBeanFromSpecialTypeId_{var.Id}(long typeId)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId))
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
             {
                 if (type.RealBeans.Count > 0)
                 {
@@ -171,7 +170,7 @@ namespace Zeze.Gen.confcs
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.CreateBeanFromSpecialTypeIdCsharp}(typeId);");
+                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)}(typeId);");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();

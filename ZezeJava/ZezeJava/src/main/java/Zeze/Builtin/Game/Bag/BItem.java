@@ -11,32 +11,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
 
     private int _Id;
     private int _Number;
-    private final Zeze.Builtin.Game.Bag.BItem.DynamicBean_Item _Item;
-
-    public static final class DynamicBean_Item extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Item> {
-        public DynamicBean_Item() {
-            super(3);
-        }
-
-        private DynamicBean_Item(Zeze.Transaction.Bean value) {
-            super(3, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Item(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Game.Bag.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Game.Bag.createBeanFromSpecialTypeId(_t_);
-        }
-    }
+    private final Zeze.Builtin.Game.Bag.ItemPayload _Item;
 
     private static final java.lang.invoke.VarHandle vh_Id;
     private static final java.lang.invoke.VarHandle vh_Number;
@@ -91,7 +66,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 2, vh_Number, _v_));
     }
 
-    public Zeze.Builtin.Game.Bag.BItem.DynamicBean_Item getItem() {
+    public Zeze.Builtin.Game.Bag.ItemPayload getItem() {
         return _Item;
     }
 
@@ -101,13 +76,13 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
     }
 
     public BItem() {
-        _Item = new DynamicBean_Item();
+        _Item = new Zeze.Builtin.Game.Bag.ItemPayload(3);
     }
 
     public BItem(int _Id_, int _Number_) {
         _Id = _Id_;
         _Number = _Number_;
-        _Item = new DynamicBean_Item();
+        _Item = new Zeze.Builtin.Game.Bag.ItemPayload(3);
     }
 
     @Override

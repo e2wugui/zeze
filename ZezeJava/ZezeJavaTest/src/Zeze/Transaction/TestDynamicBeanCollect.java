@@ -24,6 +24,7 @@ import Zeze.Transaction.Collections.CollOne;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import demo.Module1.Table1;
+import demo.Module1.ValuePayload;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -101,7 +102,7 @@ public class TestDynamicBeanCollect {
 			checkOrder(false);
 
 			// 先回放整值替换，再用下一次提交的子字段增量编辑同一实例。
-			var follower = new BValue.DynamicBean_dynamic14();
+			var follower = new ValuePayload();
 			follower.applyDelta(ByteBuffer.Wrap(requireNonNull(collector.dynamicDelta)));
 			var inner = Assertions.assertInstanceOf(BSimple.class, follower.getBean());
 			Assertions.assertSame(follower, inner.parent());
@@ -149,10 +150,10 @@ public class TestDynamicBeanCollect {
 			var bb = ByteBuffer.Allocate();
 			Assertions.assertNotNull(collector.dynamicLog);
 			collector.dynamicLog.encode(bb);
-			var follower = new BValue.DynamicBean_dynamic14();
+			var follower = new ValuePayload();
 			follower.setBean(new demo.Bean1());
 			follower.applyDelta(ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
-			Assertions.assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Bean1, follower.getTypeId());
+			Assertions.assertEquals(ValuePayload.TYPEID_demo_Bean1, follower.getTypeId());
 			Assertions.assertEquals(222, ((demo.Bean1)follower.getBean()).getV1());
 			// CollOne(Collection)分支：变量日志仍被正常收集
 			Assertions.assertNotNull(collector.bean12Log, "CollOne路径的变量日志未被收集");
@@ -201,10 +202,10 @@ public class TestDynamicBeanCollect {
 		var bb = ByteBuffer.Allocate();
 		dynamicLog.encode(bb);
 		// follower端当前是旧状态（Bean1），应用日志后必须得到setBean的新状态
-		var follower = new BValue.DynamicBean_dynamic14();
+		var follower = new ValuePayload();
 		follower.setBean(new demo.Bean1());
 		follower.applyDelta(ByteBuffer.Wrap(bb.getBytes(0, bb.size())));
-		Assertions.assertEquals(BValue.DynamicTypeId_Dynamic14_demo_Module1_BSimple, follower.getTypeId(),
+		Assertions.assertEquals(ValuePayload.TYPEID_demo_Module1_BSimple, follower.getTypeId(),
 			"必须携带setBean的typeId变更（value分支），不能只编码内部bean字段日志");
 		var bs = Assertions.assertInstanceOf(BSimple.class, follower.getBean());
 		Assertions.assertEquals(999, bs.getInt_1());

@@ -185,7 +185,7 @@ namespace Zeze.Gen.javadata
 
         public virtual void Visit(TypeDynamic type)
         {
-            name = "DynamicData_" + type.Variable.Name;
+            name = type.FullName + ".Data";
         }
 
         public void Visit(TypeQuaternion type)

@@ -10,32 +10,7 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     public static final long TYPEID = 486912310764000976L;
 
     private long _Timestamp;
-    private final Zeze.Builtin.Collections.Queue.BQueueNodeValue.DynamicBean_Value _Value;
-
-    public static final class DynamicBean_Value extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Value> {
-        public DynamicBean_Value() {
-            super(2);
-        }
-
-        private DynamicBean_Value(Zeze.Transaction.Bean value) {
-            super(2, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Value(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Collections.Queue.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Collections.Queue.createBeanFromSpecialTypeId(_t_);
-        }
-    }
+    private final Zeze.Builtin.Collections.Queue.QueueValue _Value;
 
     private static final java.lang.invoke.VarHandle vh_Timestamp;
 
@@ -68,7 +43,7 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_Timestamp, _v_));
     }
 
-    public Zeze.Builtin.Collections.Queue.BQueueNodeValue.DynamicBean_Value getValue() {
+    public Zeze.Builtin.Collections.Queue.QueueValue getValue() {
         return _Value;
     }
 
@@ -78,12 +53,12 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     }
 
     public BQueueNodeValue() {
-        _Value = new DynamicBean_Value();
+        _Value = new Zeze.Builtin.Collections.Queue.QueueValue(2);
     }
 
     public BQueueNodeValue(long _Timestamp_) {
         _Timestamp = _Timestamp_;
-        _Value = new DynamicBean_Value();
+        _Value = new Zeze.Builtin.Collections.Queue.QueueValue(2);
     }
 
     @Override

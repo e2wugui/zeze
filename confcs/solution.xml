@@ -35,6 +35,15 @@
 			<variable id="3" name="string3" type="string"/> com aa
 			<variable id="4" name="removed" type="Removed2"/> com aa
 		</bean>
+		<dynamic name="ValueArrayDynamic">
+			<value bean="demo.Bean1"/>
+			<value bean="Simple"/>
+		</dynamic>
+		<dynamic name="ValueDynamic29"/>
+		<dynamic name="ValuePayload">
+			<value bean="demo.Bean1:1"/>
+			<value bean="Simple:2"/>
+		</dynamic>
 		<bean name="Value">
 			<enum name="Enum1" value="4"/>
 
@@ -51,10 +60,7 @@
 			<variable id="11" name="map11" type="map[long,demo.Module2.Value]"/> com aa
 			<variable id="12" name="bean12" type="Simple"/> simple
 			<variable id="13" name="byte13" type="byte"/> com aa
-			<variable id="14" name="dynamic14" type="dynamic">
-				<value bean="demo.Bean1:1"/>
-				<value bean="Simple:2"/>
-			</variable>
+			<variable id="14" name="dynamic14" type="ValuePayload"/>
 			<variable id="15" name="map15" type="map[long, long]"/> com aa
 			<variable id="16" name="map16" type="map[Key,Simple]"/> com aa
 
@@ -67,12 +73,9 @@
 
 			<variable id="25" name="listFixSize" type="list" FixSize="8" value="vector2int"/>
 			<variable id="26" name="arrayVector3" type="array" value="vector3"/>
-			<variable id="27" name="arrayDynamic" type="array[dynamic]">
-				<value bean="demo.Bean1"/>
-				<value bean="Simple"/>
-			</variable>
+			<variable id="27" name="arrayDynamic" type="array[ValueArrayDynamic]"/>
 			<variable id="28" name="arrayByte" type="array" value="byte"/>
-			<variable id="29" name="dynamic29" type="dynamic"/>
+			<variable id="29" name="dynamic29" type="ValueDynamic29"/>
 		</bean>
 		<beankey name="Key">
 			<enum name="Enum1" value="4"/>
@@ -97,25 +100,27 @@
 			<bean name="Base" extendable="true">
 				<variable id="1" name="baseInt" type="int"/>
 			</bean>
-			<bean name="Derive" base="Base" extendable="true">
+			<bean name="Derive" extendable="true">
 				<variable id="1" name="deriveInt" type="int"/>
 			</bean>
-			<bean name="Final" base="Derive">
+			<bean name="Final">
 				<variable id="1" name="finalInt" type="int"/>
 			</bean>
+			<dynamic name="BaseFamily">
+				<value bean="Base"/>
+				<value bean="Derive"/>
+				<value bean="Final"/>
+			</dynamic>
+			<dynamic name="BaseVariant">
+				<value bean="Base:1"/>
+				<value bean="Derive:2"/>
+				<value bean="Final:3"/>
+			</dynamic>
 			<bean name="Dynamic">
-				<variable id="1" name="dyn" type="dynamic:Base">
-					<value bean="Base:1"/>
-					<value bean="Derive:2"/>
-					<value bean="Final:3"/>
-				</variable>
-				<variable id="2" name="dynList" type="list[dynamic:Base]">
-					<value bean="Base:1"/>
-					<value bean="Derive:2"/>
-					<value bean="Final:3"/>
-				</variable>
-				<variable id="5" name="dynMap" type="map[int, dynamic:Base]"/>
-				<variable id="6" name="dynArray" type="array[dynamic:Base]"/>
+				<variable id="1" name="dyn" type="BaseVariant"/>
+				<variable id="2" name="dynList" type="list[BaseVariant]"/>
+				<variable id="5" name="dynMap" type="map[int, BaseFamily]"/>
+				<variable id="6" name="dynArray" type="array[BaseFamily]"/>
 			</bean>
 		</module>
 	</module>

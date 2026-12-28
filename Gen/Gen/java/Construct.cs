@@ -73,7 +73,7 @@ namespace Zeze.Gen.java
                 or TypeVector3Int or TypeVector4 or TypeQuaternion or TypeDecimal;
 
         // 仅为会丢弃默认值的 Bean 生成。公开字段构造器只接受不可变类型，不会与本签名冲突。
-        public static bool MakeCopy(Bean bean, StreamWriter sw, string prefix, bool withUnknown)
+        public static bool MakeCopy(Bean bean, StreamWriter sw, string prefix)
         {
             if (!bean.Variables.Any(AllocatesDefault))
                 return false;
@@ -98,8 +98,7 @@ namespace Zeze.Gen.java
                     type.Accept(new Assign(v, sw, inner, Assign.Mode.BeanFromBean));
                 }
             }
-            if (withUnknown)
-                sw.WriteLine(inner + "_unknown_ = _o_._unknown_;");
+            sw.WriteLine(inner + "_unknown_ = _o_._unknown_;");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
             return true;
@@ -231,7 +230,7 @@ namespace Zeze.Gen.java
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine(prefix + varName + " = new DynamicBean_" + variable.Name + "();");
+            sw.WriteLine(prefix + varName + $" = new {type.FullName}({variable.Id});");
         }
 
         void InitialVector(Type type)

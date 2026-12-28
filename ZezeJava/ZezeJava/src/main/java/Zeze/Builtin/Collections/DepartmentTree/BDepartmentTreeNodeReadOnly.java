@@ -20,6 +20,6 @@ public interface BDepartmentTreeNodeReadOnly {
     long getParentDepartment();
     Zeze.Transaction.Collections.PMap1ReadOnly<String, Long> getChildrenReadOnly();
     String getName();
-    Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers, Zeze.Transaction.DynamicBeanReadOnly> getManagersReadOnly();
+    Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue, Zeze.Transaction.DynamicBeanReadOnly> getManagersReadOnly();
     Zeze.Transaction.DynamicBeanReadOnly getDataReadOnly();
 }

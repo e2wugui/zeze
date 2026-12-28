@@ -55,15 +55,15 @@ namespace Zeze.Gen.cs
 
             sw.WriteLine($"{prefix}public static Zeze.Transaction.DynamicBean NewDynamicBean{var.NameUpper1}()");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
                 sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({var.Id}, GetSpecialTypeIdFromBean_{var.Id}, CreateBeanFromSpecialTypeId_{var.Id});");
             else
-                sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({var.Id}, {type.DynamicParams.GetSpecialTypeIdFromBeanCsharp}, {type.DynamicParams.CreateBeanFromSpecialTypeIdCsharp});");
+                sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({var.Id}, {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}, {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)});");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}public static long GetSpecialTypeIdFromBean_{var.Id}(Zeze.Transaction.Bean bean)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
+            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
             {
                 // 根据配置的实际类型生成switch。
                 sw.WriteLine($"{prefix}    switch (bean.TypeId)");
@@ -77,13 +77,13 @@ namespace Zeze.Gen.cs
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.GetSpecialTypeIdFromBeanCsharp.Replace("::", ".")}(bean);");
+                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}(bean);");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}public static Zeze.Transaction.Bean CreateBeanFromSpecialTypeId_{var.Id}(long typeId)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId))
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
             {
                 // 根据配置的实际类型生成switch。
                 if (type.RealBeans.Count > 0)
@@ -100,7 +100,7 @@ namespace Zeze.Gen.cs
             else
             {
                 // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.CreateBeanFromSpecialTypeIdCsharp}(typeId);");
+                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)}(typeId);");
             }
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();

@@ -56,34 +56,26 @@ namespace Zeze.Gen.java
             sw.WriteLine();
         }
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix, bool withUnknown)
+        public static void Make(Bean bean, StreamWriter sw, string prefix)
         {
             WritePreAllocMethods(bean.VariablesIdOrder, sw, prefix, false, true);
-            if (withUnknown)
-            {
-                // 数组引用可空须写成 byte @Nullable []（前缀写法会注解到基元元素上）。
-                sw.WriteLine(prefix + "private byte @Nullable [] _unknown_;");
-                sw.WriteLine();
-                sw.WriteLine(prefix + "public byte @Nullable [] unknown() {");
-                sw.WriteLine(prefix + "    return _unknown_;");
-                sw.WriteLine(prefix + "}");
-                sw.WriteLine();
-                sw.WriteLine(prefix + "public void clearUnknown() {");
-                sw.WriteLine(prefix + "    _unknown_ = null;");
-                sw.WriteLine(prefix + "}");
-                sw.WriteLine();
-            }
+            // 数组引用可空须写成 byte @Nullable []（前缀写法会注解到基元元素上）。
+            sw.WriteLine(prefix + "private byte @Nullable [] _unknown_;");
+            sw.WriteLine();
+            sw.WriteLine(prefix + "public byte @Nullable [] unknown() {");
+            sw.WriteLine(prefix + "    return _unknown_;");
+            sw.WriteLine(prefix + "}");
+            sw.WriteLine();
+            sw.WriteLine(prefix + "public void clearUnknown() {");
+            sw.WriteLine(prefix + "    _unknown_ = null;");
+            sw.WriteLine(prefix + "}");
+            sw.WriteLine();
             sw.WriteLine(prefix + "@Override");
             sw.WriteLine(prefix + "public void encode(ByteBuffer _o_) {");
-            if (withUnknown)
-            {
-                sw.WriteLine(prefix + "    ByteBuffer _u_ = null;");
-                sw.WriteLine(prefix + "    var _ua_ = _unknown_;");
-                sw.WriteLine(prefix + "    var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;");
-                sw.WriteLine(prefix + "    int _i_ = 0;");
-            }
-            else if (bean.VariablesIdOrder.Count > 0)
-                sw.WriteLine(prefix + "    int _i_ = 0;");
+            sw.WriteLine(prefix + "    ByteBuffer _u_ = null;");
+            sw.WriteLine(prefix + "    var _ua_ = _unknown_;");
+            sw.WriteLine(prefix + "    var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;");
+            sw.WriteLine(prefix + "    int _i_ = 0;");
 
             int lastId = 0;
             foreach (Variable v in bean.VariablesIdOrder)
@@ -95,7 +87,7 @@ namespace Zeze.Gen.java
                 {
                     if (v.Id <= lastId)
                         throw new Exception("unordered var.id");
-                    if (v.Id - lastId > 1 && withUnknown)
+                    if (v.Id - lastId > 1)
                     {
                         sw.WriteLine(prefix + "    while (_ui_ < " + v.Id + ") {");
                         sw.WriteLine(prefix + "        _i_ = _o_.writeUnknownField(_i_, _ui_, _u_);");
@@ -109,16 +101,8 @@ namespace Zeze.Gen.java
                 sw.WriteLine(prefix + "    }");
             }
 
-            if (withUnknown)
-            {
-                sw.WriteLine(prefix + "    _o_.writeAllUnknownFields(_i_, _ui_, _u_);");
-                sw.WriteLine(prefix + "    _o_.WriteByte(0);");
-            }
-            else
-            {
-                sw.WriteLine(prefix + "    _o_.WriteByte(1);");
-                sw.WriteLine(prefix + "    super.encode(_o_);");
-            }
+            sw.WriteLine(prefix + "    _o_.writeAllUnknownFields(_i_, _ui_, _u_);");
+            sw.WriteLine(prefix + "    _o_.WriteByte(0);");
             sw.WriteLine(prefix + "}");
             sw.WriteLine();
         }

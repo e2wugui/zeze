@@ -16,32 +16,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
 
     private long _ReliableNotifyConfirmIndex; // 登录时赋值为0
     private long _ReliableNotifyIndex; // 登录时赋值为0,然后每次sendReliableNotify时自增
-    private final Zeze.Builtin.Game.Online.BOnline.DynamicBean_UserData _UserData;
-
-    public static final class DynamicBean_UserData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_UserData> {
-        public DynamicBean_UserData() {
-            super(5);
-        }
-
-        private DynamicBean_UserData(Zeze.Transaction.Bean value) {
-            super(5, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_UserData(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
-        }
-    }
+    private final Zeze.Builtin.Game.Online.OnlineUserData _UserData; // Online的getUserData和setUserData方法能存取
 
     private static final java.lang.invoke.VarHandle vh_ServerId;
     private static final java.lang.invoke.VarHandle vh_ReliableNotifyConfirmIndex;
@@ -127,7 +102,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 4, vh_ReliableNotifyIndex, _v_));
     }
 
-    public Zeze.Builtin.Game.Online.BOnline.DynamicBean_UserData getUserData() {
+    public Zeze.Builtin.Game.Online.OnlineUserData getUserData() {
         return _UserData;
     }
 
@@ -138,7 +113,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
 
     public BOnline() {
         _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ReliableNotifyMark);
-        _UserData = new DynamicBean_UserData();
+        _UserData = new Zeze.Builtin.Game.Online.OnlineUserData(5);
     }
 
     public BOnline(int _ServerId_, long _ReliableNotifyConfirmIndex_, long _ReliableNotifyIndex_) {
@@ -146,7 +121,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _ReliableNotifyMark = new Zeze.Transaction.Collections.PSet1<>(2, meta1_ReliableNotifyMark);
         _ReliableNotifyConfirmIndex = _ReliableNotifyConfirmIndex_;
         _ReliableNotifyIndex = _ReliableNotifyIndex_;
-        _UserData = new DynamicBean_UserData();
+        _UserData = new Zeze.Builtin.Game.Online.OnlineUserData(5);
     }
 
     @Override

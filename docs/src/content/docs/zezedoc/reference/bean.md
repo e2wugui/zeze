@@ -173,13 +173,13 @@ protected int childVariableId(Bean child) {
 
 ## DynamicBean：运行时多态
 
-用一个字段在不同时刻持有不同类型的 Bean。用 `type="dynamic"` 声明，再用 `<value>` 列出可能类型。
+用一个字段在不同时刻持有不同类型的 Bean。用 `<dynamic name="Partner">` 声明并以 `<value>` 列出候选类型。字段使用 `type="Partner"`。
 
 ```java
 // 取当前实际持有的 Bean
-Pet pet = role.getPartner().getBean();
+Bean partner = role.getPartner().getBean();
 // 取 typeId（标识当前是哪种类型）
-int typeId = role.getPartner().getTypeId();
+long typeId = role.getPartner().getTypeId();
 // 设置 Bean（必须是用 <value> 列出过的类型）
 role.getPartner().setBean(new Mount());
 // 是否未设置

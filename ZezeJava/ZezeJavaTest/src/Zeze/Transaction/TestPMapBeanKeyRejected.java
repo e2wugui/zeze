@@ -7,6 +7,7 @@ import Zeze.Transaction.Collections.Map2Meta;
 import Zeze.Transaction.Collections.PMap1;
 import Zeze.Transaction.Collections.PMap2;
 import demo.Module1.BValue;
+import demo.Module1.SimpleFamily;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ public class TestPMapBeanKeyRejected {
 				() -> new PMap2<>(MyBean.class, BValue.class, BValue::new),
 				"PMap2(Supplier)构造器同样必须拒绝 Bean 键");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> new PMap2<>(Map2Meta.get(MyBean.class, BValue.DynamicBean_map26.class)),
+				() -> new PMap2<>(Map2Meta.get(MyBean.class, SimpleFamily.class)),
 				"动态 PMap2 的 Meta 工厂同样必须拒绝 Bean key");
 	}
 

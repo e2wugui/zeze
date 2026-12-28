@@ -1,11 +1,21 @@
 package Zeze.Transaction;
 
 import java.util.HexFormat;
+import Zeze.Builtin.Timer.BGameOnlineTimer;
+import Zeze.Builtin.Timer.BSimpleTimer;
+import Zeze.Builtin.Timer.BTimer;
+import Zeze.Builtin.Timer.TimerObj;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.Helper;
 import Zeze.Serialize.RawBean;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
+import demo.Module1.CustomPayload;
+import demo.Module1.SimpleFamily;
+import demo.Module1.ValuePayload;
+import dynamicred.Demo.Amount;
+import dynamicred.Demo.Order;
+import dynamicred.Demo.Quantity;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -13,6 +23,35 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestDynamicBeanEncoding {
+	@Test
+	public void sharedTimerTypeKeepsEachOwnersFieldId() {
+		TimerObj scheduled = new BTimer().getTimerObj();
+		TimerObj online = new BGameOnlineTimer().getTimerObj();
+		scheduled.setBean(new BSimpleTimer());
+		online.assign(scheduled);
+		assertEquals(3, scheduled.copy().variableId());
+		assertEquals(2, online.copy().variableId());
+		assertEquals(BSimpleTimer.TYPEID, online.getTypeId());
+		assertNotSame(scheduled.getBean(), online.getBean());
+	}
+
+	@Test
+	public void readsOrderWrittenWithAnonymousDynamics() {
+		// 由迁移前的 Order.encode 生成。Amount 和 Quantity 在各自的映射中都使用编号 7。
+		var bytes = HexFormat.of().parseHex("1417071044d20057071044d2002507012a071042370000");
+		var input = ByteBuffer.Wrap(bytes);
+		var order = new Order();
+		order.decode(input);
+		assertTrue(input.isEmpty());
+		assertEquals(1234, assertInstanceOf(Amount.class, order.getAmounts().get(0).getBean()).getAmount());
+		assertEquals(1234, assertInstanceOf(Amount.class, order.getDirectAmount().getBean()).getAmount());
+		assertEquals(567, assertInstanceOf(Quantity.class, order.getQuantityMap().get(42).getBean()).getQuantity());
+		assertEquals(6, order.getDirectAmount().copy().variableId());
+		var output = ByteBuffer.Allocate();
+		order.encode(output);
+		assertArrayEquals(bytes, output.Copy());
+	}
+
 	// 删除缓存字段之前由 DynamicBean.encode 和 Helper.encodeJson 输出。
 	private static final String SIMPLE = "{\"int_1\":100,\"long2\":0,\"string3\":\"\",\"removed\":{\"int_1\":0}}";
 	private static final String GLOBAL = "7fbea422f30c00198710406400";
@@ -51,7 +90,7 @@ public class TestDynamicBeanEncoding {
 
 	@Test
 	public void validatesBeforeReplacingAndKeepsPlaceholdersPrivate() {
-		var field = new BValue.DynamicBean_dynamic14();
+		var field = new ValuePayload();
 		assertTrue(field.isEmpty());
 		assertNotSame(EmptyBean.instance, field.getBean());
 		var value = field.newBean(2);
@@ -60,7 +99,7 @@ public class TestDynamicBeanEncoding {
 		assertThrows(IllegalStateException.class, () -> field.newBean(99));
 		assertThrows(IllegalStateException.class, () -> field.decode(ByteBuffer.Wrap(new byte[]{9, 0})));
 		assertSame(value, field.getBean());
-		var global = new BValue.DynamicBean_dynamic27();
+		var global = new SimpleFamily();
 		global.assign(field);
 		assertNotSame(value, global.getBean());
 		assertEquals(BSimple.TYPEID, global.typeId());
@@ -149,7 +188,7 @@ public class TestDynamicBeanEncoding {
 
 	@Test
 	public void opaquePayloadRetainsItsOwnWireId() {
-		var field = new BValue.DynamicBean_dynamic23();
+		var field = new CustomPayload();
 		var input = ByteBuffer.Allocate();
 		input.WriteLong(123456);
 		input.WriteTag(0, 99, ByteBuffer.INTEGER);

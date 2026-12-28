@@ -5,9 +5,10 @@ import static java.util.Objects.requireNonNull;
 import java.util.HexFormat;
 
 import Zeze.Serialize.ByteBuffer;
-import demo.ModuleGTable.BValue;
 import demo.ModuleGTable.BValue2;
+import demo.ModuleGTable.BValue;
 import demo.ModuleGTable.Bean1;
+import demo.ModuleGTable.Bean1Family;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -21,12 +22,12 @@ public class TestGTableDynamicBinaryCompatibility {
 	@Test
 	public void unknownDynamicTablesCanBeSkippedByOlderSchema() {
 		var value = new BValue();
-		var integerColumnValue = new BValue.DynamicBean_gTable3();
+		var integerColumnValue = new Bean1Family();
 		var firstBean = new Bean1();
 		firstBean.setIntVar(17);
 		integerColumnValue.setBean(firstBean);
 		value.getGTable3().put(1, 2, integerColumnValue);
-		var stringColumnValue = new BValue.DynamicBean_gTable4();
+		var stringColumnValue = new Bean1Family();
 		var secondBean = new Bean1();
 		secondBean.setIntVar(29);
 		stringColumnValue.setBean(secondBean);
@@ -48,7 +49,7 @@ public class TestGTableDynamicBinaryCompatibility {
 	@Test
 	public void dynamicTablesRoundTripWithTheirConcreteBeans() {
 		var value = new BValue();
-		var dynamic = new BValue.DynamicBean_gTable3();
+		var dynamic = new Bean1Family();
 		var bean = new Bean1();
 		bean.setIntVar(17);
 		dynamic.setBean(bean);

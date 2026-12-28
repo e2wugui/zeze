@@ -142,16 +142,7 @@ namespace Zeze.Gen.confcs
 
         public void Visit(TypeDynamic type)
         {
-            // if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            // {
-            //     sw.WriteLine(prefix + variable.Name + " = new Zeze.Util.ConfDynamicBean"
-            //         + $"({variable.Id}, GetSpecialTypeIdFromBean_{variable.Id}, CreateBeanFromSpecialTypeId_{variable.Id});");
-            // }
-            // else
-            // {
-            //     sw.WriteLine(prefix + variable.Name + " = new Zeze.Transaction.DynamicBean"
-            //         + $"({variable.Id}, {type.DynamicParams.GetSpecialTypeIdFromBean}, {type.DynamicParams.CreateBeanFromSpecialTypeId});");
-            // }
+            // Dynamic fields are initialized at declaration.
         }
 
         public void Visit(TypeQuaternion type)

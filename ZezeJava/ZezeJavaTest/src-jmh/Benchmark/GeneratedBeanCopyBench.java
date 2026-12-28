@@ -4,6 +4,8 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Collections.Queue.BQueue;
 import Zeze.Builtin.Timer.BSimpleTimer;
 import Zeze.Builtin.Timer.BTimer;
+import Zeze.Builtin.Timer.TimerCustomData;
+import Zeze.Builtin.Timer.TimerObj;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Mode;
@@ -34,12 +36,12 @@ public class GeneratedBeanCopyBench {
 	}
 
 	@Benchmark
-	public BTimer.DynamicBean_TimerObj dynamicValue() {
+	public TimerObj dynamicValue() {
 		return timer.getTimerObj().copy();
 	}
 
 	@Benchmark
-	public BTimer.DynamicBean_CustomData dynamicEmpty() {
+	public TimerCustomData dynamicEmpty() {
 		return timer.getCustomData().copy();
 	}
 }

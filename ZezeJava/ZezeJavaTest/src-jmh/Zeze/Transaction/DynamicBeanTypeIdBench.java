@@ -5,6 +5,9 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.Json;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
+import demo.Module1.CustomPayload;
+import demo.Module1.SimpleFamily;
+import demo.Module1.ValuePayload;
 import org.openjdk.jmh.annotations.*;
 import org.openjdk.jmh.infra.Blackhole;
 
@@ -24,10 +27,10 @@ public class DynamicBeanTypeIdBench {
 	public void setup() {
 		payload = new BSimple();
 		payload.setInt_1(100);
-		special = new BValue.DynamicBean_dynamic14();
-		global = new BValue.DynamicBean_dynamic27();
-		custom = new BValue.DynamicBean_dynamic23();
-		target = new BValue.DynamicBean_dynamic14();
+		special = new ValuePayload();
+		global = new SimpleFamily();
+		custom = new CustomPayload();
+		target = new ValuePayload();
 		special.setBean(payload);
 		global.setBean(payload);
 		custom.setBean(payload);

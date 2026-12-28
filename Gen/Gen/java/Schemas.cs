@@ -22,19 +22,6 @@ namespace Zeze.Gen.java
             }
         }
 
-        string GetFullName(Types.Type type)
-        {
-            if (type.IsBean)
-            {
-                if (type.IsKeyable)
-                    return (type as Types.BeanKey).FullName;
-                if (type is TypeDynamic)
-                    return "Zeze.Transaction.DynamicBean";
-                return (type as Types.Bean).FullName;
-            }
-            return type.Name;
-        }
-
         public void Make()
         {
             JSpecify.GenPackageInfo(Project.Solution, GenDir);
@@ -52,7 +39,7 @@ namespace Zeze.Gen.java
             foreach (var table in Project.AllTables.Values)
             {
                 if (!table.NoSchema)
-                    sw.WriteLine($"        addTable(new Zeze.Schemas.Table(\"{table.Space.Path("_", table.Name)}\", \"{GetFullName(table.KeyType)}\", \"{GetFullName(table.ValueType)}\", {table.Version}));");
+                    sw.WriteLine($"        addTable(new Zeze.Schemas.Table(\"{table.Space.Path("_", table.Name)}\", \"{Variable.GetTypeFullName(table.KeyType)}\", \"{Variable.GetTypeFullName(table.ValueType)}\", {table.Version}));");
             }
 
             foreach (var type in Depends)
@@ -95,20 +82,20 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"            var var = new Zeze.Schemas.Variable();");
                 sw.WriteLine($"            var.id = {v.Id};");
                 sw.WriteLine($"            var.name = \"{v.Name}\";");
-                sw.WriteLine($"            var.typeName = \"{GetFullName(v.VariableType)}\";");
+                sw.WriteLine($"            var.typeName = \"{Variable.GetTypeFullName(v.VariableType)}\";");
                 if (v.VariableType is Types.TypeCollection collection)
                 {
-                    sw.WriteLine($"            var.valueName = \"{GetFullName(collection.ValueType)}\";");
+                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(collection.ValueType)}\";");
                 }
                 else if (v.VariableType is Types.TypeMap map)
                 {
-                    sw.WriteLine($"            var.keyName = \"{GetFullName(map.KeyType)}\";");
-                    sw.WriteLine($"            var.valueName = \"{GetFullName(map.ValueType)}\";");
+                    sw.WriteLine($"            var.keyName = \"{Variable.GetTypeFullName(map.KeyType)}\";");
+                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(map.ValueType)}\";");
                 }
                 else if (v.VariableType is Types.TypeSortedMap smap)
                 {
-                    sw.WriteLine($"            var.keyName = \"{GetFullName(smap.KeyType)}\";");
-                    sw.WriteLine($"            var.valueName = \"{GetFullName(smap.ValueType)}\";");
+                    sw.WriteLine($"            var.keyName = \"{Variable.GetTypeFullName(smap.KeyType)}\";");
+                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(smap.ValueType)}\";");
                 }
                 else if (v.VariableType is TypeDynamic dynamic)
                 {
@@ -117,8 +104,8 @@ namespace Zeze.Gen.java
                 }
                 else if (v.VariableType is TypeGTable table)
                 {
-                    sw.WriteLine($"            var.keyName = \"{GetFullName(table.RowKeyType)},{GetFullName(table.ColKeyType)}\";");
-                    sw.WriteLine($"            var.valueName = \"{GetFullName(table.ValueType)}\";");
+                    sw.WriteLine($"            var.keyName = \"{Variable.GetTypeFullName(table.RowKeyType)},{Variable.GetTypeFullName(table.ColKeyType)}\";");
+                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(table.ValueType)}\";");
                 }
 
                 sw.WriteLine($"            bean.addVariable(var);");

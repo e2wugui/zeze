@@ -11,6 +11,7 @@ import Zeze.Config;
 import Zeze.Transaction.Procedure;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
+import demo.Module1.SimpleFamily;
 import demo.Module1.Table1;
 import harness.Fast;
 import harness.FastServerIds;
@@ -64,10 +65,10 @@ public class TestDynamicBeanElementLogKey {
 		Assertions.assertEquals(Procedure.Success, requireNonNull(app).newProcedure(() -> {
 			var bv = new BValue();
 			var list = bv.getList43();
-			var e1 = new BValue.DynamicBean_list43();
+			var e1 = new SimpleFamily();
 			e1.setBean(simple(1));
 			list.add(e1);
-			var e2 = new BValue.DynamicBean_list43();
+			var e2 = new SimpleFamily();
 			e2.setBean(simple(2));
 			list.add(e2);
 			requireNonNull(table1).put(key, bv);

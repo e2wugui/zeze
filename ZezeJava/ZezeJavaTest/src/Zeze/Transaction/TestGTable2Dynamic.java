@@ -12,6 +12,7 @@ import Zeze.Transaction.GTable.GTable2;
 import Zeze.Util.Json;
 import dynamicred.Demo.Order;
 import dynamicred.Demo.Quantity;
+import dynamicred.Demo.QuantityValue;
 import harness.Fast;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -130,17 +131,17 @@ public class TestGTable2Dynamic {
 	public void rejectsForeignRowMetaBeforeChangingTheOuterMap() {
 		var order = new Order();
 		var quantities = order.getQuantityGrid().getPMap2();
-		var foreignMeta = Map2Meta.create(Integer.class, Order.DynamicBean_QuantityGrid.class,
-				Order.DynamicBean_QuantityGrid::new);
-		var foreign = new BeanMap2<Integer, Order.DynamicBean_QuantityGrid, DynamicBeanReadOnly>(foreignMeta);
-		var foreignValue = new Order.DynamicBean_QuantityGrid();
+		var foreignMeta = Map2Meta.create(Integer.class, QuantityValue.class,
+				QuantityValue::new);
+		var foreign = new BeanMap2<Integer, QuantityValue, DynamicBeanReadOnly>(foreignMeta);
+		var foreignValue = new QuantityValue();
 		foreignValue.setBean(new Quantity(43));
 		foreign.put(1, foreignValue);
 		assertThrows(IllegalArgumentException.class, () -> quantities.put(1, foreign));
 		assertNull(foreign.mapKey());
 
 		var valid = quantities.createValue();
-		var quantity = new Order.DynamicBean_QuantityGrid();
+		var quantity = new QuantityValue();
 		quantity.setBean(new Quantity(44));
 		valid.put(1, quantity);
 		var batch = new LinkedHashMap<>(Map.of(2, valid));
@@ -153,7 +154,7 @@ public class TestGTable2Dynamic {
 		quantities.put(2, valid);
 		var foreignRows = new Zeze.Transaction.Collections.PMap2<>(
 				Map2Meta.create(Integer.class,
-						(Class<BeanMap2<Integer, Order.DynamicBean_QuantityGrid, DynamicBeanReadOnly>>)(Class<?>)BeanMap2.class,
+						(Class<BeanMap2<Integer, QuantityValue, DynamicBeanReadOnly>>)(Class<?>)BeanMap2.class,
 						() -> new BeanMap2<>(foreignMeta)));
 		foreignRows.put(3, foreign);
 		assertThrows(IllegalArgumentException.class, () -> quantities.assign(foreignRows));

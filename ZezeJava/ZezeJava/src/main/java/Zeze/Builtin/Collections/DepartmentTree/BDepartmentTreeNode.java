@@ -15,62 +15,11 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
             = Zeze.Transaction.Collections.Map1Meta.get(String.class, Long.class);
 
     private String _Name;
-    private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers> _Managers;
+    private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue> _Managers;
+    private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue> meta2_Managers
+            = Zeze.Transaction.Collections.Map2Meta.get(String.class, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.class);
 
-    public static final class DynamicBean_Managers extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Managers> {
-        public DynamicBean_Managers() {
-            super(4);
-        }
-
-        private DynamicBean_Managers(Zeze.Transaction.Bean value) {
-            super(4, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Managers(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Collections.DepartmentTree.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
-        }
-    }
-
-    private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers> meta2_Managers
-            = Zeze.Transaction.Collections.Map2Meta.get(String.class, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers.class);
-
-    private final Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Data _Data;
-
-    public static final class DynamicBean_Data extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_Data> {
-        public DynamicBean_Data() {
-            super(5);
-        }
-
-        private DynamicBean_Data(Zeze.Transaction.Bean value) {
-            super(5, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_Data(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Collections.DepartmentTree.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
-        }
-    }
+    private final Zeze.Builtin.Collections.DepartmentTree.DepartmentValue _Data;
 
     private static final java.lang.invoke.VarHandle vh_ParentDepartment;
     private static final java.lang.invoke.VarHandle vh_Name;
@@ -136,16 +85,16 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 3, vh_Name, _v_));
     }
 
-    public Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers> getManagers() {
+    public Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue> getManagers() {
         return _Managers;
     }
 
     @Override
-    public Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers, Zeze.Transaction.DynamicBeanReadOnly> getManagersReadOnly() {
+    public Zeze.Transaction.Collections.PMap2ReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue, Zeze.Transaction.DynamicBeanReadOnly> getManagersReadOnly() {
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Managers);
     }
 
-    public Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Data getData() {
+    public Zeze.Builtin.Collections.DepartmentTree.DepartmentValue getData() {
         return _Data;
     }
 
@@ -158,7 +107,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
         _Children = new Zeze.Transaction.Collections.PMap1<>(2, meta2_Children);
         _Name = "";
         _Managers = new Zeze.Transaction.Collections.PMap2<>(4, meta2_Managers);
-        _Data = new DynamicBean_Data();
+        _Data = new Zeze.Builtin.Collections.DepartmentTree.DepartmentValue(5);
     }
 
     public BDepartmentTreeNode(long _ParentDepartment_, @Nullable String _Name_) {
@@ -168,7 +117,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
             _Name_ = "";
         _Name = _Name_;
         _Managers = new Zeze.Transaction.Collections.PMap2<>(4, meta2_Managers);
-        _Data = new DynamicBean_Data();
+        _Data = new Zeze.Builtin.Collections.DepartmentTree.DepartmentValue(5);
     }
 
     @Override
@@ -389,7 +338,7 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
                 int _s_ = (_t_ = _o_.ReadByte()) >> ByteBuffer.TAG_SHIFT;
                 for (int _n_ = _o_.ReadUIntPositive(); _n_ > 0; _n_--) {
                     var _k_ = _o_.ReadString(_s_);
-                    var _v_ = new Zeze.Builtin.Collections.DepartmentTree.BDepartmentTreeNode.DynamicBean_Managers();
+                    var _v_ = new Zeze.Builtin.Collections.DepartmentTree.DepartmentValue();
                     _o_.ReadDynamic(_v_, _t_);
                     _x_.put(_k_, _v_);
                 }

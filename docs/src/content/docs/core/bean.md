@@ -68,14 +68,15 @@ assert role.isManaged();
 
 **DynamicBean** 允许一个 variable 在运行时持有不同类型的 Bean 实例。框架通过 `typeId()` 标识具体类型，序列化时先写入 typeId 再写入 Bean 数据。
 
-在 solution.xml 中用 `type="dynamic"` 声明，并通过 `<value>` 列出所有可能的 Bean 类型：
+先在模块中声明具名动态类型，再由字段引用。
 
 ```xml
+<dynamic name="ItemExtra">
+  <value bean="BFoodExtra"/>
+  <value bean="BEquipExtra"/>
+</dynamic>
 <bean name="BItem">
-  <variable id="3" name="Extra" type="dynamic">
-    <value bean="BFoodExtra"/>
-    <value bean="BEquipExtra"/>
-  </variable>
+  <variable id="3" name="Extra" type="ItemExtra"/>
 </bean>
 ```
 

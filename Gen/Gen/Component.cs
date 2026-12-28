@@ -23,7 +23,6 @@ namespace Zeze.Gen
                     break;
 
                 case "conf+cs+net":
-                    ValidateDeltaFieldIds(AllBeans.Values);
                     new Zeze.Gen.confcs.MakerComponent(this).Make();
                     break;
 

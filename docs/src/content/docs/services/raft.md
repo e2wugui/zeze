@@ -143,7 +143,7 @@ Leader 通过 `AppendEntries` 将日志复制到所有 Follower：
 
 ### Java RocksRaft 动态字段
 
-RocksRaft 表的 `kind="rocks"` Bean 支持 `dynamic`、`list[dynamic]`、`map[K,dynamic]` 和 `sortedmap[K,dynamic]`。在字段的 `<value bean="Payload:7"/>` 中声明载荷类型和编号，载荷也须声明 `kind="rocks"`。编号属于字段，同一个编号可以在另一个字段映射到不同的类型。
+RocksRaft 表的 `kind="rocks"` Bean 可将具名动态类型用作字段或集合值。例如在模块中声明 `<dynamic name="PayloadValue"><value bean="Payload:7"/></dynamic>`，字段可使用 `PayloadValue`、`list[PayloadValue]`、`map[K,PayloadValue]` 或 `sortedmap[K,PayloadValue]`。载荷也须声明 `kind="rocks"`。同一编号可以在不同的动态类型中映射到不同的载荷。
 
 使用自定义类型映射时，仍须用 `<value>` 声明工厂可能返回的每个具体载荷类。生成器据此注册载荷内部的日志工厂。自定义映射可以指定实际使用的编号，正向和反向映射须对应同一具体载荷类。
 

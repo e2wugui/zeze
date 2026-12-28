@@ -7,6 +7,7 @@ import Zeze.Transaction.Collections.PSortedMap1;
 import Zeze.Transaction.Collections.PSortedMap2;
 import Zeze.Transaction.Collections.SortedMap2Meta;
 import demo.Module1.BValue;
+import demo.Module1.SimpleFamily;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ public class TestSortedMapBeanKeyRejected {
 				() -> new PSortedMap2<>(MyBean.class, BValue.class, BValue::new),
 				"PSortedMap2(Supplier)构造器同样必须拒绝");
 		Assertions.assertThrows(IllegalArgumentException.class,
-				() -> new PSortedMap2<>(SortedMap2Meta.get(MyBean.class, BValue.DynamicBean_map26.class)),
+				() -> new PSortedMap2<>(SortedMap2Meta.get(MyBean.class, SimpleFamily.class)),
 				"动态 PSortedMap2 的 Meta 工厂同样必须拒绝Bean key");
 	}
 

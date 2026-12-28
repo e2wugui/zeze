@@ -127,7 +127,7 @@ namespace Zeze.Gen.python
             sw.WriteLine();
             sw.WriteLine($"{prefix}@staticmethod");
             sw.WriteLine($"{prefix}def dynamic_bean2id_{var.Name}(_b_):");
-            if (string.IsNullOrEmpty(type.DynamicParams.GetSpecialTypeIdFromBean))
+            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
             {
                 // 根据配置的实际类型生成switch。
                 sw.WriteLine($"{prefix}    _t_ = _b_.type_id()");
@@ -145,12 +145,12 @@ namespace Zeze.Gen.python
                 // 转发给全局静态（static）函数。
                 sw.WriteLine($"{prefix}    # noinspection PyShadowingNames");
                 sw.WriteLine($"{prefix}    import {project.Solution.Name} as {project.Solution.Name}");
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_)");
+                sw.WriteLine($"{prefix}    return {type.Definition.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_)");
             }
             sw.WriteLine();
             sw.WriteLine($"{prefix}@staticmethod");
             sw.WriteLine($"{prefix}def dynamic_id2bean_{var.Name}(_i_):");
-            if (string.IsNullOrEmpty(type.DynamicParams.CreateBeanFromSpecialTypeId))
+            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
             {
                 // 根据配置的实际类型生成switch。
                 foreach (var real in type.RealBeans)
@@ -167,7 +167,7 @@ namespace Zeze.Gen.python
                 // 转发给全局静态（static）函数。
                 sw.WriteLine($"{prefix}    # noinspection PyShadowingNames");
                 sw.WriteLine($"{prefix}    import {project.Solution.Name} as {project.Solution.Name}");
-                sw.WriteLine($"{prefix}    return {type.DynamicParams.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_i_)");
+                sw.WriteLine($"{prefix}    return {type.Definition.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_i_)");
             }
         }
 

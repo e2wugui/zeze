@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Serialize.ByteBuffer;
 import dynamicred.Demo.Amount;
+import dynamicred.Demo.AmountValue;
 import dynamicred.Demo.Order;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ public class TestSortedMap2RejectedBatchReplay {
 
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var order = new Order();
-				var item = new Order.DynamicBean_AmountSorted();
+				var item = new AmountValue();
 				item.setBean(new Amount(10));
 				order.getAmountSorted().put(1, item);
 				orders.put(1L, order);
@@ -50,7 +51,7 @@ public class TestSortedMap2RejectedBatchReplay {
 			assertEquals(Procedure.Success, app.newProcedure(() -> {
 				var source = requireNonNull(orders.get(1L));
 				var item = requireNonNull(source.getAmountSorted().get(1));
-				var batch = new LinkedHashMap<Integer, Order.DynamicBean_AmountSorted>();
+				var batch = new LinkedHashMap<Integer, AmountValue>();
 				batch.put(2, item);
 				batch.put(3, null);
 				assertThrows(IllegalArgumentException.class, () -> destination.putAll(batch));

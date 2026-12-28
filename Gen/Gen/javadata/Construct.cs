@@ -171,7 +171,7 @@ namespace Zeze.Gen.javadata
 
         public void Visit(TypeDynamic type)
         {
-            sw.WriteLine(prefix + varName + " = new DynamicData_" + variable.Name + "();");
+            sw.WriteLine(prefix + varName + $" = new {type.FullName}.Data();");
         }
 
         void InitialVector(Type type)

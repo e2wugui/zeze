@@ -132,7 +132,7 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 | `name` | 是 | 字段名 |
 | `type` | 是 | 字段类型，见下方类型表 |
 | `key` | 否 | map/set 时声明键类型 |
-| `value` | 否 | map/list/set/dynamic 时声明值类型或 bean 名 |
+| `value` | 否 | map/list/set 的值类型，可引用具名类型 |
 | `default` | 否 | 默认值 |
 | `AllowNegative` | 否 | 允许负数 |
 | `transient` | 否 | `true` 时不持久化 |
@@ -209,19 +209,20 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 
 ---
 
-## `type="dynamic"` 动态 Bean
+## 具名 dynamic 动态 Bean
 
-用一个 variable 持有多种 Bean 类型，运行时通过 `typeId()` 区分。用 `<value>` 列出所有可能类型：
+用一个 variable 持有多种 Bean 类型，运行时通过 `typeId()` 区分。在 `<dynamic>` 中用 `<value>` 列出所有可能类型。名称不能与内置类型、保留名 `dynamic` 或同包生成的 Java 类和接口重名。
 
 ```xml
 <bean name="Pet"/>
 <bean name="Mount"/>
 
+<dynamic name="Partner">
+    <value bean="Pet"/>
+    <value bean="Mount"/>
+</dynamic>
 <bean name="Role">
-    <variable id="1" name="partner" type="dynamic">
-        <value bean="Pet"/>
-        <value bean="Mount"/>
-    </variable>
+    <variable id="1" name="partner" type="Partner"/>
 </bean>
 ```
 
@@ -230,10 +231,13 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 | `<value bean="..."/>` | 列出可能持有的 Bean |
 | 完全限定名 | 可跨模块引用，如 `<value bean="Game.Item.BHorseExtra"/>` |
 | 显式 typeId | `<value bean="demo.Bean1:1"/>` 指定 typeId 为 1 |
-| 简写 | `type="dynamic:BSimple"` 等价于只列一个 BSimple |
-| 自定义工厂 | 实现 `GetSpecialTypeIdFromBean` / `CreateBeanFromSpecialTypeId` / `CreateDataFromSpecialTypeId` |
+| 自定义工厂 | `GetSpecialTypeIdFromBean`、`CreateBeanFromSpecialTypeId` 和 `CreateDataFromSpecialTypeId` 各最多声明一次，声明时 `value` 不能为空 |
 
-> dynamic 不支持嵌套（dynamic 字段里再套 dynamic 不允许）。未设置时用 `EmptyBean`（typeId=0）表示。详见 [Bean 数据模型](./bean.md)。
+`bean` 和 `dynamic` 不支持 `base` 属性。候选项必须是 Bean，不能直接引用另一个 dynamic。候选 Bean 可以包含动态字段。启用 `MappingClass` 时，沿直接动态字段展开的候选链不能成环。未设置时用 `EmptyBean`（typeId=0）表示。详见 [Bean 数据模型](./bean.md)。
+
+Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头，也不能使用 `class`、`record`、`var` 等保留名称或注解名 `Nullable`。同一动态类型中，候选 Bean 的全名将点替换为下划线后必须互不相同，否则会生成同名的 `TYPEID_` 常量。项目设置 `BuiltinNG="true"` 时，引用 `Zeze.Builtin` 下的动态类型不会在该项目中重复生成包装类。
+
+生成内部类 `Data` 时，外层动态类型不能同名。Java 事务 Bean 包装类不接受 `UseData="only"` 的候选项。无静态候选时，必须配置编号转换方法和各生成目标对应的解码工厂。多个项目共用同一动态包装文件时，应在同一次生成中合并 Bean 和 Data 需求。
 
 ---
 
@@ -475,9 +479,9 @@ project 内定义网络服务，用 `<module ref>` 引用模块。
 
 ```xml
 <!-- 在 role 模块引用 Game.Item 模块的 Bean -->
-<variable id="1" name="horse" type="dynamic">
+<dynamic name="HorseExtra">
     <value bean="Game.Item.BHorseExtra"/>
-</variable>
+</dynamic>
 ```
 
 ---
@@ -554,11 +558,12 @@ project 内定义网络服务，用 `<module ref>` 引用模块。
             <!-- dynamic 演示 -->
             <bean name="BHorseExtra"/>
             <bean name="BWingExtra"/>
+            <dynamic name="BagPayload">
+                <value bean="BHorseExtra:1"/>
+                <value bean="BWingExtra:2"/>
+            </dynamic>
             <bean name="BagExtra">
-                <variable id="1" name="ext" type="dynamic">
-                    <value bean="BHorseExtra"/>
-                    <value bean="BWingExtra:2"/>
-                </variable>
+                <variable id="1" name="ext" type="BagPayload"/>
             </bean>
         </module>
     </module>

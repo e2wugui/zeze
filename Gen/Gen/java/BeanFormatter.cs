@@ -79,8 +79,7 @@ namespace Zeze.Gen.java
             sw.WriteLine();
             sw.WriteLine("import Zeze.Serialize.ByteBuffer;");
             sw.WriteLine("import Zeze.Serialize.IByteBuffer;");
-            if (JSpecify.BeanNeedsNullableImport(bean))
-                sw.WriteLine(JSpecify.NullableImport);
+            sw.WriteLine(JSpecify.NullableImport);
             sw.WriteLine();
             if (Program.isOnlyData(bean))
                 new javadata.BeanFormatter(bean).Make(sw, bean.Name);
@@ -159,47 +158,6 @@ namespace Zeze.Gen.java
             }
         }
 
-        private void GenDynamicBeanClass(StreamWriter sw, string prefix, Variable var, TypeDynamic type)
-        {
-            if (var.VariableType is TypeDynamic)
-            {
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine();
-                    sw.WriteLine($"{prefix}public static final long DynamicTypeId_{var.NameUpper1}_{real.Value.Space.Path("_", real.Value.Name)} = {real.Key}L;");
-                }
-            }
-            sw.WriteLine();
-            sw.WriteLine($"{prefix}public static final class DynamicBean_{var.Name} extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_{var.Name}> {{");
-            var inner = prefix + "    ";
-            sw.WriteLine($"{inner}public DynamicBean_{var.Name}() {{");
-            sw.WriteLine($"{inner}    super({var.Id});");
-            sw.WriteLine($"{inner}}}");
-            sw.WriteLine();
-            sw.WriteLine($"{inner}private DynamicBean_{var.Name}(Zeze.Transaction.Bean value) {{");
-            sw.WriteLine($"{inner}    super({var.Id}, value);");
-            sw.WriteLine($"{inner}}}");
-            sw.WriteLine();
-            sw.WriteLine($"{inner}@Override");
-            sw.WriteLine($"{inner}protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {{");
-            sw.WriteLine($"{inner}    return new DynamicBean_{var.Name}(value);");
-            sw.WriteLine($"{inner}}}");
-            sw.WriteLine();
-            DynamicMapping.Write(sw, inner, type, isData: false);
-            if (Program.isData(bean) && !bean.OnlyData && var.VariableType is not TypeGTable)
-            {
-                sw.WriteLine();
-                sw.WriteLine($"{inner}@Override");
-                sw.WriteLine($"{inner}public Data.DynamicData_{var.Name} toData() {{");
-                sw.WriteLine($"{inner}    var _d_ = new Data.DynamicData_{var.Name}();");
-                sw.WriteLine($"{inner}    _d_.assign(this);");
-                sw.WriteLine($"{inner}    return _d_;");
-                sw.WriteLine($"{inner}}}");
-            }
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
-        }
-
         public void WriteDefine(StreamWriter sw, Project project)
         {
             if (bean.CustomTypeId)
@@ -241,23 +199,20 @@ namespace Zeze.Gen.java
                 else
                     sw.WriteLine($"    private {final}{TypeName.GetName(vt)} {v.NamePrivate};{v.Comment}");
 
-                var dynamicType = DynamicMapping.GetType(vt);
-                if (dynamicType != null)
-                    GenDynamicBeanClass(sw, "    ", v, dynamicType);
                 bool collection = vt.IsCollection || vt is TypeGTable;
                 if (collection)
                     GenCollectionMetaDefine(sw, "    ", v);
-                addBlankLine = dynamicType == null && !collection;
+                addBlankLine = !collection;
             }
             if (addBlankLine)
                 sw.WriteLine();
 
             Property.Make(bean, sw, "    ");
             Construct.Make(bean, sw, "    ");
-            Reset.Make(bean, sw, "    ", false, bean.Base == "");
-            Assign.Make(bean, sw, "    ", project, bean.Base == "");
+            Reset.Make(bean, sw, "    ", false);
+            Assign.Make(bean, sw, "    ", project);
             // Copy
-            var copyConstructor = Construct.MakeCopy(bean, sw, "    ", bean.Base == "");
+            var copyConstructor = Construct.MakeCopy(bean, sw, "    ");
             sw.WriteLine("    public " + bean.Name + " copyIfManaged() {");
             sw.WriteLine("        return isManaged() ? copy() : this;");
             sw.WriteLine("    }");
@@ -287,8 +242,8 @@ namespace Zeze.Gen.java
             sw.WriteLine();
             // Log.Make(bean, sw, "    ");
             Tostring.Make(bean, sw, "    ", false);
-            Encode.Make(bean, sw, "    ", bean.Base == "");
-            Decode.Make(bean, sw, "    ", bean.Base == "");
+            Encode.Make(bean, sw, "    ");
+            Decode.Make(bean, sw, "    ");
             Equal.Make(bean, sw, "    ", false); // Java 的 Bean 比较需要此方法
             if (bean.GenEquals)
                 HashCode.Make(bean, sw, "    ", false);

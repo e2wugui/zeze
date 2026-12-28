@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import ConfCsDynamicLogs.Demo.Amount;
+import ConfCsDynamicLogs.Demo.AmountValue;
 import ConfCsDynamicLogs.Demo.Detail;
 import ConfCsDynamicLogs.Demo.Order;
 import ConfCsDynamicLogs.Demo.Quantity;
+import ConfCsDynamicLogs.Demo.QuantityValue;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
@@ -47,17 +49,17 @@ public final class WriteChanges {
             run(app, () -> table.put(1L, new Order()));
             run(app, () -> {
                 var order = table.get(1L);
-                var item = new Order.DynamicBean_quantities();
+                var item = new QuantityValue();
                 item.setBean(new Quantity(42));
                 order.getQuantities().add(item);
             });
             run(app, () -> table.get(1L).setDirectQuantity(new Quantity(84)));
             run(app, () -> {
                 var order = table.get(1L);
-                var item = new Order.DynamicBean_quantityMap();
+                var item = new QuantityValue();
                 item.setBean(new Quantity(21));
                 order.getQuantityMap().put(3, item);
-                var amount = new Order.DynamicBean_amountSorted();
+                var amount = new AmountValue();
                 amount.setBean(new Amount(63));
                 order.getAmountSorted().put(5, amount);
             });

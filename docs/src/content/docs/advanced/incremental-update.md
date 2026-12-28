@@ -63,7 +63,7 @@ String、Binary、Decimal 仍使用 BYTES。集合、CollOne、DynamicBean 的�
 删除或替换条目后旧值仍保留定位键，判断成员身份时应检查 `map.get(key) == value`。
 
 生成和手写的 Bean、BeanKey 承担相同的完整值编码责任。用 BEAN 表示的值必须按字段号递增写
-Tag 和对应载荷，派生类以字节 1 分隔父类内容，最终写 0。自定义字节应放进 Binary 字段。
+Tag 和对应载荷，最终写 0。自定义字节应放进 Binary 字段。
 测试时在值后写一个已知哨兵字段，分别用 decode（键用 readFrom）和 SkipUnknownField(BEAN)
 读取，验证两条路径都能紧接着读到哨兵。覆盖非零值、整数边界和嵌套值。
 

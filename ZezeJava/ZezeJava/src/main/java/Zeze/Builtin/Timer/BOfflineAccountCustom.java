@@ -15,32 +15,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
     private String _ClientId; // 关联的客户端ID
     private long _LoginVersion; // 创建时从tlocal.LogoutVersion赋值, 用于触发时再与tonline.LogoutVersion验证是否一致
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
-    private final Zeze.Builtin.Timer.BOfflineAccountCustom.DynamicBean_CustomData _CustomData;
-
-    public static final class DynamicBean_CustomData extends Zeze.Transaction.DynamicBean.Typed<DynamicBean_CustomData> {
-        public DynamicBean_CustomData() {
-            super(6);
-        }
-
-        private DynamicBean_CustomData(Zeze.Transaction.Bean value) {
-            super(6, value);
-        }
-
-        @Override
-        protected Zeze.Transaction.DynamicBean createCopy(Zeze.Transaction.Bean value) {
-            return new DynamicBean_CustomData(value);
-        }
-
-        @Override
-        protected long toTypeId(Zeze.Transaction.Bean _b_) {
-            return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Bean toBean(long _t_) {
-            return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
-        }
-    }
+    private final Zeze.Builtin.Timer.TimerCustomData _CustomData; // 保存真正的用户自定义数据
 
     private static final java.lang.invoke.VarHandle vh_TimerName;
     private static final java.lang.invoke.VarHandle vh_Account;
@@ -169,7 +144,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_HandleName, _v_));
     }
 
-    public Zeze.Builtin.Timer.BOfflineAccountCustom.DynamicBean_CustomData getCustomData() {
+    public Zeze.Builtin.Timer.TimerCustomData getCustomData() {
         return _CustomData;
     }
 
@@ -184,7 +159,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _ClientId = "";
         _LoginVersion = -1;
         _HandleName = "";
-        _CustomData = new DynamicBean_CustomData();
+        _CustomData = new Zeze.Builtin.Timer.TimerCustomData(6);
     }
 
     public BOfflineAccountCustom(@Nullable String _TimerName_, @Nullable String _Account_, @Nullable String _ClientId_, long _LoginVersion_, @Nullable String _HandleName_) {
@@ -201,7 +176,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         if (_HandleName_ == null)
             _HandleName_ = "";
         _HandleName = _HandleName_;
-        _CustomData = new DynamicBean_CustomData();
+        _CustomData = new Zeze.Builtin.Timer.TimerCustomData(6);
     }
 
     @Override

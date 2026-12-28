@@ -14,7 +14,7 @@ namespace Zeze.Gen.java
 
         public void Make()
         {
-            var genCommonDir = string.IsNullOrEmpty(Project.CommonDir) ? Project.GenDir : Project.CommonDir;
+            var genCommonDir = Project.JavaCommonDir;
             var genDir = Project.GenDir;
             var srcDir = Project.SrcDir;
             if (!Project.DisableDeleteGen)

@@ -76,6 +76,9 @@ namespace Zeze.Gen
                     case "enum":
                         Add(new Types.Enum(e));
                         break;
+                    case "dynamic":
+                        new Types.DynamicDefinition(this, e);
+                        break;
                     case "bean":
                         new Types.Bean(this, e);
                         break;

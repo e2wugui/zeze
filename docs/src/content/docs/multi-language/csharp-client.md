@@ -34,7 +34,7 @@ Zeze C# 客户端主要面向 Unity 游戏引擎，通过 **solution.xml** 定�
 | `list[T]`, `set[T]` | 列表/集合 | `type="list[int]"` |
 | `map[K,V]` | 映射 | `type="map[long,Value]"` |
 | `vector2`~`vector4`, `quaternion` | 游戏向量 | `type="vector3"` |
-| `dynamic` | 动态 Bean | `type="dynamic"` |
+| `dynamic` | 动态 Bean | `type="BaseVariant"` |
 | `array` | 定长数组 | `type="array" value="vector3"` |
 
 ### 协议定义
@@ -56,21 +56,22 @@ Zeze 代码生成工具根据 solution.xml 在 `confcs/Gen/` 下生成：Bean �
 ### Dynamic Bean
 
 ```xml
-<bean name="Base" extendable="true">
-    <variable id="1" name="baseInt" type="int"/>
+<bean name="Pet">
+    <variable id="1" name="level" type="int"/>
 </bean>
-<bean name="Derive" base="Base" extendable="true">
-    <variable id="1" name="deriveInt" type="int"/>
+<bean name="Mount">
+    <variable id="1" name="speed" type="int"/>
 </bean>
-<bean name="Dynamic">
-    <variable id="1" name="dyn" type="dynamic:Base">
-        <value bean="Base:1"/>
-        <value bean="Derive:2"/>
-    </variable>
+<dynamic name="Partner">
+    <value bean="Pet:1"/>
+    <value bean="Mount:2"/>
+</dynamic>
+<bean name="Role">
+    <variable id="1" name="partner" type="Partner"/>
 </bean>
 ```
 
-`extendable="true"` 允许继承，`dynamic:Base` 指定动态类型的基类约束。
+confcs 将动态字段声明为 `Zeze.Util.ConfBean`，读取时按编号创建具体类型。上例中编号 1 对应 `Pet`，编号 2 对应 `Mount`。候选 Bean 独立声明。需要共享字段时可使用组合，共享行为可使用 `interface`。`extendable="true"` 仍允许手写代码扩展生成类。XML 中的 `bean` 和 `dynamic` 均不接受 `base`。
 
 ## Unity 接入
 

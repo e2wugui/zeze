@@ -57,7 +57,7 @@ namespace Zeze.Gen.java
             sw.WriteLine();
         }
 
-        public static void Make(Bean bean, StreamWriter sw, string prefix, Project project, bool withUnknown)
+        public static void Make(Bean bean, StreamWriter sw, string prefix, Project project)
         {
             if (Program.isData(bean))
             {
@@ -74,10 +74,10 @@ namespace Zeze.Gen.java
                 sw.WriteLine(prefix + "}");
                 sw.WriteLine();
                 WriteAssignMethod(bean, sw, prefix, bean.Name + ".Data", "_o_", Mode.BeanFromData,
-                    selfGuard: false, emptyMethodSuppress: false, tailLine: withUnknown ? "_unknown_ = null;" : null);
+                    selfGuard: false, emptyMethodSuppress: false, tailLine: "_unknown_ = null;");
             }
             WriteAssignMethod(bean, sw, prefix, bean.Name, "_o_", Mode.BeanFromBean,
-                selfGuard: true, emptyMethodSuppress: false, tailLine: withUnknown ? "_unknown_ = _o_._unknown_;" : null);
+                selfGuard: true, emptyMethodSuppress: false, tailLine: "_unknown_ = _o_._unknown_;");
         }
 
         public static void MakeData(Bean bean, StreamWriter sw, string prefix)

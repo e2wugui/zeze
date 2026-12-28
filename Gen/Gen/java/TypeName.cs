@@ -152,7 +152,7 @@ namespace Zeze.Gen.java
 
         public virtual void Visit(TypeDynamic type)
         {
-            name = ((Bean)type.Variable.Bean).FullName + ".DynamicBean_" + type.Variable.Name;
+            name = type.FullName;
         }
 
         public void Visit(TypeQuaternion type)
