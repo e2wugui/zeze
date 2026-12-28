@@ -556,6 +556,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					operationGlobal.remove(key, cs);
 				}
 			} finally {
+				cs.lock.leave();
 				allInstalled.finishOne();
 			}
 		});
@@ -949,12 +950,14 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					} else {
 						cs.acquireStatePending = StateInvalid;
 					}
+					ownsRemoving = false;
 					cs.lock.notifyAllWait();
 				} else if (cs.acquireStatePending == StateInvalid && cs.modify == null && cs.share.isEmpty()) {
 					cs.acquireStatePending = StateRemoved;
 					operationGlobal.remove(gKey, cs);
 					cs.lock.notifyAllWait();
 				}
+				cs.lock.leave();
 				if (expired) {
 					boolean frozen = freezeAndRevokeLease(sender, false, true, true);
 					rc = revokeResultErrorCode(coord, sender, frozen);
@@ -1103,7 +1106,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							} else {
 								cs.acquireStatePending = StateInvalid;
 							}
+							ownsPending = false;
 							cs.lock.notifyAllWait();
+							cs.lock.leave();
 							if (expired) {
 								boolean frozen = freezeAndRevokeLease(sender, false, true, true);
 								resCode = revokeResultErrorCode(coord, sender, frozen);
@@ -1244,7 +1249,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					} else {
 						cs.acquireStatePending = StateInvalid;
 					}
+					ownsPending = false;
 					cs.lock.notifyAllWait();
+					cs.lock.leave();
 					if (expiredHolder != null)
 						freezeAndRevokeLease(expiredHolder, false, true, true);
 					if (expiredSender != null) {
@@ -1292,7 +1299,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				} else {
 					cs.acquireStatePending = StateInvalid;
 				}
+				ownsPending = false;
 				cs.lock.notifyAllWait();
+				cs.lock.leave();
 				if (expired) {
 					boolean frozen = freezeAndRevokeLease(sender, false, true, true);
 					resultCode = revokeResultErrorCode(coord, sender, frozen);
@@ -1448,7 +1457,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							} else {
 								cs.acquireStatePending = StateInvalid;
 							}
+							ownsPending = false;
 							cs.lock.notifyAllWait();
+							cs.lock.leave();
 							if (expired) {
 								boolean frozen = freezeAndRevokeLease(sender, false, true, true);
 								resCode = revokeResultErrorCode(coord, sender, frozen);
@@ -1574,7 +1585,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					} else {
 						cs.acquireStatePending = StateInvalid;
 					}
+					ownsPending = false;
 					cs.lock.notifyAllWait();
+					cs.lock.leave();
 					if (expiredHolder != null)
 						freezeAndRevokeLease(expiredHolder, false, true, true);
 					if (expiredSender != null) {
@@ -1680,6 +1693,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						}
 						pendingOwned = false;
 						cs.lock.notifyAllWait();
+						cs.lock.leave();
 						if (expiredSender != null) {
 							boolean frozen = freezeAndRevokeLease(expiredSender, false, true, true);
 							resultCode = revokeResultErrorCode(coord, expiredSender, frozen);
@@ -1741,6 +1755,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						cs.lock.enter(lastStage);
 					});
 				} else {
+					ownsPending = false;
 					lastStage.run();
 				}
 			} catch (Throwable ex) {
