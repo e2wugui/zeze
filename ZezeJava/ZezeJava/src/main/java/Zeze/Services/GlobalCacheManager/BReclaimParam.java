@@ -35,15 +35,18 @@ public class BReclaimParam implements Serializable {
 		permissionEpoch = bb.ReadLong();
 		gcmTerm = bb.ReadLong();
 		int count = bb.ReadUInt();
+		if (count < 0 || count > bb.size())
+			throw new IllegalStateException("BReclaimParam invalid modifyKeys count=" + count + ", remain=" + bb.size());
 		modifyKeys.clear();
-		modifyKeys.ensureCapacity(count);
+		modifyKeys.ensureCapacity(Math.min(count, 4096));
 		for (int i = 0; i < count; i++)
 			modifyKeys.add(bb.ReadBinary());
 	}
 
 	@Override
 	public int preAllocSize() {
-		return 5 + 5 + 8 + 9 + 9 + 5 + modifyKeys.size() * 16;
+		long est = 5L + 5L + 8L + 9L + 9L + 5L + (long)modifyKeys.size() * 16L;
+		return est >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int)est;
 	}
 
 	@Override

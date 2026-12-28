@@ -314,45 +314,50 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 					effLeaseMs, effReclaimMs, effSlots);
 			coord.setOnReclaimRevoked(this::freezeOnlyByRevokedEpoch, this::releaseFrozenReclaimEpoch);
 			coord.setOnDeposed(this::onCoordinatorDeposed);
+			coord.setLiveActiveEpochsSupplier(sessionManager::snapshotLiveActiveEpochs);
 			leaseCoordinator = coord;
 
-			server = new ServerService(config);
-
-			getServer().AddFactoryHandle(Acquire.TypeId_, new Service.ProtocolFactoryHandle<>(
-					Acquire::new, this::processAcquireRequest, TransactionLevel.None, DispatchMode.Normal));
-			getServer().AddFactoryHandle(Reduce.TypeId_, new Service.ProtocolFactoryHandle<>(
-					Reduce::new, null, TransactionLevel.None, DispatchMode.Critical));
-			getServer().AddFactoryHandle(Login.TypeId_, new Service.ProtocolFactoryHandle<>(
-					Login::new, this::processLogin, TransactionLevel.None, DispatchMode.Critical));
-			getServer().AddFactoryHandle(ReLogin.TypeId_, new Service.ProtocolFactoryHandle<>(
-					ReLogin::new, this::processReLogin, TransactionLevel.None, DispatchMode.Critical));
-			getServer().AddFactoryHandle(Reclaim.TypeId_, new Service.ProtocolFactoryHandle<>(
-					Reclaim::new, this::processReclaim, TransactionLevel.None, DispatchMode.Critical));
-			getServer().AddFactoryHandle(NormalClose.TypeId_, new Service.ProtocolFactoryHandle<>(
-					NormalClose::new, this::processNormalClose, TransactionLevel.None, DispatchMode.Critical));
-			getServer().AddFactoryHandle(Cleanup.TypeId_, new Service.ProtocolFactoryHandle<>(
-					Cleanup::new, this::processCleanup, TransactionLevel.None, DispatchMode.Direct));
-			getServer().AddFactoryHandle(KeepAlive.TypeId_, new Service.ProtocolFactoryHandle<>(
-					KeepAlive::new, this::processKeepAliveRequest, TransactionLevel.None, DispatchMode.Direct));
-
-			open = true;
 			try {
+				server = new ServerService(config);
+
+				getServer().AddFactoryHandle(Acquire.TypeId_, new Service.ProtocolFactoryHandle<>(
+						Acquire::new, this::processAcquireRequest, TransactionLevel.None, DispatchMode.Normal));
+				getServer().AddFactoryHandle(Reduce.TypeId_, new Service.ProtocolFactoryHandle<>(
+						Reduce::new, null, TransactionLevel.None, DispatchMode.Critical));
+				getServer().AddFactoryHandle(Login.TypeId_, new Service.ProtocolFactoryHandle<>(
+						Login::new, this::processLogin, TransactionLevel.None, DispatchMode.Critical));
+				getServer().AddFactoryHandle(ReLogin.TypeId_, new Service.ProtocolFactoryHandle<>(
+						ReLogin::new, this::processReLogin, TransactionLevel.None, DispatchMode.Critical));
+				getServer().AddFactoryHandle(Reclaim.TypeId_, new Service.ProtocolFactoryHandle<>(
+						Reclaim::new, this::processReclaim, TransactionLevel.None, DispatchMode.Critical));
+				getServer().AddFactoryHandle(NormalClose.TypeId_, new Service.ProtocolFactoryHandle<>(
+						NormalClose::new, this::processNormalClose, TransactionLevel.None, DispatchMode.Critical));
+				getServer().AddFactoryHandle(Cleanup.TypeId_, new Service.ProtocolFactoryHandle<>(
+						Cleanup::new, this::processCleanup, TransactionLevel.None, DispatchMode.Direct));
+				getServer().AddFactoryHandle(KeepAlive.TypeId_, new Service.ProtocolFactoryHandle<>(
+						KeepAlive::new, this::processKeepAliveRequest, TransactionLevel.None, DispatchMode.Direct));
+
+				open = true;
 				if (ENABLE_PERF)
 					perf = new GlobalCacheManagerPerf("", serialIdGenerator);
 				serverSocket = getServer().newServerSocket(ipaddress, port,
 						new Acceptor(port, ipaddress != null ? ipaddress.getHostAddress() : null));
 
-				// 守护周期需自适应小于 leaderLeaseWindowNanos/3，防止低裕度配置下 500ms 固定周期饿死任期自检
-				long marginMs = Math.max(0L, (long)effReclaimMs - effLeaseMs);
-				long daemonPeriodMs = marginMs > 0L ? Math.min(500L, Math.max(25L, marginMs / 6L)) : 500L;
+				// 守护周期严格使用已归一化协调器导出的推荐周期，防止 LeaseDurationMs=0 或低裕度配置饿死任期自检
+				long daemonPeriodMs = coord.recommendedDaemonPeriodMs();
 				if (daemonPeriodMs < 500L) {
 					achillesHeelDaemonTimer.setPeriodMs(daemonPeriodMs);
 					adjustedDaemonPeriod = true;
 				}
 				achillesHeelDaemonTimer.start();
-			} catch (RuntimeException e) {
+			} catch (Throwable e) {
 				try {
-					stop();
+					if (open) {
+						stop();
+					} else {
+						coord.close();
+						leaseCoordinator = null;
+					}
 				} catch (Throwable ex) {
 					logger.error("start failed and stop cleanup exception: ", ex);
 				}
@@ -435,14 +440,15 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				throws Exception {
 			var operationGlobal = getGlobal();
 			for (var k : releaseKeys)
-				release(holder, k, false, fireGeneration, operationGlobal);
+				releaseUninterruptibly(holder, k, fireGeneration, operationGlobal);
 			holder.lock();
 			try {
 				holder.leaseState = LeaseState.RELEASED;
 			} finally {
 				holder.unlock();
 			}
-			getLeaseCoordinator().markClosedCleanlyAsync(holder.permissionEpoch);
+			// NormalClose 已处于非 Selector 的 Critical 池：同步注销控制面后再回 0，杜绝紧随重启引发 35s 无谓 RECLAIM
+			getLeaseCoordinator().markClosedCleanlySync(holder.permissionEpoch);
 			rpc.SendResultCode(0);
 			logger.info("After NormalClose global.Count={}", getGlobal().size());
 		}
@@ -475,15 +481,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 
 	private void finishLeaseRelease(CacheHolder lease, List<Binary> releaseKeys, long fireGeneration,
 									ConcurrentHashMap<Binary, CacheState> operationGlobal) {
-		for (var k : releaseKeys) {
-			try {
-				release(lease, k, false, fireGeneration, operationGlobal);
-			} catch (InterruptedException ex) {
-				Thread.currentThread().interrupt();
-				logger.warn("finishLeaseRelease interrupted: lease={} key={}", lease, k, ex);
-				return;
-			}
-		}
+		for (var k : releaseKeys)
+			releaseUninterruptibly(lease, k, fireGeneration, operationGlobal);
 		lease.lock();
 		try {
 			lease.leaseState = LeaseState.RELEASED;
@@ -507,6 +506,8 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			achillesHeelDaemonTimer.setPeriodMs(500);
 			adjustedDaemonPeriod = false;
 		}
+		// 排空在途 completeLoginAsync（限时 5s），确保已分配但因停服未绑定的 epoch 在关库前同步注销完毕
+		sessionManager.awaitInFlightLogins(5_000L);
 		lock();
 		try {
 			if (serverSocket != null) {
@@ -681,10 +682,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				} else {
 					switch (acquireState) {
 					case StateInvalid:
-						int relState = release(sender, rpc.Argument.globalKey, true, fireGeneration, getGlobal());
-						rpc.Result.state = relState;
-						rpc.SendResultCode(sender.leaseState != LeaseState.ACTIVE
-								? inactiveSessionErrorCode(coord, sender) : 0);
+						releaseForAcquireInvalid(rpc, sender, fireGeneration, coord, getGlobal());
 						break;
 					case StateShare:
 						acquireShare(rpc, sender);
@@ -707,6 +705,86 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		if (ENABLE_PERF)
 			getPerf().onAcquireEnd(rpc, acquireState);
 		return 0;
+	}
+
+	/** 不可中断释放（专供 NormalClose/吊销收尾），严防循环中途被中断导致剩余键永久停留在 CLOSING/FROZEN 死锁。 */
+	private void releaseUninterruptibly(CacheHolder sender, Binary _gKey, long fireGeneration,
+										ConcurrentHashMap<Binary, CacheState> operationGlobal) {
+		boolean interrupted = false;
+		try {
+			while (true) {
+				try {
+					release(sender, _gKey, false, fireGeneration, operationGlobal);
+					return;
+				} catch (InterruptedException ex) {
+					interrupted = true;
+				}
+			}
+		} finally {
+			if (interrupted)
+				Thread.currentThread().interrupt();
+		}
+	}
+
+	/** 供 Acquire(StateInvalid) 使用：在 sender.lock 内原子判定结果码，避免释放完成后因并发 NormalClose 误返 SessionRevoked。 */
+	private void releaseForAcquireInvalid(Acquire rpc, CacheHolder sender, long fireGeneration,
+										  GcmLeaseCoordinator coord,
+										  ConcurrentHashMap<Binary, CacheState> operationGlobal) throws InterruptedException {
+		while (true) {
+			CacheState cs = operationGlobal.computeIfAbsent(rpc.Argument.globalKey, CacheState::new);
+			cs.lock();
+			try {
+				if (cs.acquireStatePending == StateRemoved)
+					continue;
+				var gKey = cs.globalKey;
+				if (cs.acquireStatePending != StateInvalid && cs.acquireStatePending != StateRemoved) {
+					switch (cs.acquireStatePending) {
+					case StateShare:
+					case StateModify:
+						if (isDebugEnabled)
+							logger.debug("Release 0 {} {} {}", sender, gKey, cs);
+						rpc.Result.state = cs.getSenderCacheState(sender);
+						rpc.SendResultCode(0);
+						return;
+					case StateRemoving:
+						while (cs.acquireStatePending == StateRemoving)
+							cs.await();
+						continue;
+					}
+				}
+				if (cs.acquireStatePending == StateRemoved)
+					continue;
+
+				int resState = StateInvalid;
+				long resultCode = 0L;
+				boolean didRemove = false;
+				sender.lock();
+				try {
+					if (sender.leaseState != LeaseState.ACTIVE) {
+						resState = StateInvalid;
+						resultCode = inactiveSessionErrorCode(coord, sender);
+					} else if (sender.generation != fireGeneration) {
+						resState = cs.getSenderCacheState(sender);
+					} else {
+						cs.acquireStatePending = StateRemoving;
+						if (cs.modify == sender)
+							cs.modify = null;
+						cs.share.remove(sender);
+						sender.acquired.remove(gKey);
+						didRemove = true;
+					}
+				} finally {
+					sender.unlock();
+				}
+				if (didRemove || cs.acquireStatePending == StateInvalid)
+					cleanupIfEmptyLocked(operationGlobal, cs);
+				rpc.Result.state = resState;
+				rpc.SendResultCode(resultCode);
+				return;
+			} finally {
+				cs.unlock();
+			}
+		}
 	}
 
 	@SuppressWarnings("unused")
@@ -1549,6 +1627,12 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		}
 
 		@Override
+		public boolean isClosingOrReleased() {
+			var s = leaseState;
+			return s == LeaseState.CLOSING || s == LeaseState.RELEASED;
+		}
+
+		@Override
 		public void markFrozenLocked() {
 			leaseState = LeaseState.FROZEN;
 		}
@@ -1660,6 +1744,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			}
 			//noinspection NonAtomicOperationOnVolatileField
 			++generation;
+			lastErrorTime = 0L;
 			return true;
 		}
 
@@ -1688,8 +1773,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 		public boolean tryUnBindSocketLocked(AsyncSocket oldSocket) {
 			if (oldSocket.getUserState() != this)
 				return false;
-			var current = instance.getServer().GetSocket(sessionId);
-			if (current != null && current != oldSocket)
+			if (sessionId != oldSocket.getSessionId())
 				return false;
 			sessionId = 0;
 			oldSocket.setUserState(null);
@@ -1838,7 +1922,7 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 				cliTopology = requireValue(args, ++i, "-topology");
 				break;
 			case "-threads":
-				i++;
+				requireInt(args, ++i, "-threads");
 				break;
 			default:
 				throw new IllegalArgumentException("unknown argument: " + args[i]);
@@ -1857,11 +1941,11 @@ public final class GlobalCacheManagerServer extends ReentrantLock implements Glo
 			logger.info("Start Raft=RunAllNodes");
 			//noinspection unused
 			try (var GlobalRaft1 = GlobalCacheManagerWithRaft.createWithOverrides(
-						"127.0.0.1_5556", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+						"127.0.0.1:5556", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
 				 var GlobalRaft2 = GlobalCacheManagerWithRaft.createWithOverrides(
-						"127.0.0.1_5557", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+						"127.0.0.1:5557", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
 				 var GlobalRaft3 = GlobalCacheManagerWithRaft.createWithOverrides(
-						"127.0.0.1_5558", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
+						"127.0.0.1:5558", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}

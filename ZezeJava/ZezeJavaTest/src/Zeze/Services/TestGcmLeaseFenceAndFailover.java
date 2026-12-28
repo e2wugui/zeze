@@ -3234,4 +3234,130 @@ public class TestGcmLeaseFenceAndFailover {
 			db.close();
 		}
 	}
+
+	@Test
+	void testControlPlaneRaftTermFencingOrphanReconcileAndProtocolGuards() throws Exception {
+		int seq = nextUrlSeq.getAndIncrement();
+		var memDbConf = new Config.DatabaseConf();
+		memDbConf.setDatabaseType(Config.DbType.Memory);
+		memDbConf.setDatabaseUrl("lease_fence_cp_raft_guard_" + seq);
+		var db = new DatabaseMemory(null, memDbConf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			String dep = "dep-cp-raft-guard-" + seq;
+
+			// 1. Raft 控制面任期围栏：旧 Raft 主停顿后调用 revokeSyncForRaft 必须遭 TermPreemptedException 拦截，严禁误吊销新主健康 GS
+			var coordA = GcmLeaseCoordinator.openForRaft(null, cp, List.of(db), dep, 0, 1, 30_000, 35_000, 16);
+			var coordB = GcmLeaseCoordinator.openForRaft(null, cp, List.of(db), dep, 0, 1, 30_000, 35_000, 16);
+			try {
+				long epLive = coordA.allocateEpochForRaft(1L, 101, 1001L);
+				db.activateFenceSlot(dep, epLive, 0);
+				// 新 Raft Leader B 在 term=2 抢占控制面任期
+				long epNew = coordB.allocateEpochForRaft(2L, 102, 1002L);
+				Assertions.assertTrue(epNew > epLive);
+				// 旧 Raft Leader A（term=1）醒来尝试吊销 epLive：必须被控制面任期围栏拦截，epLive 槽位完好无损
+				Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+						() -> coordA.revokeSyncForRaft(1L, epLive),
+						"Paused deposed Raft leader must be blocked by control-plane term fence before writing DB tombstones");
+				Assertions.assertFalse(cp.isEpochRevoked(dep, epLive),
+						"Live healthy GS epoch must remain active after stale Raft leader preemption");
+				try (var tx = db.beginTransaction()) {
+					db.checkAndAdvanceFence(tx, dep, epLive, 0, 1L);
+					tx.commit();
+				}
+				coordB.markClosedCleanlySyncForRaft(2L, epLive);
+				coordB.markClosedCleanlySyncForRaft(2L, epNew);
+			} finally {
+				coordA.close();
+				coordB.close();
+			}
+
+			// 2. Non-Raft("H1", 2片) -> Raft -> Non-Raft("H1", 2片) 往返迁移必须触发 topologyChanged 并广播隔离至全分片
+			String depMig = "dep-mig-" + seq;
+			var s0 = cp.electLeaderAndBumpTerm(depMig, 0, "H1", 2, 16);
+			var s1 = cp.electLeaderAndBumpTerm(depMig, 1, "H1", 2, 16);
+			// 切入 Raft：必须驱逐旧 Non-Raft 任期并分配 Raft 活跃代次
+			var raftSnap = cp.electRaftLeader(depMig, 0, 16);
+			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+					() -> cp.allocateEpochAndRegisterLease(depMig, 1, s1.gcmTerm(), 201, 2001L, 16),
+					"Switching to Raft must bump all Non-Raft shard terms to prevent split-brain");
+			long raftEp = cp.allocateEpochAndRegisterLease(depMig, 0, raftSnap.gcmTerm(), 202, 2002L, 16);
+			// 迁回同 topologyHash="H1"、shardCount=2 的 Non-Raft：分片 1 必须收到 raftEp 的读租约隔离标记，绝不 0ms 进 SERVING
+			var back0 = cp.electLeaderAndBumpTerm(depMig, 0, "H1", 2, 16);
+			Assertions.assertTrue(back0.shardQuarantineEpochs().contains(raftEp));
+			var back1 = cp.electLeaderAndBumpTerm(depMig, 1, "H1", 2, 16);
+			Assertions.assertTrue(back1.shardQuarantineEpochs().contains(raftEp),
+					"Returning to Non-Raft with same topologyHash after Raft must still quarantine Raft leases on all shards");
+
+			// 3. BReclaimParam.decode 拒绝超大 count（防未认证 OOM）与高位负 count（防静默空解码）
+			var bbOom = Zeze.Serialize.ByteBuffer.Allocate(64);
+			bbOom.WriteInt(1);
+			bbOom.WriteInt(0);
+			bbOom.WriteLong8(1L);
+			bbOom.WriteLong(1L);
+			bbOom.WriteLong(1L);
+			bbOom.WriteUInt(Integer.MAX_VALUE);
+			var reclaimParam = new Zeze.Services.GlobalCacheManager.BReclaimParam();
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> reclaimParam.decode(Zeze.Serialize.ByteBuffer.Wrap(bbOom.Bytes, 0, bbOom.WriteIndex)),
+					"BReclaimParam.decode must reject count > remaining bytes before ensureCapacity");
+			var bbNeg = Zeze.Serialize.ByteBuffer.Allocate(64);
+			bbNeg.WriteInt(1);
+			bbNeg.WriteInt(0);
+			bbNeg.WriteLong8(1L);
+			bbNeg.WriteLong(1L);
+			bbNeg.WriteLong(1L);
+			bbNeg.WriteUInt(Integer.MIN_VALUE);
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> reclaimParam.decode(Zeze.Serialize.ByteBuffer.Wrap(bbNeg.Bytes, 0, bbNeg.WriteIndex)),
+					"BReclaimParam.decode must reject negative count instead of silently decoding empty list");
+
+			// 4. 低裕度 / LeaseDurationMs=0 归一化守护周期必须 <= leaderCheckIntervalNanos，且 lookupPendingReclaim 拒绝 instanceId=0 绕过
+			var cpMem = new InMemoryLeaseControlPlane(List.of(db));
+			String depLow = "dep-low-margin-" + seq;
+			var coordLow = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLow, 0, 1, "low", 0, 30_500, 16);
+			try {
+				Assertions.assertTrue(coordLow.recommendedDaemonPeriodMs() <= 83L,
+						"LeaseDurationMs=0 + 30500ms reclaim must derive normalized daemon period <= 83ms, got "
+								+ coordLow.recommendedDaemonPeriodMs());
+				long epInst = coordLow.allocateEpochAndRegister(301, 3001L);
+				var coordNext = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLow, 0, 1, "low", 30_000, 30_050, 16);
+				try {
+					Assertions.assertTrue(coordNext.recommendedDaemonPeriodMs() <= 10L,
+							"50ms margin must derive daemon period <= 10ms, got " + coordNext.recommendedDaemonPeriodMs());
+					Assertions.assertEquals(GcmLeaseCoordinator.PendingReclaimStatus.NOT_FOUND,
+							coordNext.lookupPendingReclaim(301, 0L, epInst).status(),
+							"lookupPendingReclaim must not bypass instanceId verification when client passes instanceId=0");
+					Assertions.assertEquals(GcmLeaseCoordinator.PendingReclaimStatus.MATCHED,
+							coordNext.lookupPendingReclaim(301, 3001L, epInst).status());
+					// InMemoryLeaseControlPlane.gcRevokedFences 推进水位前必须校验 requireTerm
+					Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
+							() -> cpMem.gcRevokedFences(depLow, 0, coordLow.getGcmTerm(), 16),
+							"Deposed shard must receive TermPreemptedException on InMemoryLeaseControlPlane.gcRevokedFences");
+				} finally {
+					coordNext.close();
+				}
+			} finally {
+				coordLow.close();
+			}
+
+			// 5. MySQL 存储过程必须包含 SQLEXCEPTION 回滚处理器，TiKV Lock TTL 必须为显式 OLTP 值（< 20s）
+			for (var fieldName : List.of("PROC_SET_IN_USE_SQL", "PROC_SAVE_DATA_WITH_SAME_VERSION_SQL", "PROC_CLEAR_IN_USE_SQL")) {
+				var f = Zeze.Transaction.DatabaseMySql.class.getDeclaredField(fieldName);
+				f.setAccessible(true);
+				String sql = (String)f.get(null);
+				Assertions.assertTrue(sql.contains("DECLARE EXIT HANDLER FOR SQLEXCEPTION")
+								&& sql.contains("ROLLBACK") && sql.contains("RESIGNAL"),
+						fieldName + " must declare SQLEXCEPTION ROLLBACK+RESIGNAL handler to prevent Druid pool poisoning");
+			}
+			var tikvTransClass = Class.forName("Zeze.Transaction.DatabaseTikv$TikvDistTrans");
+			var ttlField = tikvTransClass.getDeclaredField("TIKV_LOCK_TTL_MS");
+			ttlField.setAccessible(true);
+			long tikvTtl = ttlField.getLong(null);
+			Assertions.assertTrue(tikvTtl > 0L && tikvTtl < 20_000L,
+					"TiKV Percolator lock TTL must be explicit OLTP value (< 20s), got " + tikvTtl);
+		} finally {
+			db.close();
+		}
+	}
 }

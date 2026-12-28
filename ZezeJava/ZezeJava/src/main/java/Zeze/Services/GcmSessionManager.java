@@ -77,6 +77,8 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		boolean isActive();
 
+		boolean isClosingOrReleased();
+
 		void markFrozenLocked();
 
 		void markClosingLocked();
@@ -141,14 +143,58 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	}
 
 	private final Host<H> host;
+	private final java.util.concurrent.atomic.AtomicInteger inFlightLogins = new java.util.concurrent.atomic.AtomicInteger();
+	private final java.util.concurrent.atomic.AtomicLong loginAllocSeq = new java.util.concurrent.atomic.AtomicLong();
+	private final Object inFlightLoginMonitor = new Object();
 
 	GcmSessionManager(Host<H> host) {
 		this.host = host;
 	}
 
+	/** 供停服在关闭控制面 DB 之前排空在途 completeLoginAsync，避免未绑定 epoch 来不及注销而泄漏为孤儿代次。 */
+	void awaitInFlightLogins(long timeoutMs) {
+		long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
+		synchronized (inFlightLoginMonitor) {
+			while (inFlightLogins.get() > 0) {
+				long remainMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+				if (remainMs <= 0L)
+					break;
+				try {
+					inFlightLoginMonitor.wait(Math.min(100L, remainMs));
+				} catch (InterruptedException ie) {
+					Thread.currentThread().interrupt();
+					break;
+				}
+			}
+		}
+	}
+
+	/** 供 60s 周期对账控制面孤儿活跃代次：无在途登录分配且序列号未变动时返回本地权威活跃代次集合。 */
+	java.util.@Nullable Set<Long> snapshotLiveActiveEpochs() {
+		var activeSessions = host.getSessionsOrNull();
+		if (activeSessions == null || !host.isOpen())
+			return null;
+		long seqBefore = loginAllocSeq.get();
+		if (inFlightLogins.get() > 0)
+			return null;
+		var live = new java.util.HashSet<Long>();
+		activeSessions.forEach(s -> {
+			if (s.permissionEpoch() > 0)
+				live.add(s.permissionEpoch());
+		});
+		if (inFlightLogins.get() > 0 || loginAllocSeq.get() != seqBefore || !host.isOpen())
+			return null;
+		return live;
+	}
+
 	static long inactiveSessionErrorCode(GcmLeaseCoordinator coord, SessionHandle sender) {
-		if (!coord.isEpochRevokedLocal(sender.permissionEpoch()) && !coord.isLeaderAuthorityValid())
+		if (coord.isEpochRevokedLocal(sender.permissionEpoch()))
+			return SessionRevoked;
+		if (!coord.isLeaderAuthorityValid())
 			return GcmNotLeader;
+		// 正常停服 CLOSING/RELEASED 与在途 Acquire/Release 竞态严禁返回 SessionRevoked，避免强杀正在优雅停服的 GS
+		if (sender.isClosingOrReleased())
+			return NormalCloseUnbindFail;
 		return SessionRevoked;
 	}
 
@@ -448,93 +494,116 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			}
 
 			long newEpoch;
+			inFlightLogins.incrementAndGet();
+			loginAllocSeq.incrementAndGet();
 			try {
-				newEpoch = coord.allocateEpochAndRegister(serverId, instanceId);
-			} catch (IllegalStateException preempted) {
-				logger.warn("ProcessLogin rejected (term preempted): {}", preempted.getMessage());
-				rpc.SendResultCode(GcmNotLeader);
-				return;
-			}
-
-			FrozenLease<H> frozenOld = null;
-			boolean boundNewLease = false;
-			slotLock.lock();
-			try {
-				if (!host.isOpen() || !coord.isLeaderAuthorityValid() || socket.isClosed() || socket.getUserState() != null) {
-					rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : LoginBindSocketFail);
-					return;
-				}
-				var old = host.getSessions().get(serverId);
-				if (old != null) {
-					old.lock();
-					try {
-						if (newEpoch <= old.permissionEpoch()) {
-							logger.warn("ProcessLogin rejected stale concurrent epoch={} <= current epoch={} serverId={}",
-									newEpoch, old.permissionEpoch(), serverId);
-							rpc.SendResultCode(LoginBindSocketFail);
-							return;
-						}
-						long nowBoot = BootClock.bootTimeNanos();
-						boolean oldSocketAlive = old.sessionId() != 0
-								&& host.getServer().GetSocket(old.sessionId()) != null;
-						boolean alreadyExpired = old.isExpired(nowBoot);
-						boolean sameEmptyRetry = instanceId != 0 && old.instanceId() == instanceId && !old.everGranted();
-						boolean deathProof = sameEmptyRetry || (exitedInstanceId != 0 && exitedInstanceId == old.instanceId());
-						if (old.isActive() && oldSocketAlive && !alreadyExpired && !deathProof) {
-							logger.warn("ProcessLogin rejected: serverId={} already has live socket sessionId={}",
-									serverId, old.sessionId());
-							rpc.SendResultCode(LoginBindSocketFail);
-							return;
-						}
-						// 抗 GC 停顿（t2 >= t1）：在判过期之后、冻结并 markLocalRevoked 前复核领导权仍有效，
-						// 严禁已失权旧主污染本地吊销缓存并向健康 GS 返回 SessionRevoked 触发误杀！
-						if (!coord.isLeaderAuthorityValid()) {
-							rpc.SendResultCode(GcmNotLeader);
-							return;
-						}
-						// 在 slotLock + old.lock 内原子冻结 old，杜绝解锁后被并发 KeepAlive/Acquire 续期！
-						if (old.isActive())
-							frozenOld = freezeLocked(old, coord, deathProof, alreadyExpired);
-					} finally {
-						old.unlock();
-					}
-					if (frozenOld != null && (frozenOld.everGranted() || !frozenOld.releaseKeys().isEmpty()))
-						coord.markLocalRevoked(frozenOld.holder().permissionEpoch());
-					host.getSessions().remove(serverId, old);
-				}
-				if (!coord.isLeaderAuthorityValid()) {
+				try {
+					newEpoch = coord.allocateEpochAndRegister(serverId, instanceId);
+				} catch (IllegalStateException preempted) {
+					logger.warn("ProcessLogin rejected (term preempted): {}", preempted.getMessage());
 					rpc.SendResultCode(GcmNotLeader);
 					return;
 				}
-				H newLease = host.newHolder(serverId, instanceId, newEpoch, coord.getGcmTerm(), hashIndex);
-				newLease.setDebugMode(rpc.Argument.debugMode);
-				if (!newLease.bindInitialSocket(socket)) {
-					rpc.SendResultCode(LoginBindSocketFail);
-					return;
-				}
-				host.getSessions().put(serverId, newLease);
-				boundNewLease = true;
-			} finally {
-				slotLock.unlock();
-				// 当前已在 dbIoPool 线程且已释放内存锁：凡未绑定成功（含异常路径）均同步注销多余 epoch，避免崩溃后误导新主选主
-				if (!boundNewLease)
-					coord.markClosedCleanlySync(newEpoch);
-				// 即使新连接 bindInitialSocket 失败提前返回，也必须派发已被冻结摘除的 frozenOld 吊销与放权，严防永久锁泄漏！
-				if (frozenOld != null)
-					dispatchFrozenLeaseRevoke(frozenOld);
-			}
 
-			var gcmConfig = host.getGcmConfig();
-			rpc.Result.maxNetPing = gcmConfig.maxNetPing;
-			rpc.Result.serverProcessTime = gcmConfig.serverProcessTime;
-			rpc.Result.serverReleaseTimeout = gcmConfig.serverReleaseTimeout;
-			rpc.Result.leaseEnabled = true;
-			rpc.Result.permissionEpoch = newEpoch;
-			rpc.Result.gcmTerm = coord.getGcmTerm();
-			rpc.Result.leaseDurationMs = coord.getLeaseDurationMs();
-			rpc.Result.fenceSlotCount = coord.getFenceSlotCount();
-			rpc.Result.deploymentId = coord.getDeploymentId();
-			rpc.SendResultCode(0);
+				FrozenLease<H> frozenOld = null;
+				boolean boundNewLease = false;
+				slotLock.lock();
+				try {
+					if (!host.isOpen() || !coord.isLeaderAuthorityValid() || socket.isClosed() || socket.getUserState() != null) {
+						rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : LoginBindSocketFail);
+						return;
+					}
+					var old = host.getSessions().get(serverId);
+					if (old != null) {
+						old.lock();
+						try {
+							if (newEpoch <= old.permissionEpoch()) {
+								logger.warn("ProcessLogin rejected stale concurrent epoch={} <= current epoch={} serverId={}",
+										newEpoch, old.permissionEpoch(), serverId);
+								rpc.SendResultCode(LoginBindSocketFail);
+								return;
+							}
+							long nowBoot = BootClock.bootTimeNanos();
+							boolean oldSocketAlive = old.sessionId() != 0
+									&& host.getServer().GetSocket(old.sessionId()) != null;
+							boolean alreadyExpired = old.isExpired(nowBoot);
+							boolean sameEmptyRetry = instanceId != 0 && old.instanceId() == instanceId && !old.everGranted();
+							boolean deathProof = sameEmptyRetry || (exitedInstanceId != 0 && exitedInstanceId == old.instanceId());
+							if (old.isActive() && oldSocketAlive && !alreadyExpired && !deathProof) {
+								logger.warn("ProcessLogin rejected: serverId={} already has live socket sessionId={}",
+										serverId, old.sessionId());
+								rpc.SendResultCode(LoginBindSocketFail);
+								return;
+							}
+							// 抗 GC 停顿（t2 >= t1）：在判过期之后、冻结并 markLocalRevoked 前复核领导权仍有效，
+							// 严禁已失权旧主污染本地吊销缓存并向健康 GS 返回 SessionRevoked 触发误杀！
+							if (!coord.isLeaderAuthorityValid()) {
+								rpc.SendResultCode(GcmNotLeader);
+								return;
+							}
+							// 在 slotLock + old.lock 内原子冻结 old，杜绝解锁后被并发 KeepAlive/Acquire 续期！
+							if (old.isActive())
+								frozenOld = freezeLocked(old, coord, deathProof, alreadyExpired);
+						} finally {
+							old.unlock();
+						}
+						if (frozenOld != null && (frozenOld.everGranted() || !frozenOld.releaseKeys().isEmpty()))
+							coord.markLocalRevoked(frozenOld.holder().permissionEpoch());
+						host.getSessions().remove(serverId, old);
+					}
+					if (!coord.isLeaderAuthorityValid()) {
+						rpc.SendResultCode(GcmNotLeader);
+						return;
+					}
+					H newLease = host.newHolder(serverId, instanceId, newEpoch, coord.getGcmTerm(), hashIndex);
+					newLease.setDebugMode(rpc.Argument.debugMode);
+					if (!newLease.bindInitialSocket(socket)) {
+						rpc.SendResultCode(LoginBindSocketFail);
+						return;
+					}
+					host.getSessions().put(serverId, newLease);
+					// Dekker 屏障：put 之后立即复核主权威，防止与一次性 onCoordinatorDeposed 交错泄漏未踢 ACTIVE 会话并回 0
+					if (!coord.isLeaderAuthorityValid()) {
+						newLease.lock();
+						try {
+							newLease.markFrozenLocked();
+							newLease.kickLocked();
+						} finally {
+							newLease.unlock();
+						}
+						host.getSessions().remove(serverId, newLease);
+						rpc.SendResultCode(GcmNotLeader);
+						return;
+					}
+					boundNewLease = true;
+				} finally {
+					slotLock.unlock();
+					// 当前已在 dbIoPool 线程且已释放内存锁：凡未绑定成功（含异常路径）均同步注销多余 epoch，避免崩溃后误导新主选主
+					if (!boundNewLease)
+						coord.markClosedCleanlySync(newEpoch);
+					// 即使新连接 bindInitialSocket 失败提前返回，也必须派发已被冻结摘除的 frozenOld 吊销与放权，严防永久锁泄漏！
+					if (frozenOld != null)
+						dispatchFrozenLeaseRevoke(frozenOld);
+				}
+
+				var gcmConfig = host.getGcmConfig();
+				rpc.Result.maxNetPing = gcmConfig.maxNetPing;
+				rpc.Result.serverProcessTime = gcmConfig.serverProcessTime;
+				rpc.Result.serverReleaseTimeout = gcmConfig.serverReleaseTimeout;
+				rpc.Result.leaseEnabled = true;
+				rpc.Result.permissionEpoch = newEpoch;
+				rpc.Result.gcmTerm = coord.getGcmTerm();
+				rpc.Result.leaseDurationMs = coord.getLeaseDurationMs();
+				rpc.Result.fenceSlotCount = coord.getFenceSlotCount();
+				rpc.Result.deploymentId = coord.getDeploymentId();
+				rpc.SendResultCode(0);
+			} finally {
+				if (inFlightLogins.decrementAndGet() == 0) {
+					synchronized (inFlightLoginMonitor) {
+						inFlightLoginMonitor.notifyAll();
+					}
+				}
+			}
 		} catch (Throwable ex) {
 			logger.error("ProcessLogin failed", ex);
 			rpc.SendResultCode(LoginBindSocketFail);
@@ -612,6 +681,19 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 							return 0;
 						}
 						host.getSessions().put(serverId, reclaimed);
+						// Dekker 屏障：put 后复核主权威，杜绝与 onCoordinatorDeposed 交错泄漏未踢 ACTIVE 会话
+						if (!coord.isLeaderAuthorityValid()) {
+							reclaimed.lock();
+							try {
+								reclaimed.markFrozenLocked();
+								reclaimed.kickLocked();
+							} finally {
+								reclaimed.unlock();
+							}
+							host.getSessions().remove(serverId, reclaimed);
+							rpc.SendResultCode(GcmNotLeader);
+							return 0;
+						}
 						rpc.Result.leaseEnabled = true;
 						rpc.Result.permissionEpoch = reclaimed.permissionEpoch();
 						rpc.Result.gcmTerm = coord.getGcmTerm();
@@ -881,6 +963,9 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					rpc.SendResultCode(inactiveSessionErrorCode(coord, session));
 					return 0;
 				} else if (host.getSessions().get(session.serverId()) != session) {
+					rpc.SendResultCode(NormalCloseUnbindFail);
+					return 0;
+				} else if (session.sessionId() != socket.getSessionId()) {
 					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
 				} else if (session.reclaimPending()) {

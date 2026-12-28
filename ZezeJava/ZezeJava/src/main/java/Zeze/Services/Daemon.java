@@ -246,13 +246,13 @@ public class Daemon {
 				p.destroyForcibly();
 			return;
 		}
-		// 权限过期后直接强杀，诊断和优雅退出不得延长保存窗口。
-		if (!authorityExpired) try {
-			diagnostic.run(p.pid());
-		} catch (Exception ex) {
-			logger.error("", ex);
-		}
 		try {
+			// 权限过期后直接强杀，诊断和优雅退出不得延长保存窗口。
+			if (!authorityExpired) try {
+				diagnostic.run(p.pid());
+			} catch (Exception ex) {
+				logger.error("", ex);
+			}
 			if (authorityExpired)
 				p.destroyForcibly();
 			else
