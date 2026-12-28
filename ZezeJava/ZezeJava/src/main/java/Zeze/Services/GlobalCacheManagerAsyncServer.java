@@ -1673,38 +1673,39 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						var locked = lockLeasesSorted(involved);
 						try {
 							long nowBoot = BootClock.bootTimeNanos();
-							// 仅移除仍处于 ACTIVE 的其他已降级者；已冻结持有者（含 sender 自身）绝不提前摘除！
-							for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
-								var succeed = it.value();
-								if (succeed != sender && succeed.leaseState == LeaseState.ACTIVE) {
-									succeed.acquired.remove(gKey);
-									cs.share.remove(succeed);
-								}
-							}
-
 							if (!coord.isLeaderAuthorityValid()) {
 								resultCode = GcmNotLeader;
-							} else if (sender.leaseState != LeaseState.ACTIVE
-									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
-								// 严禁移除已冻结 sender 在 cs.share 的占位，也不得复活已冻结/回收的申请者！
-								resultCode = inactiveSessionErrorCode(coord, sender);
-							} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
-								resultCode = BindConflict;
-							} else if (sender.isExpired(nowBoot)) {
-								expiredSender = sender;
-								resultCode = SessionRevoked;
-							} else if (cs.share.isEmpty() || (senderIsShare && cs.share.size() == 1 && cs.share.contains(sender))) {
-								if (senderIsShare)
-									cs.share.remove(sender);
-								sender.acquired.put(gKey, StateModify);
-								sender.everGranted = true;
-								sender.refreshActiveLocked(nowBoot);
-								cs.modify = sender;
-								resultState = StateModify;
-								resultCode = 0;
 							} else {
-								//noinspection DataFlowIssue
-								resultCode = errorFreshAcquire.value ? StateReduceErrorFreshAcquire : AcquireModifyFailed;
+								// 仅在主权威有效时移除仍处于 ACTIVE 的其他已降级者；已冻结持有者（含 sender 自身）绝不提前摘除！
+								for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
+									var succeed = it.value();
+									if (succeed != sender && succeed.leaseState == LeaseState.ACTIVE) {
+										succeed.acquired.remove(gKey);
+										cs.share.remove(succeed);
+									}
+								}
+								if (sender.leaseState != LeaseState.ACTIVE
+										|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
+									// 严禁移除已冻结 sender 在 cs.share 的占位，也不得复活已冻结/回收的申请者！
+									resultCode = inactiveSessionErrorCode(coord, sender);
+								} else if (reqSocket != null && sender.sessionId != reqSocket.getSessionId()) {
+									resultCode = BindConflict;
+								} else if (sender.isExpired(nowBoot)) {
+									expiredSender = sender;
+									resultCode = SessionRevoked;
+								} else if (cs.share.isEmpty() || (senderIsShare && cs.share.size() == 1 && cs.share.contains(sender))) {
+									if (senderIsShare)
+										cs.share.remove(sender);
+									sender.acquired.put(gKey, StateModify);
+									sender.everGranted = true;
+									sender.refreshActiveLocked(nowBoot);
+									cs.modify = sender;
+									resultState = StateModify;
+									resultCode = 0;
+								} else {
+									//noinspection DataFlowIssue
+									resultCode = errorFreshAcquire.value ? StateReduceErrorFreshAcquire : AcquireModifyFailed;
+								}
 							}
 						} finally {
 							unlockLeases(locked);
