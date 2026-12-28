@@ -14,8 +14,9 @@ import Zeze.Util.Task;
 import harness.Fast;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelInboundHandlerAdapter;
-import io.netty.channel.DefaultEventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.local.LocalChannel;
+import io.netty.channel.local.LocalIoHandler;
 import io.netty.handler.codec.http.DefaultFullHttpRequest;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpVersion;
@@ -34,7 +35,7 @@ public class TestHttpTerminationAfterLoopShutdown {
 	void admittedStreamWorkerKeepsItsRequestUntilItReturns() throws Exception {
 		Task.tryInitThreadPool();
 		var server = new HttpServer();
-		var group = new DefaultEventLoopGroup(1);
+		var group = new MultiThreadIoEventLoopGroup(1, LocalIoHandler.newFactory());
 		var channel = new LocalChannel();
 		channel.pipeline().addLast(new ChannelInboundHandlerAdapter());
 		var request = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.POST, "/");
@@ -83,7 +84,7 @@ public class TestHttpTerminationAfterLoopShutdown {
 	void rejectedCloseReleasesQueuedWritesAndFailsTheirPromises(boolean force, @TempDir Path directory) throws Exception {
 		Task.tryInitThreadPool();
 		var server = new HttpServer();
-		var group = new DefaultEventLoopGroup(1);
+		var group = new MultiThreadIoEventLoopGroup(1, LocalIoHandler.newFactory());
 		var channel = new LocalChannel();
 		channel.pipeline().addLast(new ChannelInboundHandlerAdapter());
 		var exchange = new AtomicReference<HttpExchange>();

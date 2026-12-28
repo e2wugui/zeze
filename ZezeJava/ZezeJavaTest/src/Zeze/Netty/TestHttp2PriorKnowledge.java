@@ -15,8 +15,10 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http.DefaultFullHttpRequest;
@@ -55,7 +57,7 @@ public class TestHttp2PriorKnowledge {
 		var server = new HttpServer();
 		server.addHandler("/echo", 8192, TransactionLevel.None, DispatchMode.Normal,
 				x -> x.sendPlainText(HttpResponseStatus.OK, "h2-body"));
-		var clientGroup = new NioEventLoopGroup(1);
+		var clientGroup = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 		try {
 			var port = ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
 
@@ -77,7 +79,7 @@ public class TestHttp2PriorKnowledge {
 	}
 
 	// prior-knowledge单stream GET：连接级[h2 frame codec + 多路复用]，stream级[client帧翻译+收集器]
-	private static String h2Get(NioEventLoopGroup group, int port, String path) throws Exception {
+	private static String h2Get(EventLoopGroup group, int port, String path) throws Exception {
 		Channel connection = null;
 		try {
 			var bootstrap = new Bootstrap().group(group)

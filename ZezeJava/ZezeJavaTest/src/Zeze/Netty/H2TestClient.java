@@ -13,8 +13,10 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http.DefaultFullHttpRequest;
@@ -38,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  * 本机两套curl的libcurl均无HTTP2支持，测试族统一经此客户端。
  */
 final class H2TestClient implements AutoCloseable {
-	private final NioEventLoopGroup group = new NioEventLoopGroup(1);
+	private final EventLoopGroup group = new MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory());
 	private @Nullable Channel connection;
 	private @Nullable Http2FrameCodec frameCodec;
 

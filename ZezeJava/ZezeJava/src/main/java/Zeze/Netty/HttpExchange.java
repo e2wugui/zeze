@@ -38,7 +38,6 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
-import io.netty.channel.ChannelPromiseNotifier;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
 import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.DefaultHttpContent;
@@ -84,6 +83,7 @@ import io.netty.util.AttributeKey;
 import io.netty.util.AttributeMap;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.collection.LongObjectHashMap;
+import io.netty.util.concurrent.PromiseNotifier;
 import org.jspecify.annotations.Nullable;
 import org.thymeleaf.context.Context;
 import Zeze.Netty.HttpSession.CookieSession;
@@ -1799,7 +1799,7 @@ public class HttpExchange {
 			}
 			if (previous != null) {
 				frame.release();
-				previous.addListener(new ChannelPromiseNotifier(promise));
+				previous.addListener(new PromiseNotifier<Void, ChannelFuture>(promise));
 				return promise;
 			}
 		} else if (webSocketClose != null) {

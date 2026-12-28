@@ -17,8 +17,9 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
-import io.netty.channel.DefaultEventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.local.LocalChannel;
+import io.netty.channel.local.LocalIoHandler;
 import io.netty.handler.codec.http.DefaultFullHttpRequest;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpVersion;
@@ -66,7 +67,7 @@ public class TestHttpExchangeTerminalReleaseExactlyOnce {
 	@Test
 	public void concurrentEndStreamFinallyAndCloseReleaseExactlyOnce() throws Exception {
 		Task.tryInitThreadPool();
-		var group = new DefaultEventLoopGroup(1);
+		var group = new MultiThreadIoEventLoopGroup(1, LocalIoHandler.newFactory());
 		var server = new HttpServer();
 		var bothInRelease = new CyclicBarrier(2);
 		var request = new GatedRequest(bothInRelease);

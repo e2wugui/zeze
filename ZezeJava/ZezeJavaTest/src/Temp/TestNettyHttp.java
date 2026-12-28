@@ -15,12 +15,13 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.ServerChannel;
 import io.netty.channel.epoll.Epoll;
 import io.netty.channel.epoll.EpollChannelOption;
-import io.netty.channel.epoll.EpollEventLoopGroup;
+import io.netty.channel.epoll.EpollIoHandler;
 import io.netty.channel.epoll.EpollServerSocketChannel;
-import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.nio.NioIoHandler;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
@@ -84,10 +85,10 @@ public class TestNettyHttp {
 		var b = new ServerBootstrap();
 		if (Epoll.isAvailable()) {
 			b.option(EpollChannelOption.SO_REUSEPORT, true);
-			loopGroup = new EpollEventLoopGroup();
+			loopGroup = new MultiThreadIoEventLoopGroup(EpollIoHandler.newFactory());
 			serverChannelClass = EpollServerSocketChannel.class;
 		} else {
-			loopGroup = new NioEventLoopGroup();
+			loopGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
 			serverChannelClass = NioServerSocketChannel.class;
 		}
 		//HttpContent
