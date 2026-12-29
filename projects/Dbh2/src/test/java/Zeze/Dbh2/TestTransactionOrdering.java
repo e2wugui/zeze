@@ -3,6 +3,7 @@ package Zeze.Dbh2;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -11,6 +12,7 @@ import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Config;
 import Zeze.Net.Acceptor;
 import Zeze.Net.ServiceConf;
+import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.LeaseFence;
 import org.junit.jupiter.api.AfterEach;
@@ -264,6 +266,52 @@ public class TestTransactionOrdering {
 		}
 		check(0, 1, 10);
 		check(0, 2, 20);
+	}
+
+	@Test
+	void latePrepareWithMissingDecisionResolvesAbort() throws Exception {
+		commit(second, write(1, 20, 0));
+		var old = write(1, 10, 0);
+		var raft = bucket(old, 0);
+		var pb = old.getDatas().get(raft);
+		var endpoint = first.getAcceptorAddress();
+		long tid = first.nextTransactionId(pb.getMaster());
+		pb.getBatch().setTid(tid);
+		pb.getBatch().setQueryIp(endpoint.getKey());
+		pb.getBatch().setQueryPort(endpoint.getValue());
+		assertEquals(Commit.eResolveAbort, requireNonNull(first.getRocks()).resolve(tid));
+
+		// 模拟墓碑已淘汰，协调器也没有记录。只在测试集群缩短桶主动 Resolve 的等待。
+		var names = RaftConfig.loadFromString(raft).getSortedNames();
+		var field = Dbh2Manager.class.getDeclaredField("dbh2s");
+		field.setAccessible(true);
+		var age = Dbh2Config.class.getDeclaredField("bucketMaxTime");
+		age.setAccessible(true);
+		var nodes = new java.util.ArrayList<Dbh2>();
+		for (var manager : env.managers) {
+			@SuppressWarnings("unchecked")
+			var buckets = (Map<String, Dbh2>)field.get(manager);
+			var node = requireNonNull(buckets.get(names));
+			age.setLong(node.getDbh2Config(), 1_000L);
+			nodes.add(node);
+		}
+		var request = first.openBucket(raft).prepareBatch(pb, 10_000).getNonNull(15, TimeUnit.SECONDS);
+		assertEquals(0, request.getResultCode());
+		assertEquals(10_000, request.getTimeout());
+		check(0, 1, 20);
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		for (var node : nodes) {
+			var sm = node.getStateMachine();
+			while (!sm.isAbortedTid(tid) || sm.getTransactions().containsKey(tid)) {
+				assertTrue(System.nanoTime() < deadline, "Resolve did not release the prepared key");
+				Thread.sleep(20);
+			}
+			// 原 Raft 请求的已执行记录独立于 tid 墓碑，重发可回放原结果。
+			assertTrue(requireNonNull(sm.getUniqueAppliedStub(request)).isApplied());
+		}
+		check(0, 1, 20);
+		commit(second, write(1, 30, 0));
+		check(0, 1, 30);
 	}
 
 	@Test

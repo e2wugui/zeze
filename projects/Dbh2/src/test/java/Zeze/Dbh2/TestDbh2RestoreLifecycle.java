@@ -212,6 +212,59 @@ public class TestDbh2RestoreLifecycle {
 	}
 
 	@Test
+	public void abortedTidCapacityAndLatePrepareAcrossRestart(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		var key = new Binary(new byte[]{7});
+		var late = batch(1, key);
+		var committed = batch(100_000, key);
+		committed.getPuts().put(key, new Binary(new byte[]{77}));
+		try (var dbh2 = start(home)) {
+			apply(dbh2, 1, initServing());
+			apply(dbh2, 2, new LogUndoBatch(1));
+			// 批量填满持久化队列，避免为构造边界单独同步落盘 65535 次。
+			var bucket = requireNonNull(dbh2.getStateMachine().getBucket());
+			bucket.beginApply();
+			try {
+				for (int i = 2; i <= 65_536; i++)
+					bucket.putAbortedTidOrder(i, i);
+				bucket.getBatch().commit(bucket.getWriteOptions());
+			} finally {
+				bucket.endApply();
+			}
+		}
+		try (var dbh2 = start(home)) {
+			var sm = dbh2.getStateMachine();
+			apply(dbh2, 3, new LogUndoBatch(2)); // 重复 Undo 不消耗容量
+			assertTrue(sm.isAbortedTid(1));
+			apply(dbh2, 4, prepare(late));
+			assertTrue(sm.getTransactions().isEmpty());
+			var req = new Zeze.Builtin.Dbh2.BPrepareBatch.Data("", "db", "t", 1L, 1L, late);
+			assertEquals(AbstractDbh2.eDuplicateTid, Zeze.IModule.getErrorCode(sm.prepareBatch(req)));
+			apply(dbh2, 5, new LogUndoBatch(65_537));
+			assertFalse(sm.isAbortedTid(1));
+			assertTrue(sm.isAbortedTid(2));
+			apply(dbh2, 6, prepare(committed));
+			apply(dbh2, 7, commit(100_000));
+		}
+		try (var dbh2 = start(home)) {
+			var sm = dbh2.getStateMachine();
+			assertFalse(sm.isAbortedTid(1));
+			assertTrue(sm.isAbortedTid(2));
+			assertTrue(sm.isAbortedTid(65_537));
+			// 模拟未被 Raft 去重的迟到请求。即使重建 Prepared，也不能发布旧值。
+			apply(dbh2, 8, prepare(late));
+			assertTrue(sm.getTransactions().containsKey(1L));
+			var bucket = requireNonNull(sm.getBucket());
+			assertEquals(committed.getPuts().get(key), bucket.get(key));
+			apply(dbh2, 9, new LogUndoBatch(1));
+			assertTrue(sm.getTransactions().isEmpty());
+			assertTrue(sm.isAbortedTid(1));
+			assertFalse(sm.isAbortedTid(2));
+			assertEquals(committed.getPuts().get(key), bucket.get(key));
+		}
+	}
+
+	@Test
 	public void abortedTidsPersistAcrossRestartAndSnapshotAndDeferVisibility(@TempDir Path home) throws Exception {
 		Task.tryInitThreadPool();
 		var key = new Binary(new byte[]{7});
