@@ -992,7 +992,7 @@ public class GlobalCacheManagerWithRaft
 		}
 		if (cs.getShare().size() > 0) {
 			ArrayList<Long> released = null;
-			for (long ep : cs.getShare()) {
+			for (long ep : cs.getShare().keys()) {
 				if (ep <= 0L || isEpochLogicallyReleased(ep, expectedTerm)) {
 					if (released == null)
 						released = new ArrayList<>();
@@ -1055,7 +1055,7 @@ public class GlobalCacheManagerWithRaft
 					}
 					break;
 				case StateModify:
-					if (cs.getModify() == senderEpoch || cs.getShare().Contains(senderEpoch)) {
+					if (cs.getModify() == senderEpoch || cs.getShare().containsKey(senderEpoch)) {
 						rpc.Result.setState(StateInvalid);
 						return AcquireShareDeadLockFound;
 					}
@@ -1101,6 +1101,7 @@ public class GlobalCacheManagerWithRaft
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 					rpc.Result.setState(StateModify);
+					cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
 					rpc.setResultCode(AcquireShareAlreadyIsModify);
 					return 0;
 				}
@@ -1188,7 +1189,7 @@ public class GlobalCacheManagerWithRaft
 
 					// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
 					if (reduceResultState.value == StateShare)
-						cs.getShare().add(modifyEpoch);
+						cs.getShare().put(modifyEpoch, cs.getModifyRequestId());
 					cs.setModify(0L);
 				}
 
@@ -1217,7 +1218,7 @@ public class GlobalCacheManagerWithRaft
 					rpc.setResultCode(aliveRc);
 					return 0;
 				}
-				cs.getShare().add(senderEpoch);
+				cs.getShare().put(senderEpoch, grantRequestId(cs, senderEpoch, rpc));
 				cs.setAcquireStatePending(StateInvalid);
 				lockey.pulseAll();
 				rpc.Result.setReduceTid(reduceTid[0]);
@@ -1231,7 +1232,7 @@ public class GlobalCacheManagerWithRaft
 				rpc.Result.setState(StateInvalid);
 				return aliveRc;
 			}
-			cs.getShare().add(senderEpoch);
+			cs.getShare().put(senderEpoch, grantRequestId(cs, senderEpoch, rpc));
 			cs.setAcquireStatePending(StateInvalid);
 			lockey.pulseAll();
 			rpc.Result.setReduceTid(reduceTid[0]);
@@ -1277,7 +1278,7 @@ public class GlobalCacheManagerWithRaft
 					}
 					break;
 				case StateModify:
-					if (cs.getModify() == senderEpoch || cs.getShare().Contains(senderEpoch)) {
+					if (cs.getModify() == senderEpoch || cs.getShare().containsKey(senderEpoch)) {
 						rpc.Result.setState(StateInvalid);
 						return AcquireModifyDeadLockFound;
 					}
@@ -1321,6 +1322,7 @@ public class GlobalCacheManagerWithRaft
 					}
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
+					cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
 					rpc.setResultCode(AcquireModifyAlreadyIsModify);
 					return 0;
 				}
@@ -1434,6 +1436,7 @@ public class GlobalCacheManagerWithRaft
 					rpc.setResultCode(aliveRc);
 					return 0;
 				}
+				cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
 				cs.setModify(senderEpoch);
 				cs.getShare().remove(senderEpoch);
 				cs.setAcquireStatePending(StateInvalid);
@@ -1445,10 +1448,10 @@ public class GlobalCacheManagerWithRaft
 			ArrayList<KV<CacheHolder, Reduce>> reducePending = new ArrayList<>();
 			IdentityHashSet<CacheHolder> reduceSucceed = new IdentityHashSet<>();
 			var waitReduceDone = new boolean[]{false};
-			boolean senderIsShare = cs.getShare().Contains(senderEpoch);
+			boolean senderIsShare = cs.getShare().containsKey(senderEpoch);
 			if (senderIsShare)
 				reduceSucceed.add(sender);
-			for (long shareEpoch : cs.getShare()) {
+			for (long shareEpoch : cs.getShare().keys()) {
 				if (shareEpoch == senderEpoch)
 					continue;
 				var shareTarget = sessionsByEpoch.get(shareEpoch);
@@ -1545,14 +1548,16 @@ public class GlobalCacheManagerWithRaft
 						&& !succeed.isExpired(nowShareBoot)
 						&& !leaseCoordinator.isEpochRevokedLocal(succeedEp)
 						&& !inFlightRevokes.contains(succeedEp)) {
-					if (cs.getShare().remove(succeedEp))
+					if (cs.getShare().containsKey(succeedEp)) {
+						cs.getShare().remove(succeedEp);
 						reducedAnyOther = true;
+					}
 				}
 			}
 
 			int remainingShares = cs.getShare().size();
 			boolean onlySenderRemains = remainingShares == 0
-					|| (senderIsShare && remainingShares == 1 && cs.getShare().Contains(senderEpoch));
+					|| (senderIsShare && remainingShares == 1 && cs.getShare().containsKey(senderEpoch));
 			if (!onlySenderRemains) {
 				cs.setAcquireStatePending(StateInvalid);
 				if (ENABLE_PERF)
@@ -1591,6 +1596,7 @@ public class GlobalCacheManagerWithRaft
 				rpc.Result.setState(StateInvalid);
 				return aliveRc;
 			}
+			cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
 			if (senderIsShare)
 				cs.getShare().remove(senderEpoch);
 			cs.setModify(senderEpoch);
@@ -1599,6 +1605,18 @@ public class GlobalCacheManagerWithRaft
 			rpc.Result.setReduceTid(reduceTid[0]);
 			return 0;
 		}
+	}
+
+	// Raft Agent 按发送顺序分配持久化递增请求号，重发沿用原号。仅在同一键、同一 epoch 内比较。
+	private static long lastGrantRequestId(BCacheState cs, long epoch) {
+		if (cs.getModify() == epoch)
+			return cs.getModifyRequestId();
+		var id = cs.getShare().get(epoch);
+		return id != null ? id : 0L;
+	}
+
+	private static long grantRequestId(BCacheState cs, long epoch, Acquire rpc) {
+		return Math.max(lastGrantRequestId(cs, epoch), rpc.getUnique().getRequestId());
 	}
 
 	/** 客户端自愿 Acquire(StateInvalid) 释放：持 lockey 后按 lockey -> sender.lock() 全量校验围栏与租约，严禁过期/吊销中会话提前放锁。 */
@@ -1659,7 +1677,9 @@ public class GlobalCacheManagerWithRaft
 				rpc.setResultCode(0);
 				return 0;
 			}
-			if (cs.getAcquireStatePending() == StateShare || cs.getAcquireStatePending() == StateModify) {
+			// 淘汰释放超时后同一会话可能已重新获权。旧释放不得撤销更晚的授权。
+			if (rpc.getUnique().getRequestId() <= lastGrantRequestId(cs, senderEpoch)
+					|| cs.getAcquireStatePending() == StateShare || cs.getAcquireStatePending() == StateModify) {
 				if (isDebugEnabled)
 					logger.debug("Release 0 {} {} {}", sender, gkey, cs);
 				rpc.Result.setState(getSenderCacheState(cs, sender));
@@ -1789,7 +1809,7 @@ public class GlobalCacheManagerWithRaft
 			return StateInvalid;
 		if (cs.getModify() == ep)
 			return StateModify;
-		if (cs.getShare().Contains(ep))
+		if (cs.getShare().containsKey(ep))
 			return StateShare;
 		return StateInvalid;
 	}
@@ -1882,7 +1902,7 @@ public class GlobalCacheManagerWithRaft
 		long modEp = cs.getModify();
 		if (modEp > 0L && !isEpochLogicallyReleased(modEp, expectedTerm))
 			return false;
-		for (long ep : cs.getShare()) {
+		for (long ep : cs.getShare().keys()) {
 			if (ep > 0L && !isEpochLogicallyReleased(ep, expectedTerm))
 				return false;
 		}

@@ -373,13 +373,13 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 			Assertions.assertEquals(0, gcm.getRocks().newProcedure(() -> {
 				var state = requireNonNull(globalStates).get(key);
 				Assertions.assertNotNull(state);
-				Assertions.assertFalse(state.getShare().Contains(requesterEpoch));
+				Assertions.assertFalse(state.getShare().containsKey(requesterEpoch));
 				Assertions.assertNotEquals(requesterEpoch, state.getModify());
 				Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, state.getAcquireStatePending());
 				if (ownerState == GlobalCacheManagerConst.StateModify)
 					Assertions.assertEquals(ownerEpoch, state.getModify());
 				else
-					Assertions.assertTrue(state.getShare().Contains(ownerEpoch));
+					Assertions.assertTrue(state.getShare().containsKey(ownerEpoch));
 				return 0;
 			}).call());
 		} finally {
@@ -611,8 +611,8 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 					var cs = requireNonNull(globalStates).get(key);
 					Assertions.assertNotNull(cs);
 					Assertions.assertEquals(0L, cs.getModify());
-					Assertions.assertTrue(cs.getShare().Contains(ownerEpoch));
-					Assertions.assertTrue(cs.getShare().Contains(requesterEpoch));
+					Assertions.assertTrue(cs.getShare().containsKey(ownerEpoch));
+					Assertions.assertTrue(cs.getShare().containsKey(requesterEpoch));
 					Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, cs.getAcquireStatePending());
 					return 0;
 				}).call());

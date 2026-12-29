@@ -195,11 +195,15 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 		}
 
 		Acquire acquireOnce(Binary key, int state) throws Exception {
+			return acquireOnce(key, state, requestIds.incrementAndGet());
+		}
+
+		Acquire acquireOnce(Binary key, int state, long requestId) throws Exception {
 			Assertions.assertNotNull(socket);
 			var rpc = new Acquire();
 			rpc.Argument.setGlobalKey(key);
 			rpc.Argument.setState(state);
-			rpc.getUnique().setRequestId(requestIds.incrementAndGet());
+			rpc.getUnique().setRequestId(requestId);
 			rpc.setCreateTime(System.currentTimeMillis());
 			rpc.setTimeout(15_000);
 			Assertions.assertTrue(rpc.SendForWait(socket, 15_000).await(15_000));
@@ -238,6 +242,38 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 		@Override
 		public void close() throws Exception {
 			stop();
+		}
+	}
+
+	@Test
+	@Timeout(90)
+	public void testDelayedReleaseCannotUndoLaterGrant(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("late_release", tempDir, null)) {
+			int port = cluster.ports[cluster.waitLeaderIndex()];
+			try (var a = new RawRaftClient("LateRelease.A", port);
+				 var b = new RawRaftClient("LateRelease.B", port)) {
+				a.refuseReduce = true;
+				a.connectAndLogin(31001);
+				b.connectAndLogin(31002);
+				for (int initial : new int[]{StateModify, StateShare}) {
+					for (int next : new int[]{StateModify, StateShare}) {
+						var key = new Binary(new byte[]{(byte)initial, (byte)next});
+						Assertions.assertEquals(0L, a.acquire(key, initial).getResultCode());
+						// 先分配释放请求号，模拟超时后重新申请先到，旧释放随后才到达。
+						long delayed = RawRaftClient.requestIds.incrementAndGet();
+						var granted = a.acquire(key, next);
+						int expected = initial == StateModify ? StateModify : next;
+						Assertions.assertEquals(expected, granted.Result.getState());
+						var stale = a.acquireOnce(key, StateInvalid, delayed);
+						Assertions.assertEquals(0L, stale.getResultCode());
+						Assertions.assertEquals(expected, stale.Result.getState());
+						Assertions.assertEquals(StateInvalid, b.acquire(key, StateModify).Result.getState());
+						Assertions.assertEquals(StateInvalid, a.acquire(key, StateInvalid).Result.getState());
+						Assertions.assertEquals(0L, b.acquire(key, StateModify).getResultCode());
+					}
+				}
+				Assertions.assertEquals(4L, a.reductions.get());
+			}
 		}
 	}
 

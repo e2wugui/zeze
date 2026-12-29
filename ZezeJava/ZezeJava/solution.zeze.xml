@@ -27,7 +27,8 @@
 			<bean name="BCacheState" kind="rocks">
 				<variable id="1" name="AcquireStatePending" type="int" transient="true"/>
 				<variable id="2" name="Modify" type="long"/> PermissionEpoch, 0 means none.
-				<variable id="3" name="Share" type="set" value="long"/>
+				<variable id="3" name="Share" type="map" key="long" value="long"/> PermissionEpoch to latest grant request id.
+				<variable id="4" name="ModifyRequestId" type="long"/>
 			</bean>
 
 			<bean name="BAcquiredState" kind="rocks">
