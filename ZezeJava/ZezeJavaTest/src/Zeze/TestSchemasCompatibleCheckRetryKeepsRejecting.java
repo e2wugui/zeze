@@ -38,7 +38,6 @@ public class TestSchemasCompatibleCheckRetryKeepsRejecting {
 		bean.addVariable(variable);
 		s.addBean(bean);
 		s.addTable(new Schemas.Table("CompatRetryTable", "long", "CompatRetryBean"));
-		s.compile();
 		return s;
 	}
 }

@@ -183,7 +183,7 @@ V4 快照只收集本项目和组件显式声明且从持久化表可达的候�
 
 Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未知载荷参与比较和截断。Timer 装载时保留未知任务和索引，继续处理同节点的其他任务。具备相应扩展的实例下次装载时再处理这些任务。在线定时器遇到未知本地数据时暂停本次调度，不循环重试。
 
-应用和组件都从已注册的持久化表出发收集 Schema。内存表、`noSchema="true"`、RocksRaft 表和未提供描述的手写表不进入普通数据库检查。只声明扩展不会启用组件表。离线检查使用 `var snapshot = new demo.Schemas().assemble(zeze.getTables().values());`。每次装配返回独立的 `Zeze.Metadata.Schemas` 快照。装配结果可直接用于关系映射，从 V4 解码的快照仍需先调用 `snapshot.compile()`。手写定义可通过 `new SchemaBuilder(manual)` 参与装配，应用仍可调用 `zeze.setSchemas(manual)`。扩展注册和动态开表已移至装配器，应用使用 `zeze.registerExtensions(...)` 和 `zeze.openDynamicTable(...)`。
+应用和组件都从已注册的持久化表出发收集 Schema。内存表、`noSchema="true"`、RocksRaft 表和未提供描述的手写表不进入普通数据库检查。只声明扩展不会启用组件表。离线检查使用 `var snapshot = new demo.Schemas().assemble(zeze.getTables().values());`。每次装配返回独立的 `Zeze.Metadata.Schemas` 快照。装配和 V4 解码得到的快照都可直接用于关系映射。使用 `snapshot.newRelationalTable(mapping, tableName, previous)` 代替原静态入口，删除 `compile()` 调用。没有历史快照时传入 `null`，通过返回值的 `current` 和 `currentKeyColumns` 读取列和主键。手写定义可通过 `new SchemaBuilder(manual)` 参与装配，应用仍可调用 `zeze.setSchemas(manual)`。扩展注册和动态开表已移至装配器，应用使用 `zeze.registerExtensions(...)` 和 `zeze.openDynamicTable(...)`。
 
 缺席表的历史结构及其可达依赖保留在 V4 发布快照内，不参与当前运行时注册。恢复表时仍会检查旧候选。已经丢失的映射无法自动恢复。动态打开有描述的表（包括 HTTP 会话表及通过生成模板创建的 `TableDynamic`）会按实际表名先检查，再开表、执行 DDL 并发布。手写模板未提供静态 `SCHEMA` 时，由调用方保证兼容。
 

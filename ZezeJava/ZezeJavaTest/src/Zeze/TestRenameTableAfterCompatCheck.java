@@ -85,7 +85,6 @@ public class TestRenameTableAfterCompatCheck {
 		var s = new Schemas();
 		s.addTable(new Schemas.Table(T_UPGRADE, "long", "int", upgradeVersion));
 		s.addTable(new Schemas.Table(T_BREAK, "long", breakValueType, 0));
-		s.compile();
 		return s;
 	}
 

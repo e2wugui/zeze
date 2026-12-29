@@ -79,7 +79,6 @@ public class SchemaBuilder {
 			for (var bean : manual.beans.values())
 				result.addBean(bean.copy());
 		}
-		result.compile();
 		return result;
 	}
 
@@ -91,9 +90,7 @@ public class SchemaBuilder {
 			graph.add(name, definition);
 		}
 		var pending = graph.schemas;
-		pending.compile();
 		openAndPublish.run(pending);
-		pending.tables.values().forEach(table -> table.owner = current);
 		pending.beans.forEach(current.beans::putIfAbsent);
 		current.tables.putAll(pending.tables);
 	}

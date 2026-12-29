@@ -30,6 +30,34 @@ public class TestRelationalTableDiff {
 	}
 
 	@Test
+	public void recomputeClearsOldChangesAndHandlesEmptySides() {
+		var table = new Schemas.RelationalTable("recompute");
+		addColumn(table.current, 1);
+		addColumn(table.current, 3);
+		addColumn(table.previous, 1, "old");
+		addColumn(table.previous, 2);
+		for (int i = 0; i < 2; i++) {
+			table.diff();
+			Assertions.assertEquals(1, table.add.size());
+			Assertions.assertEquals(1, table.remove.size());
+			Assertions.assertEquals(1, table.change.size());
+			Assertions.assertSame(table.previous.getFirst(), table.current.getFirst().change);
+		}
+		table.previous.clear();
+		table.diff();
+		Assertions.assertEquals(table.current, table.add);
+		Assertions.assertTrue(table.remove.isEmpty());
+		Assertions.assertTrue(table.change.isEmpty());
+		Assertions.assertNull(table.current.getFirst().change);
+
+		table.previous.addAll(table.current);
+		table.current.clear();
+		table.diff();
+		Assertions.assertEquals(table.previous, table.remove);
+		Assertions.assertTrue(table.add.isEmpty());
+	}
+
+	@Test
 	public void testDiff() {
 		// 【警告！这个测试构造的Column是不完整的】
 		{

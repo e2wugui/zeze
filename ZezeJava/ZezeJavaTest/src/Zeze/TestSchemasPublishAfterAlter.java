@@ -122,9 +122,8 @@ public class TestSchemasPublishAfterAlter {
 
 		// 崩溃窗口断言：检查阶段（DDL前）元数据不得被发布——
 		// 模拟"ALTER未执行即中断后重启"，重算差分仍应有待加列。
-		var pending = Schemas.newRelationalTable(mapping(),
-				app.getSchemas().tables.get("PublishDeferredTable"),
-				requireNonNull(app.getSchemasPrevious()).tables.get("PublishDeferredTable"));
+		var current = requireNonNull(app.getSchemas());
+		var pending = current.newRelationalTable(mapping(), "PublishDeferredTable", app.getSchemasPrevious());
 		assertEquals(1, pending.add.size(),
 				"兼容检查不得发布元数据：发布后失败重启拿到空差分，升级被静默跳过");
 
@@ -133,10 +132,7 @@ public class TestSchemasPublishAfterAlter {
 		var saved = db.getDirectOperates().getDataWithVersion(key);
 		var restartPrevious = new Schemas();
 		restartPrevious.decode(requireNonNull(requireNonNull(saved).data));
-		restartPrevious.compile();
-		var afterPublish = Schemas.newRelationalTable(mapping(),
-				app.getSchemas().tables.get("PublishDeferredTable"),
-				restartPrevious.tables.get("PublishDeferredTable"));
+		var afterPublish = current.newRelationalTable(mapping(), "PublishDeferredTable", restartPrevious);
 		assertEquals(0, afterPublish.add.size(), "发布后重启差分应为空");
 	}
 }

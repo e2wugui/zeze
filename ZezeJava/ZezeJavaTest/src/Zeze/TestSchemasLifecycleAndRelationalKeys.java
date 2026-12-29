@@ -14,7 +14,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Test;
 
 /**
- * 验证 Schemas 源头收紧后的默认值、未编译生命周期异常语义及 RelationalTable.currentKeyColumns final 非空契约。
+ * 验证 Schemas 源头收紧后的默认值、快照独立展开列及 RelationalTable.currentKeyColumns final 非空契约。
  */
 @Fast
 public class TestSchemasLifecycleAndRelationalKeys {
@@ -44,14 +44,25 @@ public class TestSchemasLifecycleAndRelationalKeys {
 	};
 
 	@Test
-	public void tableDefaultsToEmptyStringsAndUncompiledThrowsIllegalStateException() {
+	public void tableDefaultsToEmptyStrings() {
 		var table = new Schemas.Table();
 		assertEquals("", table.name);
 		assertEquals("", table.keyName);
 		assertEquals("", table.valueName);
+	}
 
-		assertThrows(IllegalStateException.class, () ->
-				table.buildRelationalColumns(new java.util.ArrayList<>(), MAPPING));
+	@Test
+	public void decodedSnapshotsResolveTheirOwnNestedKeys() {
+		var previous = new Schemas();
+		previous.decode(Zeze.Serialize.ByteBuffer.encode(nestedTable(true, 1)));
+		var current = new Schemas();
+		current.decode(Zeze.Serialize.ByteBuffer.encode(nestedTable(true, 2)));
+		var diff = current.newRelationalTable(MAPPING, "nested", previous);
+		assertEquals("__key_inner_v1", diff.getPreviousKeyColumns());
+		assertEquals("__key_inner_v1,__key_inner_v2", diff.currentKeyColumns);
+		assertEquals(1, diff.add.size());
+		assertEquals("__key_inner_v2", diff.add.getFirst().name);
+		assertThrows(IllegalStateException.class, () -> current.newRelationalTable(MAPPING, "missing", previous));
 	}
 
 	private static Schemas nestedTable(boolean asKey, int fieldCount) {
@@ -75,7 +86,6 @@ public class TestSchemasLifecycleAndRelationalKeys {
 		schemas.addBean(new Schemas.Bean("Value", false));
 		var table = new Schemas.Table("nested", asKey ? "Outer" : "long", asKey ? "Value" : "Outer");
 		schemas.addTable(table);
-		schemas.compile();
 		return schemas;
 	}
 
@@ -102,9 +112,8 @@ public class TestSchemasLifecycleAndRelationalKeys {
 		schemas.addBean(bean);
 		var table = new Schemas.Table("t_rel", "long", "TestBean");
 		schemas.addTable(table);
-		schemas.compile();
 
-		var relational = Schemas.newRelationalTable(MAPPING, table, null);
+		var relational = schemas.newRelationalTable(MAPPING, table.name, null);
 		assertEquals("__key", relational.currentKeyColumns);
 		assertEquals(2, relational.current.size());
 	}

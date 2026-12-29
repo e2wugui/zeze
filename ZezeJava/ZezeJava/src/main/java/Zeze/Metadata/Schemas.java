@@ -148,7 +148,6 @@ public class Schemas implements Serializable {
 		public String keyName = "";
 		public String valueName = "";
 		public int version;
-		transient @Nullable Schemas owner;
 
 		public Table() {
 		}
@@ -180,12 +179,6 @@ public class Schemas implements Serializable {
 			bb.WriteString(keyName);
 			bb.WriteString(valueName);
 			bb.WriteInt(version);
-		}
-
-		public String buildRelationalColumns(ArrayList<Column> columns, DatabaseRelationalMapping mapping) {
-			if (owner == null)
-				throw new IllegalStateException("Schemas.Table is not compiled: " + name);
-			return RelationalSchema.build(owner, this, columns, mapping);
 		}
 	}
 
@@ -229,12 +222,6 @@ public class Schemas implements Serializable {
 		for (var bean : beans.values())
 			bean.encode(bb);
 		bb.WriteLong(appVersion);
-	}
-
-	/** 仅为旧的 Table.buildRelationalColumns 入口关联快照。兼容性检查不依赖此步骤。 */
-	public void compile() {
-		for (var table : tables.values())
-			table.owner = this;
 	}
 
 	public void addBean(Bean bean) {
@@ -337,30 +324,29 @@ public class Schemas implements Serializable {
 		}
 	}
 
-	public static RelationalTable newRelationalTable(DatabaseRelationalMapping mapping, Table cur, @Nullable Table other) {
+	/** 按表名分别从当前和历史快照展开列，历史中缺席的表按新表处理。 */
+	public RelationalTable newRelationalTable(DatabaseRelationalMapping mapping, String name, @Nullable Schemas previous) {
+		var table = tables.get(name);
+		if (table == null)
+			throw new IllegalStateException("schema table not found: " + name);
 		var current = new ArrayList<Column>();
-		var currentKeyColumns = cur.buildRelationalColumns(current, mapping);
-		var relational = new RelationalTable(cur.name, current, currentKeyColumns);
-
-		// 若存在旧表定义，则构建旧列并计算表结构变更差异。
-		logger.info("current.columns={}", relational.current);
-		if (other != null) {
-			relational.previousKeyColumns = other.buildRelationalColumns(relational.previous, mapping);
-			logger.info("previous.columns={}", relational.previous);
-			relational.diff();
+		var keys = RelationalSchema.build(this, table, current, mapping);
+		var relational = new RelationalTable(name, current, keys);
+		logger.info("current.columns={}", current);
+		if (previous != null) {
+			var old = previous.tables.get(name);
+			if (old != null) {
+				relational.previousKeyColumns = RelationalSchema.build(previous, old, relational.previous, mapping);
+				logger.info("previous.columns={}", relational.previous);
+				relational.diff();
+			}
 		}
 		logger.info("current={}", relational);
 		return relational;
 	}
 
 	public @Nullable RelationalTable newRelationalTable(@Nullable Schemas previous, Zeze.Transaction.Table table) {
-		if (table.getDatabase() instanceof DatabaseRelationalMapping mapping) {
-			var cur = tables.get(table.getName());
-			if (cur == null)
-				throw new IllegalStateException("schema table not found: " + table.getName());
-			var other = previous != null ? previous.tables.get(table.getName()) : null;
-			return newRelationalTable(mapping, cur, other);
-		}
-		return null;
+		return table.getDatabase() instanceof DatabaseRelationalMapping mapping
+				? newRelationalTable(mapping, table.getName(), previous) : null;
 	}
 }

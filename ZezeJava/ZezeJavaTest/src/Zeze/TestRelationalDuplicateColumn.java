@@ -1,6 +1,5 @@
 package Zeze;
 
-import java.util.ArrayList;
 import java.util.Map;
 
 import Zeze.Metadata.Schemas;
@@ -17,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Z2-F4回归：列名以'_'拼接路径，不同变量路径可生成重复列名（如顶层int a_b与
  * Bean a{int b}），原先要到关系库执行CREATE TABLE/ADD COLUMN报Duplicate column
- * 才失败且无法定位撞名路径。修复：Table.buildRelationalColumns收集完列后按name
+ * 才失败且无法定位撞名路径。修复：关系映射收集完列后按name
  * 查重，重复即抛带varIds路径的异常（fail-fast）。不改分隔符——列名格式变更会使
  * 既有部署的previous/current列名全部失配，触发大规模伪ALTER。
  */
@@ -49,12 +48,9 @@ public class TestRelationalDuplicateColumn {
 		s.addBean(beanA);
 		s.addBean(beanV);
 		s.addTable(new Schemas.Table("Z2F4Table1", "long", "Z2F4Value1"));
-		s.compile();
 
-		var table = s.tables.get("Z2F4Table1");
-		var columns = new ArrayList<Schemas.Column>();
 		var ex = assertThrows(IllegalStateException.class,
-				() -> table.buildRelationalColumns(columns, MAPPING));
+				() -> s.newRelationalTable(MAPPING, "Z2F4Table1", null));
 		assertTrue(ex.getMessage().contains("duplicate"), "必须是查重错误: " + ex.getMessage());
 		assertTrue(ex.getMessage().contains("a_b"), "报错须指明撞名列名: " + ex.getMessage());
 		var paths = ex.getMessage().replace(" ", "");
@@ -74,13 +70,10 @@ public class TestRelationalDuplicateColumn {
 		s.addBean(beanA);
 		s.addBean(beanV);
 		s.addTable(new Schemas.Table("Z2F4Table2", "long", "Z2F4Value2"));
-		s.compile();
 
-		var table = s.tables.get("Z2F4Table2");
-		var columns = new ArrayList<Schemas.Column>();
-		assertDoesNotThrow(() -> table.buildRelationalColumns(columns, MAPPING));
+		var table = assertDoesNotThrow(() -> s.newRelationalTable(MAPPING, "Z2F4Table2", null));
 		// __key + x + a_y
-		assertEquals(3, columns.size(), "无撞名时列数正确");
+		assertEquals(3, table.current.size(), "无撞名时列数正确");
 	}
 
 	private static Schemas.Variable variable(int id, String name, String typeName) {

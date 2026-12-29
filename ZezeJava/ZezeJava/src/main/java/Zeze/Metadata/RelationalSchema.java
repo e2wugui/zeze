@@ -119,58 +119,40 @@ final class RelationalSchema {
 		return !aType.getValue().equals(bType.getValue());
 	}
 
+	/** 两组列均按字段 ID 路径排序。重复计算时清除上次的差异和列引用。 */
 	static void diff(Schemas.RelationalTable table) {
 		var current = table.current;
 		var previous = table.previous;
-		var add = table.add;
-		var change = table.change;
-		var remove = table.remove;
-		var comparator = new ColumnComparator();
-		var itCur = current.iterator();
-		var itPre = previous.iterator();
-		if (itCur.hasNext() && itPre.hasNext()) {
-			var eCur = itCur.next();
-			var ePre = itPre.next();
-			while (true) {
-				var c = comparator.compare(eCur, ePre);
-				if (c == 0) {
-					if (checkCompatibleAndChange(eCur, ePre)) {
-						eCur.change = ePre;
-						change.add(eCur);
-					}
+		for (var column : table.change)
+			column.change = null;
+		table.change.clear();
+		table.add.clear();
+		table.remove.clear();
 
-					// fetch both
-					if (itCur.hasNext() && itPre.hasNext()) {
-						eCur = itCur.next();
-						ePre = itPre.next();
-						continue;
-					}
-					break;
+		var comparator = new ColumnComparator();
+		int i = 0, j = 0;
+		while (i < current.size() && j < previous.size()) {
+			var cur = current.get(i);
+			var old = previous.get(j);
+			int cmp = comparator.compare(cur, old);
+			if (cmp < 0) {
+				table.add.add(cur);
+				i++;
+			} else if (cmp > 0) {
+				table.remove.add(old);
+				j++;
+			} else {
+				if (checkCompatibleAndChange(cur, old)) {
+					cur.change = old;
+					table.change.add(cur);
 				}
-				if (c < 0) {
-					add.add(eCur);
-					if (!itCur.hasNext()) {
-						remove.add(ePre);
-						break;
-					}
-					eCur = itCur.next();
-					continue;
-				}
-				remove.add(ePre);
-				if (!itPre.hasNext()) {
-					add.add(eCur);
-					break;
-				}
-				ePre = itPre.next();
+				i++;
+				j++;
 			}
 		}
-		while (itCur.hasNext()) {
-			var eCur = itCur.next();
-			add.add(eCur);
-		}
-		while (itPre.hasNext()) {
-			var ePre = itPre.next();
-			remove.add(ePre);
-		}
+		while (i < current.size())
+			table.add.add(current.get(i++));
+		while (j < previous.size())
+			table.remove.add(previous.get(j++));
 	}
 }

@@ -192,7 +192,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	private static Schemas.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName,
 			String keyType, String fieldType) {
 		var schemas = buildSchemas(tableName, keyType, fieldType);
-		return Schemas.newRelationalTable(mapping, schemas.tables.get(tableName), null);
+		return schemas.newRelationalTable(mapping, tableName, null);
 	}
 
 	private static Schemas buildSchemas(String tableName, String keyType, String fieldType) {
@@ -206,7 +206,6 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		schemas.addBean(bean);
 		var st = new Schemas.Table(tableName, keyType, "WalkBean");
 		schemas.addTable(st);
-		schemas.compile();
 		return schemas;
 	}
 
@@ -225,18 +224,17 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 				Assertions.assertThrows(UnsupportedOperationException.class,
 						() -> buildRelationalMeta(mapping, "decimal_key", "decimal", "long"));
 
-				var previous = buildSchemas("amount", "long", "decimal").tables.get("amount");
+				var previous = buildSchemas("amount", "long", "decimal");
 				var current = buildSchemas("amount", "long", "decimal");
-				var table = current.tables.get("amount");
-				var reopened = Schemas.newRelationalTable(mapping, table, previous);
+				var reopened = current.newRelationalTable(mapping, "amount", previous);
 				Assertions.assertTrue(reopened.add.isEmpty() && reopened.remove.isEmpty() && reopened.change.isEmpty());
 
 				current.beans.get("WalkBean").getVariables().get(1).name = "renamed";
-				var renamed = Schemas.newRelationalTable(mapping, table, previous);
+				var renamed = current.newRelationalTable(mapping, "amount", previous);
 				Assertions.assertEquals(1, renamed.change.size());
 				Assertions.assertEquals("renamed", renamed.change.getFirst().name);
-				var text = buildSchemas("amount", "long", "string").tables.get("amount");
-				Assertions.assertThrows(IllegalStateException.class, () -> Schemas.newRelationalTable(mapping, text, previous));
+				var text = buildSchemas("amount", "long", "string");
+				Assertions.assertThrows(IllegalStateException.class, () -> text.newRelationalTable(mapping, "amount", previous));
 			} finally {
 				database.close();
 			}

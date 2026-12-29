@@ -277,7 +277,6 @@ public class TestComponentSchemas {
 		var snapshot = Zeze.Serialize.ByteBuffer.encode(extended);
 		var stored = new Schemas();
 		stored.decode(snapshot);
-		stored.compile();
 		SchemaCompatibility.check(stored, extended, false);
 		var candidates = stored.beans.get(TIMER).getVariables().get(4).dynamicBeans;
 		candidates.put(BTimerPayload.TYPEID, "old.Payload");

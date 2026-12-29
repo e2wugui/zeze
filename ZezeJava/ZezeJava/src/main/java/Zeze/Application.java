@@ -699,7 +699,6 @@ public final class Application extends ReentrantLock {
 		var previous = new Schemas();
 		try {
 			previous.decode(stored.data);
-			previous.compile();
 		} catch (Exception ex) {
 			throw new IllegalStateException("Cannot decode V4 schemas for serverId=" + conf.getServerId(), ex);
 		}
