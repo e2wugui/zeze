@@ -1,0 +1,267 @@
+package Zeze.Dbh2;
+
+import static java.util.Objects.requireNonNull;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import harness.Fast;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import Zeze.Builtin.Dbh2.BBatchTid;
+import Zeze.Builtin.Dbh2.BPrepareBatch;
+import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
+import Zeze.Builtin.Dbh2.CommitBatch;
+import Zeze.Builtin.Dbh2.PrepareBatch;
+import Zeze.Builtin.Dbh2.UndoBatch;
+import Zeze.Raft.RaftRpc;
+import Zeze.Transaction.EmptyBean;
+import Zeze.Transaction.LeaseFence;
+import Zeze.Transaction.Procedure;
+import Zeze.Util.Task;
+import Zeze.Util.TaskCompletionSource;
+import Zeze.Util.TaskCompletionSourceX;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+@Fast
+@Timeout(20)
+public class TestCommitDeadlines {
+	private final CommitRocks.CoordinatorHost host = mock(CommitRocks.CoordinatorHost.class);
+	private final BPrepareBatches.Data batches = new BPrepareBatches.Data();
+	private final Dbh2Agent agent = mock(Dbh2Agent.class);
+	private long prepareMs = 80_000;
+	private long totalMs = 210_000;
+	private final Dbh2Config config = new Dbh2Config() {
+		@Override
+		public long getPrepareMaxTime() {
+			return prepareMs;
+		}
+
+		@Override
+		public long getCommitRpcTimeout() {
+			return totalMs;
+		}
+	};
+	private CommitRocks rocks;
+
+	@BeforeEach
+	void setup(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		config.setCommitRocksHome(home.resolve("commit").toString());
+		when(host.getDbh2Config()).thenReturn(config);
+		when(host.nextTransactionId("master")).thenReturn(42L);
+		when(host.openBucket(anyString())).thenReturn(agent);
+		rocks = new CommitRocks(host, 0);
+		add("a", "biz");
+		when(agent.prepareBatch(any())).thenAnswer(call -> prepared(0));
+		when(agent.undoBatch(42L)).thenAnswer(call -> ack(new UndoBatch()));
+	}
+
+	@AfterEach
+	void close() {
+		if (rocks != null)
+			rocks.close();
+	}
+
+	private void add(String name, String table) {
+		batches.getDatas().put(name, new BPrepareBatch.Data("master", "db", table,
+				batches.getDatas().size() + 1L, 1L, null));
+	}
+
+	private static TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepared(long code) {
+		var future = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>();
+		var reply = new PrepareBatch();
+		reply.setResultCode(code);
+		future.setResult(reply);
+		return future;
+	}
+
+	private static TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>> ack(
+			RaftRpc<BBatchTid.Data, EmptyBean.Data> reply) {
+		var future = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+		future.setResult(reply);
+		return future;
+	}
+
+	private CommitRocks.CommitDecision decide() {
+		return rocks.commitDecide("127.0.0.1", 1, batches);
+	}
+
+	@Test
+	void prepareRetryShortensRaftTimeoutAndReservesGrace() {
+		prepareMs = 16_000;
+		config.setRpcTimeout(15_000);
+		var timeouts = new ArrayList<Integer>();
+		when(agent.prepareBatch(any(), anyInt())).thenAnswer(call -> {
+			timeouts.add(call.getArgument(1));
+			return prepared(timeouts.size() == 1 ? Procedure.RaftRetry : 0);
+		});
+		var decision = decide();
+		assertEquals(2, timeouts.size());
+		assertTrue(timeouts.getFirst() <= prepareMs - Dbh2Agent.SendForWaitGraceMs);
+		assertTrue(timeouts.getLast() <= timeouts.getFirst() - 190);
+		assertTrue(timeouts.getLast() > 0);
+		when(agent.commitBatch(42L)).thenReturn(ack(new CommitBatch()));
+		rocks.commitDeliver(decision);
+	}
+
+	@Test
+	void shortConfiguredTimeoutStillAllowsPrepare() {
+		prepareMs = 2_000;
+		config.setRpcTimeout(1_000);
+		when(agent.commitBatch(42L)).thenReturn(ack(new CommitBatch()));
+		rocks.commitDeliver(decide());
+		verify(agent).prepareBatch(any());
+	}
+
+	@Test
+	void exhaustedPrepareSkipsDispatchButUndoesEveryParticipant() throws Exception {
+		prepareMs = 0;
+		add("b", "biz");
+		assertThrows(CommitRocks.PreCommitConflictException.class, this::decide);
+		verify(agent, never()).prepareBatch(any());
+		verify(agent, never()).prepareBatch(any(), anyInt());
+		verify(agent, times(2)).undoBatch(42L);
+		assertNull(rocks.queryForTest(42L));
+	}
+
+	@Test
+	void dispatchFailureDrainsSentPrepareWithinBudget() throws Exception {
+		prepareMs = 600;
+		config.setRpcTimeout(100);
+		add("b", "biz");
+		var waits = new ArrayList<Long>();
+		var pending = new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>() {
+			@Override
+			public RaftRpc<BPrepareBatch.Data, EmptyBean.Data> get(long timeout, TimeUnit unit) {
+				waits.add(unit.toMillis(timeout));
+				return super.get(timeout, unit);
+			}
+		};
+		var dispatchError = new IllegalStateException("second dispatch failed");
+		when(agent.prepareBatch(any())).thenReturn(pending).thenThrow(dispatchError);
+		var failure = assertThrows(CommitRocks.PreCommitConflictException.class, this::decide);
+		assertSame(dispatchError, failure.getCause());
+		assertEquals(1, waits.size());
+		assertTrue(waits.getFirst() > 0 && waits.getFirst() <= prepareMs);
+		verify(agent, times(2)).undoBatch(42L);
+		assertNull(rocks.queryForTest(42L));
+	}
+
+	@Test
+	void prepareTimeoutSharesWaitAndUndoHasIndependentBudget() throws Exception {
+		prepareMs = 600;
+		config.setRpcTimeout(100);
+		add("b", "biz");
+		var waits = new ArrayList<Long>();
+		when(agent.prepareBatch(any())).thenAnswer(call ->
+				new TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>>() {
+					@Override
+					public RaftRpc<BPrepareBatch.Data, EmptyBean.Data> get(long timeout, TimeUnit unit) {
+						waits.add(unit.toMillis(timeout));
+						return super.get(timeout, unit);
+					}
+				});
+		var undoWaits = new ArrayList<Long>();
+		var undo = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>() {
+			@Override
+			public RaftRpc<BBatchTid.Data, EmptyBean.Data> get(long timeout, TimeUnit unit) {
+				undoWaits.add(unit.toMillis(timeout));
+				return super.get(timeout, unit);
+			}
+		};
+		undo.setResult(new UndoBatch());
+		when(agent.undoBatch(42L)).thenReturn(undo);
+		var failure = assertThrows(CommitRocks.PreCommitConflictException.class, this::decide);
+		assertInstanceOf(TimeoutException.class, Task.getRootCause(failure));
+		assertEquals(2, waits.size());
+		assertTrue(waits.getFirst() > 0 && waits.getFirst() <= prepareMs);
+		assertEquals(0L, waits.getLast());
+		assertEquals(2, undoWaits.size());
+		assertTrue(undoWaits.getLast() > 0 && undoWaits.getFirst() <= 5_100);
+		verify(agent, times(2)).undoBatch(42L);
+		assertNull(rocks.queryForTest(42L));
+	}
+
+	@Test
+	void undoDeadlineRetainsOnlyUnconfirmedParticipant() throws Exception {
+		// 扣除应答余量后仅有 600ms，第一项超时后仍应收集第二项已经到达的 ACK。
+		totalMs = 5_600;
+		config.setRpcTimeout(100);
+		prepareMs = 600;
+		add("b", "biz");
+		when(agent.prepareBatch(any())).thenReturn(prepared(Procedure.Exception));
+		when(agent.undoBatch(42L)).thenReturn(new TaskCompletionSource<>()).thenReturn(ack(new UndoBatch()));
+		var failure = assertThrows(RuntimeException.class, this::decide);
+		assertFalse(failure instanceof CommitRocks.PreCommitConflictException);
+		assertInstanceOf(TimeoutException.class, Task.getRootCause(failure.getSuppressed()[0]));
+		var state = requireNonNull(rocks.queryForTest(42L));
+		assertEquals(Commit.eAborted, state.getState());
+		assertEquals(1, state.getBuckets().size());
+		verify(agent, times(2)).undoBatch(42L);
+	}
+
+	@Test
+	void commitDeadlineCollectsCompletedAckAndRedoFinishes() throws Exception {
+		add("b", "biz");
+		totalMs = 5_600;
+		prepareMs = 600;
+		config.setRpcTimeout(100);
+		var decision = decide();
+		when(agent.commitBatch(42L)).thenReturn(new TaskCompletionSource<>()).thenReturn(ack(new CommitBatch()));
+		var failure = assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision));
+		assertInstanceOf(TimeoutException.class, Task.getRootCause(failure));
+		var state = requireNonNull(rocks.queryForTest(42L));
+		assertEquals(Commit.eCommitting, state.getState());
+		assertEquals(1, state.getBuckets().size());
+		assertEquals(0, rocks.getInFlightCount());
+		replay(decision);
+		verify(agent, times(3)).commitBatch(42L);
+	}
+
+	private void replay(CommitRocks.CommitDecision decision) throws Exception {
+		rocks.close();
+		rocks = new CommitRocks(host, 0);
+		var redo = CommitRocks.class.getDeclaredMethod("redo", byte[].class, long.class);
+		redo.setAccessible(true);
+		assertEquals(true, redo.invoke(rocks, decision.tidBytes, decision.tid));
+		assertNull(rocks.queryForTest(decision.tid));
+	}
+
+	@Test
+	void fenceWaitUsesRemainingForegroundBudget() throws Exception {
+		add("f", LeaseFence.TABLE_NAME);
+		totalMs = 5_800;
+		prepareMs = 800;
+		config.setRpcTimeout(100);
+		var decision = decide();
+		var waits = new ArrayList<Long>();
+		when(agent.commitBatch(42L)).thenAnswer(call -> {
+			var future = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>() {
+				@Override
+				public RaftRpc<BBatchTid.Data, EmptyBean.Data> get(long timeout, TimeUnit unit) {
+					waits.add(unit.toMillis(timeout));
+					return super.get(timeout, unit);
+				}
+			};
+			if (waits.isEmpty()) {
+				Thread.sleep(100);
+				future.setResult(new CommitBatch());
+			}
+			return future;
+		});
+		var failure = assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision));
+		assertInstanceOf(TimeoutException.class, Task.getRootCause(failure));
+		assertEquals(2, waits.size());
+		assertTrue(waits.getLast() <= 710, waits.toString());
+		var state = requireNonNull(rocks.queryForTest(42L));
+		assertEquals(List.of("f"), state.getBuckets());
+		assertEquals(Commit.eResolveCommit, rocks.resolve(42L));
+	}
+}

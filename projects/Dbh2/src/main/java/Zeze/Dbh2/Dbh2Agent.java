@@ -280,9 +280,14 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	// --- 2PC 操作 ---
 
 	public TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch) {
+		return prepareBatch(batch, config.getRpcTimeout());
+	}
+
+	TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> prepareBatch(BPrepareBatch.Data batch,
+																				 int timeoutMs) {
 		var r = new PrepareBatch();
 		r.Argument = batch;
-		r.setTimeout(config.getRpcTimeout());
+		r.setTimeout(timeoutMs);
 		return raftClient.sendForWait(r);
 	}
 

@@ -25,7 +25,6 @@ import Zeze.Transaction.Procedure;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.PropertiesHelper;
 import Zeze.Util.RocksDatabase;
-import Zeze.Util.Str;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskCompletionSourceX;
 import org.apache.logging.log4j.LogManager;
@@ -174,7 +173,28 @@ public class CommitRocks {
 	}
 
 	private long rpcAwaitTimeoutMs() {
-		return host.getDbh2Config().getRpcTimeout() + Dbh2Agent.SendForWaitGraceMs;
+		return (long)host.getDbh2Config().getRpcTimeout() + Dbh2Agent.SendForWaitGraceMs;
+	}
+
+	// 后台 redo 不继承前台截止时间，保留原来的逐 RPC 等待方式。
+	private static final long NO_DEADLINE = Long.MAX_VALUE;
+
+	private long foregroundDeadline(long startNanos) {
+		// 与 getCommitRpcTimeout 的应答余量一致。
+		return startNanos + TimeUnit.MILLISECONDS.toNanos(host.getDbh2Config().getCommitRpcTimeout() - 5_000L);
+	}
+
+	private long roundDeadline(long deadline) {
+		if (deadline == NO_DEADLINE)
+			return NO_DEADLINE;
+		long now = System.nanoTime();
+		return now + Math.min(deadline - now, TimeUnit.MILLISECONDS.toNanos(rpcAwaitTimeoutMs()));
+	}
+
+	private long remainingWait(long deadline) {
+		// getNonNull(0, ...) 仍可收集已完成的 ACK 及 Fence 拒绝。
+		return deadline == NO_DEADLINE ? TimeUnit.MILLISECONDS.toNanos(rpcAwaitTimeoutMs())
+				: Math.max(0L, deadline - System.nanoTime());
 	}
 
 	public void start() {
@@ -421,15 +441,15 @@ public class CommitRocks {
 		try {
 			if (state.getState() == Commit.eCommitting) {
 				try {
-					deliverCommitsOrdered(tid, key, state);
+					deliverCommitsOrdered(tid, key, state, NO_DEADLINE);
 				} catch (Exception ex) {
 					if (ex instanceof RocksDBException || interrupted(ex) || !pruneRetiredBuckets(tid, key, state))
 						throw ex;
 					// 仅在确认有参与桶退役后再交付一次，仍失败则按原策略退避。
-					deliverCommitsOrdered(tid, key, state);
+					deliverCommitsOrdered(tid, key, state, NO_DEADLINE);
 				}
 			} else {
-				undoAll(tid, key, state);
+				undoAll(tid, key, state, NO_DEADLINE);
 			}
 			removeTransactionRecord(key);
 			return RedoOutcome.DONE;
@@ -571,6 +591,22 @@ public class CommitRocks {
 								TaskCompletionSourceX<RaftRpc<BPrepareBatch.Data, EmptyBean.Data>> future) {
 	}
 
+	private PrepareEntry dispatchPrepare(String bucket, BPrepareBatch.Data arg, long deadline) {
+		var cfg = host.getDbh2Config();
+		if (deadline - System.nanoTime() <= 0)
+			throw new RuntimeException("max prepare time exhausted tid=" + arg.getBatch().getTid());
+		var agent = host.openBucket(bucket);
+		long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+		// 等待超时不会撤回 Raft pending。缩短实际 RPC 超时并为 Agent 扫描超时留出宽限。
+		// 短配置最多拿三分之一 Prepare 预算作宽限，不把 RPC 压到扫描周期以下。
+		long graceMs = Math.min(Dbh2Agent.SendForWaitGraceMs, cfg.getPrepareMaxTime() / 3);
+		long timeoutMs = Math.min(cfg.getRpcTimeout(), remainingMs - graceMs);
+		if (timeoutMs <= 0 || timeoutMs < Math.min(1_000, cfg.getRpcTimeout()))
+			throw new RuntimeException("max prepare time exhausted tid=" + arg.getBatch().getTid());
+		return new PrepareEntry(bucket, arg, timeoutMs == cfg.getRpcTimeout()
+				? agent.prepareBatch(arg) : agent.prepareBatch(arg, (int)timeoutMs));
+	}
+
 	public static final class CommitDecision {
 		public final long tid;
 		public final byte[] tidBytes;
@@ -608,7 +644,9 @@ public class CommitRocks {
 		}
 		var tidBytes = encodeTid(tid);
 		long prepareStartNanos = System.nanoTime();
-		long prepareMaxTime = host.getDbh2Config().getPrepareMaxTime();
+		long foreground = foregroundDeadline(decideStartNanos);
+		long prepareDeadline = prepareStartNanos + Math.min(foreground - prepareStartNanos,
+				TimeUnit.MILLISECONDS.toNanos(host.getDbh2Config().getPrepareMaxTime()));
 
 		inFlightTids.add(tid);
 		try {
@@ -620,19 +658,19 @@ public class CommitRocks {
 					arg.getBatch().setQueryIp(queryHost);
 					arg.getBatch().setQueryPort(queryPort);
 					arg.getBatch().setTid(tid);
-					pending.add(new PrepareEntry(e.getKey(), arg, host.openBucket(e.getKey()).prepareBatch(arg)));
+					pending.add(dispatchPrepare(e.getKey(), arg, prepareDeadline));
 				}
 			} catch (Throwable dispatchEx) {
-				drainDispatchedBestEffort(tid, pending);
+				drainDispatchedBestEffort(tid, pending, prepareDeadline);
 				throw dispatchEx;
 			}
 
 			while (!pending.isEmpty()) {
-				pending = awaitPrepareRound(tid, pending, prepareStartNanos, prepareMaxTime);
+				pending = awaitPrepareRound(tid, pending, prepareDeadline);
 			}
 
-			if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
-				throw new RuntimeException(Str.format("max prepare time exceed. time={}", prepareMaxTime));
+			if (prepareDeadline - System.nanoTime() <= 0)
+				throw new RuntimeException("max prepare time exceeded tid=" + tid);
 
 			// 在每 tid 锁内原子将 ePreparing 翻转为 eCommitting；若已被并发 Resolve(tid) 翻转为 eAborted 则立即回滚
 			var lock = tidLock(tid);
@@ -641,13 +679,15 @@ public class CommitRocks {
 				var current = readCommitPoint(tidBytes);
 				if (current == null || current.getState() != Commit.ePreparing)
 					throw new RuntimeException("transaction aborted concurrently by Resolve before commit-point: tid=" + tid);
+				if (prepareDeadline - System.nanoTime() <= 0)
+					throw new RuntimeException("max prepare time exceeded tid=" + tid);
 				saveCommitPoint(tidBytes, state, Commit.eCommitting);
 			} finally {
 				lock.unlock();
 			}
 			return new CommitDecision(tid, tidBytes, state, decideStartNanos);
 		} catch (Throwable ex) {
-			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex);
+			boolean undoClean = rollbackPrepare(tid, tidBytes, state, ex, foreground);
 			if (!undoClean)
 				scheduleFastRedo(1_000L);
 			if (ex instanceof LeaseFence.FenceRejectedException fre)
@@ -669,17 +709,18 @@ public class CommitRocks {
 	}
 
 	private ArrayList<PrepareEntry> awaitPrepareRound(long tid, ArrayList<PrepareEntry> entries,
-													  long prepareStartNanos, long prepareMaxTime) {
+													  long prepareDeadline) {
 		var retrySpecs = new ArrayList<PrepareEntry>();
 		LeaseFence.FenceRejectedException fenceRejected = null;
 		EpochMismatchException epochMismatch = null;
 		BucketMigratingException migrating = null;
 		Throwable firstError = null;
 
+		long waitDeadline = roundDeadline(prepareDeadline);
 		for (var e : entries) {
 			RaftRpc<BPrepareBatch.Data, EmptyBean.Data> r;
 			try {
-				r = e.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+				r = e.future().getNonNull(remainingWait(waitDeadline), TimeUnit.NANOSECONDS);
 			} catch (Throwable ex) {
 				if (firstError == null)
 					firstError = ex;
@@ -731,7 +772,7 @@ public class CommitRocks {
 		var nextRound = new ArrayList<PrepareEntry>();
 		if (retrySpecs.isEmpty())
 			return nextRound;
-		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+		if (prepareDeadline - System.nanoTime() <= TimeUnit.MILLISECONDS.toNanos(200))
 			throw new RuntimeException("prepare retry budget exhausted tid=" + tid);
 		try {
 			Thread.sleep(200);
@@ -739,23 +780,24 @@ public class CommitRocks {
 			Thread.currentThread().interrupt();
 			throw new RuntimeException("prepare retry interrupted", ie);
 		}
-		if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepareStartNanos) > prepareMaxTime)
+		if (prepareDeadline - System.nanoTime() <= 0)
 			throw new RuntimeException("prepare retry budget exhausted tid=" + tid);
 		try {
 			for (var spec : retrySpecs)
-				nextRound.add(new PrepareEntry(spec.bucket(), spec.arg(), host.openBucket(spec.bucket()).prepareBatch(spec.arg())));
+				nextRound.add(dispatchPrepare(spec.bucket(), spec.arg(), prepareDeadline));
 		} catch (Throwable dispatchEx) {
-			drainDispatchedBestEffort(tid, nextRound);
+			drainDispatchedBestEffort(tid, nextRound, prepareDeadline);
 			throw dispatchEx;
 		}
 		return nextRound;
 	}
 
-	private void drainDispatchedBestEffort(long tid, ArrayList<PrepareEntry> dispatched) {
+	private void drainDispatchedBestEffort(long tid, ArrayList<PrepareEntry> dispatched, long prepareDeadline) {
 		LeaseFence.FenceRejectedException fenceRejected = null;
+		long waitDeadline = roundDeadline(prepareDeadline);
 		for (var e : dispatched) {
 			try {
-				var r = e.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+				var r = e.future().getNonNull(remainingWait(waitDeadline), TimeUnit.NANOSECONDS);
 				if (r.getResultCode() == CODE_FENCE_REJECTED && fenceRejected == null)
 					fenceRejected = new LeaseFence.FenceRejectedException(0L, -1, 0L,
 							"dbh2 lease fence rejected during prepare drain: tid=" + tid);
@@ -769,6 +811,7 @@ public class CommitRocks {
 	public void commitDeliver(CommitDecision decision) {
 		Throwable last = null;
 		long deliverStartNanos = System.nanoTime();
+		long deadline = foregroundDeadline(decision.decideStartNanos);
 		var cfg = host.getDbh2Config();
 		long deliverBudgetMs = Math.max(500L, cfg.getRpcTimeout() / 2L);
 		long totalBudgetMs = Math.max(deliverBudgetMs, cfg.getCommitRpcTimeout() - rpcAwaitTimeoutMs());
@@ -776,7 +819,7 @@ public class CommitRocks {
 		try {
 			for (int attempt = 1; attempt <= 3; attempt++) {
 				try {
-					deliverCommitsOrdered(decision.tid, decision.tidBytes, decision.state);
+					deliverCommitsOrdered(decision.tid, decision.tidBytes, decision.state, deadline);
 					removeTransactionRecord(decision.tidBytes);
 					delivered = true;
 					return;
@@ -786,9 +829,11 @@ public class CommitRocks {
 					long nowNanos = System.nanoTime();
 					long deliverElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - deliverStartNanos);
 					long totalElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - decision.decideStartNanos);
-					if (attempt < 3 && deliverElapsedMs < deliverBudgetMs && totalElapsedMs < totalBudgetMs) {
+					long delayMs = attempt == 1 ? 50L : 150L;
+					if (attempt < 3 && deliverElapsedMs < deliverBudgetMs && totalElapsedMs < totalBudgetMs
+							&& deadline - nowNanos > TimeUnit.MILLISECONDS.toNanos(delayMs)) {
 						try {
-							Thread.sleep(attempt == 1 ? 50L : 150L);
+							Thread.sleep(delayMs);
 						} catch (InterruptedException ie) {
 							Thread.currentThread().interrupt();
 							break;
@@ -819,7 +864,10 @@ public class CommitRocks {
 		return first;
 	}
 
-	private void deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state) throws RocksDBException {
+	private void deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state, long deadline)
+			throws RocksDBException {
+		if (deadline != NO_DEADLINE && deadline - System.nanoTime() <= 0)
+			throw new RuntimeException("commit delivery deadline exceeded tid=" + tid);
 		var fenceBuckets = state.getFenceBuckets();
 		if (fenceBuckets.isEmpty()) {
 			var futures = new ArrayList<BucketCommitFuture>();
@@ -832,7 +880,7 @@ public class CommitRocks {
 				}
 			}
 			var confirmed = new ArrayList<String>(futures.size());
-			firstError = mergeError(firstError, awaitCommitFuturesPartial(futures, confirmed, "commit"));
+			firstError = mergeError(firstError, awaitCommitFuturesPartial(futures, confirmed, "commit", deadline));
 			if (firstError != null) {
 				if (!confirmed.isEmpty()) {
 					try {
@@ -859,7 +907,7 @@ public class CommitRocks {
 		}
 		if (!bizFutures.isEmpty() || bizError != null) {
 			var confirmed = new ArrayList<String>(bizFutures.size());
-			bizError = mergeError(bizError, awaitCommitFuturesPartial(bizFutures, confirmed, "commit"));
+			bizError = mergeError(bizError, awaitCommitFuturesPartial(bizFutures, confirmed, "commit", deadline));
 			// 无论业务桶全部还是部分确认落盘（含某桶同步派发异常），均立即从持久化提交点逐桶裁剪已确认业务桶，
 			// 防止后续故障桶重试或已确认桶 Move 回收后 redo/resolve 永远卡死在已销毁业务桶上
 			if (!confirmed.isEmpty()) {
@@ -875,10 +923,12 @@ public class CommitRocks {
 		// 按序提交栅栏桶，确保末尾 eFenceCheckFloor 桶最后释放 floor 共享锁；多跳栅栏每确认一跳即裁剪落盘
 		var remainingFence = new ArrayList<>(state.getFenceBuckets());
 		for (int i = 0; i < remainingFence.size(); ++i) {
+			if (deadline != NO_DEADLINE && deadline - System.nanoTime() <= 0)
+				throw new RuntimeException("commit delivery deadline exceeded tid=" + tid);
 			var bucket = remainingFence.get(i);
 			var single = List.of(new BucketCommitFuture(bucket, host.openBucket(bucket).commitBatch(tid)));
 			var confirmed = new ArrayList<String>(1);
-			var firstError = awaitCommitFuturesPartial(single, confirmed, "commit");
+			var firstError = awaitCommitFuturesPartial(single, confirmed, "commit", deadline);
 			if (firstError != null)
 				rethrowCommitError(firstError);
 			if (i + 1 < remainingFence.size())
@@ -937,11 +987,12 @@ public class CommitRocks {
 	}
 
 	private @Nullable Throwable awaitCommitFuturesPartial(List<BucketCommitFuture> futures,
-														  List<String> confirmedOut, String op) {
+														  List<String> confirmedOut, String op, long deadline) {
 		Throwable firstError = null;
+		long waitDeadline = roundDeadline(deadline);
 		for (var entry : futures) {
 			try {
-				var r = entry.future().getNonNull(rpcAwaitTimeoutMs(), TimeUnit.MILLISECONDS);
+				var r = entry.future().getNonNull(remainingWait(waitDeadline), TimeUnit.NANOSECONDS);
 				if (r.getResultCode() == 0 || r.getResultCode() == Procedure.RaftApplied)
 					confirmedOut.add(entry.bucket());
 				else
@@ -963,7 +1014,7 @@ public class CommitRocks {
 		throw new RuntimeException(ex);
 	}
 
-	private void undoAll(long tid, byte[] tidBytes, BTransactionState.Data state) throws RocksDBException {
+	private void undoAll(long tid, byte[] tidBytes, BTransactionState.Data state, long deadline) throws RocksDBException {
 		var futures = new ArrayList<BucketCommitFuture>();
 		Throwable firstError = null;
 		for (var e : state.getBuckets()) {
@@ -974,7 +1025,7 @@ public class CommitRocks {
 			}
 		}
 		var confirmed = new ArrayList<String>(futures.size());
-		firstError = mergeError(firstError, awaitCommitFuturesPartial(futures, confirmed, "undo"));
+		firstError = mergeError(firstError, awaitCommitFuturesPartial(futures, confirmed, "undo", deadline));
 		if (firstError != null) {
 			if (!confirmed.isEmpty()) {
 				try {
@@ -987,7 +1038,8 @@ public class CommitRocks {
 		}
 	}
 
-	private boolean rollbackPrepare(long tid, byte[] tidBytes, BTransactionState.Data state, Throwable failure) {
+	private boolean rollbackPrepare(long tid, byte[] tidBytes, BTransactionState.Data state, Throwable failure,
+									long foreground) {
 		try {
 			var lock = tidLock(tid);
 			lock.lock();
@@ -1002,7 +1054,8 @@ public class CommitRocks {
 			} finally {
 				lock.unlock();
 			}
-			undoAll(tid, tidBytes, state);
+			// 无论 Prepare 是否超时都向全部参与桶发 Undo，共享独立的一轮等待预算。
+			undoAll(tid, tidBytes, state, roundDeadline(foreground));
 			removeTransactionRecord(tidBytes);
 			return true;
 		} catch (Throwable undoError) {
