@@ -33,6 +33,8 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 	private final DaemonTimer sweepTimer;
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicBoolean sweeping = new AtomicBoolean();
+	private final ConcurrentHashMap.KeySetView<GlobalCacheManagerAsyncServer.CacheState, Boolean> retryKeys =
+			ConcurrentHashMap.newKeySet();
 	private final AtomicLong retiredSinceLastSweep = new AtomicLong();
 	private final AtomicLong lastSweepOrRetireNanos = new AtomicLong();
 	private final LongAdder sweptDeadKeysCount = new LongAdder();
@@ -99,18 +101,18 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 		if (closed.get())
 			return;
 		long retired = retiredSinceLastSweep.get();
-		if (retired <= 0L)
-			return;
 		boolean byCount = retired >= 16L;
-		boolean byTime = BootClock.bootTimeNanos() - lastSweepOrRetireNanos.get() >= SWEEP_TIME_FALLBACK_NANOS;
-		if (!byCount && !byTime)
+		boolean byTime = retired > 0L
+				&& BootClock.bootTimeNanos() - lastSweepOrRetireNanos.get() >= SWEEP_TIME_FALLBACK_NANOS;
+		boolean fullSweep = byCount || byTime;
+		if (!fullSweep && retryKeys.isEmpty())
 			return;
 		if (!sweeping.compareAndSet(false, true))
 			return;
 		try {
 			Task.getCriticalThreadPool().execute(() -> {
 				try {
-					sweepDeadMemoryKeys();
+					sweepDeadMemoryKeys(fullSweep);
 				} finally {
 					sweeping.set(false);
 				}
@@ -121,20 +123,28 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 		}
 	}
 
-	private void sweepDeadMemoryKeys() {
+	private void sweepDeadMemoryKeys(boolean fullSweep) {
 		if (closed.get())
 			return;
 		long retiredBefore = retiredSinceLastSweep.get();
+		if (fullSweep)
+			retryKeys.clear(); // 全表扫描会重新收集仍然忙碌的键。
 		int inspected = 0;
-		for (var cs : map.values()) {
+		for (var cs : fullSweep ? map.values() : retryKeys) {
 			if (closed.get())
 				return;
-			// 仅无锁预过滤可能可清理的条目，避免对忙键做不必要探测
-			if (cs.ioState != IO_READY || cs.acquireStatePending != StateInvalid)
+			// 忙键留给下一次定时任务单独重试，无需等待其他会话退场或重复全表扫描。
+			if (!fullSweep && map.get(cs.globalKey) != cs) {
+				retryKeys.remove(cs);
 				continue;
-			cs.lock.tryEnter(() -> {
-				if (cs.ioState != IO_READY || cs.acquireStatePending != StateInvalid || cs.lock.hasWaiters())
+			}
+			if (cs.ioState != IO_READY || cs.acquireStatePending != StateInvalid || !cs.lock.tryEnter(() -> {
+				if (cs.ioState != IO_READY || cs.acquireStatePending != StateInvalid || cs.lock.hasWaiters()) {
+					retryKeys.add(cs);
 					return;
+				}
+				if (!fullSweep)
+					retryKeys.remove(cs);
 				GlobalCacheManagerAsyncServer.pruneReleasedHolders(cs);
 				if (cs.modify == null && cs.share.isEmpty()) {
 					cs.ioState = IO_REMOVED;
@@ -142,11 +152,12 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 					if (map.remove(cs.globalKey, cs))
 						sweptDeadKeysCount.increment();
 				}
-			});
+			}))
+				retryKeys.add(cs);
 			if ((++inspected & 0xFFF) == 0)
 				Thread.yield();
 		}
-		if (!closed.get()) {
+		if (fullSweep && !closed.get()) {
 			long remain = retiredSinceLastSweep.addAndGet(-retiredBefore);
 			if (remain < 0L)
 				retiredSinceLastSweep.set(0L);
@@ -156,7 +167,7 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 
 	@Override
 	public void triggerSweepNowForTest() {
-		sweepDeadMemoryKeys();
+		sweepDeadMemoryKeys(true);
 	}
 
 	@Override

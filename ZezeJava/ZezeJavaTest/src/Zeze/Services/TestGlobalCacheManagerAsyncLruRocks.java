@@ -747,7 +747,16 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 				var keepKey = keyOf("mk", 0);
 				Assertions.assertEquals(0, clientB.acquire(keepKey, StateModify).getResultCode());
 
-				store.triggerSweepNowForTest();
+				var busy = java.util.Objects.requireNonNull(store.getIfPresent(keyOf("mk", 1)));
+				var sizeDuringSweep = new AtomicInteger();
+				Assertions.assertTrue(busy.lock.tryEnter(() -> {
+					store.triggerSweepNowForTest();
+					sizeDuringSweep.set(store.memorySize());
+				}));
+				Assertions.assertEquals(2, sizeDuringSweep.get());
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (store.getSweptDeadDbKeysCount() < 99L && System.nanoTime() < deadline)
+					Thread.sleep(20);
 				Assertions.assertEquals(1, store.memorySize(), "memory mode sweep must reclaim all 99 dead keys");
 				Assertions.assertEquals(99L, store.getSweptDeadDbKeysCount());
 				Assertions.assertEquals(StateModify, gcm.getKeyStateForTest(holderOf(gcm, 27202), keepKey));
