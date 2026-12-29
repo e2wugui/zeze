@@ -6,6 +6,8 @@ public final class SimpleFamily extends Zeze.Transaction.DynamicBean.Typed<Simpl
             .candidate(4513771153805810055L, BSimple.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_demo_Module1_BSimple = 4513771153805810055L;
 
     public SimpleFamily() {
@@ -26,8 +28,8 @@ public final class SimpleFamily extends Zeze.Transaction.DynamicBean.Typed<Simpl
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 
     @Override
@@ -39,8 +41,8 @@ public final class SimpleFamily extends Zeze.Transaction.DynamicBean.Typed<Simpl
 
     public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {
         @Override
-        protected Zeze.Schema.DynamicDef definition() {
-            return SCHEMA;
+        protected Zeze.DynamicRegistry registry() {
+            return REGISTRY;
         }
 
         @Override

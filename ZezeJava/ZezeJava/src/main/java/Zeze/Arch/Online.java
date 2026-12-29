@@ -66,7 +66,7 @@ import org.jspecify.annotations.Nullable;
  * Arch 版在线模块：维护账号/端点两级在线状态、本地登录数据、可靠通知与 transmit 分发，并按 link 分组向客户端发送协议。
  */
 public class Online extends AbstractOnline {
-	protected static final Zeze.Schema.DynamicDef beanRegistry = Zeze.Builtin.Online.AnyValue.SCHEMA;
+	protected static final Zeze.DynamicRegistry beanRegistry = Zeze.Builtin.Online.AnyValue.REGISTRY;
 	protected static final Logger logger = LogManager.getLogger(Online.class);
 
 	public final ProviderApp providerApp;

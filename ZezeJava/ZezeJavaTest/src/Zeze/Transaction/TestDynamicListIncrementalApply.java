@@ -142,17 +142,15 @@ public class TestDynamicListIncrementalApply {
 			var writing = args[1].equals("write");
 			var app = newApp(args[0]);
 			try {
-				app.registerExtensions(java.util.List.of(Zeze.DynamicFixtures.extension(
-						Zeze.Builtin.Online.AnyValue.SCHEMA, Order::new)));
+				app.registerExtensions(java.util.List.of(new Zeze.Schema.Extension(
+						Zeze.Builtin.Online.AnyValue.class, Order.class)));
 				app.start();
 				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_incremental",
 						TableTemplate.longKey("runtime_dynamic_incremental", BAny.class, BAny::new));
 				if (writing)
 					writeChanges(app, table);
 				else
-					try (var ignored = app.getSchemas().enter()) {
-						applyChanges(table);
-					}
+					applyChanges(table);
 			} finally {
 				app.stop();
 			}

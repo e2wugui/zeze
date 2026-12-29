@@ -31,7 +31,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	public static final int ModuleId = 8856;
 	public static final String ModuleFullName = "TestGenRegistrySymbolCheck";
 
-	protected static final Zeze.Schema.DynamicDef dataRegistry = demo.Module1.ValuePayload.SCHEMA;
+	protected static final Zeze.DynamicRegistry dataRegistry = demo.Module1.ValuePayload.REGISTRY;
 
 	@Override public String getFullName() { return ModuleFullName; }
 	@Override public String getName() { return ModuleFullName; }
@@ -57,7 +57,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 		public static final String ModuleFullName = "TestGenRegistrySymbolCheck.PrivateFactoryModule";
 
 		@SuppressWarnings("unused")
-		private static final Zeze.Schema.DynamicDef beanRegistry = demo.Module1.ValuePayload.SCHEMA;
+		private static final Zeze.DynamicRegistry beanRegistry = demo.Module1.ValuePayload.REGISTRY;
 
 		@RedirectToServer
 		public void update(int hash, Bean value) {
@@ -69,14 +69,14 @@ public class TestGenRegistrySymbolCheck implements IModule {
 		public static final int ModuleId = 8853;
 		public static final String ModuleFullName = "TestGenRegistrySymbolCheck.ProtectedFactoryModule";
 
-		protected static final Zeze.Schema.DynamicDef beanRegistry = demo.Module1.ValuePayload.SCHEMA;
+		protected static final Zeze.DynamicRegistry beanRegistry = demo.Module1.ValuePayload.REGISTRY;
 
 		@RedirectToServer
 		public void update(int hash, Bean value) {
 		}
 	}
 
-	/** 缺dataRegistry的模块：生成期拒绝并提示dataRegistry和DynamicDef。 */
+	/** 缺dataRegistry的模块：生成期拒绝并提示dataRegistry和DynamicRegistry。 */
 	public static class MissingDataRegistryModule {
 		public static final int ModuleId = 8855;
 		public static final String ModuleFullName = "TestGenRegistrySymbolCheck.MissingDataRegistryModule";
@@ -155,7 +155,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 		Assertions.assertTrue(genFileExists(PlainModule.class), "无Bean形参模块不触发校验");
 	}
 
-	/** 缺dataRegistry：生成期拒绝，提示dataRegistry与DynamicDef，且不落盘。 */
+	/** 缺dataRegistry：生成期拒绝，提示dataRegistry与DynamicRegistry，且不落盘。 */
 	@Test
 	public void testMissingDataRegistryRejected() {
 		var ex = Assertions.assertThrows(IllegalStateException.class,
@@ -164,19 +164,19 @@ public class TestGenRegistrySymbolCheck implements IModule {
 		var cause = ex.getCause();
 		Assertions.assertTrue(cause instanceof UnsupportedOperationException, cause.toString());
 		Assertions.assertTrue(cause.getMessage().contains("dataRegistry")
-				&& cause.getMessage().contains("DynamicDef")
+				&& cause.getMessage().contains("DynamicRegistry")
 				&& cause.getMessage().contains(MissingDataRegistryModule.class.getName()), cause.getMessage());
 		Assertions.assertFalse(genFileExists(MissingDataRegistryModule.class));
 	}
 
-	/** DynamicDef作为dataRegistry：生成requireData调用并通过内存编译。 */
+	/** DynamicRegistry作为dataRegistry：生成requireData调用并通过内存编译。 */
 	@Test
-	public void testDynamicDefDataRegistryGeneratesAndCompiles() throws Exception {
+	public void testDynamicRegistryDataRegistryGeneratesAndCompiles() throws Exception {
 		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp,
 				new Class<?>[]{TestGenRegistrySymbolCheck.class}, false);
 		var className = GenModule.REDIRECT_PREFIX + TestGenRegistrySymbolCheck.class.getName().replace('.', '_');
 		var genFile = tempDir.resolve(className + ".java");
-		Assertions.assertTrue(Files.exists(genFile), "DynamicDef dataRegistry 模块必须照常生成");
+		Assertions.assertTrue(Files.exists(genFile), "DynamicRegistry dataRegistry 模块必须照常生成");
 		var source = Files.readString(genFile);
 		Assertions.assertTrue(source.contains("dataRegistry.requireData("), source);
 		var compiler = GeneratedCodecSupport.newCompiler();

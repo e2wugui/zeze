@@ -235,7 +235,7 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 
 Java 应用和组件按注册的持久化表收集结构，项目扩展只影响可达的具名 dynamic。移除最后一个扩展或改变原有编号映射会导致启动检查失败。暂时停用表时，数据库快照保留该表及其可达的历史定义。升级请同时重新生成框架、组件和应用。
 
-原有 XML 属性 `preserveUnknown` 必须删除。Java 开放类型完整解码时保留未知值，封闭类型拒绝未知值。业务可通过 `isUnknown()` 和 `getTypeId()` 判断，读取未知内容会抛出 `UnknownDynamicTypeException`。事务外通过 `try (var scope = schemas.enter())` 选择项目。
+原有 XML 属性 `preserveUnknown` 必须删除。Java 开放类型完整解码时保留未知值，封闭类型拒绝未知值。业务可通过 `isUnknown()` 和 `getTypeId()` 判断，读取未知内容会抛出 `UnknownDynamicTypeException`。项目或组件初始化时注册扩展，同一动态包装类的编解码共享已注册类型，事务外也可直接使用。共享数据库的应用应显式声明一致的持久化候选。
 
 `bean` 和 `dynamic` 不支持 `base` 属性。候选项必须是 Bean，不能直接引用另一个 dynamic。候选 Bean 可以包含动态字段。启用 `MappingClass` 时，沿直接动态字段展开的候选链不能成环。未设置时用 `EmptyBean`（typeId=0）表示。详见 [Bean 数据模型](./bean.md)。
 

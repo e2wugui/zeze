@@ -6,6 +6,8 @@ public final class QuantityValue extends Zeze.Transaction.DynamicBean.Typed<Quan
             .candidate(7L, Quantity.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_dynamicred_Demo_Quantity = 7L;
 
     public QuantityValue() {
@@ -26,7 +28,7 @@ public final class QuantityValue extends Zeze.Transaction.DynamicBean.Typed<Quan
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

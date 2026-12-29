@@ -723,6 +723,10 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	@Override
 	public final Storage<?, ?> open(Application app, Database database) {
+		return open(app, database, app.getSchemas());
+	}
+
+	final Storage<?, ?> open(Application app, Database database, Zeze.@Nullable Schemas schemas) {
 		if (cache != null)
 			throw new IllegalStateException("table has opened: " + getName());
 
@@ -735,7 +739,6 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		setTableConf(app.getConfig().getTableConf(getConfigName()));
 		cache = new TableCache<>(app, this);
 		if (isRelationalMapping()) {
-			var schemas = app.getSchemasForOpen();
 			if (schemas == null)
 				throw new IllegalStateException("Application schemas not initialized for relational table: " + getName());
 			relationalTable = schemas.newRelationalTable(app, this);
@@ -835,16 +838,8 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 	 */
 	public final V decodeValue(ByteBuffer bb) {
 		V value = newValue();
-		try (var ignored = codecScope()) {
-			value.decode(bb);
-			return value;
-		}
-	}
-
-	final Zeze.Schemas.@Nullable Scope codecScope() {
-		var app = getZezeOrNull();
-		var schemas = app != null ? app.getSchemas() : null;
-		return schemas != null && schemas != Zeze.Schemas.current() ? schemas.enter() : null;
+		value.decode(bb);
+		return value;
 	}
 
 	public final V decodeValue(byte[] bytes) {

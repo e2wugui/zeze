@@ -8,6 +8,8 @@ public final class ItemSubclass extends Zeze.Transaction.DynamicBean.Typed<ItemS
             .candidate(3L, BFood.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_demo_Bean1 = 1L;
     public static final long TYPEID_demo_Module1_BSimple = 2L;
     public static final long TYPEID_demo_Module1_BFood = 3L;
@@ -30,8 +32,8 @@ public final class ItemSubclass extends Zeze.Transaction.DynamicBean.Typed<ItemS
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 
     @Override
@@ -43,8 +45,8 @@ public final class ItemSubclass extends Zeze.Transaction.DynamicBean.Typed<ItemS
 
     public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {
         @Override
-        protected Zeze.Schema.DynamicDef definition() {
-            return SCHEMA;
+        protected Zeze.DynamicRegistry registry() {
+            return REGISTRY;
         }
 
         @Override

@@ -5,9 +5,7 @@ public abstract class AbstractRedoQueueServer implements Zeze.IModule {
     public static final int ModuleId = 11010;
     public static final String ModuleName = "RedoQueueServer";
     public static final String ModuleFullName = "Zeze.Component.RedoQueueServer";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
-            .table(Zeze.Builtin.RedoQueue.tQueueLastTaskId.class)
-            .build();
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

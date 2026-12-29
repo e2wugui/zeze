@@ -8,6 +8,9 @@ import Zeze.Transaction.Bean;
 import Zeze.Util.TaskCompletionSource;
 
 public class TestBean extends Bean {
+	public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(TestBean.class, new TestBean().typeId(), TestBean::new)
+			.field(1, "testValue", "int").build();
+
 
 	private boolean isServerLiving = true; // 模拟服务器连接是否存活
 

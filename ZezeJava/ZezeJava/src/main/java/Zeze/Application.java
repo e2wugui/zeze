@@ -329,9 +329,9 @@ public final class Application extends ReentrantLock {
 		return schemasPrevious;
 	}
 
-	private final java.util.ArrayList<Schema.ExtensionDef> componentExtensions = new java.util.ArrayList<>();
+	private final java.util.ArrayList<Schema.Extension> componentExtensions = new java.util.ArrayList<>();
 
-	public synchronized void registerExtensions(java.util.List<Schema.ExtensionDef> definitions) {
+	public synchronized void registerExtensions(java.util.List<Schema.Extension> definitions) {
 		if (isStart())
 			throw new IllegalStateException("Register dynamic extensions before startup");
 		var target = schemas != null ? schemas : new Schemas();
@@ -463,12 +463,6 @@ public final class Application extends ReentrantLock {
 		return startState;
 	}
 
-	private @Nullable Schemas openingSchemas;
-
-	public @Nullable Schemas getSchemasForOpen() {
-		return openingSchemas != null && isHeldByCurrentThread() ? openingSchemas : schemas;
-	}
-
 	private void openCheckedTable(Database database, Table table, Schema.TableDef definition) {
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
 		try {
@@ -478,12 +472,7 @@ public final class Application extends ReentrantLock {
 				var current = java.util.Objects.requireNonNull(schemas);
 				var pending = current.forTable(table.getName(), definition);
 				checkSchemas(pending);
-				openingSchemas = pending;
-				try {
-					database.openDynamicTable(this, table);
-				} finally {
-					openingSchemas = null;
-				}
+				database.openDynamicTable(this, table, pending);
 				if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
 					table.tryAlter();
 				publishSchemas(pending);
@@ -670,6 +659,17 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
+	void backupTables(java.util.List<SchemaCompatibility.Backup> backups) throws Exception {
+		for (var backup : backups) {
+			var name = backup.tableName();
+			var table = getTable(name);
+			if (table != null && table.isMemory())
+				continue;
+			var db = getDatabase(conf.getTableConf(name).getDatabaseName());
+			db.renameTable(name, "zeze_backup_" + name + "_" + backup.previousVersion());
+		}
+	}
+
 	private void checkSchemas(Schemas schemas) throws Exception {
 		schemasPrevious = null;
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
@@ -730,12 +730,13 @@ public final class Application extends ReentrantLock {
 					logger.info("OldAppVersion Skip Publish.");
 					return;
 				}
-				// CAS 冲突后重检兼容性，但不能再次备份或 rename 已打开的新表。
-				schemas.checkCompatibleForPublish(schemasPrevious, this);
 				version = dataVersion.version;
 			}
 			var newData = ByteBuffer.Allocate(1024);
-			schemas.encodeForPublish(newData, schemasPrevious);
+			// 发布重试只计算新快照，不重复备份已打开的表。
+			var result = SchemaCompatibility.check(dataVersion != null && dataVersion.data != null
+					? schemasPrevious : null, schemas, conf.getAllowSchemasReuseVariableIdWithSameType());
+			result.snapshot().encode(newData);
 			var versionRc = defaultDb.requireDirectOperates().saveDataWithSameVersion(keyOfSchemas, newData, version);
 			if (versionRc == null || versionRc.getValue())
 				break;

@@ -17,8 +17,7 @@ public class TestRelationalTableDiff {
 	private static void addColumn(ArrayList<Schemas.Column> columns, int id, String name) {
 		var variable = new Schemas.Variable();
 		variable.id = id;
-		variable.type = new Schemas.Type();
-		variable.type.name = "int";
+		variable.typeName = "int";
 		var col = new Schemas.Column(name, new int[]{id}, variable, "");
 		columns.add(col);
 	}

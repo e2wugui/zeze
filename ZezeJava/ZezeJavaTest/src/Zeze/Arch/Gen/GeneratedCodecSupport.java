@@ -6,19 +6,19 @@ import java.util.Map;
 import java.util.StringJoiner;
 import org.jspecify.annotations.NullMarked;
 
-import Zeze.Schema.DynamicDef;
+import Zeze.DynamicRegistry;
 import Zeze.Util.InMemoryJavaCompiler;
 import demo.Module1.BValue;
 
 public final class GeneratedCodecSupport {
-	private static final DynamicDef VALUES = Zeze.Schema.dynamic("test").bean().data()
+	private static final DynamicRegistry VALUES = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
 			.candidate(BValue.TYPEID, BValue.class)
-			.build();
+			.build());
 
 	private GeneratedCodecSupport() {
 	}
 
-	public static DynamicDef values() {
+	public static DynamicRegistry values() {
 		return VALUES;
 	}
 
@@ -48,8 +48,8 @@ public final class GeneratedCodecSupport {
 	static Class<?> compile(String name, String body) throws Exception {
 		String source = "package Zeze.Arch.Gen; import Zeze.Serialize.ByteBuffer; "
 				+ "public class " + name + " {\n"
-				+ "private static final Zeze.Schema.DynamicDef beanRegistry = GeneratedCodecSupport.values();\n"
-				+ "private static final Zeze.Schema.DynamicDef dataRegistry = GeneratedCodecSupport.values();\n"
+				+ "private static final Zeze.DynamicRegistry beanRegistry = GeneratedCodecSupport.values();\n"
+				+ "private static final Zeze.DynamicRegistry dataRegistry = GeneratedCodecSupport.values();\n"
 				+ body + "\n}";
 		var compiler = newCompiler();
 		var fullName = "Zeze.Arch.Gen." + name;

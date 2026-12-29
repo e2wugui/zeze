@@ -12,6 +12,9 @@ import Zeze.Util.Task;
 import org.junit.jupiter.api.Assertions;
 
 public class BMyBean extends Bean {
+	public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMyBean.class, new BMyBean().typeId(), BMyBean::new)
+			.field(1, "i", "int").build();
+
 
 	@Override
 	public void decode(IByteBuffer bb) {

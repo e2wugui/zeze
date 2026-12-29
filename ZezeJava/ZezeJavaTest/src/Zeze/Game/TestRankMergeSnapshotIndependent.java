@@ -61,7 +61,8 @@ public class TestRankMergeSnapshotIndependent {
 		rank = new Rank(app);
 		rank.Initialize(app);
 		rank.setFuncConcurrentLevel(t -> 2); // 多段归并路径
-		zeze.registerExtensions(java.util.List.of(Zeze.DynamicFixtures.extension(Rank.beanRegistry, CountedValue::new)));
+		zeze.registerExtensions(java.util.List.of(new Zeze.Schema.Extension(
+				Zeze.Builtin.Game.Rank.RankPayload.class, CountedValue.class)));
 		zeze.start();
 	}
 
@@ -169,6 +170,8 @@ public class TestRankMergeSnapshotIndependent {
 	}
 
 	public static final class CountedValue extends Bean {
+		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(CountedValue.class, CountedValue::new);
+
 		private final AtomicInteger copies;
 
 		public CountedValue() {

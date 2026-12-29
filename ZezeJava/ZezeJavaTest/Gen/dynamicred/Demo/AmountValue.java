@@ -6,6 +6,8 @@ public final class AmountValue extends Zeze.Transaction.DynamicBean.Typed<Amount
             .candidate(7L, Amount.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_dynamicred_Demo_Amount = 7L;
 
     public AmountValue() {
@@ -26,7 +28,7 @@ public final class AmountValue extends Zeze.Transaction.DynamicBean.Typed<Amount
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

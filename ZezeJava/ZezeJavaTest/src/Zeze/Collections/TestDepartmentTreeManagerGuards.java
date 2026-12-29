@@ -35,6 +35,8 @@ public class TestDepartmentTreeManagerGuards {
 
 	// 最小Bean：仅需encode/decode（typeId默认按类名hash）。
 	public static class Manager extends Bean {
+		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(Manager.class, Manager::new);
+
 		@Override
 		public void encode(ByteBuffer bb) {
 		}
@@ -45,6 +47,8 @@ public class TestDepartmentTreeManagerGuards {
 	}
 
 	public static class Member extends Bean {
+		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(Member.class, Member::new);
+
 		@Override
 		public void encode(ByteBuffer bb) {
 		}
@@ -55,6 +59,8 @@ public class TestDepartmentTreeManagerGuards {
 	}
 
 	public static class DepartmentMember extends Bean {
+		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(DepartmentMember.class, DepartmentMember::new);
+
 		@Override
 		public void encode(ByteBuffer bb) {
 		}
@@ -65,6 +71,8 @@ public class TestDepartmentTreeManagerGuards {
 	}
 
 	public static class GroupData extends Bean {
+		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(GroupData.class, GroupData::new);
+
 		@Override
 		public void encode(ByteBuffer bb) {
 		}
@@ -75,6 +83,8 @@ public class TestDepartmentTreeManagerGuards {
 	}
 
 	public static class DepartmentData extends Bean {
+		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(DepartmentData.class, DepartmentData::new);
+
 		@Override
 		public void encode(ByteBuffer bb) {
 		}
@@ -97,12 +107,12 @@ public class TestDepartmentTreeManagerGuards {
 		dbConf.setDatabaseUrl("dept_tree_manager_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeManagerGuards" + conf.getServerId(), conf);
-		app.registerExtensions(java.util.List.of(
-				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, Manager::new),
-				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, GroupData::new),
-				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, DepartmentData::new),
-				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, Member::new),
-				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, DepartmentMember::new)));
+		app.registerExtensions(Zeze.Schema.module()
+				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.class,
+						Manager.class, GroupData.class, DepartmentData.class)
+				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.class,
+						Member.class, DepartmentMember.class)
+				.build().extensions());
 		// 模块必须在start之前注册（demo.App同序）
 		var linkedMapModule = new LinkedMap.Module(app);
 		departmentTreeModule = new DepartmentTree.Module(app, linkedMapModule);

@@ -5,9 +5,7 @@ public abstract class AbstractDelayRemove implements Zeze.IModule {
     public static final int ModuleId = 11007;
     public static final String ModuleName = "DelayRemove";
     public static final String ModuleFullName = "Zeze.Component.DelayRemove";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
-            .table(Zeze.Builtin.DelayRemove.tJobs.class)
-            .build();
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

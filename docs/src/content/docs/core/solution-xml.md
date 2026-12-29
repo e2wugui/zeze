@@ -164,15 +164,18 @@ Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头
 
 可扩展字段只生成通用访问接口。以 Timer 为例，用 `timer.getCustomData().setBean(data)` 写入，用 `timer.getCustomData().getBean()` 读取。只读接口提供 `getCustomDataReadOnly()`。只有封闭类型生成逐候选的访问器和编号常量。
 
-Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`Zeze.Builtin.Timer.TimerCustomData.SCHEMA` 提供候选编号、构造和按历史类名查找的能力。模块和组件的 `SCHEMA` 使用 `.table(tMail.class)` 和 `.extend(TimerCustomData.class, BTimerPayload.class)` 声明表和扩展。项目的 `Schemas` 按模块类汇总扩展，数据库兼容检查从实际注册的表实例出发。请重新生成并编译框架、组件与应用。手动启动时先执行 `zeze.setSchemas(new demo.Schemas())`，再注册组件和启动应用。
+Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`TimerCustomData.SCHEMA` 保存内置候选声明，`TimerCustomData.REGISTRY` 提供编号查找、构造和按历史类名查找的能力。模块和组件使用 `Schema.module().extend(TimerCustomData.class, BTimerPayload.class).build()` 构建不可变的 `ModuleDef`。一次 `extend` 可传入多个候选类，注册时才解析目标的 `REGISTRY` 和候选的 `SCHEMA`。项目的 `Schemas` 按模块类汇总扩展，数据库兼容检查从实际注册的表实例出发。请重新生成并编译框架、组件与应用。手动启动时先执行 `zeze.setSchemas(new demo.Schemas())`，再注册组件和启动应用。
 
-事务内使用当前应用的扩展。独立编解码默认只认识内置候选。需要识别扩展时显式限定作用域，离开作用域后恢复之前的项目。
+手写候选类也需要声明 `public static final Schema.BeanDef SCHEMA`。手动注册时使用 `zeze.registerExtensions(Schema.module().extend(TimerCustomData.class, MyPayload.class).build().extensions())`，并在应用启动前完成注册。
+
+每个 Java 动态包装类的静态 `REGISTRY` 共享已注册的扩展。独立编解码可先构造一次项目声明，之后跨线程、事务内外都可直接编解码。重复注册同一定义是幂等的，冲突定义会被拒绝。应用停止不会注销类型。不同版本若需要同时运行，请隔离包括框架动态包装类在内的类加载器，或使用不同进程。
 
 ```java
-try (var ignored = schemas.enter()) {
-    timer.decode(bytes);
-}
+new demo.Schemas();
+timer.decode(bytes);
 ```
+
+V4 快照只收集本项目和组件显式声明且从持久化表可达的候选。共享同一数据空间的应用应声明完整一致的候选集合，不能依赖其他应用恰好注册的类型写入数据库。离线检查可调用 `SchemaCompatibility.check(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
 
 删除 XML 的 `preserveUnknown` 属性。原来显式设置为 `false` 的开放类型也会保留未知值。Java 的 Bean 和 Data 在完整二进制读取或整体替换时保留未知编号和原始内容，支持复制、互转和原样编码。用 `isUnknown()` 和 `getTypeId()` 判断状态。访问未知内容会抛出 `UnknownDynamicTypeException`，不能主动写入未知编号或 `RawBean`。无法解释的增量编辑需要重新加载完整值。封闭类型拒绝未知编号。JSON 和 SQL 的 JSON 字段不能透明转发未知二进制内容，遇到未知类型会失败。此二进制保留约定仅适用于 Java 普通事务 Bean 及其 Data。C++、TypeScript、Python 和 confcs 读取未声明的非零编号时会报错，调用方应保留原始消息，升级后再读取。
 
@@ -182,7 +185,7 @@ Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未�
 
 缺席表的历史结构及其可达依赖保留在 V4 发布快照内，不参与当前运行时注册。恢复表时仍会检查旧候选。已经丢失的映射无法自动恢复。动态打开有描述的表（包括 HTTP 会话表及通过生成模板创建的 `TableDynamic`）会按实际表名先检查，再开表、执行 DDL 并发布。手写模板未提供静态 `SCHEMA` 时，由调用方保证兼容。
 
-Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.Schema.DynamicDef beanRegistry` / `dataRegistry`，指向模块中的具名动态定义。生成的包装类已移除公开的 `REGISTRY`。
+Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.DynamicRegistry beanRegistry` / `dataRegistry`，指向具名动态包装类的 `REGISTRY`。
 
 #### 迁移已有字段
 

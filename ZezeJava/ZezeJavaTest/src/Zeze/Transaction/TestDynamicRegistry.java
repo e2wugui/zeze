@@ -25,18 +25,16 @@ public class TestDynamicRegistry {
 		assertEquals("demo.Game.BTimerPayload", timer.getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
 		assertTrue(schemas.beans.containsKey("demo.Game.BTimerPayload"));
 		new demo.Schemas(); // repeated initialization in the same JVM
-		try (var ignored = schemas.enter()) {
-			var data = new BTimerPayload();
-			data.setTargetId(42);
-			var original = new BTimer();
-			original.getCustomData().setBean(data);
-			var bytes = ByteBuffer.Allocate();
-			original.encode(bytes);
-			var restored = new BTimer();
-			restored.decode(bytes);
-			assertEquals(42, assertInstanceOf(BTimerPayload.class, restored.getCustomData().getBean()).getTargetId());
-			assertEquals(0, bytes.size());
-		}
+		var data = new BTimerPayload();
+		data.setTargetId(42);
+		var original = new BTimer();
+		original.getCustomData().setBean(data);
+		var bytes = ByteBuffer.Allocate();
+		original.encode(bytes);
+		var restored = new BTimer();
+		restored.decode(bytes);
+		assertEquals(42, assertInstanceOf(BTimerPayload.class, restored.getCustomData().getBean()).getTargetId());
+		assertEquals(0, bytes.size());
 	}
 
 	@Test
@@ -46,13 +44,12 @@ public class TestDynamicRegistry {
 		previous.assemble(List.of(new tNodes()));
 		current.assemble(List.of(new tNodes()));
 		var name = "Zeze.Builtin.Timer.BTimer";
-		var oldField = previous.beans.get(name).getVariables().get(4);
 		var field = current.beans.get(name).getVariables().get(4);
 		current.compile();
 		previous.compile();
-		assertTrue(field.isCompatible(name, oldField, new Zeze.Schemas.Context()));
+		Zeze.SchemaCompatibility.check(previous, current, true);
 		field.dynamicBeans.remove(BTimerPayload.TYPEID);
-		assertFalse(field.isCompatible(name, oldField, new Zeze.Schemas.Context()));
+		assertThrows(IllegalStateException.class, () -> Zeze.SchemaCompatibility.check(previous, current, true));
 	}
 
 	@Test
@@ -76,25 +73,25 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void rejectsConflictingCandidatesAndUnknownIds() {
-		var conflicting = Zeze.Schema.dynamic("test").bean().data()
+		var conflicting = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
 				.candidate(BValue.TYPEID, BValue.class)
 				.candidate(BValue.TYPEID, BSimple.class)
-				.build();
+				.build());
 		assertThrows(IllegalStateException.class, () -> conflicting.require(BValue.TYPEID));
 
-		var reservedZero = Zeze.Schema.dynamic("test").bean().data()
+		var reservedZero = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
 				.candidate(0L, BSimple.class)
-				.build();
+				.build());
 		assertThrows(IllegalArgumentException.class, () -> reservedZero.require(0L));
 
-		var missingSchema = Zeze.Schema.dynamic("test").bean()
+		var missingSchema = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean()
 				.candidate(1L, EmptyBean.class)
-				.build();
+				.build());
 		assertThrows(IllegalStateException.class, () -> missingSchema.require(1L));
 
-		var valid = Zeze.Schema.dynamic("test").bean().data()
+		var valid = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
 				.candidate(BValue.TYPEID, BValue.class)
-				.build();
+				.build());
 		assertThrows(IllegalArgumentException.class, () -> valid.require(BSimple.TYPEID));
 		assertThrows(IllegalArgumentException.class, () -> valid.requireData(BSimple.TYPEID));
 		assertInstanceOf(BValue.class, valid.require(BValue.TYPEID));
@@ -102,8 +99,8 @@ public class TestDynamicRegistry {
 	}
 
 	@Test
-	public void dynamicDefSupportsSymmetricDataLookupAndUnifiedUndeclaredException() {
-		var closed = demo.Module1.ValuePayload.SCHEMA;
+	public void registrySupportsSymmetricDataLookupAndUnifiedUndeclaredException() {
+		var closed = demo.Module1.ValuePayload.REGISTRY;
 		var simpleData = new BSimple.Data();
 		assertEquals(2L, closed.id(simpleData));
 		assertInstanceOf(BSimple.Data.class, closed.requireData(2L));
@@ -111,7 +108,7 @@ public class TestDynamicRegistry {
 		assertThrows(IllegalArgumentException.class, () -> closed.id(new BValue()));
 		assertThrows(IllegalArgumentException.class, () -> closed.id(new BValue.Data()));
 
-		var open = demo.Module1.CustomPayload.SCHEMA;
+		var open = demo.Module1.CustomPayload.REGISTRY;
 		assertEquals(BSimple.TYPEID, open.id(simpleData));
 		assertInstanceOf(BSimple.Data.class, open.requireData(BSimple.TYPEID));
 		assertThrows(IllegalArgumentException.class, () -> open.requireData(999L));
@@ -145,28 +142,65 @@ public class TestDynamicRegistry {
 		assertEquals(999, value.getTypeId());
 	}
 
+	public static final class Open {
+		public static final Zeze.DynamicRegistry REGISTRY =
+				new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test.open").extensible().bean().build());
+	}
+
+	public static final class Another {
+		public static final Zeze.DynamicRegistry REGISTRY =
+				new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test.another").extensible().bean().build());
+	}
+
+	public static final class Conflict extends EmptyBean {
+		public static final Zeze.Schema.BeanDef SCHEMA =
+				Zeze.Schema.bean(Conflict.class, BTimerPayload.TYPEID, Conflict::new).build();
+	}
+
 	@Test
-	public void scopedProjectsAndFailedRegistrationsDoNotLeak() {
-		var def = Zeze.Builtin.Timer.TimerCustomData.SCHEMA;
-		var first = new demo.Schemas();
-		var second = new Zeze.Schemas();
-		var extension = Zeze.Schema.extend(def, BTimerPayload.SCHEMA);
-		assertThrows(IllegalStateException.class, () -> second.registerExtensions(List.of(extension, extension)));
-		try (var one = first.enter()) {
-			assertInstanceOf(BTimerPayload.class, def.requireClassName(BTimerPayload.class.getName()));
-			var bytes = ByteBuffer.Allocate();
-			bytes.WriteLong(BTimerPayload.TYPEID);
-			new BTimerPayload().encode(bytes);
-			try (var two = second.enter()) {
-				assertNull(def.create(BTimerPayload.TYPEID));
-				assertThrows(IllegalArgumentException.class, () -> def.requireClassName(BTimerPayload.class.getName()));
-				var field = new TimerCustomData();
-				field.decode(bytes);
-				assertTrue(field.isUnknown());
-			}
-			assertInstanceOf(BTimerPayload.class, def.require(BTimerPayload.TYPEID));
+	public void repeatedRegistrationAndFailedBatches() {
+		var project = new Zeze.Schemas();
+		var extension = new Zeze.Schema.Extension(Open.class, BTimerPayload.class);
+		assertThrows(IllegalArgumentException.class, () -> project.registerExtensions(List.of(
+				extension, new Zeze.Schema.Extension(demo.Module1.ValuePayload.class, BTimerPayload.class))));
+		assertNull(Open.REGISTRY.create(BTimerPayload.TYPEID));
+		project.registerExtensions(List.of(extension, extension));
+		project.registerExtensions(List.of(extension));
+		assertThrows(IllegalStateException.class, () -> project.registerExtensions(Zeze.Schema.module()
+				.extend(Another.class, BSimple.class)
+				.extend(Open.class, Conflict.class)
+				.build().extensions()));
+		assertNull(Another.REGISTRY.create(BSimple.TYPEID));
+		assertInstanceOf(BTimerPayload.class, Open.REGISTRY.requireClassName(BTimerPayload.class.getName()));
+		assertInstanceOf(BTimerPayload.class, Open.REGISTRY.require(BTimerPayload.TYPEID));
+	}
+
+	@Test
+	public void factoryCanRegisterAnotherCandidateWithoutLosingIt() {
+		var registry = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("nested").extensible().bean().build());
+		var outer = Zeze.Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
+			registry.register(BTimerPayload.SCHEMA);
+			return new BSimple();
+		}).build();
+		registry.register(outer);
+		assertInstanceOf(BTimerPayload.class, registry.require(BTimerPayload.TYPEID));
+		assertInstanceOf(BSimple.class, registry.require(BSimple.TYPEID));
+	}
+
+	@Test
+	public void detachedValueKeepsItsIdentityAcrossThreads() throws Exception {
+		new demo.Schemas();
+		var field = new TimerCustomData();
+		field.setBean(new BTimerPayload());
+		int hash = field.hashCode();
+		try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+			pool.submit(() -> {
+				assertEquals(BTimerPayload.TYPEID, field.getTypeId());
+				assertEquals(hash, field.hashCode());
+				var restored = new TimerCustomData();
+				restored.decode(ByteBuffer.encode(field));
+				assertEquals(field, restored);
+			}).get();
 		}
-		assertNull(def.create(BTimerPayload.TYPEID));
-		second.registerExtensions(List.of(extension));
 	}
 }

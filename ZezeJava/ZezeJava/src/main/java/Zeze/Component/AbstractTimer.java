@@ -5,12 +5,7 @@ public abstract class AbstractTimer implements Zeze.IModule {
     public static final int ModuleId = 11016;
     public static final String ModuleName = "Timer";
     public static final String ModuleFullName = "Zeze.Component.Timer";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
-            .table(Zeze.Builtin.Timer.tAccountOfflineTimers.class)
-            .table(Zeze.Builtin.Timer.tIndexs.class)
-            .table(Zeze.Builtin.Timer.tNodeRoot.class)
-            .table(Zeze.Builtin.Timer.tNodes.class)
-            .build();
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

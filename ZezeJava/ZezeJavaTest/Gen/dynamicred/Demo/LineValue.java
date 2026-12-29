@@ -6,6 +6,8 @@ public final class LineValue extends Zeze.Transaction.DynamicBean.Typed<LineValu
             .candidate(11L, Line.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_dynamicred_Demo_Line = 11L;
 
     public LineValue() {
@@ -26,7 +28,7 @@ public final class LineValue extends Zeze.Transaction.DynamicBean.Typed<LineValu
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

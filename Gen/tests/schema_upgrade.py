@@ -65,13 +65,14 @@ def run(root):
     subprocess.run([GEN, "store.xml"], check=True, cwd=root, stdout=subprocess.DEVNULL)
     (root / "Upgrade.java").write_text(PROBE, encoding="utf8")
     compile_java(root, "probe", root / "Upgrade.java", *(root / "component/store/Store").glob("*.java"))
-    (root / "run.args").write_text(f'-ea -cp "probe{os.pathsep}{CP}" Upgrade', encoding="utf8")
-    subprocess.run(["java", "@run.args"], cwd=root, check=True, timeout=90)
+    # Each release has its own static factories. Carry the actual V4 bytes across restarts.
+    for version in ("before", "after", "expanded", "expanded", "broken", "partial"):
+        (root / "run.args").write_text(f'-ea -cp "probe{os.pathsep}{version}{os.pathsep}{CP}" Upgrade {version}', encoding="utf8")
+        subprocess.run(["java", "@run.args"], cwd=root, check=True, timeout=90)
 
 
 PROBE = """
-import java.net.URL;
-import java.net.URLClassLoader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import Zeze.Application;
@@ -80,63 +81,65 @@ import Zeze.Schemas;
 import Zeze.Serialize.ByteBuffer;
 
 public class Upgrade {
-    static byte[] snapshot(Application app) {
+    static ByteBuffer key(Application app) {
         var key = ByteBuffer.Allocate();
         key.WriteString("zeze.Schemas.V4." + app.getConfig().getServerId());
-        return app.getDatabase("").requireDirectOperates().getDataWithVersion(key).data.Copy();
+        return key;
     }
 
-    static void run(boolean timer) throws Exception {
-        byte[] stored = null;
-        for (var version : new String[]{"before", "after", "expanded", "expanded", "broken", "partial"}) {
-            boolean first = version.equals("before");
-            boolean compatible = first || version.equals("expanded");
-            boolean hasOriginal = !version.equals("after") && !version.equals("partial");
-            boolean hasSecond = !first && !version.equals("after");
-            try (var loader = new URLClassLoader(new URL[]{Path.of(version).toUri().toURL()})) {
-                var type = loader.loadClass("demo.Schemas");
-                assert type.getClassLoader() == loader;
-                var schemas = (Schemas)type.getConstructor().newInstance();
-                var conf = new Config();
-                conf.setServiceManager("disable");
-                conf.setServerId(timer ? 711 : 712);
-                conf.setDefaultTableConf(new Config.TableConf());
-                var db = new Config.DatabaseConf();
-                db.setDatabaseUrl("schema-upgrade-" + timer);
-                conf.getDatabaseConfMap().put("", db);
-                var app = new Application("Upgrade", conf);
-                app.setSchemas(schemas);
-                Zeze.Transaction.Table table = timer ? new Zeze.Builtin.Timer.tNodes() : new store.Store.tRows();
-                app.addTable("", table);
-                try {
-                    try {
-                        app.start();
-                        assert compatible : "accepted incompatible " + version;
-                        stored = snapshot(app);
-                    } catch (IllegalStateException ex) {
-                        if (compatible || !ex.getMessage().contains("Found Incompatible"))
-                            throw ex;
-                        assert Arrays.equals(stored, snapshot(app));
-                    }
-                    assert schemas.tables.containsKey(table.getName());
-                    assert !timer || schemas.beans.containsKey("Zeze.Builtin.Timer.BNode");
-                    var bean = schemas.beans.get(timer ? "Zeze.Builtin.Timer.BTimer" : "store.Store.Row");
-                    for (int id : timer ? new int[]{4} : new int[]{1, 2}) {
-                        var map = bean.getVariables().get(id).dynamicBeans;
-                        assert map.size() == 4 + (hasOriginal ? 1 : 0) + (hasSecond ? 1 : 0);
-                        assert hasSecond == schemas.beans.containsKey("demo.Game.PayloadDetail");
-                        assert hasOriginal == "demo.Game.BTimerPayload".equals(map.get(-657849324362804513L));
-                    }
-                } finally {
-                    app.stop();
-                }
+    static byte[] snapshot(Application app) {
+        return app.getDatabase("").requireDirectOperates().getDataWithVersion(key(app)).data.Copy();
+    }
+
+    static void run(boolean timer, String version) throws Exception {
+        var file = Path.of("schema-" + timer + ".v4");
+        byte[] stored = Files.exists(file) ? Files.readAllBytes(file) : null;
+        boolean first = version.equals("before");
+        boolean compatible = first || version.equals("expanded");
+        boolean hasOriginal = !version.equals("after") && !version.equals("partial");
+        boolean hasSecond = !first && !version.equals("after");
+        var type = Class.forName("demo.Schemas");
+        var schemas = (Schemas)type.getConstructor().newInstance();
+        var conf = new Config();
+        conf.setServiceManager("disable");
+        conf.setServerId(timer ? 711 : 712);
+        conf.setDefaultTableConf(new Config.TableConf());
+        var db = new Config.DatabaseConf();
+        db.setDatabaseUrl("schema-upgrade-" + timer);
+        conf.getDatabaseConfMap().put("", db);
+        var app = new Application("Upgrade", conf);
+        if (stored != null)
+            app.getDatabase("").requireDirectOperates().saveDataWithSameVersion(key(app), ByteBuffer.Wrap(stored), 0);
+        app.setSchemas(schemas);
+        Zeze.Transaction.Table table = timer ? new Zeze.Builtin.Timer.tNodes() : new store.Store.tRows();
+        app.addTable("", table);
+        try {
+            try {
+                app.start();
+                assert compatible : "accepted incompatible " + version;
+                Files.write(file, snapshot(app));
+            } catch (IllegalStateException ex) {
+                if (compatible || !ex.getMessage().contains("Found Incompatible"))
+                    throw ex;
+                assert Arrays.equals(stored, snapshot(app));
             }
+            assert schemas.tables.containsKey(table.getName());
+            assert !timer || schemas.beans.containsKey("Zeze.Builtin.Timer.BNode");
+            var bean = schemas.beans.get(timer ? "Zeze.Builtin.Timer.BTimer" : "store.Store.Row");
+            for (int id : timer ? new int[]{4} : new int[]{1, 2}) {
+                var map = bean.getVariables().get(id).dynamicBeans;
+                assert map.size() == 4 + (hasOriginal ? 1 : 0) + (hasSecond ? 1 : 0);
+                assert hasSecond == schemas.beans.containsKey("demo.Game.PayloadDetail");
+                assert hasOriginal == "demo.Game.BTimerPayload".equals(map.get(-657849324362804513L));
+            }
+        } finally {
+            app.stop();
         }
     }
 
     public static void main(String[] args) throws Exception {
-        run(true);
-        run(false);
+        run(true, args[0]);
+        run(false, args[0]);
         System.out.println("Timer and cross-module upgrade checks passed");
     }
 }

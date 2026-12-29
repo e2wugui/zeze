@@ -8,6 +8,8 @@ public final class QueueValue extends Zeze.Transaction.DynamicBean.Typed<QueueVa
             .candidate(6060766480176216446L, Zeze.Builtin.DelayRemove.BTableKey.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public QueueValue() {
         this(0);
     }
@@ -26,7 +28,7 @@ public final class QueueValue extends Zeze.Transaction.DynamicBean.Typed<QueueVa
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

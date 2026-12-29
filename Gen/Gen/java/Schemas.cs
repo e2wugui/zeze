@@ -123,26 +123,26 @@ namespace Zeze.Gen.java
         internal static void WriteModuleSchema(StreamWriter sw, Project project, IEnumerable<Module> modules,
                                                bool includeSolution = false)
         {
-            sw.WriteLine("    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)");
-            foreach (var module in modules)
-            {
-                foreach (var table in module.Tables.Values)
-                    if (project.GenTables.Contains(table.Gen) && ProvidesSchema(table))
-                        sw.WriteLine($"            .table({table.Space.Path(".", table.Name)}.class)");
-                WriteExtensions(sw, module);
-            }
-            if (includeSolution)
-                WriteExtensions(sw, project.Solution);
-            sw.WriteLine("            .build();");
+            var spaces = modules.Cast<ModuleSpace>();
+            WriteExtensions(sw, includeSolution ? spaces.Append(project.Solution) : spaces);
         }
 
-        static void WriteExtensions(StreamWriter sw, ModuleSpace space)
+        static void WriteExtensions(StreamWriter sw, IEnumerable<ModuleSpace> spaces)
         {
-            foreach (var extension in space.Extensions)
+            const string head = "    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module()";
+            var extensions = spaces.SelectMany(space => space.Extensions).ToList();
+            if (extensions.Count == 0)
             {
-                var candidates = string.Join(", ", extension.Beans.Select(b => b.FullName + ".class"));
+                sw.WriteLine(head + ".build();");
+                return;
+            }
+            sw.WriteLine(head);
+            foreach (var extension in extensions)
+            {
+                var candidates = string.Join(", ", extension.Beans.Select(bean => bean.FullName + ".class"));
                 sw.WriteLine($"            .extend({extension.Target.FullName}.class, {candidates})");
             }
+            sw.WriteLine("            .build();");
         }
 
         public void Make()
@@ -161,9 +161,7 @@ namespace Zeze.Gen.java
                     .Select(m => m.Path() + ".AbstractModule.class").ToList();
                 if (project.Solution.Extensions.Count != 0)
                 {
-                    sw.WriteLine($"    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(\"{project.Solution.Path()}\")");
-                    WriteExtensions(sw, project.Solution);
-                    sw.WriteLine("            .build();");
+                    WriteExtensions(sw, new ModuleSpace[] { project.Solution });
                     sources.Insert(0, "Schemas.class");
                 }
                 sw.WriteLine("    public Schemas() {");

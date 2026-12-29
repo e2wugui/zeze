@@ -4,6 +4,8 @@ package Zeze.Builtin.Collections.DepartmentTree;
 public final class DepartmentValue extends Zeze.Transaction.DynamicBean.Typed<DepartmentValue> {
     public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Collections.DepartmentTree.DepartmentValue").extensible().bean().build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public DepartmentValue() {
         this(0);
     }
@@ -22,7 +24,7 @@ public final class DepartmentValue extends Zeze.Transaction.DynamicBean.Typed<De
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

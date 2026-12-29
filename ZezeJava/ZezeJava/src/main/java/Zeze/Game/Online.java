@@ -82,7 +82,7 @@ import org.jspecify.annotations.Nullable;
  * Game 版角色在线模块：维护角色两级在线状态、本地登录数据、可靠通知、transmit 分发与多 OnlineSet，并按 link 分组向客户端发送协议。
  */
 public class Online extends AbstractOnline {
-	protected static final Zeze.Schema.DynamicDef beanRegistry = Zeze.Builtin.Game.Online.OnlineUserData.SCHEMA;
+	protected static final Zeze.DynamicRegistry beanRegistry = Zeze.Builtin.Game.Online.OnlineUserData.REGISTRY;
 	protected static final Logger logger = LogManager.getLogger(Online.class);
 
 	public final ProviderApp providerApp;

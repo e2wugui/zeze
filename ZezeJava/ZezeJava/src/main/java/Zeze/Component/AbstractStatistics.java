@@ -5,8 +5,7 @@ public abstract class AbstractStatistics implements Zeze.IModule {
     public static final int ModuleId = 11020;
     public static final String ModuleName = "Statistics";
     public static final String ModuleFullName = "Zeze.Component.Statistics";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
-            .build();
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

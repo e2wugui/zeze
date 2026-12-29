@@ -133,6 +133,8 @@ namespace Zeze.Gen.java
             var parent = hasBean ? $" extends Zeze.Transaction.DynamicBean.Typed<{name}>" : "";
             sw.WriteLine($"public final class {name}{parent} {{");
             Schemas.WriteDynamicSchema(sw, type);
+            sw.WriteLine("    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);");
+            sw.WriteLine();
             if (!type.Extensible)
             {
                 foreach (var real in type.RealBeans)
@@ -195,8 +197,8 @@ namespace Zeze.Gen.java
         private static void Write(StreamWriter sw, string prefix, DynamicDefinition type)
         {
             sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}protected Zeze.Schema.DynamicDef definition() {{");
-            sw.WriteLine($"{prefix}    return SCHEMA;");
+            sw.WriteLine($"{prefix}protected Zeze.DynamicRegistry registry() {{");
+            sw.WriteLine($"{prefix}    return REGISTRY;");
             sw.WriteLine($"{prefix}}}");
         }
     }

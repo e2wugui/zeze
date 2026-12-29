@@ -6,6 +6,8 @@ public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPa
             .candidate(4031590576404079301L, BValueLong.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public RankPayload() {
         this(0);
     }
@@ -24,7 +26,7 @@ public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPa
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

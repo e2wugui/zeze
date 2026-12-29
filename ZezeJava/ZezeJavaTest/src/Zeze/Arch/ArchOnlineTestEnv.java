@@ -44,8 +44,8 @@ final class ArchOnlineTestEnv extends AppBase implements AutoCloseable {
 		online = new Online(this);
 		socket = new SinkSocket(online.providerApp.providerService);
 		zeze.initialize(this);
-		zeze.registerExtensions(java.util.List.of(Zeze.Schema.extend(
-				Zeze.Builtin.Online.AnyValue.SCHEMA, Zeze.Builtin.Online.BNotify.SCHEMA)));
+		zeze.registerExtensions(java.util.List.of(new Zeze.Schema.Extension(
+				Zeze.Builtin.Online.AnyValue.class, Zeze.Builtin.Online.BNotify.class)));
 		zeze.start();
 	}
 

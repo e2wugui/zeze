@@ -6,6 +6,8 @@ public final class OnlineUserData extends Zeze.Transaction.DynamicBean.Typed<Onl
             .candidate(5020093653412966560L, Zeze.Builtin.Timer.BOnlineTimers.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public OnlineUserData() {
         this(0);
     }
@@ -24,7 +26,7 @@ public final class OnlineUserData extends Zeze.Transaction.DynamicBean.Typed<Onl
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

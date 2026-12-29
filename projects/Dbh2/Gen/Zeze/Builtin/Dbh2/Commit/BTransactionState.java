@@ -13,6 +13,8 @@ public final class BTransactionState extends Zeze.Transaction.Bean implements BT
             .field(1, "State", "int")
             .list(2, "Buckets", "string")
             .list(3, "FenceBuckets", "string")
+            .field(4, "Master", "string")
+            .list(5, "BucketIdentities", BCommitBucket.class)
             .build();
 
     private int _State;

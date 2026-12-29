@@ -1,6 +1,7 @@
 package demo;
 
 import Zeze.DynamicFixtures;
+import Zeze.Schema;
 import Zeze.Builtin.Timer.OnlineTimerData;
 import Zeze.Builtin.Timer.TimerCustomData;
 
@@ -128,9 +129,10 @@ public class App extends Zeze.AppBase {
 		HttpServer = new MyHttpServer(getZeze());
 		createModules();
 		DynamicFixtures.collections(getZeze());
-		getZeze().registerExtensions(java.util.List.of(
-				DynamicFixtures.extension(TimerCustomData.SCHEMA, Zeze.Component.TestBean::new),
-				DynamicFixtures.extension(OnlineTimerData.SCHEMA, Zeze.Component.TestBean::new)));
+		getZeze().registerExtensions(Schema.module()
+				.extend(TimerCustomData.class, Zeze.Component.TestBean.class)
+				.extend(OnlineTimerData.class, Zeze.Component.TestBean.class)
+				.build().extensions());
 		HttpServer.enableHttpSession(); // 点亮 Netty.HttpSession Cookie 会话（含表注册）；需在 initialize 之后、start 之前
 		LinkedMapModule = new LinkedMap.Module(getZeze());
 		BoolListModule = new BoolList.Module(getZeze());

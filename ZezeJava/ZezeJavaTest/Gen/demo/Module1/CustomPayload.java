@@ -8,6 +8,8 @@ public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<Cust
             .candidate(4513771153805810055L, BSimple.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public CustomPayload() {
         this(0);
     }
@@ -26,8 +28,8 @@ public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<Cust
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 
     @Override
@@ -39,8 +41,8 @@ public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<Cust
 
     public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {
         @Override
-        protected Zeze.Schema.DynamicDef definition() {
-            return SCHEMA;
+        protected Zeze.DynamicRegistry registry() {
+            return REGISTRY;
         }
 
         @Override

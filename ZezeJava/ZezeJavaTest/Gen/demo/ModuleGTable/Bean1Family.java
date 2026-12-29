@@ -6,6 +6,8 @@ public final class Bean1Family extends Zeze.Transaction.DynamicBean.Typed<Bean1F
             .candidate(-7194090735740848088L, Bean1.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_demo_ModuleGTable_Bean1 = -7194090735740848088L;
 
     public Bean1Family() {
@@ -26,7 +28,7 @@ public final class Bean1Family extends Zeze.Transaction.DynamicBean.Typed<Bean1F
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

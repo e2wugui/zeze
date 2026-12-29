@@ -110,14 +110,41 @@ public class TestComponentSchemas {
 		}
 	}
 
+	public static final class DuplicateWireIds {
+		public static final Schema.DynamicDef SCHEMA = Schema.dynamic("DuplicateWireIds").bean()
+				.candidate(1, BTimerPayload.class).candidate(2, BTimerPayload.class).build();
+	}
+
+	public static final class DuplicateOwner extends Zeze.Transaction.EmptyBean {
+		public static final Schema.BeanDef SCHEMA = Schema.bean(DuplicateOwner.class, 1, DuplicateOwner::new)
+				.field(1, "payload", DuplicateWireIds.class).build();
+	}
+
+	@Test
+	public void assemblyRejectsTwoWireIdsForOneCandidate() {
+		assertThrows(IllegalStateException.class, () ->
+				new Schemas().forTable("duplicates", Schema.table("long", DuplicateOwner.class)));
+	}
+
 	@Test
 	public void moduleDeclarationsReferToGeneratedClasses() {
 		var module = demo.Game.AbstractModule.SCHEMA;
-		assertTrue(module.tables().contains(demo.Game.tMail.class));
-		assertTrue(module.declarations().stream().anyMatch(e ->
+		assertTrue(module.extensions().stream().anyMatch(e ->
 				e.target() == Zeze.Builtin.Timer.TimerCustomData.class
-						&& e.candidates().equals(List.of(BTimerPayload.class))));
-		assertTrue(Zeze.Component.AbstractTimer.SCHEMA.tables().contains(tNodes.class));
+						&& e.candidate() == BTimerPayload.class));
+	}
+
+	@Test
+	public void moduleBuilderSnapshotsClassLiteralsWithoutResolvingThem() {
+		var builder = Schema.module();
+		var empty = builder.build();
+		var module = builder.extend(String.class, BTimerPayload.class, BOfflineRoleCustom.class).build();
+		assertTrue(empty.extensions().isEmpty());
+		assertEquals(List.of(new Schema.Extension(String.class, BTimerPayload.class),
+				new Schema.Extension(String.class, BOfflineRoleCustom.class)), module.extensions());
+		assertThrows(UnsupportedOperationException.class, () -> module.extensions().clear());
+		assertThrows(IllegalArgumentException.class, () -> builder.extend(String.class));
+		assertThrows(IllegalStateException.class, () -> new Schemas().registerExtensions(module.extensions()));
 	}
 
 	@Test
@@ -132,29 +159,71 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void parallelProjectsResolveTheSameDefinitionsIndependently() throws Exception {
+	public void parallelProjectsShareCodecsButPersistOnlyDeclaredExtensions() throws Exception {
+		new demo.Schemas();
 		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
 			var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
 			for (int i = 0; i < 40; i++) {
 				boolean demo = (i & 1) == 0;
 				jobs.add(pool.submit(() -> {
 					var project = demo ? new demo.Schemas() : new Schemas();
-					try (var ignored = project.enter()) {
-						project.assemble(List.of(new tNodes(), new tNodes("_other")));
-						project.compile();
-						assertEquals(demo, project.beans.containsKey(PAYLOAD));
-						assertEquals(demo, Zeze.Builtin.Timer.TimerCustomData.SCHEMA
-								.create(BTimerPayload.TYPEID) != null);
-						var first = project.beans.get(TIMER);
-						project.assemble(List.of(new tNodes()));
-						assertNotSame(first, project.beans.get(TIMER));
-						assertEquals(1, project.tables.size());
-					}
+					project.assemble(List.of(new tNodes(), new tNodes("_other")));
+					project.compile();
+					assertEquals(demo, project.beans.containsKey(PAYLOAD));
+					assertTrue(Zeze.Builtin.Timer.TimerCustomData.REGISTRY
+							.create(BTimerPayload.TYPEID) != null);
+					var first = project.beans.get(TIMER);
+					project.assemble(List.of(new tNodes()));
+					assertNotSame(first, project.beans.get(TIMER));
+					assertEquals(1, project.tables.size());
 				}));
 			}
 			for (var job : jobs)
 				job.get(20, java.util.concurrent.TimeUnit.SECONDS);
 		}
+	}
+
+	private static Schemas playerSchema(String payloadType) {
+		var schemas = new Schemas();
+		schemas.addTable(new Schemas.Table("players", "long", "Player"));
+		var player = new Schemas.Bean("Player", false);
+		schemas.addBean(player);
+		if (!payloadType.isEmpty()) {
+			var field = new Schemas.Variable();
+			field.id = 4;
+			field.name = "item";
+			field.typeName = "dynamic";
+			field.dynamicBeans.put(100, "Weapon");
+			player.addVariable(field);
+			var weapon = new Schemas.Bean("Weapon", false);
+			var damage = new Schemas.Variable();
+			damage.id = 1;
+			damage.name = "damage";
+			damage.typeName = payloadType;
+			weapon.addVariable(damage);
+			schemas.addBean(weapon);
+		}
+		return schemas;
+	}
+
+	@Test
+	public void deletedDynamicFieldKeepsCandidateHistoryWithoutChangingInputs() {
+		var first = playerSchema("int");
+		var second = playerSchema("");
+		var snapshot = SchemaCompatibility.check(first, second, true).snapshot();
+		assertTrue(second.beans.get("Player").getDeletedVars().isEmpty());
+		assertFalse(second.beans.containsKey("Weapon"));
+		assertTrue(snapshot.beans.get("Player").getDeletedVars().containsKey(4));
+		assertTrue(snapshot.beans.containsKey("Weapon"));
+		var stored = new Schemas();
+		stored.decode(Zeze.Serialize.ByteBuffer.encode(snapshot));
+		var third = playerSchema("int");
+		SchemaCompatibility.check(stored, third, true);
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(stored, third, false));
+		var broken = playerSchema("string");
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(stored, broken, true));
+		assertTrue(broken.beans.get("Player").getDeletedVars().isEmpty());
+		assertTrue(stored.beans.get("Player").getDeletedVars().containsKey(4));
 	}
 
 	@Test
@@ -182,7 +251,6 @@ public class TestComponentSchemas {
 		candidates.put(BTimerPayload.TYPEID, PAYLOAD);
 		var field = stored.beans.get(PAYLOAD).getVariables().get(1);
 		field.typeName = "string";
-		field.compile(stored);
 		assertThrows(IllegalStateException.class, () -> extended.checkCompatible(stored, app));
 	}
 

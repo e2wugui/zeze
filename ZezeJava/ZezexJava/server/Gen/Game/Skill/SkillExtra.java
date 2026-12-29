@@ -6,6 +6,8 @@ public final class SkillExtra extends Zeze.Transaction.DynamicBean.Typed<SkillEx
             .candidate(5301582953788202231L, BSkillAttackExtra.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_Game_Skill_BSkillAttackExtra = 5301582953788202231L;
 
     public SkillExtra() {
@@ -26,7 +28,7 @@ public final class SkillExtra extends Zeze.Transaction.DynamicBean.Typed<SkillEx
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }

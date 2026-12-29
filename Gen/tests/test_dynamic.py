@@ -123,7 +123,7 @@ class DynamicTest(unittest.TestCase):
         code = (root / "shared/Clientcheck/Demo/Payload.java").read_text(encoding="utf-8")
         self.assertIn("package Clientcheck.Demo;", code)
         self.assertIn('"Clientcheck.Demo.Payload"', code)
-        self.assertIn("return SCHEMA;", code)
+        self.assertIn("return REGISTRY;", code)
         self.assertNotIn("class Data ", code)
 
     def test_only_data_candidate(self):
@@ -211,9 +211,8 @@ class DynamicTest(unittest.TestCase):
         for name in ("tIgnored", "tLocal"):
             self.assertNotIn("TableDef SCHEMA", (old / f"component/check/Store/{name}.java").read_text())
         component = (old / "src/check/Store/AbstractStore.java").read_text()
-        self.assertIn(".table(check.Store.tRecords.class)", component)
-        self.assertNotIn(".table(check.Store.tIgnored.class)", component)
-        self.assertNotIn(".table(check.Store.tLocal.class)", component)
+        self.assertIn("Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();", component)
+        self.assertNotIn(".table(", component)
         before = (old / "out/check/Schemas.java").read_text()
         after = (new / "out/check/Schemas.java").read_text()
         self.assertIn("Zeze.Schema.extensionsOf(check.Demo.AbstractModule.class)", before)

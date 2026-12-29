@@ -176,7 +176,11 @@ public abstract class Database extends ReentrantLock {
 	}
 
 	public final void openDynamicTable(Application app, Zeze.Transaction.Table table) {
-		var storage = table.open(app, this);
+		openDynamicTable(app, table, app.getSchemas());
+	}
+
+	public final void openDynamicTable(Application app, Zeze.Transaction.Table table, Zeze.@Nullable Schemas schemas) {
+		var storage = table instanceof TableX<?, ?> typed ? typed.open(app, this, schemas) : table.open(app, this);
 		if (storage != null) {
 			storage.getDatabaseTable().waitReady();
 			storages.add(storage);

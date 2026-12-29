@@ -2,9 +2,7 @@ package Zeze;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
@@ -50,30 +48,11 @@ public class TestSchemasLifecycleAndRelationalKeys {
 		assertEquals("", table.keyName);
 		assertEquals("", table.valueName);
 
-		var other = new Schemas.Table("t1", "long", "b1");
-		var ctx = new Schemas.Context();
-		assertThrows(IllegalStateException.class, () -> other.isCompatible(other, ctx));
-
-		var variable = new Schemas.Variable();
-		variable.name = "v1";
-		variable.typeName = "int";
-		assertThrows(IllegalStateException.class, variable::update);
+		assertThrows(IllegalStateException.class, () ->
+				table.buildRelationalColumns(new java.util.ArrayList<>(), MAPPING));
 	}
 
-	@Test
-	public void checkedHashCodeAndCheckResultUpdateHandleUnsetFieldsSafely() {
-		var checked = new Schemas.Checked();
-		assertEquals(0, checked.hashCode());
-
-		var emptyResult = new Schemas.CheckResult();
-		assertDoesNotThrow(emptyResult::update);
-
-		var pendingResult = new Schemas.CheckResult();
-		pendingResult.addUpdate(bean -> { }, null);
-		assertThrows(IllegalStateException.class, pendingResult::update);
-	}
-
-	private static Schemas.Table nestedTable(boolean asKey, int fieldCount) {
+	private static Schemas nestedTable(boolean asKey, int fieldCount) {
 		var schemas = new Schemas();
 		var inner = new Schemas.Bean("Inner", true);
 		for (int i = 1; i <= fieldCount; i++) {
@@ -95,16 +74,15 @@ public class TestSchemasLifecycleAndRelationalKeys {
 		var table = new Schemas.Table("nested", asKey ? "Outer" : "long", asKey ? "Value" : "Outer");
 		schemas.addTable(table);
 		schemas.compile();
-		return table;
+		return schemas;
 	}
 
 	@Test
 	public void nestedBeanKeyCanLoseFieldsOnlyWhenUsedAsValue() {
-		var context = new Schemas.Context();
-		context.setConfig(new Config());
-		assertFalse(nestedTable(true, 1).isCompatible(nestedTable(true, 2), context));
-		assertTrue(nestedTable(true, 2).isCompatible(nestedTable(true, 1), context));
-		assertTrue(nestedTable(false, 1).isCompatible(nestedTable(false, 2), context));
+		assertThrows(IllegalStateException.class, () ->
+				SchemaCompatibility.check(nestedTable(true, 2), nestedTable(true, 1), true));
+		assertDoesNotThrow(() -> SchemaCompatibility.check(nestedTable(true, 1), nestedTable(true, 2), true));
+		assertDoesNotThrow(() -> SchemaCompatibility.check(nestedTable(false, 2), nestedTable(false, 1), true));
 	}
 
 	@Test

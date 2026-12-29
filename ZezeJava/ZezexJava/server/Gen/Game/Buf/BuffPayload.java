@@ -6,6 +6,8 @@ public final class BuffPayload extends Zeze.Transaction.DynamicBean.Typed<BuffPa
             .candidate(7506982410669108623L, BBufExtra.class)
             .build();
 
+    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+
     public static final long TYPEID_Game_Buf_BBufExtra = 7506982410669108623L;
 
     public BuffPayload() {
@@ -26,7 +28,7 @@ public final class BuffPayload extends Zeze.Transaction.DynamicBean.Typed<BuffPa
     }
 
     @Override
-    protected Zeze.Schema.DynamicDef definition() {
-        return SCHEMA;
+    protected Zeze.DynamicRegistry registry() {
+        return REGISTRY;
     }
 }
