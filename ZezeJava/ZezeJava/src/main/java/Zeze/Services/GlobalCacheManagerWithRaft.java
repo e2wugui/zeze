@@ -1,6 +1,10 @@
 package Zeze.Services;
 
 import java.io.Closeable;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -189,6 +193,24 @@ public class GlobalCacheManagerWithRaft
 				leaseDurationMs, gcmReclaimTimeoutMs, fenceSlotCount, null);
 	}
 
+	// 目录格式覆盖 Global 表、增量日志和快照，必须在 Rocks 构造触发恢复之前校验。
+	private static final String STORAGE_FORMAT = "gcm-epoch-grant-v1";
+
+	static void checkStorageFormat(Path home) throws IOException {
+		Files.createDirectories(home);
+		var marker = home.resolve("gcm.format");
+		if (Files.exists(marker)) {
+			if (!STORAGE_FORMAT.equals(Files.readString(marker)))
+				throw new IOException("Unsupported Raft GCM storage format in " + home);
+			return;
+		}
+		try (var entries = Files.list(home)) {
+			if (entries.findAny().isPresent())
+				throw new IOException("Unversioned Raft GCM storage in " + home + ", use a fresh DbHome");
+		}
+		Files.writeString(marker, STORAGE_FORMAT, StandardOpenOption.CREATE_NEW);
+	}
+
 	private GlobalCacheManagerWithRaft(
 			String raftName,
 			@Nullable RaftConfig raftConf,
@@ -237,6 +259,9 @@ public class GlobalCacheManagerWithRaft
 		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : gcmConfig.leaseDurationMs;
 		int effReclaimMs = gcmReclaimTimeoutMs > 0 ? gcmReclaimTimeoutMs : gcmConfig.gcmReclaimTimeoutMs;
 		int effSlots = fenceSlotCount > 0 ? fenceSlotCount : gcmConfig.fenceSlotCount;
+		if (raftConf == null)
+			raftConf = RaftConfig.load();
+		checkStorageFormat(Path.of(raftConf.resolveDbHome(raftName)));
 		leaseCoordinator = GcmLeaseCoordinator.openForRaft(
 				config, injectedControlPlane, injectedFenceDatabases,
 				effDeployId, effShardIndex, effShardCount, effLeaseMs, effReclaimMs, effSlots);

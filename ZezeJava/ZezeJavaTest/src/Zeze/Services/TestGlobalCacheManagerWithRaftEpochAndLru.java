@@ -246,6 +246,25 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 	}
 
 	@Test
+	public void testRejectUnversionedStorageBeforeRaftRecovery(@TempDir Path root) throws Exception {
+		var ports = freeLocalPorts(3);
+		var config = RaftConfig.loadFromString(buildRaftXml("storage_format", ports));
+		config.setDbHome(root.toString());
+		var old = java.nio.file.Files.writeString(root.resolve("snapshot.zip"), "legacy");
+		var error = Assertions.assertThrows(java.io.IOException.class, () ->
+				GlobalCacheManagerWithRaft.createWithOverrides("127.0.0.1:" + ports[0], config,
+						isolatedMemoryDbConfig("mem_format_" + UUID.randomUUID()), "format", 0, 1, null));
+		Assertions.assertTrue(error.getMessage().contains("Unversioned"));
+		Assertions.assertEquals("legacy", java.nio.file.Files.readString(old));
+		Assertions.assertFalse(java.nio.file.Files.exists(root.resolve("gcm.format")));
+		var fresh = root.resolve("fresh");
+		GlobalCacheManagerWithRaft.checkStorageFormat(fresh);
+		GlobalCacheManagerWithRaft.checkStorageFormat(fresh);
+		java.nio.file.Files.writeString(fresh.resolve("gcm.format"), "unknown");
+		Assertions.assertThrows(java.io.IOException.class, () -> GlobalCacheManagerWithRaft.checkStorageFormat(fresh));
+	}
+
+	@Test
 	@Timeout(90)
 	public void testDelayedReleaseCannotUndoLaterGrant(@TempDir Path tempDir) throws Exception {
 		try (var cluster = new Cluster("late_release", tempDir, null)) {

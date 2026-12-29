@@ -264,6 +264,11 @@ public final class RaftConfig {
 		}
 	}
 
+	/** 返回 Raft 实际使用的节点目录，供状态机在打开日志和快照前校验存储格式。 */
+	public String resolveDbHome(@Nullable String raftName) {
+		return derive(raftName).requireDbHome();
+	}
+
 	// 按 raftName 派生私有副本，避免多 Raft 共用配置时互相污染 Name/DbHome；
 	// 仅当 DbHome 未单独配置（与原 Name 一致）时跟随 raftName 联动更新。
 	RaftConfig derive(@Nullable String raftName) {
