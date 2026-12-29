@@ -166,7 +166,7 @@ Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头
 
 Java 元数据类型已迁入 `Zeze.Metadata` 包。手写代码请更新 `Schema`、`Schemas`、`DynamicRegistry` 和 `SchemaCompatibility` 的导入，并重新生成和编译所有依赖模块。离线检查使用 `SchemaCompatibility.check(previous, current, allowReuse)`，应用启动时由 `Application` 执行表备份。V4 存储键和二进制格式保持不变。
 
-Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`TimerCustomData.SCHEMA` 保存内置候选声明，`TimerCustomData.REGISTRY` 提供编号查找、构造和按历史类名查找的能力。模块和组件使用 `Schema.module().extend(TimerCustomData.class, BTimerPayload.class).build()` 构建不可变的 `ModuleDef`。一次 `extend` 可传入多个候选类，注册时才解析目标的 `REGISTRY` 和候选的 `SCHEMA`。项目的 `Schemas` 按模块类汇总扩展，数据库兼容检查从实际注册的表实例出发。请重新生成并编译框架、组件与应用。手动启动时先执行 `zeze.setSchemas(new demo.Schemas())`，再注册组件和启动应用。
+Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`TimerCustomData.SCHEMA` 保存内置候选声明，`TimerCustomData.REGISTRY` 提供编号查找、构造和按历史类名查找的能力。模块和组件使用 `Schema.module().extend(TimerCustomData.class, BTimerPayload.class).build()` 构建不可变的 `ModuleDef`。一次 `extend` 可传入多个候选类，注册时才解析目标的 `REGISTRY` 和候选的 `SCHEMA`。项目生成的 `Schemas` 继承 `Zeze.Metadata.SchemaBuilder`，按模块类汇总扩展，数据库兼容检查从实际注册的表实例出发。请重新生成并编译框架、组件与应用。手动启动时先执行 `zeze.setSchemas(new demo.Schemas())`，再注册组件和启动应用。
 
 手写候选类也需要声明 `public static final Schema.BeanDef SCHEMA`。手动注册时使用 `zeze.registerExtensions(Schema.module().extend(TimerCustomData.class, MyPayload.class).build().extensions())`，并在应用启动前完成注册。
 
@@ -183,7 +183,7 @@ V4 快照只收集本项目和组件显式声明且从持久化表可达的候�
 
 Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未知载荷参与比较和截断。Timer 装载时保留未知任务和索引，继续处理同节点的其他任务。具备相应扩展的实例下次装载时再处理这些任务。在线定时器遇到未知本地数据时暂停本次调度，不循环重试。
 
-应用和组件都从已注册的持久化表出发收集 Schema。内存表、`noSchema="true"`、RocksRaft 表和未提供描述的手写表不进入普通数据库检查。只声明扩展不会启用组件表。离线检查请先调用 `schemas.assemble(zeze.getTables().values())`，再执行 `schemas.compile()`。
+应用和组件都从已注册的持久化表出发收集 Schema。内存表、`noSchema="true"`、RocksRaft 表和未提供描述的手写表不进入普通数据库检查。只声明扩展不会启用组件表。离线检查使用 `var snapshot = new demo.Schemas().assemble(zeze.getTables().values());`。每次装配返回独立的 `Zeze.Metadata.Schemas` 快照。装配结果可直接用于关系映射，从 V4 解码的快照仍需先调用 `snapshot.compile()`。手写定义可通过 `new SchemaBuilder(manual)` 参与装配，应用仍可调用 `zeze.setSchemas(manual)`。扩展注册和动态开表已移至装配器，应用使用 `zeze.registerExtensions(...)` 和 `zeze.openDynamicTable(...)`。
 
 缺席表的历史结构及其可达依赖保留在 V4 发布快照内，不参与当前运行时注册。恢复表时仍会检查旧候选。已经丢失的映射无法自动恢复。动态打开有描述的表（包括 HTTP 会话表及通过生成模板创建的 `TableDynamic`）会按实际表名先检查，再开表、执行 DDL 并发布。手写模板未提供静态 `SCHEMA` 时，由调用方保证兼容。
 

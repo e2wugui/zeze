@@ -18,9 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class TestDynamicRegistry {
 	@Test
 	public void extensionMatchesPersistedSchemaAndWireType() {
-		var schemas = new demo.Schemas();
-		schemas.assemble(List.of(new tNodes()));
-		schemas.compile();
+		var schemas = new demo.Schemas().assemble(List.of(new tNodes()));
 		var timer = schemas.beans.get("Zeze.Builtin.Timer.BTimer");
 		assertEquals("demo.Game.BTimerPayload", timer.getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
 		assertTrue(schemas.beans.containsKey("demo.Game.BTimerPayload"));
@@ -39,14 +37,10 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void removingAnExtensionBreaksCompatibilityWithStoredSchema() {
-		var previous = new demo.Schemas();
-		var current = new demo.Schemas();
-		previous.assemble(List.of(new tNodes()));
-		current.assemble(List.of(new tNodes()));
+		var previous = new demo.Schemas().assemble(List.of(new tNodes()));
+		var current = new demo.Schemas().assemble(List.of(new tNodes()));
 		var name = "Zeze.Builtin.Timer.BTimer";
 		var field = current.beans.get(name).getVariables().get(4);
-		current.compile();
-		previous.compile();
 		Zeze.Metadata.SchemaCompatibility.check(previous, current, true);
 		field.dynamicBeans.remove(BTimerPayload.TYPEID);
 		assertThrows(IllegalStateException.class, () -> Zeze.Metadata.SchemaCompatibility.check(previous, current, true));
@@ -159,7 +153,7 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void repeatedRegistrationAndFailedBatches() {
-		var project = new Zeze.Metadata.Schemas();
+		var project = new Zeze.Metadata.SchemaBuilder();
 		var extension = new Zeze.Metadata.Schema.Extension(Open.class, BTimerPayload.class);
 		assertThrows(IllegalArgumentException.class, () -> project.registerExtensions(List.of(
 				extension, new Zeze.Metadata.Schema.Extension(demo.Module1.ValuePayload.class, BTimerPayload.class))));

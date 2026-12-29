@@ -3,15 +3,11 @@ package Zeze.Metadata;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
-import Zeze.Metadata.Schema.Extension;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Transaction.DatabaseRelationalMapping;
-import Zeze.Util.Action1;
 import Zeze.Util.LongHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -38,6 +34,17 @@ public class Schemas implements Serializable {
 		// 如果是dynamic，下面的变量定义它静态包含的可能的Beans；
 		// 错误检查定义：1. 旧的映射不能被删除；2. typeId映射的className不能改变；
 		public final LongHashMap<String> dynamicBeans = new LongHashMap<>();
+
+		Variable copy() {
+			var result = new Variable();
+			result.id = id;
+			result.name = name;
+			result.typeName = typeName;
+			result.keyName = keyName;
+			result.valueName = valueName;
+			result.dynamicBeans.putAll(dynamicBeans);
+			return result;
+		}
 
 		@Override
 		public void decode(IByteBuffer bb) {
@@ -92,6 +99,13 @@ public class Schemas implements Serializable {
 			this.isBeanKey = isBeanKey;
 		}
 
+		Bean copy() {
+			var result = new Bean(name, isBeanKey);
+			variables.forEach((id, field) -> result.variables.put(id, field.copy()));
+			deletedVars.forEach((id, field) -> result.deletedVars.put(id, field.copy()));
+			return result;
+		}
+
 		public String getName() {
 			return name;
 		}
@@ -134,7 +148,7 @@ public class Schemas implements Serializable {
 		public String keyName = "";
 		public String valueName = "";
 		public int version;
-		private transient @Nullable Schemas owner;
+		transient @Nullable Schemas owner;
 
 		public Table() {
 		}
@@ -221,69 +235,6 @@ public class Schemas implements Serializable {
 	public void compile() {
 		for (var table : tables.values())
 			table.owner = this;
-	}
-
-	private final SchemaBuilder.Declarations declarations = new SchemaBuilder.Declarations();
-	private final HashMap<String, Bean> assembledBeans = new HashMap<>();
-	private final HashMap<String, Table> assembledTables = new HashMap<>();
-
-	public Schemas() {
-	}
-
-	protected Schemas(List<Extension> definitions) {
-		registerExtensions(definitions);
-	}
-
-	public final synchronized void registerExtensions(List<Extension> definitions) {
-		declarations.registerExtensions(definitions);
-	}
-
-	public final synchronized void assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
-		var fresh = new Schemas();
-		var graph = new SchemaBuilder(fresh, declarations);
-		for (var table : registered) {
-			var def = Schema.tableDefOf(table);
-			if (def != null && !table.isMemory())
-				graph.add(table.getName(), def);
-		}
-		// Keep explicit hand-written entries, replace the previous generated graph as a unit.
-		for (var name : fresh.beans.keySet()) {
-			if (beans.get(name) != assembledBeans.get(name))
-				throw new IllegalStateException("Conflicting bean schema " + name);
-		}
-		for (var name : fresh.tables.keySet()) {
-			if (tables.get(name) != assembledTables.get(name))
-				throw new IllegalStateException("Conflicting table schema " + name);
-		}
-		assembledBeans.forEach(beans::remove);
-		assembledTables.forEach(tables::remove);
-		assembledBeans.clear();
-		assembledTables.clear();
-		fresh.beans.values().forEach(this::addBean);
-		fresh.tables.values().forEach(this::addTable);
-		assembledBeans.putAll(fresh.beans);
-		assembledTables.putAll(fresh.tables);
-	}
-
-	/** Application 在开表锁内调用。检查、开表及发布全部成功后才合入当前实例。 */
-	public final void openTable(String name, Schema.TableDef definition, Action1<Schemas> openAndPublish)
-			throws Exception {
-		var pending = new Schemas();
-		synchronized (this) {
-			new SchemaBuilder(pending, declarations).add(name, definition);
-		}
-		openAndPublish.run(pending);
-		install(pending);
-	}
-
-	private synchronized void install(Schemas pending) {
-		pending.tables.values().forEach(table -> table.owner = this);
-		assembledTables.putAll(pending.tables);
-		tables.putAll(pending.tables);
-		pending.beans.forEach((name, bean) -> {
-			if (beans.putIfAbsent(name, bean) == null)
-				assembledBeans.put(name, bean);
-		});
 	}
 
 	public void addBean(Bean bean) {

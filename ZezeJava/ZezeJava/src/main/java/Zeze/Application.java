@@ -32,6 +32,7 @@ import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
 import Zeze.Metadata.Schema;
+import Zeze.Metadata.SchemaBuilder;
 import Zeze.Metadata.SchemaCompatibility;
 import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
@@ -128,7 +129,8 @@ public final class Application extends ReentrantLock {
 	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
 	private volatile @Nullable Checkpoint checkpoint;
 	private @Nullable Future<?> flushWhenReduceTimerTask;
-	private @Nullable Schemas schemas;
+	private @Nullable SchemaBuilder schemaBuilder;
+	private volatile @Nullable Schemas schemas;
 	private @Nullable Schemas schemasPrevious;
 	private final ProcedureLockWatcher procedureLockWatcher;
 
@@ -337,16 +339,23 @@ public final class Application extends ReentrantLock {
 	public synchronized void registerExtensions(java.util.List<Schema.Extension> definitions) {
 		if (isStart())
 			throw new IllegalStateException("Register dynamic extensions before startup");
-		var target = schemas != null ? schemas : new Schemas();
+		var target = schemaBuilder != null ? schemaBuilder : new SchemaBuilder();
 		target.registerExtensions(definitions);
 		componentExtensions.addAll(definitions);
-		schemas = target;
+		schemaBuilder = target;
 	}
 
-	public synchronized void setSchemas(Schemas value) {
-		if (value != schemas && !componentExtensions.isEmpty())
-			value.registerExtensions(componentExtensions);
-		schemas = value;
+	public void setSchemas(Schemas manual) {
+		setSchemas(new SchemaBuilder(manual));
+	}
+
+	public synchronized void setSchemas(SchemaBuilder builder) {
+		if (builder == schemaBuilder)
+			return;
+		if (!componentExtensions.isEmpty())
+			builder.registerExtensions(componentExtensions);
+		schemaBuilder = builder;
+		schemas = builder.assemble(java.util.List.of());
 	}
 
 	public String getProjectName() {
@@ -473,7 +482,7 @@ public final class Application extends ReentrantLock {
 				Thread.sleep(1000);
 			try {
 				var current = java.util.Objects.requireNonNull(schemas);
-				current.openTable(table.getName(), definition, pending -> {
+				java.util.Objects.requireNonNull(schemaBuilder).openTable(current, table.getName(), definition, pending -> {
 					checkSchemas(pending);
 					database.openDynamicTable(this, table, pending);
 					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
@@ -507,6 +516,8 @@ public final class Application extends ReentrantLock {
 				if (definition == null || table.isMemory())
 					database.openDynamicTable(this, table);
 				else {
+					if (schemaBuilder == null)
+						schemaBuilder = new SchemaBuilder();
 					if (schemas == null)
 						schemas = new Schemas();
 					openCheckedTable(database, table, definition);
@@ -654,10 +665,10 @@ public final class Application extends ReentrantLock {
 	// 检查数据库元数据兼容性，暂不发布新元数据。
 	void schemasCompatible() throws Exception {
 		// A hand-written application can register generated components without a project subclass.
-		if (schemas == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
-			schemas = new Schemas();
-		if (schemas != null) {
-			schemas.assemble(tableNameMap.values());
+		if (schemaBuilder == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
+			schemaBuilder = new SchemaBuilder();
+		if (schemaBuilder != null) {
+			schemas = schemaBuilder.assemble(tableNameMap.values());
 			checkSchemas(schemas);
 		}
 	}
@@ -676,7 +687,6 @@ public final class Application extends ReentrantLock {
 	private void checkSchemas(Schemas schemas) throws Exception {
 		schemasPrevious = null;
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
-		schemas.compile();
 		schemas.setAppVersion(conf.getAppVersion());
 		var keyOfSchemas = ByteBuffer.Allocate(32);
 		var serverId = conf.getServerId();

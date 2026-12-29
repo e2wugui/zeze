@@ -1,5 +1,5 @@
 // auto-generated @formatter:off
 package ClientGame;
 
-public final class Schemas extends Zeze.Metadata.Schemas {
+public final class Schemas extends Zeze.Metadata.SchemaBuilder {
 }
