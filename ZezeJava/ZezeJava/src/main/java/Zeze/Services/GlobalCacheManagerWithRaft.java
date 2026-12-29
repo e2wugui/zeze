@@ -482,13 +482,22 @@ public class GlobalCacheManagerWithRaft
 				slotLock.unlock();
 			}
 		}
+		removeOlderEpochs(expectedTerm);
+	}
+
+	void removeOlderEpochs(long expectedTerm) {
+		// 旧任务可能在前一轮遍历后挂起，恢复时不能摘除新任期已重建的索引。
+		if (closed || activeLeaderTerm != expectedTerm)
+			return;
 		var staleEpochs = new ArrayList<CacheHolder>();
 		sessionsByEpoch.forEach(h -> {
-			if (h.leaderTerm != expectedTerm)
+			if (h.leaderTerm < expectedTerm)
 				staleEpochs.add(h);
 		});
 		for (var h : staleEpochs) {
-			if (h.leaderTerm != expectedTerm)
+			if (closed || activeLeaderTerm != expectedTerm)
+				return;
+			if (h.leaderTerm < expectedTerm)
 				sessionsByEpoch.remove(h.permissionEpoch, h);
 		}
 	}

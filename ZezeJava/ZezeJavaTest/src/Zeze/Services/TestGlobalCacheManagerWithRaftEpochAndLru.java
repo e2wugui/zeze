@@ -133,6 +133,8 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 	private static final class RawRaftClient extends HandshakeClient implements AutoCloseable {
 		private static final AtomicLong requestIds = new AtomicLong();
 		private final int port;
+		private volatile boolean refuseReduce;
+		private final AtomicLong reductions = new AtomicLong();
 		private @Nullable AsyncSocket socket;
 
 		RawRaftClient(String name, int port) {
@@ -152,7 +154,8 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 
 		private long onReduce(Reduce rpc) {
 			rpc.Result.setGlobalKey(rpc.Argument.getGlobalKey());
-			rpc.Result.setState(rpc.Argument.getState());
+			reductions.incrementAndGet();
+			rpc.Result.setState(refuseReduce ? StateReduceErrorFreshAcquire : rpc.Argument.getState());
 			rpc.SendResult();
 			return 0;
 		}
@@ -235,6 +238,42 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 		@Override
 		public void close() throws Exception {
 			stop();
+		}
+	}
+
+	@Test
+	@Timeout(90)
+	public void testDelayedEpochCleanupPreservesLiveHolders(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("late_cleanup", tempDir, null)) {
+			int leader = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leader);
+			int port = cluster.ports[leader];
+			try (var a = new RawRaftClient("LateCleanup.A", port);
+				 var b = new RawRaftClient("LateCleanup.B", port)) {
+				a.refuseReduce = true;
+				a.connectAndLogin(31001);
+				b.connectAndLogin(31002);
+				var write = new Binary(new byte[]{1});
+				var read = new Binary(new byte[]{2});
+				Assertions.assertEquals(0L, a.acquire(write, StateModify).getResultCode());
+				Assertions.assertEquals(0L, a.acquire(read, StateShare).getResultCode());
+
+				// 模拟旧任务在 serverId 循环结束后暂停，到新任期已授权才恢复尾扫。
+				long term = gcm.getRocks().getRaft().getLogSequence().getTerm();
+				gcm.lock();
+				try {
+					gcm.removeOlderEpochs(term - 1);
+					Assertions.assertEquals(0L, gcm.triggerDeadKeySweepNowForTest());
+					for (var key : new Binary[]{write, read}) {
+						var denied = b.acquire(key, StateModify);
+						Assertions.assertNotEquals(0L, denied.getResultCode());
+						Assertions.assertEquals(StateInvalid, denied.Result.getState());
+					}
+					Assertions.assertEquals(2L, a.reductions.get());
+				} finally {
+					gcm.unlock();
+				}
+			}
 		}
 	}
 
