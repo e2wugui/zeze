@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BNewTokenRes extends Zeze.Transaction.Bean implements BNewTokenResReadOnly {
     public static final long TYPEID = 4376622442286005260L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNewTokenRes.class, TYPEID, BNewTokenRes::new).data(Data.class, Data::new)
+            .field(1, "token", "string")
+            .build();
+
     private String _token; // 新分配的token. RPC回复成功时有效,否则返回空串. 目前的设计是24个半角字符(大小写字母和数字组合)
 
     private static final java.lang.invoke.VarHandle vh_token;

@@ -1,9 +1,11 @@
 // auto-generated @formatter:off
 package Game.Skill;
 
-import org.jspecify.annotations.Nullable;
-
 public final class SkillExtra extends Zeze.Transaction.DynamicBean.Typed<SkillExtra> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Game.Skill.SkillExtra").bean()
+            .candidate(5301582953788202231L, BSkillAttackExtra.class)
+            .build();
+
     public static final long TYPEID_Game_Skill_BSkillAttackExtra = 5301582953788202231L;
 
     public SkillExtra() {
@@ -24,17 +26,7 @@ public final class SkillExtra extends Zeze.Transaction.DynamicBean.Typed<SkillEx
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == 5301582953788202231L)
-            return 5301582953788202231L; // Game.Skill.BSkillAttackExtra
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@Game.Skill.SkillExtra:" + _t_);
-    }
-
-    @Override
-    protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-        if (_t_ == 5301582953788202231L)
-            return new Game.Skill.BSkillAttackExtra();
-        return null;
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

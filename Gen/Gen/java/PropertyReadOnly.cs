@@ -117,7 +117,7 @@ namespace Zeze.Gen.java
         public void Visit(TypeDynamic type)
         {
             sw.WriteLine($"{prefix}{TypeName.GetReadOnlyName(type)} get{var.NameUpper1}ReadOnly();");
-            foreach (Bean real in type.RealBeans.Values)
+            foreach (Bean real in type.AccessorBeans)
             {
                 string rname = TypeName.GetName(real);
                 sw.WriteLine($"{prefix}{rname}ReadOnly get{var.NameUpper1}_{real.Space.Path("_", real.Name)}ReadOnly();");

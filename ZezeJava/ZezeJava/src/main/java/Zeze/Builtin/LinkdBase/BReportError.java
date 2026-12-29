@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BReportError extends Zeze.Transaction.Bean implements BReportErrorReadOnly {
     public static final long TYPEID = -947669033141460287L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BReportError.class, TYPEID, BReportError::new).data(Data.class, Data::new)
+            .field(1, "from", "int")
+            .field(2, "code", "int")
+            .field(3, "desc", "string")
+            .build();
+
     public static final int FromLink = 0; // code字段见下面Code开头的枚举
     public static final int FromProvider = 1; // code字段见BKick里定义的Error开头的枚举
     public static final int FromDynamicModule = 2; // code字段是moduleId

@@ -10,7 +10,11 @@ namespace Zeze.Gen.Types
         public override string SchemaName => "dynamic";
         public ModuleSpace Space => Definition.Space;
         public string FullName => Definition.FullName;
-        public IReadOnlyDictionary<long, Bean> RealBeans => Definition.RealBeans;
+        public IReadOnlyDictionary<long, Bean> RealBeans => Project.MakingInstance?.Extensions.TryGetValue(Definition, out var values) == true
+            ? values : Definition.RealBeans;
+
+        // Per-candidate accessors are meaningful only when the generated list is exhaustive.
+        internal IEnumerable<Bean> AccessorBeans => Definition.Extensible ? Array.Empty<Bean>() : RealBeans.Values;
 
         internal TypeDynamic(DynamicDefinition definition, Variable field = null)
         {
@@ -25,6 +29,8 @@ namespace Zeze.Gen.Types
         {
             get
             {
+                if (Definition.Extensible)
+                    return true; // Application extensions may require negative checks.
                 foreach (var v in RealBeans.Values)
                 {
                     if (v.IsNeedNegativeCheck)

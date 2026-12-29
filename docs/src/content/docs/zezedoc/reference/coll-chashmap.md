@@ -39,7 +39,7 @@ CHashMap<Value> shardMap = linkedMapModule.openConcurrent("shardMap", Value.clas
 // 另有重载：openConcurrent(name, valueClass, nodeSize)（默认 concurrencyLevel=256）
 ```
 
-> 值类型必须继承 `Zeze.Transaction.Bean` 并经 `BeanFactory` 注册。
+> 值类型必须继承 `Zeze.Transaction.Bean` 并在 XML 中用 `<extend>` 声明。
 
 ## 共同约束
 
@@ -47,7 +47,7 @@ CHashMap<Value> shardMap = linkedMapModule.openConcurrent("shardMap", Value.clas
 |------|------|
 | **必须在 Procedure 中操作** | 所有读写必须在事务内 |
 | **名称不能含 `@`** | `@` 为内部保留分隔符（CHashMap 内部用 `name + "@" + 桶号` 拼出各桶的 LinkedMap 名） |
-| **值必须继承 Bean** | 并经 `BeanFactory` 注册 |
+| **值必须继承 Bean** | 并在 XML 中用 `<extend>` 声明 |
 
 ## 相关文档
 
@@ -62,7 +62,7 @@ CHashMap<Value> shardMap = linkedMapModule.openConcurrent("shardMap", Value.clas
 |------|------|
 | **必须在 Procedure 中操作** | 所有读写必须在事务内 |
 | **名称不能含 `@`** | `@` 为内部保留分隔符 |
-| **值必须继承 Bean** | 并经 `BeanFactory` 注册 |
+| **值必须继承 Bean** | 并在 XML 中用 `<extend>` 声明 |
 
 ## 相关文档
 

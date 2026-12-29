@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class BModule extends Zeze.Transaction.Collections.MapValueBean implements BModuleReadOnly {
     public static final long TYPEID = 5883923521926593765L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BModule.class, TYPEID, BModule::new).data(Data.class, Data::new)
+            .field(1, "ChoiceType", "int")
+            .field(2, "Dynamic", "bool")
+            .build();
+
     public static final int ChoiceTypeDefault = 0; // 默认是ChoiceTypeRequest
     public static final int ChoiceTypeHashAccount = 1; // 按账号名的一致性hash选取
     public static final int ChoiceTypeHashRoleId = 2; // 按角色ID的一致性hash选取

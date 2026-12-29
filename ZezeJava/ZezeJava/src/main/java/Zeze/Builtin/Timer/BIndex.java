@@ -10,6 +10,13 @@ import org.jspecify.annotations.Nullable;
 public final class BIndex extends Zeze.Transaction.Bean implements BIndexReadOnly {
     public static final long TYPEID = 8921847554177605341L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BIndex.class, TYPEID, BIndex::new)
+            .field(1, "ServerId", "int")
+            .field(2, "NodeId", "long")
+            .field(3, "SerialId", "long")
+            .field(4, "Version", "long")
+            .build();
+
     private int _ServerId; // 所属的serverId, 被其它timer接管后会更新
     private long _NodeId; // 所属的节点ID
     private long _SerialId; // 创建时从AutoKey("Zeze.Component.Timer.SerialId")分配, 用于触发时验证是否一致,并在触发后验证是否重置了该定时器

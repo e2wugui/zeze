@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnly {
     public static final long TYPEID = 1038509325594826174L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLocal.class, TYPEID, BLocal::new)
+            .field(1, "LoginVersion", "long")
+            .map(2, "Datas", "string", BAny.class)
+            .field(3, "Link", BLink.class)
+            .build();
+
     private long _LoginVersion; // 角色登录(包括重登录)时复制为tonline.LoginVersion
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Game.Online.BAny> _Datas; // Online模块LocalBean相关方法读写自定义数据, 用来保存角色的Online定时器等
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Game.Online.BAny> meta2_Datas
@@ -301,6 +307,10 @@ public final class BLocal extends Zeze.Transaction.Bean implements BLocalReadOnl
     public boolean negativeCheck() {
         if (getLoginVersion() < 0)
             return true;
+        for (var _v_ : _Datas.values()) {
+            if (_v_.negativeCheck())
+                return true;
+        }
         if (getLink().negativeCheck())
             return true;
         return false;

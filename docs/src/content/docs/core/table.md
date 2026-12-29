@@ -244,7 +244,9 @@ public interface TableReadOnly<K, V, VReadOnly> {
 var dynamicTable = new TableDynamic<>(zeze, "dynamic_table", templateTable);
 ```
 
-动态表通过 `zeze.openDynamicTable()` 注册，使用与母表相同的序列化方案，但拥有独立的存储空间。可通过 `dropTable()` 删除。
+动态表复用直接模板的编解码方法和配置，使用自己的表名和存储空间。嵌套模板沿 `getTemplate()` 追溯到原始类的静态 `SCHEMA`，按每张动态表的实际名称检查兼容性。可通过 `dropTable()` 删除表。
+
+迁移时，将原来传入多个编解码函数的构造调用改为传入生成的表实例或手写 `TableX` 模板。手写模板可以通过 `public static final Zeze.Schema.TableDef SCHEMA` 声明结构。原先读取 `table.getSchema()` 的代码改用 `Zeze.Schema.tableDefOf(table)`，无定义时返回 `null`。
 
 ## 在 solution.xml 中定义 Table
 

@@ -16,7 +16,7 @@ public final class Nested extends Zeze.Raft.RocksRaft.Bean {
     private static long getSpecialTypeId_1(Zeze.Raft.RocksRaft.Bean value) {
         var typeId = value.typeId();
         if (typeId == -8039584605842835988L) return 7L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Nested.Payload: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Nested.Payload: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_1(long typeId) {

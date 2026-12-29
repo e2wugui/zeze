@@ -5,6 +5,8 @@ public abstract class AbstractServiceManagerAgentWithRaft extends Zeze.Services.
     public static final int ModuleId = 11022;
     public static final String ModuleName = "ServiceManagerAgentWithRaft";
     public static final String ModuleFullName = "Zeze.Services.ServiceManagerAgentWithRaft";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

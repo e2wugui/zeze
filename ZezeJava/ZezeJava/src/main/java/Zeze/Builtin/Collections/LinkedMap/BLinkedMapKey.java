@@ -7,6 +7,11 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BLinkedMapKey implements Zeze.Transaction.BeanKey, Comparable<BLinkedMapKey> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BLinkedMapKey.class)
+            .field(1, "Name", "string")
+            .field(2, "ValueId", "string")
+            .build();
+
     private String _Name; // LinkedMap的Name
     private String _ValueId; // LinkedMap的Key转成字符串类型
 

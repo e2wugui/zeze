@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BTransmitCancelRoleTimer extends Zeze.Transaction.Bean implements BTransmitCancelRoleTimerReadOnly {
     public static final long TYPEID = 6146715324091616314L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTransmitCancelRoleTimer.class, TYPEID, BTransmitCancelRoleTimer::new)
+            .field(1, "TimerId", "string")
+            .field(2, "RoleId", "long")
+            .field(3, "LoginVersion", "long")
+            .build();
+
     private String _TimerId;
     private long _RoleId;
     private long _LoginVersion;

@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestDepartmentTreeDestroy {
+
 	// 与TestDepartmentTreeManagerGuards的730段错开。
 	private static final AtomicInteger NextServerId = new AtomicInteger(FastServerIds.TEST_DEPARTMENT_TREE_DESTROY);
 
@@ -92,6 +93,13 @@ public class TestDepartmentTreeDestroy {
 		dbConf.setDatabaseUrl("dept_tree_destroy_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeDestroy" + conf.getServerId(), conf);
+		app.registerExtensions(java.util.List.of(
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, Manager::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, GroupData::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, DepartmentData::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, Member::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, DepartmentMember::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, CustomMember::new)));
 		var linkedMapModule = new LinkedMap.Module(app);
 		departmentTreeModule = new DepartmentTree.Module(app, linkedMapModule);
 		return app;

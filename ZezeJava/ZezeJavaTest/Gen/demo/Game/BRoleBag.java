@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BRoleBag extends Zeze.Transaction.Bean implements BRoleBagReadOnly {
     public static final long TYPEID = -4657732326160303050L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRoleBag.class, TYPEID, BRoleBag::new)
+            .field(1, "Capacity", "int")
+            .map(2, "Bag", "int", BItem.class)
+            .map(3, "Equip", "int", BItem.class)
+            .list(4, "Warehouse", BItem.class)
+            .set(5, "LockedSlots", "int")
+            .field(6, "SortVersion", "int")
+            .build();
+
     private int _Capacity;
     private final Zeze.Transaction.Collections.PMap2<Integer, demo.Game.BItem> _Bag;
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, demo.Game.BItem> meta2_Bag

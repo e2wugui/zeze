@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tNodeRoot extends TableX<String, Game.LongSet.BNodeRoot>
         implements TableReadOnly<String, Game.LongSet.BNodeRoot, Game.LongSet.BNodeRootReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BNodeRoot.class);
+
     public tNodeRoot() {
         super(-281247304, "Game_LongSet_tNodeRoot", null, KEY_CHECK_STRING);
     }

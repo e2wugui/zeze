@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BCommitServerList extends Zeze.Transaction.Bean implements BCommitServerListReadOnly {
     public static final long TYPEID = -1280648054520820426L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCommitServerList.class, TYPEID, BCommitServerList::new).data(Data.class, Data::new)
+            .list(1, "Servers", BCommitServerInfo.class)
+            .field(2, "Version", "long")
+            .build();
+
     private final Zeze.Transaction.Collections.PList2<Zeze.Builtin.Dbh2.Master.BCommitServerInfo> _Servers;
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Builtin.Dbh2.Master.BCommitServerInfo> meta1_Servers
             = Zeze.Transaction.Collections.List2Meta.get(Zeze.Builtin.Dbh2.Master.BCommitServerInfo.class);

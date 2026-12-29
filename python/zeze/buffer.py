@@ -818,7 +818,7 @@ class ByteBuffer:
 
     @staticmethod
     def utf8_size(s):
-        if s is not str:
+        if not isinstance(s, str):
             return 0
         bn = 0
         for c in s:
@@ -1286,7 +1286,10 @@ class ByteBuffer:
     def read_dynamic_tag(self, id2bean, tag):
         t = tag & ByteBuffer.TAG_MASK
         if t == ByteBuffer.DYNAMIC:
-            bean = id2bean(self.read_long())
+            type_id = self.read_long()
+            bean = id2bean(type_id)
+            if bean is None:
+                raise ValueError(f"unknown dynamic type {type_id}")
             bean.decode(self)
         elif t == ByteBuffer.BEAN:
             bean = id2bean(0)

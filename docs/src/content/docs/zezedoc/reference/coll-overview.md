@@ -30,27 +30,17 @@ var departmentTreeModule = new DepartmentTree.Module(zeze, linkedMapModule);
 var taskQueue = queueModule.open("myQueue", Task.class);
 ```
 
-## 值类型与 BeanFactory
+## 集合值类型声明
 
-存入集合的值类型必须继承 `Zeze.Transaction.Bean`，并通过 **`BeanFactory`** 注册。
+集合值继承 `Zeze.Transaction.Bean`。例如业务模块将 Task 声明为队列值。
 
-`BeanFactory` 是统一的类型注册中心，建立 `typeId(long)` 与 `Bean` 构造器的映射。集合内部用 `DynamicBean` 保存值，反序列化时通过 `createBeanFromSpecialTypeId` 动态创建出正确的具体类型。
-
-| BeanFactory 方法 | 说明 |
-|------------------|------|
-| `register(Class)` | 注册一个 Bean 类型，分配/记录 typeId |
-| `createBeanFromSpecialTypeId(typeId)` | 根据 typeId 动态创建 Bean 实例 |
-| `typeId(Class)` | 查询类型对应的 typeId |
-| `findClass(typeId)` | 根据 typeId 反查类型 |
-
-```java
-public class Task extends Zeze.Transaction.Bean {
-    // 业务字段 ...
-    static {
-        BeanFactory.register(Task.class);
-    }
-}
+```xml
+<extend ref="Zeze.Builtin.Collections.Queue.QueueValue">
+  <value bean="Task"/>
+</extend>
 ```
+
+LinkedMap 和并发映射使用 `Zeze.Builtin.Collections.LinkedMap.LinkedMapValue`。DepartmentTree 的管理员、组数据、部门数据使用 `Zeze.Builtin.Collections.DepartmentTree.DepartmentValue`，成员使用 LinkedMap 的声明。打开容器时传入 Class 只提供本地类型信息，持久化映射来自 XML。
 
 ## 与 Table 的关系
 
@@ -81,7 +71,7 @@ public class Task extends Zeze.Transaction.Bean {
 |------|------|
 | **必须在 Procedure 中读写** | 所有集合的读写操作都必须在事务（Procedure）内执行 |
 | **名称不能包含 `@`** | `@` 是 Zeze 内部保留的分隔符，实例名中出现会导致冲突 |
-| **值必须继承 Bean** | 存入集合的值类型必须继承 `Zeze.Transaction.Bean` 并经 `BeanFactory` 注册 |
+| **值必须继承 Bean** | 存入集合的值类型必须继承 `Zeze.Transaction.Bean` 并在 XML 中用 `<extend>` 声明 |
 
 事务机制详见 [./transaction.md](./transaction.md)。
 

@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChangedReadOnly {
     public static final long TYPEID = 8288333028989651451L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBufChanged.class, TYPEID, BBufChanged::new)
+            .map(1, "Replace", "int", BBuf.class)
+            .set(2, "Remove", "int")
+            .field(3, "ChangeTag", "int")
+            .build();
+
     public static final int ChangeTagNormalChanged = 0; // 普通增量修改。
     public static final int ChangeTagRecordIsRemoved = 1; // 整个记录删除了。
     public static final int ChangeTagRecordChanged = 2; // 整个记录发生了变更，需要先清除本地数据，再替换进去。

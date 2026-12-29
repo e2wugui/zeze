@@ -1,6 +1,5 @@
 
 #include "Gen/demo/Module1/BValue.hpp"
-#include "demo/Module1/ModuleModule1.h"
 
 namespace demo {
 namespace Module1 {
@@ -33,15 +32,30 @@ Zeze::Bean* BValue::CreateBeanFromSpecialTypeId_14(int64_t typeId) {
 }
 
 Zeze::DynamicBean BValue::constructDynamicBean_Dynamic23() {
-    return Zeze::DynamicBean(demo::Module1::ModuleModule1::getSpecialTypeIdFromBean, demo::Module1::ModuleModule1::createBeanFromSpecialTypeId);
+    return Zeze::DynamicBean(BValue::GetSpecialTypeIdFromBean_23, BValue::CreateBeanFromSpecialTypeId_23);
 }
 
 int64_t BValue::GetSpecialTypeIdFromBean_23(const Zeze::Bean* bean) {
-    return demo::Module1::ModuleModule1::getSpecialTypeIdFromBean(bean);
+    auto _typeId_ = bean->TypeId();
+    if (_typeId_ == Zeze::EmptyBean::TYPEID)
+        return Zeze::EmptyBean::TYPEID;
+    if (_typeId_ == -1770669781233931946L)
+        return -1770669781233931946LL; // demo::Module1::BItem
+    if (_typeId_ == -410057899348847631L)
+        return -410057899348847631LL; // demo::Bean1
+    if (_typeId_ == 4513771153805810055L)
+        return 4513771153805810055LL; // demo::Module1::BSimple
+    throw std::runtime_error("Unknown Bean! dynamic@demo::Module1::BValue:dynamic23");
 }
 
 Zeze::Bean* BValue::CreateBeanFromSpecialTypeId_23(int64_t typeId) {
-    return demo::Module1::ModuleModule1::createBeanFromSpecialTypeId(typeId);
+    if (typeId == -1770669781233931946LL)
+        return new demo::Module1::BItem();
+    if (typeId == -410057899348847631LL)
+        return new demo::Bean1();
+    if (typeId == 4513771153805810055LL)
+        return new demo::Module1::BSimple();
+    return nullptr;
 }
 
 Zeze::DynamicBean BValue::constructDynamicBean_Map26() {

@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BAuctionShard extends Zeze.Transaction.Bean implements BAuctionShardReadOnly {
     public static final long TYPEID = -5035120027407192819L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAuctionShard.class, TYPEID, BAuctionShard::new)
+            .field(1, "ShardId", "int")
+            .map(2, "ActiveOrders", "long", "long")
+            .field(3, "TotalListed", "long")
+            .field(4, "TotalSold", "long")
+            .build();
+
     private int _ShardId;
     private final Zeze.Transaction.Collections.PMap1<Long, Long> _ActiveOrders;
     private static final Zeze.Transaction.Collections.Map1Meta<Long, Long> meta2_ActiveOrders

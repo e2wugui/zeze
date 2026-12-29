@@ -12,6 +12,7 @@ import dynamicred.Demo.Amount;
 import dynamicred.Demo.AmountValue;
 import dynamicred.Demo.Order;
 import harness.Fast;
+import harness.TableTemplate;
 import org.junit.jupiter.api.Test;
 
 @Fast
@@ -20,11 +21,8 @@ public class TestSortedMap2RejectedBatchReplay {
 	public void rejectedBatchPreservesSourceEntryForReplay() throws Exception {
 		var app = Map2TestSupport.newApp("SortedMap2RejectedBatchReplay");
 		try {
-			var orders = new TableDynamic<Long, Order>(app, "sorted_map2_rejected_batch_orders", key -> {
-				var bb = ByteBuffer.Allocate();
-				bb.WriteLong(key);
-				return bb;
-			}, ByteBuffer::ReadLong, Order::new, false, null, Long.class, Order.class);
+			var orders = new TableDynamic<Long, Order>(app, "sorted_map2_rejected_batch_orders",
+					TableTemplate.longKey("sorted_map2_rejected_batch_orders", Order.class, Order::new));
 
 			var capturedEdit = new AtomicReference<byte[]>();
 			orders.getChangeListenerMap().addListener((key, record) -> {

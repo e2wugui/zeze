@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectAllHash extends Zeze.Transaction.Collections.MapValueBean implements BModuleRedirectAllHashReadOnly {
     public static final long TYPEID = 5611412794338295457L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BModuleRedirectAllHash.class, TYPEID, BModuleRedirectAllHash::new).data(Data.class, Data::new)
+            .field(1, "ReturnCode", "long")
+            .field(2, "Params", "binary")
+            .build();
+
     private long _ReturnCode;
     private Zeze.Net.Binary _Params;
 

@@ -8,6 +8,12 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 11;
     public static final String ModuleName = "Timer";
     public static final String ModuleFullName = "Game.Timer";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(Game.Timer.tIndexs.class)
+            .table(Game.Timer.tNodeRoot.class)
+            .table(Game.Timer.tNodes.class)
+            .extend(Zeze.Builtin.Timer.TimerCustomData.class, Zeze.Builtin.Provider.BKick.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

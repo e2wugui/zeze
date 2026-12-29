@@ -10,6 +10,18 @@ import org.jspecify.annotations.Nullable;
 public final class BCronTimer extends Zeze.Transaction.Bean implements BCronTimerReadOnly {
     public static final long TYPEID = -6995089347718168392L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCronTimer.class, TYPEID, BCronTimer::new)
+            .field(1, "CronExpression", "string")
+            .field(2, "NextExpectedTime", "long")
+            .field(3, "ExpectedTime", "long")
+            .field(4, "HappenTime", "long")
+            .field(5, "RemainTimes", "long")
+            .field(6, "EndTime", "long")
+            .field(7, "MissfirePolicy", "int")
+            .field(8, "OneByOneKey", "string")
+            .field(9, "HappenTimes", "long")
+            .build();
+
     private String _CronExpression; // timer触发时间的cron表达式
     private long _NextExpectedTime; // 下次计划触发的时间(unix毫秒时间戳)
     private long _ExpectedTime; // 上次应该触发的时间(unix毫秒时间戳), 初始为0

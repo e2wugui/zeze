@@ -37,7 +37,7 @@ namespace Zeze.Gen.ts
 
         private void GenDynamicSpecialMethod(System.IO.StreamWriter sw, Variable v, TypeDynamic d, bool isCollection)
         {
-            if (false == isCollection)
+            if (!isCollection && !d.Definition.Extensible)
             {
                 foreach (var real in d.RealBeans)
                 {

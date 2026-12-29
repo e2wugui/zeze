@@ -15,6 +15,7 @@ import Zeze.Util.FuncLong;
 import Zeze.Util.RocksDatabase;
 import harness.Fast;
 import harness.FastServerIds;
+import harness.TableTemplate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static java.util.Objects.requireNonNull;
@@ -54,8 +55,8 @@ public class TestTableXKeyLengthPolicy {
 		var app = new Application("TestTableXKeyLengthPolicy", config);
 		try {
 			app.start();
-			var table = new TableDynamic<>(app, TABLE, ByteBuffer::Wrap, Binary::new,
-					BTaskId::new, false, null, Binary.class, BTaskId.class);
+			var table = new TableDynamic<>(app, TABLE,
+					new TableTemplate<>(TABLE, Binary.class, BTaskId.class, ByteBuffer::Wrap, Binary::new, BTaskId::new));
 
 			var tooLong = new Binary(new byte[Database.eMaxKeyLength + 1]);
 			var maxKey = new Binary(new byte[Database.eMaxKeyLength]);

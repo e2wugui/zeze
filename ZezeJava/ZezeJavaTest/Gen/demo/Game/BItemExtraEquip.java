@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BItemExtraEquip extends Zeze.Transaction.Bean implements BItemExtraEquipReadOnly {
     public static final long TYPEID = 8689734535489661637L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BItemExtraEquip.class, TYPEID, BItemExtraEquip::new)
+            .field(1, "EnhanceLevel", "int")
+            .field(2, "Durability", "int")
+            .field(3, "SocketCount", "int")
+            .field(4, "BindTag", "string")
+            .list(5, "Affixes", BAffix.class)
+            .map(6, "Gems", "int", "int")
+            .build();
+
     private int _EnhanceLevel;
     private int _Durability;
     private int _SocketCount;

@@ -46,7 +46,7 @@ DepartmentTree<TManager, TMember, TDepartmentMember, TGroupData, TDepartmentData
         TDepartmentData.class);  // 部门数据
 ```
 
-> ⚠️ **注意**：`open` 不是单参数。漏传任何 `Class` 都会编译失败。5 个值类型都必须继承 `Zeze.Transaction.Bean` 并经 `BeanFactory` 注册。
+> ⚠️ **注意**：`open` 不是单参数。漏传任何 `Class` 都会编译失败。5 个值类型都必须继承 `Zeze.Transaction.Bean` 并在 XML 中用 `<extend>` 声明。
 
 ## 共同约束
 
@@ -54,7 +54,7 @@ DepartmentTree<TManager, TMember, TDepartmentMember, TGroupData, TDepartmentData
 |------|------|
 | **必须在 Procedure 中操作** | 所有读写必须在事务内 |
 | **名称不能含 `@`** | `@` 为内部保留分隔符 |
-| **值必须继承 Bean** | 并经 `BeanFactory` 注册 |
+| **值必须继承 Bean** | 并在 XML 中用 `<extend>` 声明 |
 
 ## 相关文档
 

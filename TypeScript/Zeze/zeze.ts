@@ -274,6 +274,8 @@ export module Zeze {
 				this._Bean = real;
 				this._TypeId = typeId;
 			} else {
+				if (typeId !== EmptyBean.TYPEID)
+					throw new Error("Unknown dynamic type " + typeId);
 				bb.SkipUnknownField(ByteBuffer.BEAN);
 				this._Bean = new EmptyBean();
 				this._TypeId = EmptyBean.TYPEID;

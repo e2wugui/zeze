@@ -1,6 +1,5 @@
 package Zeze.Game;
 
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -21,19 +20,17 @@ import Zeze.Builtin.Game.Rank.BRankList;
 import Zeze.Builtin.Game.Rank.BRankListReadOnly;
 import Zeze.Builtin.Game.Rank.BRankValue;
 import Zeze.Builtin.Game.Rank.BValueLong;
-import Zeze.Collections.BeanFactory;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Transaction;
-import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.OutObject;
 
 /**
  * 分布式排行榜：按并发分段存储、RedirectHash 路由更新，合并分段生成全量快照并缓存。
  */
 public class Rank extends AbstractRank {
+	protected static final Zeze.Schema.DynamicDef beanRegistry = Zeze.Builtin.Game.Rank.RankPayload.SCHEMA;
 	private final AppBase app;
-	protected static final BeanFactory beanFactory = new BeanFactory();
 
 	private volatile @Nullable IntUnaryOperator funcRankSize;
 	private volatile @Nullable IntUnaryOperator funcConcurrentLevel;
@@ -118,18 +115,6 @@ public class Rank extends AbstractRank {
 		var zeze = app.requireZeze();
 		RegisterZezeTables(zeze);
 		RegisterProtocols(zeze.requireRedirect().providerApp.providerService);
-	}
-
-	public static void register(Class<? extends TypedSerializable> cls) {
-		beanFactory.register(cls);
-	}
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
 	}
 
 	@Override
@@ -275,6 +260,7 @@ public class Rank extends AbstractRank {
 				keyHint.getTimeType(), keyHint.getYear(), keyHint.getOffset());
 
 		var rank = _trank.getOrAdd(concurrentKey);
+		checkPayloads(rank);
 		// remove if role exist.
 		BRankValue exist = null;
 		for (int i = 0; i < rank.getRankList().size(); ++i) {
@@ -295,7 +281,7 @@ public class Rank extends AbstractRank {
 	 */
 	@RedirectHash(ConcurrentLevelSource = "getConcurrentLevel(keyHint.getRankType())")
 	public RedirectFuture<Long> updateRank(int hash, BConcurrentKey keyHint, long roleId, Bean value) {
-		beanFactory.register(value);
+		beanRegistry.id(value);
 		var outExist = new OutObject<BRankValue>();
 		var rank = _removeRank(hash, keyHint, roleId, outExist);
 		int maxCount = getComputeCount(keyHint.getRankType());
@@ -326,7 +312,14 @@ public class Rank extends AbstractRank {
 		return RedirectFuture.finish(0L);
 	}
 
+	private static void checkPayloads(BRankList rank) {
+		for (var entry : rank.getRankList())
+			entry.getDynamic().getBean();
+	}
+
 	private BRankList merge(BRankList left, BRankList right) {
+		checkPayloads(left);
+		checkPayloads(right);
 		BRankList result = new BRankList();
 		int indexLeft = 0;
 		int indexRight = 0;
@@ -551,6 +544,7 @@ public class Rank extends AbstractRank {
 			var concurrentKeyTo = new BConcurrentKey(keyHintTo.getRankType(), i, keyHintTo.getTimeType(),
 					keyHintTo.getYear(), keyHintTo.getOffset());
 			var from = _trank.getOrAdd(concurrentKeyFrom);
+			checkPayloads(from);
 			// 把from里面的所有玩家从目标列表中清除。
 			for (var j = 0; j < from.getRankList().size(); ++j)
 				_removeRank(i, keyHintTo, from.getRankList().get(j).getRoleId(), null);
@@ -587,6 +581,7 @@ public class Rank extends AbstractRank {
 		}
 		if (concurrentLevel > 1 && datas.size() == 1) {
 			var segment = datas.get(0);
+			checkPayloads(segment);
 			var entries = segment.getRankList();
 			// 稀疏榜单只复制要返回的条目，含未知字段的段沿用原有复制路径。
 			if (segment.unknown() == null && countNeed >= 0 && entries.size() > countNeed) {
@@ -604,7 +599,9 @@ public class Rank extends AbstractRank {
 		if (0 == size)
 			return new BRankList();
 		if (1 == size) { // only one item
-			var result = datas.iterator().next().copy();
+			var only = datas.iterator().next();
+			checkPayloads(only);
+			var result = only.copy();
 			// 单段同样按 countNeed 截断（段内最多保留 computeCount 条中间数据），先 copy 再删避免改表。
 			//noinspection ListRemoveInLoop
 			for (int ir = result.getRankList().size() - 1; ir >= countNeed; --ir)

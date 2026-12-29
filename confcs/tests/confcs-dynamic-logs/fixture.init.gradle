@@ -4,6 +4,7 @@ gradle.projectsEvaluated {
     def compile = core.tasks.register('compileConfCsChangesFixture', JavaCompile) {
         source core.fileTree(new File(fixture, 'obj/java')) { include '**/*.java' }
         source new File(fixture, 'WriteChanges.java')
+        source gradle.rootProject.file('TestSupport/src/main/java/harness/TableTemplate.java')
         classpath = core.sourceSets.main.runtimeClasspath
         destinationDirectory = new File(fixture, 'obj/classes')
         javaCompiler = core.tasks.compileJava.javaCompiler

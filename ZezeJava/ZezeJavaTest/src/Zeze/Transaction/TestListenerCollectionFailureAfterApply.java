@@ -18,6 +18,7 @@ import harness.Regression;
 import harness.ForkedJvmExtension;
 import harness.FastServerIds;
 import harness.proc.Procs;
+import harness.TableTemplate;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -69,11 +70,8 @@ public class TestListenerCollectionFailureAfterApply {
 			conf.getDatabaseConfMap().put("", db);
 			var app = new Application("ListenerCollectionFailure", conf);
 			app.start();
-			var table = new TableDynamic<>(app, "listener_collection_records", (Long key) -> {
-				var bb = ByteBuffer.Allocate(9);
-				bb.WriteLong(key);
-				return bb;
-			}, ByteBuffer::ReadLong, () -> new FailingBean(app), false, null, Long.class, FailingBean.class);
+			var table = new TableDynamic<>(app, "listener_collection_records",
+					TableTemplate.longKey("listener_collection_records", FailingBean.class, () -> new FailingBean(app)));
 			table.getChangeListenerMap().addListener((key, change) -> { });
 			var handle = MethodHandles.lookup().findVarHandle(FailingBean.class, "value", long.class);
 			app.newProcedure(() -> {

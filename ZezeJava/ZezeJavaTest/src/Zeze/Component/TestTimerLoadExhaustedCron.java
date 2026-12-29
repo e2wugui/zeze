@@ -393,4 +393,38 @@ public class TestTimerLoadExhaustedCron {
 		assertTrue(t != null);
 		return (TableX<Integer, BNodeRoot>)t;
 	}
+
+	@Test
+	public void unknownTimerDefersWhileKnownSiblingIsProcessed() throws Exception {
+		timer.start();
+		var ids = new String[2];
+		assertEquals(0, app.newProcedure(() -> {
+			for (int i = 0; i < ids.length; i++)
+				ids[i] = timer.schedule(TimerSpec.ofDelay(600_000).period(60_000)
+						.missfirePolicy(AbstractTimer.eMissfirePolicyNothing), NoopHandle.class, null);
+			return 0;
+		}, "scheduleSiblings").call());
+		assertEquals(0, app.newProcedure(() -> {
+			var node = requireNonNull(tNodes().get(requireNonNull(tIndexs().get(ids[0])).getNodeId()));
+			for (var id : ids) {
+				var row = requireNonNull(node.getTimers().get(id));
+				var spec = (BSimpleTimer)row.getTimerObj().getBean();
+				spec.setPeriod(Long.MAX_VALUE);
+				spec.setNextExpectedTime(System.currentTimeMillis() - 60_000);
+			}
+			var bytes = Zeze.Serialize.ByteBuffer.Allocate();
+			bytes.WriteLong(12345);
+			bytes.WriteByte(0);
+			requireNonNull(node.getTimers().get(ids[0])).getCustomData().decode(bytes);
+			return 0;
+		}, "expireSiblings").call());
+		timer.stop();
+		timer.start();
+		assertEquals(0, app.newProcedure(() -> {
+			assertTrue(requireNonNull(timer.getTimer(ids[0])).getCustomData().isUnknown());
+			assertNotNull(tIndexs().get(ids[0]));
+			assertNull(tIndexs().get(ids[1]));
+			return 0;
+		}, "verifyDeferredTimer").call());
+	}
 }

@@ -2,6 +2,12 @@
 package demo.Module1;
 
 public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<CustomPayload> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("demo.Module1.CustomPayload").extensible().bean().data()
+            .candidate(-1770669781233931946L, BItem.class)
+            .candidate(-410057899348847631L, demo.Bean1.class)
+            .candidate(4513771153805810055L, BSimple.class)
+            .build();
+
     public CustomPayload() {
         this(0);
     }
@@ -20,13 +26,8 @@ public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<Cust
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return demo.Module1.ModuleModule1.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 
     @Override
@@ -38,13 +39,8 @@ public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<Cust
 
     public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {
         @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            return demo.Module1.ModuleModule1.getSpecialTypeIdFromBean(_d_);
-        }
-
-        @Override
-        protected Zeze.Transaction.Data toData(long _t_) {
-            return demo.Module1.ModuleModule1.createDataFromSpecialTypeId(_t_);
+        protected Zeze.Schema.DynamicDef definition() {
+            return SCHEMA;
         }
 
         @Override

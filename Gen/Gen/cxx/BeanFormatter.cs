@@ -1,6 +1,5 @@
 ﻿using System.Collections.Generic;
 using System.IO;
-using System.Text;
 using Zeze.Gen.Types;
 
 namespace Zeze.Gen.cxx
@@ -55,31 +54,6 @@ namespace Zeze.Gen.cxx
             MakeCpp(baseDir);
         }
 
-        private void GetInclude(HashSet<string> result, string staticMethod)
-        {
-            // demo.Module1.ModuleModule1.staticMethod
-            if (string.IsNullOrEmpty(staticMethod))
-                return;
-
-            staticMethod = staticMethod.Replace("::", ".");
-            var paths = staticMethod.Split(".");
-            var sb = new StringBuilder();
-            for (var i = 0; i < paths.Length - 1; ++i)
-            {
-                if (i > 0)
-                    sb.Append("/");
-                sb.Append(paths[i]);
-            }
-            sb.Append(".h");
-            result.Add(sb.ToString());
-        }
-
-        private void AddIf(HashSet<string> result, TypeDynamic d)
-        {
-            GetInclude(result, d.Definition.CreateBeanFromSpecialTypeId);
-            GetInclude(result, d.Definition.GetSpecialTypeIdFromBean);
-        }
-
         public void MakeCpp(string baseDir)
         {
             using StreamWriter sw = bean.Space.OpenWriter(baseDir, bean.Name + ".cpp");
@@ -88,21 +62,6 @@ namespace Zeze.Gen.cxx
 
             sw.WriteLine();
             sw.WriteLine($"#include \"Gen/{bean.Space.Path("/", bean.Name + ".hpp")}\"");
-            var dependIncludes = new HashSet<string>();
-            foreach (Variable v in bean.Variables)
-            {
-                Type vt = v.VariableType;
-                if (vt is TypeDynamic dy0)
-                    AddIf(dependIncludes, dy0);
-                else if (vt is TypeMap map && map.ValueType is TypeDynamic dy1)
-                    AddIf(dependIncludes, dy1);
-                else if (vt is TypeCollection coll && coll.ValueType is TypeDynamic dy2)
-                    AddIf(dependIncludes, dy2);
-            }
-            foreach (var inc in dependIncludes)
-            {
-                sw.WriteLine($"#include \"{inc}\"");
-            }
             sw.WriteLine();
             var paths = bean.Space.Paths();
             foreach (var path in paths)
@@ -118,7 +77,7 @@ namespace Zeze.Gen.cxx
 
         private void GenDynamicSpecialMethodHpp(StreamWriter sw, string prefix, Variable var, TypeDynamic type, bool isCollection)
         {
-            if (false == isCollection)
+            if (!isCollection && !type.Definition.Extensible)
             {
                 foreach (var real in type.RealBeans)
                 {
@@ -135,50 +94,31 @@ namespace Zeze.Gen.cxx
         private void GenDynamicSpecialMethodCpp(StreamWriter sw, string prefix, Variable var, TypeDynamic type, bool isCollection)
         {
             sw.WriteLine($"{prefix}Zeze::DynamicBean {bean.Name}::constructDynamicBean_{var.NameUpper1}() {{");
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-                sw.WriteLine($"{prefix}    return Zeze::DynamicBean({bean.Name}::GetSpecialTypeIdFromBean_{var.Id}, {bean.Name}::CreateBeanFromSpecialTypeId_{var.Id});");
-            else
-                sw.WriteLine($"{prefix}    return Zeze::DynamicBean({type.Definition.GetSpecialTypeIdFromBean.Replace(".", "::")}, {type.Definition.CreateBeanFromSpecialTypeId.Replace(".", "::")});");
+            sw.WriteLine($"{prefix}    return Zeze::DynamicBean({bean.Name}::GetSpecialTypeIdFromBean_{var.Id}, {bean.Name}::CreateBeanFromSpecialTypeId_{var.Id});");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}int64_t {bean.Name}::GetSpecialTypeIdFromBean_{var.Id}(const Zeze::Bean* bean) {{");
-            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
+            // 根据配置的实际类型生成switch。
+            sw.WriteLine($"{prefix}    auto _typeId_ = bean->TypeId();");
+            sw.WriteLine($"{prefix}    if (_typeId_ == Zeze::EmptyBean::TYPEID)");
+            sw.WriteLine($"{prefix}        return Zeze::EmptyBean::TYPEID;");
+            foreach (var real in type.RealBeans)
             {
-                // 根据配置的实际类型生成switch。
-                sw.WriteLine($"{prefix}    auto _typeId_ = bean->TypeId();");
-                sw.WriteLine($"{prefix}    if (_typeId_ == Zeze::EmptyBean::TYPEID)");
-                sw.WriteLine($"{prefix}        return Zeze::EmptyBean::TYPEID;");
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if (_typeId_ == {real.Value.TypeId}L)");
-                    sw.WriteLine($"{prefix}        return {real.Key}LL; // {real.Value.FullCxxName}");
-                }
-                sw.WriteLine($"{prefix}    throw std::runtime_error(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullCxxName}:{var.Name}\");");
+                sw.WriteLine($"{prefix}    if (_typeId_ == {real.Value.TypeId}L)");
+                sw.WriteLine($"{prefix}        return {real.Key}LL; // {real.Value.FullCxxName}");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.Definition.GetSpecialTypeIdFromBean.Replace(".", "::")}(bean);");
-            }
+            sw.WriteLine($"{prefix}    throw std::runtime_error(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullCxxName}:{var.Name}\");");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}Zeze::Bean* {bean.Name}::CreateBeanFromSpecialTypeId_{var.Id}(int64_t typeId) {{");
             //sw.WriteLine($"{prefix}    case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
+            // 根据配置的实际类型生成switch。
+            foreach (var real in type.RealBeans)
             {
-                // 根据配置的实际类型生成switch。
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if (typeId == {real.Key}LL)");
-                    sw.WriteLine($"{prefix}        return new {real.Value.FullCxxName}();");
-                }
-                sw.WriteLine($"{prefix}    return nullptr;");
+                sw.WriteLine($"{prefix}    if (typeId == {real.Key}LL)");
+                sw.WriteLine($"{prefix}        return new {real.Value.FullCxxName}();");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {type.Definition.CreateBeanFromSpecialTypeId.Replace(".", "::")}(typeId);");
-            }
+            sw.WriteLine($"{prefix}    return nullptr;");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
         }

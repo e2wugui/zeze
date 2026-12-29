@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BValue extends Zeze.Transaction.Collections.MapValueBean implements BValueReadOnly {
     public static final long TYPEID = 3672513970861237847L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BValue.class, TYPEID, BValue::new).data(Data.class, Data::new)
+            .field(1, "s", "int")
+            .list(2, "plist", "int")
+            .sortedMap(3, "psortedmap", "int", "int")
+            .build();
+
     private int _s; // com aa
     private final Zeze.Transaction.Collections.PList1<Integer> _plist; // com aa
     private static final Zeze.Transaction.Collections.List1Meta<Integer> meta1_plist

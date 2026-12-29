@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BReduceParam extends Zeze.Transaction.Bean implements BReduceParamReadOnly {
     public static final long TYPEID = -7052326232144455304L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BReduceParam.class, TYPEID, BReduceParam::new)
+            .field(1, "GlobalKey", "binary")
+            .field(2, "State", "int")
+            .field(3, "ReduceTid", "Zeze.Util.Id128")
+            .build();
+
     private Zeze.Net.Binary _GlobalKey;
     private int _State;
     private Zeze.Util.Id128 _ReduceTid;

@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BLocal extends Zeze.Transaction.Collections.MapValueBean implements BLocalReadOnly {
     public static final long TYPEID = -6330089022826554666L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLocal.class, TYPEID, BLocal::new)
+            .field(1, "LoginVersion", "long")
+            .map(2, "Datas", "string", BAny.class)
+            .build();
+
     private long _LoginVersion;
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Online.BAny> _Datas;
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Online.BAny> meta2_Datas
@@ -242,6 +247,10 @@ public final class BLocal extends Zeze.Transaction.Collections.MapValueBean impl
     public boolean negativeCheck() {
         if (getLoginVersion() < 0)
             return true;
+        for (var _v_ : _Datas.values()) {
+            if (_v_.negativeCheck())
+                return true;
+        }
         return false;
     }
 

@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BAutoValue extends Zeze.Transaction.Bean implements BAutoValueReadOnly {
     public static final long TYPEID = 6242142801771358229L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAutoValue.class, TYPEID, BAutoValue::new)
+            .field(1, "Current", "long")
+            .field(2, "Name", "string")
+            .field(3, "LocalId", "long")
+            .build();
+
     private long _Current;
     private String _Name;
     private long _LocalId;

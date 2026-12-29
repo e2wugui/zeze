@@ -1,9 +1,13 @@
 // auto-generated @formatter:off
 package demo.Module1;
 
-import org.jspecify.annotations.Nullable;
-
 public final class ItemSubclass extends Zeze.Transaction.DynamicBean.Typed<ItemSubclass> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("demo.Module1.ItemSubclass").bean().data()
+            .candidate(1L, demo.Bean1.class)
+            .candidate(2L, BSimple.class)
+            .candidate(3L, BFood.class)
+            .build();
+
     public static final long TYPEID_demo_Bean1 = 1L;
     public static final long TYPEID_demo_Module1_BSimple = 2L;
     public static final long TYPEID_demo_Module1_BFood = 3L;
@@ -26,26 +30,8 @@ public final class ItemSubclass extends Zeze.Transaction.DynamicBean.Typed<ItemS
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == -410057899348847631L)
-            return 1L; // demo.Bean1
-        if (_t_ == 4513771153805810055L)
-            return 2L; // demo.Module1.BSimple
-        if (_t_ == -3820308016141122965L)
-            return 3L; // demo.Module1.BFood
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.ItemSubclass:" + _t_);
-    }
-
-    @Override
-    protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-        if (_t_ == 1L)
-            return new demo.Bean1();
-        if (_t_ == 2L)
-            return new demo.Module1.BSimple();
-        if (_t_ == 3L)
-            return new demo.Module1.BFood();
-        return null;
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 
     @Override
@@ -57,26 +43,8 @@ public final class ItemSubclass extends Zeze.Transaction.DynamicBean.Typed<ItemS
 
     public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {
         @Override
-        protected long toTypeId(Zeze.Transaction.Data _d_) {
-            var _typeId_ = _d_.typeId();
-            if (_typeId_ == -410057899348847631L)
-                return 1L; // demo.Bean1
-            if (_typeId_ == 4513771153805810055L)
-                return 2L; // demo.Module1.BSimple
-            if (_typeId_ == -3820308016141122965L)
-                return 3L; // demo.Module1.BFood
-            throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.Module1.ItemSubclass:" + _typeId_);
-        }
-
-        @Override
-        protected Zeze.Transaction.@Nullable Data toData(long _t_) {
-            if (_t_ == 1L)
-                return new demo.Bean1.Data();
-            if (_t_ == 2L)
-                return new demo.Module1.BSimple.Data();
-            if (_t_ == 3L)
-                return new demo.Module1.BFood.Data();
-            return null;
+        protected Zeze.Schema.DynamicDef definition() {
+            return SCHEMA;
         }
 
         @Override

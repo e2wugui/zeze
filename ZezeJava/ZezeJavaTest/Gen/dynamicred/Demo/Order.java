@@ -9,6 +9,19 @@ import org.jspecify.annotations.Nullable;
 public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final long TYPEID = 7473753921427161578L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(Order.class, TYPEID, Order::new)
+            .list(1, "Amounts", AmountValue.class)
+            .list(2, "Quantities", QuantityValue.class)
+            .list(3, "Lines", LineValue.class)
+            .gtable(4, "AmountGrid", "int", "int", AmountValue.class)
+            .gtable(5, "QuantityGrid", "int", "int", QuantityValue.class)
+            .field(6, "DirectAmount", AmountValue.class)
+            .field(7, "DirectQuantity", QuantityValue.class)
+            .map(8, "QuantityMap", "int", QuantityValue.class)
+            .sortedMap(9, "AmountSorted", "int", AmountValue.class)
+            .gtable(10, "QuantityGridSource", "int", "int", QuantityValue.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.AmountValue> _Amounts;
     private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.AmountValue> meta1_Amounts
             = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.AmountValue.class);
@@ -267,7 +280,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                     break;
                 }
                 _s_.append(_i2_).append("Item=");
-                _v_.getBean().buildString(_s_, _l_ + 12);
+                _v_.buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
@@ -283,7 +296,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                     break;
                 }
                 _s_.append(_i2_).append("Item=");
-                _v_.getBean().buildString(_s_, _l_ + 12);
+                _v_.buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
@@ -299,7 +312,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                     break;
                 }
                 _s_.append(_i2_).append("Item=");
-                _v_.getBean().buildString(_s_, _l_ + 12);
+                _v_.buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
@@ -318,10 +331,10 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
         }
         _s_.append("},\n");
         _s_.append(_i1_).append("DirectAmount=");
-        _DirectAmount.getBean().buildString(_s_, _l_ + 8);
+        _DirectAmount.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("DirectQuantity=");
-        _DirectQuantity.getBean().buildString(_s_, _l_ + 8);
+        _DirectQuantity.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("QuantityMap={");
         if (!_QuantityMap.isEmpty()) {
@@ -334,7 +347,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 }
                 _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
                 _s_.append(_i2_).append("Value=");
-                _e_.getValue().getBean().buildString(_s_, _l_ + 12);
+                _e_.getValue().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
@@ -351,7 +364,7 @@ public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
                 }
                 _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
                 _s_.append(_i2_).append("Value=");
-                _e_.getValue().getBean().buildString(_s_, _l_ + 12);
+                _e_.getValue().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);

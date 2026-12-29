@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tAutokey extends TableX<demo.Module1.AutoKey, demo.Module1.BAutoValue>
         implements TableReadOnly<demo.Module1.AutoKey, demo.Module1.BAutoValue, demo.Module1.BAutoValueReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(AutoKey.class, BAutoValue.class);
+
     public tAutokey() {
         super(-1591505893, "demo_Module1_tAutokey");
     }

@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BActivateBucket extends Zeze.Transaction.Bean implements BActivateBucketReadOnly {
     public static final long TYPEID = 2980618162062154829L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BActivateBucket.class, TYPEID, BActivateBucket::new).data(Data.class, Data::new)
+            .field(1, "MigrationId", "long")
+            .field(2, "SourceTerm", "long")
+            .field(3, "Meta", BBucketMeta.class)
+            .build();
+
     private long _MigrationId;
     private long _SourceTerm;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Dbh2.BBucketMeta> _Meta;

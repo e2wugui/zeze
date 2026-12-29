@@ -18,6 +18,7 @@ import Zeze.Util.FuncLong;
 import Zeze.Util.KV;
 import harness.Fast;
 import harness.FastServerIds;
+import harness.TableTemplate;
 import org.junit.jupiter.api.Test;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
@@ -69,8 +70,8 @@ public class TestDbh2LegacyKeyDeletion {
 		app.getDatabases().put("dbh2", new Zeze.Dbh2.Database(app, manager, dbConf));
 		try {
 			app.start();
-			var table = new TableDynamic<>(app, TABLE, ByteBuffer::Wrap, Binary::new,
-					BTaskId::new, false, null, Binary.class, BTaskId.class);
+			var table = new TableDynamic<>(app, TABLE,
+					new TableTemplate<>(TABLE, Binary.class, BTaskId.class, ByteBuffer::Wrap, Binary::new, BTaskId::new));
 			var checkpoint = requireNonNull(app.getCheckpoint());
 
 			var legacy = new Binary("x".repeat(Database.eMaxKeyLength + 1));

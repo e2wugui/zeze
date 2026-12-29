@@ -15,6 +15,7 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.CheckpointMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableDynamic;
+import harness.TableTemplate;
 
 public final class WriteChanges {
 
@@ -31,12 +32,7 @@ public final class WriteChanges {
         try {
             app.start();
             var table = new TableDynamic<Long, Order>(app, "confcs_dynamic_orders",
-                    key -> {
-                        var bb = ByteBuffer.Allocate();
-                        bb.WriteLong(key);
-                        return bb;
-                    },
-                    ByteBuffer::ReadLong, Order::new, false, null, Long.class, Order.class);
+                    TableTemplate.longKey("confcs_dynamic_orders", Order.class, Order::new));
             var changes = new ArrayList<byte[]>();
             var snapshots = new ArrayList<byte[]>();
             table.getChangeListenerMap().addListener((key, record) -> {

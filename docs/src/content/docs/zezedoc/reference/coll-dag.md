@@ -35,7 +35,7 @@ var dagModule = new DAG.Module(zeze);
 DAG workflow = dagModule.open("buildPipeline", Node.class);
 ```
 
-> 值类型必须继承 `Zeze.Transaction.Bean` 并经 `BeanFactory` 注册。
+> 值类型必须继承 `Zeze.Transaction.Bean` 并在 XML 中用 `<extend>` 声明。
 
 ## 提供的 API
 
@@ -54,7 +54,7 @@ DAG 目前只提供节点与边的添加和基本查询能力（无删除、无�
 |------|------|
 | **必须在 Procedure 中操作** | 所有读写必须在事务内 |
 | **名称不能含 `@`** | `@` 为内部保留分隔符 |
-| **值必须继承 Bean** | 并经 `BeanFactory` 注册 |
+| **值必须继承 Bean** | 并在 XML 中用 `<extend>` 声明 |
 
 ## 相关文档
 

@@ -8,6 +8,7 @@ import Zeze.Transaction.Bean;
 import Zeze.Util.TaskCompletionSource;
 
 public class TestBean extends Bean {
+
 	private boolean isServerLiving = true; // 模拟服务器连接是否存活
 
 	private @Nullable TaskCompletionSource<Boolean> timerFuture2;

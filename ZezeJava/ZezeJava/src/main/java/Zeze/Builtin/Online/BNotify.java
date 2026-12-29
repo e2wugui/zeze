@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BNotify extends Zeze.Transaction.Bean implements BNotifyReadOnly {
     public static final long TYPEID = -1042898139461326074L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNotify.class, TYPEID, BNotify::new)
+            .field(1, "FullEncodedProtocol", "binary")
+            .build();
+
     private Zeze.Net.Binary _FullEncodedProtocol;
 
     private static final java.lang.invoke.VarHandle vh_FullEncodedProtocol;

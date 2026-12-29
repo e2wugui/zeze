@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BResolveResult extends Zeze.Transaction.Bean implements BResolveResultReadOnly {
     public static final long TYPEID = -4647643652487453730L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BResolveResult.class, TYPEID, BResolveResult::new).data(Data.class, Data::new)
+            .field(1, "Decision", "int")
+            .build();
+
     private int _Decision;
 
     private static final java.lang.invoke.VarHandle vh_Decision;

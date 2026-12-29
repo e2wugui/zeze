@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BSemaphore extends Zeze.Transaction.Bean implements BSemaphoreReadOnly {
     public static final long TYPEID = -308167851404701538L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSemaphore.class, TYPEID, BSemaphore::new).data(Data.class, Data::new)
+            .field(1, "LockName", BLockName.class)
+            .field(2, "Permits", "int")
+            .field(3, "TimeoutMs", "int")
+            .build();
+
     private Zeze.Builtin.Threading.BLockName _LockName;
     private int _Permits;
     private int _TimeoutMs;

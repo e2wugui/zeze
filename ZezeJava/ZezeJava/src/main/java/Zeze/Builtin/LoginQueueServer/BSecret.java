@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BSecret extends Zeze.Transaction.Bean implements BSecretReadOnly {
     public static final long TYPEID = -1086547097778874201L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSecret.class, TYPEID, BSecret::new).data(Data.class, Data::new)
+            .field(1, "SecretKey", "binary")
+            .field(2, "SecretIv", "binary")
+            .build();
+
     private Zeze.Net.Binary _SecretKey; // 16bytes
     private Zeze.Net.Binary _SecretIv; // 16bytes
 

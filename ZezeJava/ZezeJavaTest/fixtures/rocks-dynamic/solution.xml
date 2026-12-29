@@ -1,5 +1,5 @@
 <solution name="rocksdynamic" ModuleIdAllowRanges="102">
-    <externalkey beankey="Zeze.Util.Id128"/>
+    <import file="../../../ZezeJava/solution.zeze.xml"/>
     <module name="Fixture" id="102">
         <bean name="Amount" kind="rocks">
             <variable id="1" name="Number" type="int"/>
@@ -41,9 +41,7 @@
             <value bean="CustomPayload:8"/>
         </dynamic>
         <dynamic name="ValueCustom">
-            <value bean="CustomPayload:7"/>
-            <GetSpecialTypeIdFromBean value="rocksdynamic.Fixture.DynamicFixture::identifyCustomPayload"/>
-            <CreateBeanFromSpecialTypeId value="rocksdynamic.Fixture.DynamicFixture::createCustomPayload"/>
+            <value bean="CustomPayload:71"/>
         </dynamic>
         <bean name="Value" kind="rocks">
             <variable id="1" name="Amount" type="ValueAmount"/>

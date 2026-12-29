@@ -28,6 +28,16 @@ import org.jspecify.annotations.Nullable;
 public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnly {
     public static final long TYPEID = -4684745065046332255L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueue.class, TYPEID, BQueue::new)
+            .field(1, "HeadNodeId", "long")
+            .field(2, "TailNodeId", "long")
+            .field(3, "Count", "long")
+            .field(4, "LastNodeId", "long")
+            .field(5, "LoadSerialNo", "long")
+            .field(6, "HeadNodeKey", BQueueNodeKey.class)
+            .field(7, "TailNodeKey", BQueueNodeKey.class)
+            .build();
+
     private long _HeadNodeId; // 废弃，新的遍历寻找使用HeadNodeKey，【但是不能删，兼容需要读取】
     private long _TailNodeId; // 废弃，新的遍历寻找使用TailNodeKey，【但是不能删，兼容需要读取】
     private long _Count;

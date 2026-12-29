@@ -9,6 +9,17 @@ import org.jspecify.annotations.Nullable;
 public final class BBattlePush extends Zeze.Transaction.Bean implements BBattlePushReadOnly {
     public static final long TYPEID = -7554038517639440058L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBattlePush.class, TYPEID, BBattlePush::new)
+            .field(1, "RoomId", "int")
+            .field(2, "TickSeq", "long")
+            .field(3, "AliveMonsters", "int")
+            .field(4, "Hp0", "int")
+            .field(5, "Hp1", "int")
+            .field(6, "Hp2", "int")
+            .field(7, "Hp3", "int")
+            .field(8, "RoleId", "long")
+            .build();
+
     private int _RoomId;
     private long _TickSeq;
     private int _AliveMonsters;

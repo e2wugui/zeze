@@ -36,7 +36,7 @@ namespace Zeze.Gen.java
             var srcDir = Project.SrcDir;
             Program.AddGenDir(Path.Combine(genDir, "Zeze", "Builtin")); // 组件自动删除Bean等，必须特殊处理。
 
-            Directory.CreateDirectory(srcDir);
+            Directory.CreateDirectory(Path.Combine(srcDir, Project.PackagePath));
             Directory.CreateDirectory(genDir);
             Program.ParallelEach(Project.AllBeans.Values, bean =>
             {
@@ -54,6 +54,7 @@ namespace Zeze.Gen.java
                 else
                     new ProtocolFormatter(protocol).Make(genDir);
             });
+            var ns = Project.PackagePath.Replace('/', '.').Replace('\\', '.');
             Program.ParallelEach(Project.AllTables.Values, table =>
             {
                 if (Project.GenTables.Contains(table.Gen))
@@ -64,14 +65,6 @@ namespace Zeze.Gen.java
                     }
                 }
             });
-
-            var ns = "";
-            foreach (var dir in Project.PackagePath.Split(new char[] { '/', '\\' }))
-            {
-                if (!string.IsNullOrEmpty(ns))
-                    ns += ".";
-                ns += dir;
-            }
 
             var mfs = new List<ModuleFormatter>();
             foreach (Module mod in Project.AllOrderDefineModules)
@@ -88,6 +81,7 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"    public static final int ModuleId = {presentModule.Id};");
                 sw.WriteLine($"    public static final String ModuleName = \"{Project.Name}\";");
                 sw.WriteLine($"    public static final String ModuleFullName = \"{ns + "." + Project.Name}\";");
+                Schemas.WriteModuleSchema(sw, Project, Project.AllOrderDefineModules, true);
                 sw.WriteLine();
                 sw.WriteLine($"    @Override public int getId() {{ return ModuleId; }}");
                 sw.WriteLine($"    @Override public String getName() {{ return ModuleName; }}");
@@ -114,6 +108,8 @@ namespace Zeze.Gen.java
 
                 sw.WriteLine();
                 sw.WriteLine("    public void RegisterZezeTables(Zeze.Application zeze) {");
+                if (Project.Extensions.Count != 0)
+                    sw.WriteLine("        zeze.registerExtensions(SCHEMA.extensions());");
                 foreach (var mf in mfs) mf.RegisterZezeTables(sw, "zeze");
                 sw.WriteLine("    }");
 

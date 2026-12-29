@@ -74,7 +74,7 @@ DelayRemove 的完整说明见 [./svc-delay-remove.md](./svc-delay-remove.md)。
 |------|------|
 | **必须在 Procedure 中操作** | 所有读写必须在事务内 |
 | **名称不能含 `@`** | `@` 为内部保留分隔符 |
-| **值必须继承 Bean** | 并经 `BeanFactory` 注册 |
+| **值必须继承 Bean** | 并在 XML 中用 `<extend>` 声明 |
 
 ## 相关文档
 

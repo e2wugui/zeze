@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tAuctionShard extends TableX<Integer, demo.Game.BAuctionShard>
         implements TableReadOnly<Integer, demo.Game.BAuctionShard, demo.Game.BAuctionShardReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("int", BAuctionShard.class);
+
     public tAuctionShard() {
         super(627134287, "demo_Game_tAuctionShard", null, fixedKeyCheckMode(5));
     }

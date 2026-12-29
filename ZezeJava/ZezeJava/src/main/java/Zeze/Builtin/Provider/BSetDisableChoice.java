@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BSetDisableChoice extends Zeze.Transaction.Bean implements BSetDisableChoiceReadOnly {
     public static final long TYPEID = -1885417062233949302L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSetDisableChoice.class, TYPEID, BSetDisableChoice::new).data(Data.class, Data::new)
+            .field(1, "DisableChoice", "bool")
+            .build();
+
     private boolean _DisableChoice;
 
     private static final java.lang.invoke.VarHandle vh_DisableChoice;

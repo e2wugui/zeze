@@ -83,7 +83,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
             _b_.WriteULong(_m_);
             keyHint.encode(_b_);
             _b_.WriteLong(roleId);
-            _b_.WriteLong(value.typeId());
+            _b_.WriteLong(beanRegistry.id(value));
             value.encode(_b_);
             _a_.setParams(new Zeze.Net.Binary(_b_));
 
@@ -153,7 +153,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
                 } else
                     roleId = 0;
                 if ((_m_ & 0x4L) == 0) {
-                    value = beanFactory.createBeanFromSpecialTypeId(_b_.ReadLong());
+                    value = beanRegistry.require(_b_.ReadLong());
                     value.decode(_b_);
                 } else
                     throw new IllegalArgumentException("null redirect parameter: value");

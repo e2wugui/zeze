@@ -7,6 +7,11 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BAccountClientId implements Zeze.Transaction.BeanKey, Comparable<BAccountClientId> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BAccountClientId.class)
+            .field(1, "Account", "string")
+            .field(2, "ClientId", "string")
+            .build();
+
     private String _Account; // 账号名
     private String _ClientId; // 客户端ID
 

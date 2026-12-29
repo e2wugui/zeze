@@ -23,6 +23,7 @@ public class TestQueueLegacyEmptyTail {
 		database.setDatabaseUrl("queue_legacy_empty_tail");
 		config.getDatabaseConfMap().put("", database);
 		var app = new Application("QueueLegacyEmptyTail", config);
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var name = "legacyEmptyTail";

@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlines extends Zeze.Transaction.Bean implements BOnlinesReadOnly {
     public static final long TYPEID = -725348871039859823L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnlines.class, TYPEID, BOnlines::new)
+            .map(1, "Logins", "string", BOnline.class)
+            .field(2, "LastLoginVersion", "long")
+            .field(3, "Account", "string")
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Online.BOnline> _Logins; // key is ClientId
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Online.BOnline> meta2_Logins
             = Zeze.Transaction.Collections.Map2Meta.get(String.class, Zeze.Builtin.Online.BOnline.class);

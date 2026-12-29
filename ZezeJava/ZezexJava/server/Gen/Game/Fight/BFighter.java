@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class BFighter extends Zeze.Transaction.Bean implements BFighterReadOnly {
     public static final long TYPEID = -527486826100084428L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BFighter.class, TYPEID, BFighter::new)
+            .field(1, "Attack", "float")
+            .field(2, "Defence", "float")
+            .build();
+
     private float _Attack;
     private float _Defence;
 

@@ -9,6 +9,59 @@ import org.jspecify.annotations.Nullable;
 public final class BValue extends Zeze.Transaction.Collections.MapValueBean implements BValueReadOnly, Zeze.ILong2 {
     public static final long TYPEID = -9185494755353500202L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BValue.class, TYPEID, BValue::new).data(Data.class, Data::new)
+            .field(1, "int_1", "int")
+            .field(2, "long2", "long")
+            .field(3, "string3", "string")
+            .field(4, "bool4", "bool")
+            .field(5, "short5", "short")
+            .field(6, "float6", "float")
+            .field(7, "double7", "double")
+            .field(8, "bytes8", "binary")
+            .list(9, "list9", demo.Bean1.class)
+            .set(10, "set10", "int")
+            .map(11, "map11", "long", demo.Module2.BValue.class)
+            .field(12, "bean12", BSimple.class)
+            .field(13, "byte13", "byte")
+            .field(14, "dynamic14", ValuePayload.class)
+            .map(15, "map15", "long", "long")
+            .map(16, "map16", Key.class, BSimple.class)
+            .field(17, "vector2", "vector2")
+            .field(18, "vector2Int", "vector2int")
+            .field(19, "vector3", "vector3")
+            .field(20, "vector3Int", "vector3int")
+            .field(21, "vector4", "vector4")
+            .field(22, "quaternion", "quaternion")
+            .field(23, "dynamic23", CustomPayload.class)
+            .list(24, "listVector2Int", "vector2int")
+            .map(25, "map25", Key.class, BSimple.class)
+            .map(26, "map26", Key.class, SimpleFamily.class)
+            .field(27, "dynamic27", SimpleFamily.class)
+            .field(28, "key28", Key.class)
+            .array(29, "array29", "float")
+            .list(30, "list30", "int")
+            .list(31, "list31", "long")
+            .list(32, "list32", "float")
+            .list(33, "list33", "vector2")
+            .list(34, "list34", "vector3")
+            .list(35, "list35", "vector4")
+            .list(36, "list36", "vector2int")
+            .list(37, "list37", "vector3int")
+            .set(38, "set38", "int")
+            .set(39, "set39", "long")
+            .map(40, "map40", "int", "int")
+            .map(41, "map41", "long", BSimple.class)
+            .map(42, "map42Recursive", "long", BValue.class)
+            .list(43, "list43", SimpleFamily.class)
+            .field(44, "jsonObject", "string")
+            .field(45, "jsonArray", "string")
+            .field(46, "relationalMappingAlter", "long")
+            .sortedMap(47, "sortedmap1", "int", "int")
+            .sortedMap(48, "sortedmap2", "int", BSimple.class)
+            .field(50, "version", "long")
+            .list(99, "LongList", "long")
+            .build();
+
     public static final int Enum1 = 4; // enum的注释
 
     private int _int_1; // com aa
@@ -1442,7 +1495,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _s_.append(",\n");
         _s_.append(_i1_).append("byte13=").append(getByte13()).append(",\n");
         _s_.append(_i1_).append("dynamic14=");
-        _dynamic14.getBean().buildString(_s_, _l_ + 8);
+        _dynamic14.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("map15={");
         if (!_map15.isEmpty()) {
@@ -1485,7 +1538,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
         _s_.append(_i1_).append("vector4=").append(getVector4()).append(",\n");
         _s_.append(_i1_).append("quaternion=").append(getQuaternion()).append(",\n");
         _s_.append(_i1_).append("dynamic23=");
-        _dynamic23.getBean().buildString(_s_, _l_ + 8);
+        _dynamic23.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("listVector2Int=[");
         if (!_listVector2Int.isEmpty()) {
@@ -1533,14 +1586,14 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
                 _e_.getKey().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
                 _s_.append(_i2_).append("Value=");
-                _e_.getValue().getBean().buildString(_s_, _l_ + 12);
+                _e_.getValue().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
         }
         _s_.append("},\n");
         _s_.append(_i1_).append("dynamic27=");
-        _dynamic27.getBean().buildString(_s_, _l_ + 8);
+        _dynamic27.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("key28=");
         getKey28().buildString(_s_, _l_ + 8);
@@ -1758,7 +1811,7 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
                     break;
                 }
                 _s_.append(_i2_).append("Item=");
-                _v_.getBean().buildString(_s_, _l_ + 12);
+                _v_.buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
@@ -3031,6 +3084,8 @@ public final class BValue extends Zeze.Transaction.Collections.MapValueBean impl
             if (_v_.negativeCheck())
                 return true;
         }
+        if (_dynamic23.negativeCheck())
+            return true;
         for (var _v_ : _map25.values()) {
             if (_v_.negativeCheck())
                 return true;
@@ -4427,7 +4482,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _s_.append(",\n");
         _s_.append(_i1_).append("byte13=").append(_byte13).append(",\n");
         _s_.append(_i1_).append("dynamic14=");
-        _dynamic14.getData().buildString(_s_, _l_ + 8);
+        _dynamic14.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("map15={");
         if (!_map15.isEmpty()) {
@@ -4470,7 +4525,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
         _s_.append(_i1_).append("vector4=").append(_vector4).append(",\n");
         _s_.append(_i1_).append("quaternion=").append(_quaternion).append(",\n");
         _s_.append(_i1_).append("dynamic23=");
-        _dynamic23.getData().buildString(_s_, _l_ + 8);
+        _dynamic23.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("listVector2Int=[");
         if (!_listVector2Int.isEmpty()) {
@@ -4518,14 +4573,14 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
                 _e_.getKey().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
                 _s_.append(_i2_).append("Value=");
-                _e_.getValue().getData().buildString(_s_, _l_ + 12);
+                _e_.getValue().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
         }
         _s_.append("},\n");
         _s_.append(_i1_).append("dynamic27=");
-        _dynamic27.getData().buildString(_s_, _l_ + 8);
+        _dynamic27.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("key28=");
         _key28.buildString(_s_, _l_ + 8);
@@ -4745,7 +4800,7 @@ public static final class Data extends Zeze.Transaction.Data implements Zeze.ILo
                     break;
                 }
                 _s_.append(_i2_).append("Item=");
-                _v_.getData().buildString(_s_, _l_ + 12);
+                _v_.buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);

@@ -5,6 +5,8 @@ public abstract class AbstractToken implements Zeze.IModule {
     public static final int ModuleId = 11029;
     public static final String ModuleName = "Token";
     public static final String ModuleFullName = "Zeze.Services.Token";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

@@ -6,19 +6,20 @@ import java.util.Map;
 import java.util.StringJoiner;
 import org.jspecify.annotations.NullMarked;
 
-import Zeze.Collections.BeanFactory;
+import Zeze.Schema.DynamicDef;
 import Zeze.Util.InMemoryJavaCompiler;
 import demo.Module1.BValue;
 
 public final class GeneratedCodecSupport {
+	private static final DynamicDef VALUES = Zeze.Schema.dynamic("test").bean().data()
+			.candidate(BValue.TYPEID, BValue.class)
+			.build();
+
 	private GeneratedCodecSupport() {
 	}
 
-	public static BeanFactory factory() {
-		var factory = new BeanFactory();
-		factory.register(BValue.class);
-		factory.register(BValue.Data.class);
-		return factory;
+	public static DynamicDef values() {
+		return VALUES;
 	}
 
 	// 只解析生成源码直接依赖的测试、框架及注解，避免扫描整个 Gradle worker 类路径。
@@ -47,7 +48,8 @@ public final class GeneratedCodecSupport {
 	static Class<?> compile(String name, String body) throws Exception {
 		String source = "package Zeze.Arch.Gen; import Zeze.Serialize.ByteBuffer; "
 				+ "public class " + name + " {\n"
-				+ "private static final Zeze.Collections.BeanFactory beanFactory = GeneratedCodecSupport.factory();\n"
+				+ "private static final Zeze.Schema.DynamicDef beanRegistry = GeneratedCodecSupport.values();\n"
+				+ "private static final Zeze.Schema.DynamicDef dataRegistry = GeneratedCodecSupport.values();\n"
 				+ body + "\n}";
 		var compiler = newCompiler();
 		var fullName = "Zeze.Arch.Gen." + name;

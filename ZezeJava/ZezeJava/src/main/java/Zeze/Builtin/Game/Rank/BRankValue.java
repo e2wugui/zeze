@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BRankValue extends Zeze.Transaction.Bean implements BRankValueReadOnly {
     public static final long TYPEID = 2276228832088785165L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRankValue.class, TYPEID, BRankValue::new)
+            .field(1, "RoleId", "long")
+            .field(2, "Dynamic", RankPayload.class)
+            .build();
+
     private long _RoleId;
     private final Zeze.Builtin.Game.Rank.RankPayload _Dynamic; // 含义由 BConcurrentKey.RankType 决定
 
@@ -115,7 +120,7 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
         _s_.append("Zeze.Builtin.Game.Rank.BRankValue: {\n");
         _s_.append(_i1_).append("RoleId=").append(getRoleId()).append(",\n");
         _s_.append(_i1_).append("Dynamic=");
-        _Dynamic.getBean().buildString(_s_, _l_ + 8);
+        _Dynamic.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -213,6 +218,8 @@ public final class BRankValue extends Zeze.Transaction.Bean implements BRankValu
     @Override
     public boolean negativeCheck() {
         if (getRoleId() < 0)
+            return true;
+        if (_Dynamic.negativeCheck())
             return true;
         return false;
     }

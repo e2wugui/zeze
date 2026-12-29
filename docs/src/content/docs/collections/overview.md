@@ -25,20 +25,17 @@ Queue<Task> q = queueModule.open("myQueue", Task.class);
 LinkedMap<Item> lm = linkedMapModule.open("myMap", Item.class);
 ```
 
-每个集合的值类型必须继承自 `Zeze.Transaction.Bean`，并通过 [**BeanFactory**](#beanfactory-注册机制) 完成类型注册。
+## 集合值类型声明
 
-## BeanFactory 注册机制
+集合值继承 `Zeze.Transaction.Bean`。例如业务模块将 Task 声明为队列值。
 
-**`BeanFactory`** 是集合模块的统一类型注册中心，负责将 `typeId`（long）映射到具体的 Bean 构造器。集合内部使用 `DynamicBean` 存储值，在反序列化时通过 `createBeanFromSpecialTypeId` 动态创建正确的 Bean 实例。
+```xml
+<extend ref="Zeze.Builtin.Collections.Queue.QueueValue">
+  <value bean="Task"/>
+</extend>
+```
 
-核心方法：
-
-| 方法 | 说明 |
-|------|------|
-| `register(Class<? extends Serializable> cls)` | 注册 Bean 类型，返回构造器 |
-| `createBeanFromSpecialTypeId(long typeId)` | 根据 typeId 创建 Bean 实例 |
-| `typeId(Class<? extends Bean> beanClass)` | 获取 Bean 的 typeId |
-| `findClass(long typeId)` | 根据 typeId 查找 Bean 类 |
+LinkedMap 和并发映射使用 `Zeze.Builtin.Collections.LinkedMap.LinkedMapValue`。DepartmentTree 的管理员、组数据、部门数据使用 `Zeze.Builtin.Collections.DepartmentTree.DepartmentValue`，成员使用 LinkedMap 的声明。打开容器时传入 Class 只提供本地类型信息，持久化映射来自 XML。
 
 ## 与 Table 的关系
 

@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tJobs extends TableX<Integer, Zeze.Builtin.DelayRemove.BJobs>
         implements TableReadOnly<Integer, Zeze.Builtin.DelayRemove.BJobs, Zeze.Builtin.DelayRemove.BJobsReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("int", BJobs.class);
+
     public tJobs() {
         super(-582299608, "Zeze_Builtin_DelayRemove_tJobs", null, fixedKeyCheckMode(5));
     }

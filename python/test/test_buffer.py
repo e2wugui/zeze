@@ -403,6 +403,13 @@ class TestByteBuffer(unittest.TestCase):
         self.assertEqual(bb.size(), bb2.size())
         self.assertEqual(bb, bb2)
 
+    def test_unknown_dynamic_is_not_discarded(self):
+        bb = ByteBuffer()
+        bb.write_long(12345)
+        bb.write_byte(0)
+        with self.assertRaisesRegex(ValueError, "unknown dynamic type 12345"):
+            bb.read_dynamic_tag(lambda _: None, ByteBuffer.DYNAMIC)
+
     def test_dynamic_map(self):
         b = BValue()
         m = b.map26

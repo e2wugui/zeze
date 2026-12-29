@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BRegisterResult extends Zeze.Transaction.Bean implements BRegisterResultReadOnly {
     public static final long TYPEID = -2064985392838431218L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRegisterResult.class, TYPEID, BRegisterResult::new).data(Data.class, Data::new)
+            .list(1, "Dbh2Configs", BDbh2Config.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PList2<Zeze.Builtin.Dbh2.Master.BDbh2Config> _Dbh2Configs;
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Builtin.Dbh2.Master.BDbh2Config> meta1_Dbh2Configs
             = Zeze.Transaction.Collections.List2Meta.get(Zeze.Builtin.Dbh2.Master.BDbh2Config.class);

@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class TestToServerResult extends Zeze.Transaction.Bean implements TestToServerResultReadOnly {
     public static final long TYPEID = 1369012121316432420L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(TestToServerResult.class, TYPEID, TestToServerResult::new)
+            .field(1, "resultCode", "long")
+            .field(2, "out", "int")
+            .field(3, "serverId", "int")
+            .build();
+
     private long _resultCode; // 类型是long,名字是resultCode是特殊字段,表示远程执行的结果,0表示正常,如果是超时或异常则可能得不到正确的其它字段值. 此字段是可选的
     private int _out; // 以下是其它的自定义字段
     private int _serverId;

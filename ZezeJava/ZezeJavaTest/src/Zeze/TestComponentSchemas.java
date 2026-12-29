@@ -1,0 +1,227 @@
+package Zeze;
+
+import java.util.List;
+import Zeze.Builtin.Timer.BOfflineRoleCustom;
+import Zeze.Builtin.Timer.tNodes;
+import Zeze.Transaction.DatabaseMemory;
+import demo.Game.BTimerPayload;
+import harness.Fast;
+import harness.FastServerIds;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Fast
+public class TestComponentSchemas {
+	private static final String TIMER = "Zeze.Builtin.Timer.BTimer";
+	private static final String PAYLOAD = "demo.Game.BTimerPayload";
+
+	@Test
+	public void removingLastTimerExtensionFailsBeforePublication() throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("ComponentSchemas", conf);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseUrl("component_schemas_" + conf.getServerId());
+		app.getDatabases().put("", new DatabaseMemory(null, dbConf));
+		var nodes = new tNodes();
+		app.addTable("", nodes);
+		try {
+			var original = new demo.Schemas();
+			app.setSchemas(original);
+			app.schemasCompatible();
+			app.publishSchemas();
+
+			// A fresh project with no extensions, in the same JVM as the old registry.
+			var current = new Schemas();
+			app.setSchemas(current);
+			var failure = assertThrows(IllegalStateException.class, app::schemasCompatible);
+			assertTrue(failure.getMessage().contains("Found Incompatible"), failure::getMessage);
+			var stored = app.getSchemasPrevious();
+			assertNotNull(stored);
+			for (var schema : List.of(stored, current)) {
+				assertTrue(schema.tables.containsKey(nodes.getName()));
+				assertTrue(schema.beans.containsKey("Zeze.Builtin.Timer.BNode"));
+				var field = schema.beans.get(TIMER).getVariables().get(4);
+				assertEquals(BOfflineRoleCustom.class.getName(), field.dynamicBeans.get(BOfflineRoleCustom.TYPEID));
+			}
+			assertEquals(PAYLOAD, stored.beans.get(TIMER).getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
+			assertNull(current.beans.get(TIMER).getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
+			assertFalse(current.beans.containsKey(PAYLOAD));
+
+			app.setSchemas(new demo.Schemas());
+			app.schemasCompatible();
+		} finally {
+			app.removeTable("", nodes);
+		}
+	}
+
+	@Test
+	public void onlyRegisteredTablesContributeTheirDependencies() {
+		var schemas = new demo.Schemas();
+		assertFalse(schemas.beans.containsKey(TIMER));
+		assertFalse(schemas.beans.containsKey(PAYLOAD));
+		var nodes = new tNodes("_shard");
+		schemas.assemble(List.of(nodes, new tNodes()));
+		schemas.compile();
+		assertTrue(schemas.tables.containsKey(nodes.getName()));
+		assertFalse(schemas.tables.containsKey("Zeze_Builtin_Timer_tIndexs"));
+		assertFalse(schemas.tables.containsKey("Zeze_Builtin_Collections_Queue_tQueueNodes"));
+		assertTrue(schemas.beans.containsKey(PAYLOAD));
+		assertThrows(IllegalStateException.class, () -> schemas.addBean(new Schemas.Bean(TIMER, false)));
+		assertThrows(IllegalStateException.class, () ->
+				schemas.addTable(new Schemas.Table(nodes.getName(), "int", TIMER)));
+	}
+
+	@Test
+	public void temporaryAbsenceRetainsHistoryAndLateOpenChecksBeforeRegistration() throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("LateSchemas", conf);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseUrl("late_schemas_" + conf.getServerId());
+		app.getDatabases().put("", new DatabaseMemory(null, dbConf));
+		var nodes = new tNodes("_late");
+		app.addTable("", nodes);
+		var project = new demo.Schemas();
+		app.setSchemas(project);
+		app.schemasCompatible();
+		app.publishSchemas();
+		app.removeTable("", nodes);
+		app.schemasCompatible();
+		assertFalse(project.beans.containsKey(TIMER));
+		app.publishSchemas();
+		app.setSchemas(new Schemas());
+		var failure = assertThrows(IllegalStateException.class, () -> app.openDynamicTable("", nodes));
+		assertTrue(failure.getMessage().contains("Found Incompatible"), failure::getMessage);
+		assertNull(app.getTable(nodes.getName()));
+		app.addTable("", nodes);
+		try {
+			assertThrows(IllegalStateException.class, app::schemasCompatible);
+			assertTrue(app.getSchemasPrevious().beans.containsKey(PAYLOAD));
+		} finally {
+			app.removeTable("", nodes);
+		}
+	}
+
+	@Test
+	public void moduleDeclarationsReferToGeneratedClasses() {
+		var module = demo.Game.AbstractModule.SCHEMA;
+		assertTrue(module.tables().contains(demo.Game.tMail.class));
+		assertTrue(module.declarations().stream().anyMatch(e ->
+				e.target() == Zeze.Builtin.Timer.TimerCustomData.class
+						&& e.candidates().equals(List.of(BTimerPayload.class))));
+		assertTrue(Zeze.Component.AbstractTimer.SCHEMA.tables().contains(tNodes.class));
+	}
+
+	@Test
+	public void ordinaryAndExemptTablesUseTheSameAssemblyRules() {
+		var schema = new demo.Schemas();
+		var checked = new demo.Module1.Table1();
+		var ignored = new demo.Module1.Table5();
+		var memory = new demo.Module1.tMemorySize();
+		schema.assemble(List.of(checked, ignored, memory));
+		assertEquals(java.util.Set.of(checked.getName()), schema.tables.keySet());
+		assertFalse(schema.beans.containsKey(TIMER));
+	}
+
+	@Test
+	public void parallelProjectsResolveTheSameDefinitionsIndependently() throws Exception {
+		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+			var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+			for (int i = 0; i < 40; i++) {
+				boolean demo = (i & 1) == 0;
+				jobs.add(pool.submit(() -> {
+					var project = demo ? new demo.Schemas() : new Schemas();
+					try (var ignored = project.enter()) {
+						project.assemble(List.of(new tNodes(), new tNodes("_other")));
+						project.compile();
+						assertEquals(demo, project.beans.containsKey(PAYLOAD));
+						assertEquals(demo, Zeze.Builtin.Timer.TimerCustomData.SCHEMA
+								.create(BTimerPayload.TYPEID) != null);
+						var first = project.beans.get(TIMER);
+						project.assemble(List.of(new tNodes()));
+						assertNotSame(first, project.beans.get(TIMER));
+						assertEquals(1, project.tables.size());
+					}
+				}));
+			}
+			for (var job : jobs)
+				job.get(20, java.util.concurrent.TimeUnit.SECONDS);
+		}
+	}
+
+	@Test
+	public void additionsAreCompatibleButWireRemapsAndNestedChangesAreNot() throws Exception {
+		var base = new Schemas();
+		var extended = new demo.Schemas();
+		for (var schema : List.of(base, extended)) {
+			schema.assemble(List.of(new tNodes()));
+			schema.compile();
+		}
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		var app = new Application("UpgradeMappings", conf);
+		extended.checkCompatible(base, app);
+		var snapshot = Zeze.Serialize.ByteBuffer.encode(extended);
+		var stored = new Schemas();
+		stored.decode(snapshot);
+		stored.compile();
+		extended.checkCompatible(stored, app);
+		var candidates = stored.beans.get(TIMER).getVariables().get(4).dynamicBeans;
+		candidates.put(BTimerPayload.TYPEID, "old.Payload");
+		assertThrows(IllegalStateException.class, () -> extended.checkCompatible(stored, app));
+		candidates.put(BTimerPayload.TYPEID, PAYLOAD);
+		var field = stored.beans.get(PAYLOAD).getVariables().get(1);
+		field.typeName = "string";
+		field.compile(stored);
+		assertThrows(IllegalStateException.class, () -> extended.checkCompatible(stored, app));
+	}
+
+	@Test
+	public void handWrittenApplicationChecksGeneratedTablesAndPublishesLateTemplates() throws Exception {
+		var conf = new Config();
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var db = new Config.DatabaseConf();
+		db.setDatabaseUrl("late_template_" + conf.getServerId());
+		conf.getDatabaseConfMap().put("", db);
+		var app = new Application("LateTemplate", conf);
+		var template = new tNodes("_template");
+		app.addTable("", template);
+		try {
+			app.start();
+			assertTrue(app.getSchemas().beans.containsKey(TIMER));
+			var wrong = new tNodes("_wrong");
+			assertThrows(IllegalArgumentException.class, () -> app.openDynamicTable("", wrong, null));
+			assertThrows(IllegalArgumentException.class, () -> app.openDynamicTable("", wrong, demo.Game.tMail.SCHEMA));
+			assertNull(app.getTable(wrong.getName()));
+			var table = new Zeze.Transaction.TableDynamic<>(app, "LateNodes", template);
+			assertSame(template, table.getTemplate());
+			assertSame(tNodes.SCHEMA, Schema.tableDefOf(table));
+			var nested = new Zeze.Transaction.TableDynamic<>(app, "NestedNodes", table);
+			assertSame(table, nested.getTemplate());
+			assertSame(tNodes.SCHEMA, Schema.tableDefOf(nested));
+			assertTrue(app.getSchemas().tables.containsKey(nested.getName()));
+			assertTrue(app.getSchemas().tables.containsKey(table.getName()));
+			var key = Zeze.Serialize.ByteBuffer.Allocate();
+			key.WriteString("zeze.Schemas.V4." + conf.getServerId());
+			var snapshot = new Schemas();
+			snapshot.decode(app.getDatabase("").requireDirectOperates().getDataWithVersion(key).data);
+			assertTrue(snapshot.tables.containsKey(template.getName()));
+			assertTrue(snapshot.tables.containsKey(table.getName()));
+			assertTrue(snapshot.tables.containsKey(nested.getName()));
+		} finally {
+			app.stop();
+		}
+	}
+}

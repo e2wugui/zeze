@@ -22,6 +22,7 @@ public class TestQueueNames {
 		database.setDatabaseUrl("queue_names");
 		config.getDatabaseConfMap().put("", database);
 		var app = new Application("QueueNames", config);
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var module = app.getQueueModule();

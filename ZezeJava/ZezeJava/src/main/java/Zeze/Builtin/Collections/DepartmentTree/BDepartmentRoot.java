@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDepartmentRootReadOnly {
     public static final long TYPEID = 50884757418508709L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDepartmentRoot.class, TYPEID, BDepartmentRoot::new)
+            .field(1, "Root", "string")
+            .map(2, "Managers", "string", DepartmentValue.class)
+            .field(3, "NextDepartmentId", "long")
+            .map(4, "Children", "string", "long")
+            .field(5, "Data", DepartmentValue.class)
+            .build();
+
     private String _Root; // 群主
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue> _Managers; // 管理员
     private static final Zeze.Transaction.Collections.Map2Meta<String, Zeze.Builtin.Collections.DepartmentTree.DepartmentValue> meta2_Managers
@@ -196,7 +204,7 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
                 }
                 _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
                 _s_.append(_i2_).append("Value=");
-                _e_.getValue().getBean().buildString(_s_, _l_ + 12);
+                _e_.getValue().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
@@ -219,7 +227,7 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
         }
         _s_.append("},\n");
         _s_.append(_i1_).append("Data=");
-        _Data.getBean().buildString(_s_, _l_ + 8);
+        _Data.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -393,12 +401,18 @@ public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDep
 
     @Override
     public boolean negativeCheck() {
+        for (var _v_ : _Managers.values()) {
+            if (_v_.negativeCheck())
+                return true;
+        }
         if (getNextDepartmentId() < 0)
             return true;
         for (var _v_ : _Children.values()) {
             if (_v_ < 0)
                 return true;
         }
+        if (_Data.negativeCheck())
+            return true;
         return false;
     }
 

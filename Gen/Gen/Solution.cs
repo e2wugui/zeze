@@ -37,6 +37,9 @@ namespace Zeze.Gen
                 XmlElement e = (XmlElement)node;
                 switch (e.Name)
                 {
+                    case "extend":
+                        new Types.DynamicExtension(this, e);
+                        break;
                     case "dynamic":
                         new Types.DynamicDefinition(this, e);
                         break;

@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlineSharedReadOnly {
     public static final long TYPEID = -281067677727319713L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnlineShared.class, TYPEID, BOnlineShared::new)
+            .field(1, "Account", "string")
+            .field(2, "Link", BLink.class)
+            .field(3, "LoginVersion", "long")
+            .field(4, "LogoutVersion", "long")
+            .field(5, "UserData", OnlineUserData.class)
+            .build();
+
     private String _Account; // 所属账号, 用于登录验证
     private Zeze.Builtin.Game.Online.BLink _Link; // link相关状态, 登录和下线时会更新
     private long _LoginVersion; // 角色登录(包括重登录)时自增
@@ -212,7 +220,7 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         _s_.append(_i1_).append("LoginVersion=").append(getLoginVersion()).append(",\n");
         _s_.append(_i1_).append("LogoutVersion=").append(getLogoutVersion()).append(",\n");
         _s_.append(_i1_).append("UserData=");
-        _UserData.getBean().buildString(_s_, _l_ + 8);
+        _UserData.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -359,6 +367,8 @@ public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlin
         if (getLoginVersion() < 0)
             return true;
         if (getLogoutVersion() < 0)
+            return true;
+        if (_UserData.negativeCheck())
             return true;
         return false;
     }

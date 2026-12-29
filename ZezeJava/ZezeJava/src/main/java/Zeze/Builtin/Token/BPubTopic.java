@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BPubTopic extends Zeze.Transaction.Bean implements BPubTopicReadOnly {
     public static final long TYPEID = -1295819062894155861L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BPubTopic.class, TYPEID, BPubTopic::new).data(Data.class, Data::new)
+            .field(1, "topic", "string")
+            .field(2, "content", "binary")
+            .field(3, "broadcast", "bool")
+            .build();
+
     private String _topic; // 主题
     private Zeze.Net.Binary _content; // 内容
     private boolean _broadcast; // false:只随机通知一个订阅者; true:通知所有订阅者

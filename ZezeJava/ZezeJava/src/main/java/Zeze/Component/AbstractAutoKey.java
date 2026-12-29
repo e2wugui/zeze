@@ -5,6 +5,9 @@ public abstract class AbstractAutoKey implements Zeze.IModule {
     public static final int ModuleId = 11025;
     public static final String ModuleName = "AutoKey";
     public static final String ModuleFullName = "Zeze.Component.AutoKey";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(Zeze.Builtin.AutoKey.tAutoKeys.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

@@ -10,6 +10,16 @@ import org.jspecify.annotations.Nullable;
 public final class BMigrationPlan extends Zeze.Transaction.Bean implements BMigrationPlanReadOnly {
     public static final long TYPEID = 7616479249786104283L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMigrationPlan.class, TYPEID, BMigrationPlan::new).data(Data.class, Data::new)
+            .field(1, "MigrationId", "long")
+            .field(2, "SourceBucketId", "long")
+            .field(3, "SourceEpoch", "long")
+            .field(4, "IsMove", "bool")
+            .field(5, "SplitKey", "binary")
+            .field(6, "TargetBucket", Zeze.Builtin.Dbh2.BBucketMeta.class)
+            .field(7, "NewSourceEpoch", "long")
+            .build();
+
     private long _MigrationId;
     private long _SourceBucketId;
     private long _SourceEpoch;

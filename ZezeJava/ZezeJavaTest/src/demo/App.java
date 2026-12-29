@@ -1,5 +1,9 @@
 package demo;
 
+import Zeze.DynamicFixtures;
+import Zeze.Builtin.Timer.OnlineTimerData;
+import Zeze.Builtin.Timer.TimerCustomData;
+
 import java.util.Objects;
 import java.io.File;
 import Benchmark.ABasicSimpleAddOneThread;
@@ -123,6 +127,10 @@ public class App extends Zeze.AppBase {
 		provider.create(this);
 		HttpServer = new MyHttpServer(getZeze());
 		createModules();
+		DynamicFixtures.collections(getZeze());
+		getZeze().registerExtensions(java.util.List.of(
+				DynamicFixtures.extension(TimerCustomData.SCHEMA, Zeze.Component.TestBean::new),
+				DynamicFixtures.extension(OnlineTimerData.SCHEMA, Zeze.Component.TestBean::new)));
 		HttpServer.enableHttpSession(); // 点亮 Netty.HttpSession Cookie 会话（含表注册）；需在 initialize 之后、start 之前
 		LinkedMapModule = new LinkedMap.Module(getZeze());
 		BoolListModule = new BoolList.Module(getZeze());
@@ -240,6 +248,7 @@ public class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
+            getZeze().setSchemas(new demo.Schemas());
             getZeze().initialize(this);
             var _modules_ = createRedirectModules(redirectModuleClasses());
 
@@ -283,7 +292,6 @@ public class App extends Zeze.AppBase {
             if (modules.put(demo_ModuleGTable.getFullName(), demo_ModuleGTable) != null)
                 throw new IllegalStateException("duplicate module name: demo_ModuleGTable");
 
-            getZeze().setSchemas(new demo.Schemas());
         } finally {
             unlock();
         }

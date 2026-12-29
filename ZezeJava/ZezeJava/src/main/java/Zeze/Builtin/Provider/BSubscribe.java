@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BSubscribe extends Zeze.Transaction.Bean implements BSubscribeReadOnly {
     public static final long TYPEID = 1112180088628051173L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSubscribe.class, TYPEID, BSubscribe::new).data(Data.class, Data::new)
+            .map(1, "modules", "int", BModule.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Integer, Zeze.Builtin.Provider.BModule> _modules; // moduleId -> BModule
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, Zeze.Builtin.Provider.BModule> meta2_modules
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, Zeze.Builtin.Provider.BModule.class);

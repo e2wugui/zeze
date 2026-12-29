@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implements BBufReadOnly {
     public static final long TYPEID = -4634900835369009583L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBuf.class, TYPEID, BBuf::new)
+            .field(1, "Id", "int")
+            .field(2, "AttachTime", "long")
+            .field(3, "ContinueTime", "long")
+            .field(4, "Extra", BuffPayload.class)
+            .build();
+
     private int _Id;
     private long _AttachTime; // 加入时间
     private long _ContinueTime; // 持续时间
@@ -184,7 +191,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         _s_.append(_i1_).append("AttachTime=").append(getAttachTime()).append(",\n");
         _s_.append(_i1_).append("ContinueTime=").append(getContinueTime()).append(",\n");
         _s_.append(_i1_).append("Extra=");
-        _Extra.getBean().buildString(_s_, _l_ + 8);
+        _Extra.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }

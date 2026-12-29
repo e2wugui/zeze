@@ -9,6 +9,17 @@ import org.jspecify.annotations.Nullable;
 public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnly {
     public static final long TYPEID = -6830223910089940882L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BValue.class, TYPEID, BValue::new)
+            .field(1, "Item0", "long")
+            .field(2, "Item1", "long")
+            .field(3, "Item2", "long")
+            .field(4, "Item3", "long")
+            .field(5, "Item4", "long")
+            .field(6, "Item5", "long")
+            .field(7, "Item6", "long")
+            .field(8, "Item7", "long")
+            .build();
+
     private long _Item0;
     private long _Item1;
     private long _Item2;

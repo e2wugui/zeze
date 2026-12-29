@@ -400,10 +400,8 @@ public class TimerRole extends TimerOnlineBase<Long> {
 		var timer = online.providerApp.zeze.getTimer();
 		var custom = new BOfflineRoleCustom(timerId, roleId, logoutVersion, handleClass.getName(),
 				online.getOnlineSetName());
-		if (customData != null) {
-			Timer.register(customData);
+		if (customData != null)
 			custom.getCustomData().setBean(customData);
-		}
 		timer.schedule(timerId, builder.build(), OfflineHandle.class, custom);
 		var config = timer.getZeze().getConfig();
 		var offline = online._tRoleOfflineTimers().getOrAdd(roleId);
@@ -488,10 +486,8 @@ public class TimerRole extends TimerOnlineBase<Long> {
 		var timer = online.providerApp.zeze.getTimer();
 		var custom = new BOfflineRoleCustom(timerId, roleId, logoutVersion, handleClass.getName(),
 				online.getOnlineSetName());
-		if (customData != null) {
-			Timer.register(customData);
+		if (customData != null)
 			custom.getCustomData().setBean(customData);
-		}
 		if (index != null) {
 			if (timer.cronEquals(index, timerId, builder, OfflineHandle.class, custom))
 				return;

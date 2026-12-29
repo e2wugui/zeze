@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectResult extends Zeze.Transaction.Data {
     public static final long TYPEID = 6325051164605397555L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.dataBean(BModuleRedirectResult.class, TYPEID, BModuleRedirectResult::new)
+            .field(1, "ModuleId", "int")
+            .field(2, "ServerId", "int")
+            .field(3, "Params", "binary")
+            .field(4, "NullParam", "bool")
+            .build();
+
     private int _ModuleId;
     private int _ServerId; // 目标server的id。
     private Zeze.Net.Binary _Params;

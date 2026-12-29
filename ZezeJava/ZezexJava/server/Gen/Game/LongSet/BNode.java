@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly {
     public static final long TYPEID = -5328384630880776553L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNode.class, TYPEID, BNode::new)
+            .field(1, "PrevNodeId", "long")
+            .field(2, "NextNodeId", "long")
+            .map(3, "Set", NameValue.class, Timestamp.class)
+            .build();
+
     private long _PrevNodeId;
     private long _NextNodeId;
     private final Zeze.Transaction.Collections.PMap1<Game.LongSet.NameValue, Game.LongSet.Timestamp> _Set;

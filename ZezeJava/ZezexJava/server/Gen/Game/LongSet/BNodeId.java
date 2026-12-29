@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BNodeId extends Zeze.Transaction.Bean implements BNodeIdReadOnly {
     public static final long TYPEID = 6288064976858833468L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNodeId.class, TYPEID, BNodeId::new)
+            .field(1, "NodeId", "long")
+            .build();
+
     private long _NodeId;
 
     private static final java.lang.invoke.VarHandle vh_NodeId;

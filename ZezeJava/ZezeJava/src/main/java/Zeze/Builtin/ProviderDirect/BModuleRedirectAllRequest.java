@@ -9,6 +9,18 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean implements BModuleRedirectAllRequestReadOnly {
     public static final long TYPEID = -1938324199607833342L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BModuleRedirectAllRequest.class, TYPEID, BModuleRedirectAllRequest::new).data(Data.class, Data::new)
+            .field(1, "ModuleId", "int")
+            .field(2, "HashCodeConcurrentLevel", "int")
+            .set(3, "HashCodes", "int")
+            .field(4, "SourceProvider", "long")
+            .field(5, "SessionId", "long")
+            .field(6, "MethodFullName", "string")
+            .field(7, "Params", "binary")
+            .field(8, "ServiceNamePrefix", "string")
+            .field(9, "Version", "int")
+            .build();
+
     private int _ModuleId;
     private int _HashCodeConcurrentLevel; // 总的并发分组数量
     private final Zeze.Transaction.Collections.PSet1<Integer> _HashCodes; // 发送给具体进程时需要处理的分组hash-index（目前由linkd填写）

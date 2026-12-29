@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <solution name="demo" ModuleIdAllowRanges="1-5,100">
+	<import file="../ZezeJava/solution.zeze.xml"/>
 	<import file="demo2.xml"/>
 	<import file="taskExt.xml"/>
 	<import file="fixtures/dynamic-list-apply/solution.xml"/>
@@ -91,10 +92,10 @@
 		<bean name="BFood">
 			<variable id="14" name="Subclass" type="FoodSubclass"/>
 		</bean>
-		<dynamic name="CustomPayload">
-			<GetSpecialTypeIdFromBean value="demo.Module1.ModuleModule1::getSpecialTypeIdFromBean"/>
-			<CreateBeanFromSpecialTypeId value="demo.Module1.ModuleModule1::createBeanFromSpecialTypeId"/>
-			<CreateDataFromSpecialTypeId value="demo.Module1.ModuleModule1::createDataFromSpecialTypeId"/>
+		<dynamic name="CustomPayload" extensible="true">
+			<value bean="demo.Bean1"/>
+			<value bean="BSimple"/>
+			<value bean="BItem"/>
 		</dynamic>
 		<dynamic name="SimpleFamily">
 			<value bean="BSimple"/>
@@ -219,6 +220,15 @@
 	<!-- L2 场景（L2_MmoGameSim）新一代 MMO 性能准星的多表持久世界 schema（~4~8 KB/角色）：
 	     保留 BItem 字段 ID 1..6 兼容既有 GTable 单测。房间战斗状态机仍在纯内存（BattleRoom）。 -->
 	<module name="Game" id="5">
+		<extend ref="Zeze.Builtin.Timer.TimerCustomData">
+			<value bean="BTimerPayload"/>
+		</extend>
+		<extend ref="Zeze.Builtin.Collections.Queue.QueueValue">
+			<value bean="BLogEntry"/>
+		</extend>
+		<extend ref="Zeze.Builtin.Collections.LinkedMap.LinkedMapValue">
+			<value bean="BMail"/>
+		</extend>
 		<bean name="BAffix">
 			<variable id="1" name="AttrId" type="int"/>
 			<variable id="2" name="Value" type="int"/>

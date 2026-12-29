@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tSent extends TableX<String, Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResult>
         implements TableReadOnly<String, Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResult, Zeze.Builtin.RocketMQ.Producer.BTransactionMessageResultReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BTransactionMessageResult.class);
+
     public tSent() {
         super(1695098005, "Zeze_Builtin_RocketMQ_Producer_tSent", null, KEY_CHECK_STRING);
     }

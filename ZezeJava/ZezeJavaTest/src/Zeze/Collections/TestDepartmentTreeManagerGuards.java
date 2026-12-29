@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestDepartmentTreeManagerGuards {
 
+
 	// 与TestQueueCompatible的500+、TestDelayRemoveOnTimer的600+、TestLinkedMapBrokenData的700+错开。
 	private static final AtomicInteger NextServerId = new AtomicInteger(FastServerIds.TEST_DEPARTMENT_TREE_MANAGER_GUARDS);
 
@@ -96,6 +97,12 @@ public class TestDepartmentTreeManagerGuards {
 		dbConf.setDatabaseUrl("dept_tree_manager_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeManagerGuards" + conf.getServerId(), conf);
+		app.registerExtensions(java.util.List.of(
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, Manager::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, GroupData::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA, DepartmentData::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, Member::new),
+				Zeze.DynamicFixtures.extension(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, DepartmentMember::new)));
 		// 模块必须在start之前注册（demo.App同序）
 		var linkedMapModule = new LinkedMap.Module(app);
 		departmentTreeModule = new DepartmentTree.Module(app, linkedMapModule);

@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements BLinkedMapNodeValueReadOnly {
     public static final long TYPEID = -6110801358414370128L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLinkedMapNodeValue.class, TYPEID, BLinkedMapNodeValue::new)
+            .field(1, "Id", "string")
+            .field(2, "Value", LinkedMapValue.class)
+            .build();
+
     private String _Id; // LinkedMap的Key转成字符串类型
     private final Zeze.Builtin.Collections.LinkedMap.LinkedMapValue _Value;
 
@@ -120,7 +125,7 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
         _s_.append("Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue: {\n");
         _s_.append(_i1_).append("Id=").append(getId()).append(",\n");
         _s_.append(_i1_).append("Value=");
-        _Value.getBean().buildString(_s_, _l_ + 8);
+        _Value.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -213,6 +218,13 @@ public final class BLinkedMapNodeValue extends Zeze.Transaction.Bean implements 
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
         _Value.initRootInfoWithRedo(_r_, this);
+    }
+
+    @Override
+    public boolean negativeCheck() {
+        if (_Value.negativeCheck())
+            return true;
+        return false;
     }
 
     @Override

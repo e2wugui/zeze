@@ -8,6 +8,11 @@ import org.jspecify.annotations.Nullable;
 // 分页游标测试。故意让两层声明顺序都与字段 ID 顺序不同。
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class PagePosition implements Zeze.Transaction.BeanKey, Comparable<PagePosition> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(PagePosition.class)
+            .field(2, "b", "int")
+            .field(1, "a", "int")
+            .build();
+
     private int _b;
     private int _a;
 

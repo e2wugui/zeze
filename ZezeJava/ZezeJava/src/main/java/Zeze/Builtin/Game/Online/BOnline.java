@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadOnly {
     public static final long TYPEID = -6079880688513613020L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnline.class, TYPEID, BOnline::new)
+            .field(1, "ServerId", "int")
+            .set(2, "ReliableNotifyMark", "string")
+            .field(3, "ReliableNotifyConfirmIndex", "long")
+            .field(4, "ReliableNotifyIndex", "long")
+            .field(5, "UserData", OnlineUserData.class)
+            .build();
+
     private int _ServerId; // 登录时会赋值当前所在的serverId
     private final Zeze.Transaction.Collections.PSet1<String> _ReliableNotifyMark; // 登录时清空
     private static final Zeze.Transaction.Collections.Set1Meta<String> meta1_ReliableNotifyMark
@@ -205,7 +213,7 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         _s_.append(_i1_).append("ReliableNotifyConfirmIndex=").append(getReliableNotifyConfirmIndex()).append(",\n");
         _s_.append(_i1_).append("ReliableNotifyIndex=").append(getReliableNotifyIndex()).append(",\n");
         _s_.append(_i1_).append("UserData=");
-        _UserData.getBean().buildString(_s_, _l_ + 8);
+        _UserData.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -361,6 +369,8 @@ public final class BOnline extends Zeze.Transaction.Bean implements BOnlineReadO
         if (getReliableNotifyConfirmIndex() < 0)
             return true;
         if (getReliableNotifyIndex() < 0)
+            return true;
+        if (_UserData.negativeCheck())
             return true;
         return false;
     }

@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BGuildMember extends Zeze.Transaction.Collections.MapValueBean implements BGuildMemberReadOnly {
     public static final long TYPEID = 5104601207701088699L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGuildMember.class, TYPEID, BGuildMember::new)
+            .field(1, "RoleId", "long")
+            .field(2, "Position", "int")
+            .field(3, "Contribution", "long")
+            .field(4, "LastSignDay", "int")
+            .field(5, "JoinTimeMs", "long")
+            .build();
+
     private long _RoleId;
     private int _Position;
     private long _Contribution;

@@ -27,6 +27,7 @@ public class TestPersistentCollectionIdentity {
 	@Test
 	public void splicedNodesWithEqualIdsKeepTheActualTailForPollAndPollNode() throws Exception {
 		var app = new Application("QueueFullNodeIdentity", TakeoverTestEnv.newConf("off", 600_000, 600_000));
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			for (var wholeNode : List.of(false, true)) {
@@ -64,6 +65,7 @@ public class TestPersistentCollectionIdentity {
 	@SuppressWarnings("unchecked")
 	public void bothConcurrentOverloadsHonorThePersistedLegacyLayout() throws Exception {
 		var app = new Application("ConcurrentLayout", TakeoverTestEnv.newConf("off", 600_000, 600_000));
+		Zeze.DynamicFixtures.collections(app);
 		var module = new LinkedMap.Module(app);
 		try {
 			app.start();
@@ -102,6 +104,7 @@ public class TestPersistentCollectionIdentity {
 	@Test
 	public void rootDepartmentCanMoveUnderAnotherDepartment() throws Exception {
 		var app = new Application("RootDepartmentMove", TakeoverTestEnv.newConf("off", 600_000, 600_000));
+		Zeze.DynamicFixtures.collections(app);
 		var linked = new LinkedMap.Module(app);
 		var module = new DepartmentTree.Module(app, linked);
 		try {

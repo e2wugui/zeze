@@ -40,6 +40,8 @@ namespace Zeze.Gen.java
             sw.WriteLine("@SuppressWarnings({\"ConstantConditions\", \"ConstantValue\", \"DuplicateBranchesInSwitch\", \"RedundantSuppression\"})");
             sw.WriteLine("public final class " + table.Name + $" extends TableX<{keyboxing}, {value}>");
             sw.WriteLine($"        implements TableReadOnly<{keyboxing}, {value}, {value}ReadOnly> {{");
+            if (Schemas.ProvidesSchema(table))
+                Schemas.WriteTableSchema(sw, table);
             string keyCheckModeExpr = null;
             string beanKeyCheckExpr = null;
             ResolveKeyCheck(out keyCheckModeExpr, out beanKeyCheckExpr);

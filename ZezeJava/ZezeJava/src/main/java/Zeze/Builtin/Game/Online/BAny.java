@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BAny extends Zeze.Transaction.Collections.MapValueBean implements BAnyReadOnly {
     public static final long TYPEID = 5085416693215220301L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAny.class, TYPEID, BAny::new)
+            .field(1, "Any", OnlineUserData.class)
+            .build();
+
     private final Zeze.Builtin.Game.Online.OnlineUserData _Any;
 
     public Zeze.Builtin.Game.Online.OnlineUserData getAny() {
@@ -74,7 +78,7 @@ public final class BAny extends Zeze.Transaction.Collections.MapValueBean implem
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("Zeze.Builtin.Game.Online.BAny: {\n");
         _s_.append(_i1_).append("Any=");
-        _Any.getBean().buildString(_s_, _l_ + 8);
+        _Any.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -153,6 +157,13 @@ public final class BAny extends Zeze.Transaction.Collections.MapValueBean implem
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
         _Any.initRootInfoWithRedo(_r_, this);
+    }
+
+    @Override
+    public boolean negativeCheck() {
+        if (_Any.negativeCheck())
+            return true;
+        return false;
     }
 
     @Override

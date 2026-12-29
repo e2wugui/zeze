@@ -2,6 +2,8 @@
 package Zeze.Builtin.Collections.DepartmentTree;
 
 public final class DepartmentValue extends Zeze.Transaction.DynamicBean.Typed<DepartmentValue> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Collections.DepartmentTree.DepartmentValue").extensible().bean().build();
+
     public DepartmentValue() {
         this(0);
     }
@@ -20,12 +22,7 @@ public final class DepartmentValue extends Zeze.Transaction.DynamicBean.Typed<De
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Collections.DepartmentTree.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Collections.DepartmentTree.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

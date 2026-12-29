@@ -1,118 +1,176 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Zeze.Gen.Types;
 
 namespace Zeze.Gen.java
 {
-    public class Schemas
+    public class Schemas(Project project, string genDir)
     {
-        public Project Project { get; }
-        public HashSet<Types.Type> Depends { get; } = new HashSet<Types.Type>();
-        public string GenDir { get; }
+        internal static bool ProvidesSchema(Table t) => !t.NoSchema && !t.IsMemory && !t.IsRocks;
 
-        public Schemas(Project prj, string gendir)
+        internal static void CheckReservedEnum(string fullName, List<Types.Enum> enums)
         {
-            Project = prj;
-            GenDir = gendir;
+            foreach (var e in enums)
+                if (e.Name == "SCHEMA")
+                    throw new System.Exception($"Enum name SCHEMA is reserved in {fullName}");
+        }
 
-            foreach (Table table in Project.AllTables.Values)
+        static string ClassRef(ModuleSpace currentSpace, ModuleSpace targetSpace, string targetName)
+        {
+            if (targetSpace == currentSpace && targetName != "Data")
+                return $"{targetName}.class";
+            return $"{targetSpace.Path(".", targetName)}.class";
+        }
+
+        internal static void WriteBeanSchema(StreamWriter sw, Bean bean)
+        {
+            if (bean.IsRocks || bean.RedirectResult)
+                return;
+            string head;
+            if (bean.OnlyData)
+                head = $"Zeze.Schema.dataBean({bean.Name}.class, TYPEID, {bean.Name}::new)";
+            else
             {
-                if (Project.GenTables.Contains(table.Gen))
-                    table.Depends(Depends, null);
+                head = $"Zeze.Schema.bean({bean.Name}.class, TYPEID, {bean.Name}::new)";
+                if (Program.isData(bean))
+                    head += ".data(Data.class, Data::new)";
+            }
+            WriteBuilderFields(sw, head, bean.Space, bean.Variables);
+        }
+
+        internal static void WriteBeanKeySchema(StreamWriter sw, BeanKey beanKey)
+        {
+            WriteBuilderFields(sw, $"Zeze.Schema.key({beanKey.Name}.class)", beanKey.Space, beanKey.Variables);
+        }
+
+        static void WriteBuilderFields(StreamWriter sw, string head, ModuleSpace space, List<Variable> vars)
+        {
+            if (vars.Count == 0)
+            {
+                sw.WriteLine($"    public static final Zeze.Schema.BeanDef SCHEMA = {head}.build();");
+                sw.WriteLine();
+                return;
+            }
+            sw.WriteLine($"    public static final Zeze.Schema.BeanDef SCHEMA = {head}");
+            foreach (var v in vars)
+                sw.WriteLine($"            {FormatFieldCall(v, space)}");
+            sw.WriteLine("            .build();");
+            sw.WriteLine();
+        }
+
+        internal static void WriteDynamicSchema(StreamWriter sw, DynamicDefinition d)
+        {
+            d.CollectKinds();
+            var head = $"Zeze.Schema.dynamic(\"{d.FullName}\")";
+            if (d.Extensible)
+                head += ".extensible()";
+            if (d.HasBean)
+                head += ".bean()";
+            if (d.HasData)
+                head += ".data()";
+            if (d.RealBeans.Count == 0)
+            {
+                sw.WriteLine($"    public static final Zeze.Schema.DynamicDef SCHEMA = {head}.build();");
+                sw.WriteLine();
+                return;
+            }
+            sw.WriteLine($"    public static final Zeze.Schema.DynamicDef SCHEMA = {head}");
+            foreach (var pair in d.RealBeans)
+                sw.WriteLine($"            .candidate({pair.Key}L, {ClassRef(d.Space, pair.Value.Space, pair.Value.Name)})");
+            sw.WriteLine("            .build();");
+            sw.WriteLine();
+        }
+
+        internal static void WriteTableSchema(StreamWriter sw, Table table)
+        {
+            var version = table.Version == 0 ? "" : $", {table.Version}";
+            var b = (Bean)table.ValueType;
+            sw.WriteLine($"    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table({Arg(table.KeyType, table.Space)}, {ClassRef(table.Space, b.Space, b.Name)}{version});");
+            sw.WriteLine();
+        }
+
+        static string Arg(Types.Type type, ModuleSpace space) => type switch
+        {
+            External or ExternalBeanKey => $"\"{Variable.GetTypeFullName(type)}\"",
+            Bean b => ClassRef(space, b.Space, b.Name),
+            BeanKey k => ClassRef(space, k.Space, k.Name),
+            TypeDynamic d => ClassRef(space, d.Space, d.Name),
+            _ => $"\"{Variable.GetTypeFullName(type)}\""
+        };
+
+        static string FormatFieldCall(Variable v, ModuleSpace space)
+        {
+            var type = v.VariableType;
+            var name = Variable.GetTypeFullName(type);
+            return type switch
+            {
+                External or ExternalBeanKey => $".field({v.Id}, \"{v.Name}\", \"{name}\")",
+                Bean b => $".field({v.Id}, \"{v.Name}\", {ClassRef(space, b.Space, b.Name)})",
+                BeanKey k => $".field({v.Id}, \"{v.Name}\", {ClassRef(space, k.Space, k.Name)})",
+                TypeDynamic d => $".field({v.Id}, \"{v.Name}\", {ClassRef(space, d.Space, d.Name)})",
+                TypeArray a => $".array({v.Id}, \"{v.Name}\", {Arg(a.ValueType, space)})",
+                TypeList l => $".list({v.Id}, \"{v.Name}\", {Arg(l.ValueType, space)})",
+                TypeSet s => $".set({v.Id}, \"{v.Name}\", {Arg(s.ValueType, space)})",
+                TypeMap m => $".map({v.Id}, \"{v.Name}\", {Arg(m.KeyType, space)}, {Arg(m.ValueType, space)})",
+                TypeSortedMap m => $".sortedMap({v.Id}, \"{v.Name}\", {Arg(m.KeyType, space)}, {Arg(m.ValueType, space)})",
+                TypeGTable g => $".gtable({v.Id}, \"{v.Name}\", {Arg(g.RowKeyType, space)}, {Arg(g.ColKeyType, space)}, {Arg(g.ValueType, space)})",
+                TypeCollection c => throw new System.Exception($"Unsupported collection type {c.GetType().Name} in {space.Path()}.{v.Name}"),
+                _ => $".field({v.Id}, \"{v.Name}\", \"{name}\")"
+            };
+        }
+
+        internal static void WriteModuleSchema(StreamWriter sw, Project project, IEnumerable<Module> modules,
+                                               bool includeSolution = false)
+        {
+            sw.WriteLine("    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)");
+            foreach (var module in modules)
+            {
+                foreach (var table in module.Tables.Values)
+                    if (project.GenTables.Contains(table.Gen) && ProvidesSchema(table))
+                        sw.WriteLine($"            .table({table.Space.Path(".", table.Name)}.class)");
+                WriteExtensions(sw, module);
+            }
+            if (includeSolution)
+                WriteExtensions(sw, project.Solution);
+            sw.WriteLine("            .build();");
+        }
+
+        static void WriteExtensions(StreamWriter sw, ModuleSpace space)
+        {
+            foreach (var extension in space.Extensions)
+            {
+                var candidates = string.Join(", ", extension.Beans.Select(b => b.FullName + ".class"));
+                sw.WriteLine($"            .extend({extension.Target.FullName}.class, {candidates})");
             }
         }
 
         public void Make()
         {
-            JSpecify.GenPackageInfo(Project.Solution, GenDir);
-
-            using StreamWriter sw = Project.Solution.OpenWriter(GenDir, "Schemas.java");
+            JSpecify.GenPackageInfo(project.Solution, genDir);
+            using var sw = project.Solution.OpenWriter(genDir, "Schemas.java");
             if (sw == null)
                 return;
-
             sw.WriteLine("// auto-generated @formatter:off");
-            sw.WriteLine("package " + Project.Solution.Path() + ";");
+            sw.WriteLine("package " + project.Solution.Path() + ";");
             sw.WriteLine();
-            sw.WriteLine("public class Schemas extends Zeze.Schemas {");
-            sw.WriteLine("    public Schemas() {");
-
-            foreach (var table in Project.AllTables.Values)
+            sw.WriteLine("public final class Schemas extends Zeze.Schemas {");
+            if (project.Extensions.Count != 0)
             {
-                if (!table.NoSchema)
-                    sw.WriteLine($"        addTable(new Zeze.Schemas.Table(\"{table.Space.Path("_", table.Name)}\", \"{Variable.GetTypeFullName(table.KeyType)}\", \"{Variable.GetTypeFullName(table.ValueType)}\", {table.Version}));");
-            }
-
-            foreach (var type in Depends)
-            {
-                if (!type.IsBean)
-                    continue;
-
-                if (type.IsKeyable)
-                    sw.WriteLine($"        addBean_{((Types.BeanKey)type).FullName.Replace('.', '_')}();");
-                else
-                    sw.WriteLine($"        addBean_{((Types.Bean)type).FullName.Replace('.', '_')}();");
-            }
-            sw.WriteLine("    }");
-            foreach (var type in Depends)
-            {
-                if (!type.IsBean)
-                    continue;
-
-                if (type.IsKeyable)
+                var sources = project.AllOrderDefineModules.Where(m => m.Extensions.Count != 0)
+                    .Select(m => m.Path() + ".AbstractModule.class").ToList();
+                if (project.Solution.Extensions.Count != 0)
                 {
-                    var beanKey = type as Types.BeanKey;
-                    GenAddBean(sw, beanKey.FullName, true, beanKey.Variables);
+                    sw.WriteLine($"    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(\"{project.Solution.Path()}\")");
+                    WriteExtensions(sw, project.Solution);
+                    sw.WriteLine("            .build();");
+                    sources.Insert(0, "Schemas.class");
                 }
-                else if (type is Bean bean)
-                {
-                    GenAddBean(sw, bean.FullName, false, bean.Variables);
-                }
+                sw.WriteLine("    public Schemas() {");
+                sw.WriteLine($"        super(Zeze.Schema.extensionsOf({string.Join(", ", sources)}));");
+                sw.WriteLine("    }");
             }
             sw.WriteLine("}");
-        }
-
-        void GenAddBean(StreamWriter sw, string name, bool isBeanKey, List<Types.Variable> vars)
-        {
-            sw.WriteLine();
-            sw.WriteLine($"    private void addBean_{name.Replace('.', '_')}() {{");
-            sw.WriteLine($"        var bean = new Zeze.Schemas.Bean(\"{name}\", {isBeanKey.ToString().ToLower()});");
-            foreach (var v in vars)
-            {
-                sw.WriteLine($"        {{");
-                sw.WriteLine($"            var var = new Zeze.Schemas.Variable();");
-                sw.WriteLine($"            var.id = {v.Id};");
-                sw.WriteLine($"            var.name = \"{v.Name}\";");
-                sw.WriteLine($"            var.typeName = \"{Variable.GetTypeFullName(v.VariableType)}\";");
-                if (v.VariableType is Types.TypeCollection collection)
-                {
-                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(collection.ValueType)}\";");
-                }
-                else if (v.VariableType is Types.TypeMap map)
-                {
-                    sw.WriteLine($"            var.keyName = \"{Variable.GetTypeFullName(map.KeyType)}\";");
-                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(map.ValueType)}\";");
-                }
-                else if (v.VariableType is Types.TypeSortedMap smap)
-                {
-                    sw.WriteLine($"            var.keyName = \"{Variable.GetTypeFullName(smap.KeyType)}\";");
-                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(smap.ValueType)}\";");
-                }
-                else if (v.VariableType is TypeDynamic dynamic)
-                {
-                    foreach (var real in dynamic.RealBeans)
-                        sw.WriteLine($"            var.dynamicBeans.put({real.Key}L, \"{real.Value.FullName}\");");
-                }
-                else if (v.VariableType is TypeGTable table)
-                {
-                    sw.WriteLine($"            var.keyName = \"{Variable.GetTypeFullName(table.RowKeyType)},{Variable.GetTypeFullName(table.ColKeyType)}\";");
-                    sw.WriteLine($"            var.valueName = \"{Variable.GetTypeFullName(table.ValueType)}\";");
-                }
-
-                sw.WriteLine($"            bean.addVariable(var);");
-                sw.WriteLine($"        }}");
-            }
-            sw.WriteLine($"        addBean(bean);");
-            sw.WriteLine($"    }}");
         }
     }
 }

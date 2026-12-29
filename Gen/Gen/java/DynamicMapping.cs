@@ -17,7 +17,7 @@ namespace Zeze.Gen.java
             "volatile", "while", "_", "true", "false", "null", "var", "yield", "record", "sealed", "permits"
         };
 
-        private static TypeDynamic GetType(Type type)
+        internal static TypeDynamic GetType(Type type)
         {
             return type switch
             {
@@ -101,20 +101,15 @@ namespace Zeze.Gen.java
                 throw new System.Exception($"Reserved Java dynamic type name: {type.FullName}");
             if (hasData && type.Name == "Data")
                 throw new System.Exception($"{type.FullName} conflicts with its nested Data class");
-            if (type.RealBeans.Count == 0)
-            {
-                if (string.IsNullOrEmpty(type.GetSpecialTypeIdFromBean))
-                    throw new System.Exception($"{type.FullName} requires <GetSpecialTypeIdFromBean> when no candidates are declared");
-                if (hasBean && string.IsNullOrEmpty(type.CreateBeanFromSpecialTypeId))
-                    throw new System.Exception($"{type.FullName} requires <CreateBeanFromSpecialTypeId> for Bean decoding");
-                if (hasData && string.IsNullOrEmpty(type.CreateDataFromSpecialTypeId))
-                    throw new System.Exception($"{type.FullName} requires <CreateDataFromSpecialTypeId> for Data decoding");
-            }
+            if (!type.Extensible && type.RealBeans.Count == 0)
+                throw new System.Exception($"Empty dynamic {type.FullName} must be extensible");
             var constants = new Dictionary<string, Bean>();
             foreach (var candidate in type.RealBeans.Values)
             {
                 if (hasBean && candidate.OnlyData)
                     throw new System.Exception($"{candidate.FullName} is Data-only and cannot be a Bean candidate of {type.FullName}");
+                if (type.Extensible)
+                    continue;
                 var name = ConstantName(candidate);
                 if (!constants.TryAdd(name, candidate))
                     throw new System.Exception($"Duplicate constant in {type.FullName}: {name}: {constants[name].FullName} and {candidate.FullName}");
@@ -135,18 +130,15 @@ namespace Zeze.Gen.java
             sw.WriteLine("// auto-generated @formatter:off");
             sw.WriteLine($"package {type.Space.Path()};");
             sw.WriteLine();
-            if ((hasBean && string.IsNullOrEmpty(type.CreateBeanFromSpecialTypeId))
-                || (hasData && string.IsNullOrEmpty(type.CreateDataFromSpecialTypeId)))
-            {
-                sw.WriteLine(JSpecify.NullableImport);
-                sw.WriteLine();
-            }
             var parent = hasBean ? $" extends Zeze.Transaction.DynamicBean.Typed<{name}>" : "";
             sw.WriteLine($"public final class {name}{parent} {{");
-            foreach (var real in type.RealBeans)
-                sw.WriteLine($"    public static final long {ConstantName(real.Value)} = {real.Key}L;");
-            if (type.RealBeans.Count > 0)
+            Schemas.WriteDynamicSchema(sw, type);
+            if (!type.Extensible)
+            {
+                foreach (var real in type.RealBeans)
+                    sw.WriteLine($"    public static final long {ConstantName(real.Value)} = {real.Key}L;");
                 sw.WriteLine();
+            }
             if (hasBean)
             {
                 sw.WriteLine($"    public {name}() {{");
@@ -166,7 +158,7 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"        return new {name}(variableId(), value);");
                 sw.WriteLine("    }");
                 sw.WriteLine();
-                Write(sw, "    ", type, isData: false);
+                Write(sw, "    ", type);
                 if (hasData)
                 {
                     sw.WriteLine();
@@ -184,7 +176,7 @@ namespace Zeze.Gen.java
             {
                 sw.WriteLine();
                 sw.WriteLine("    public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {");
-                Write(sw, "        ", type, isData: true);
+                Write(sw, "        ", type);
                 if (hasBean)
                 {
                     sw.WriteLine();
@@ -200,47 +192,11 @@ namespace Zeze.Gen.java
             sw.WriteLine("}");
         }
 
-        private static void Write(StreamWriter sw, string prefix, DynamicDefinition type, bool isData)
+        private static void Write(StreamWriter sw, string prefix, DynamicDefinition type)
         {
-            var kind = isData ? "Data" : "Bean";
-            var arg = isData ? "_d_" : "_b_";
-            var id = isData ? "_typeId_" : "_t_";
-            var getId = type.GetSpecialTypeIdFromBean;
             sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}protected long toTypeId(Zeze.Transaction.{kind} {arg}) {{");
-            if (string.IsNullOrEmpty(getId))
-            {
-                sw.WriteLine($"{prefix}    var {id} = {arg}.typeId();");
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if ({id} == {real.Value.TypeId}L)");
-                    sw.WriteLine($"{prefix}        return {real.Key}L; // {real.Value.FullName}");
-                }
-                sw.WriteLine($"{prefix}    throw new UnsupportedOperationException(\"Unknown Bean! dynamic@{type.FullName}:\" + {id});");
-            }
-            else
-                sw.WriteLine($"{prefix}    return {getId.Replace("::", ".")}({arg});");
-            sw.WriteLine($"{prefix}}}");
-            sw.WriteLine();
-
-            var factory = isData ? type.CreateDataFromSpecialTypeId
-                                 : type.CreateBeanFromSpecialTypeId;
-            // 只有配置生成的工厂对未知编号返回 null。
-            var nullable = string.IsNullOrEmpty(factory) ? "@Nullable " : "";
-            sw.WriteLine($"{prefix}@Override");
-            sw.WriteLine($"{prefix}protected Zeze.Transaction.{nullable}{kind} to{kind}(long _t_) {{");
-            if (string.IsNullOrEmpty(factory))
-            {
-                foreach (var real in type.RealBeans)
-                {
-                    var suffix = isData && !real.Value.OnlyData ? ".Data" : "";
-                    sw.WriteLine($"{prefix}    if (_t_ == {real.Key}L)");
-                    sw.WriteLine($"{prefix}        return new {real.Value.FullName}{suffix}();");
-                }
-                sw.WriteLine($"{prefix}    return null;");
-            }
-            else
-                sw.WriteLine($"{prefix}    return {factory.Replace("::", ".")}(_t_);");
+            sw.WriteLine($"{prefix}protected Zeze.Schema.DynamicDef definition() {{");
+            sw.WriteLine($"{prefix}    return SCHEMA;");
             sw.WriteLine($"{prefix}}}");
         }
     }

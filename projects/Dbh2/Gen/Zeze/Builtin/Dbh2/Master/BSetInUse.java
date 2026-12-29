@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class BSetInUse extends Zeze.Transaction.Bean implements BSetInUseReadOnly {
     public static final long TYPEID = -6535947444840410706L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSetInUse.class, TYPEID, BSetInUse::new).data(Data.class, Data::new)
+            .field(1, "LocalId", "int")
+            .field(2, "Global", "string")
+            .build();
+
     public static final int eSuccess = 0;
     public static final int eDefaultError = 1;
     public static final int eInstanceAlreadyExists = 2;

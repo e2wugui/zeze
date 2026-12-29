@@ -135,7 +135,7 @@ public class TestRocksDynamicLogReplay {
 	}
 
 	@Test
-	public void rejectsUndeclaredPayloadFromGeneratedCustomFactory() {
+	public void rejectsUndeclaredPayloadBeforeWritingGeneratedReplacement() {
 		var error = assertRejectedCustomReplacement(new Value().getCustom(), new CustomPayload(), 71);
 		assertTrue(error.getMessage().contains(Quantity.class.getName()));
 	}

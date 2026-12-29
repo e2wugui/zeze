@@ -2,6 +2,10 @@
 package Zeze.Builtin.Game.Online;
 
 public final class OnlineUserData extends Zeze.Transaction.DynamicBean.Typed<OnlineUserData> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Game.Online.OnlineUserData").extensible().bean()
+            .candidate(5020093653412966560L, Zeze.Builtin.Timer.BOnlineTimers.class)
+            .build();
+
     public OnlineUserData() {
         this(0);
     }
@@ -20,12 +24,7 @@ public final class OnlineUserData extends Zeze.Transaction.DynamicBean.Typed<Onl
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Online.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Game.Online.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

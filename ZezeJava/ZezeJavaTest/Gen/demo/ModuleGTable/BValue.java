@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BValue extends Zeze.Transaction.Bean implements BValueReadOnly {
     public static final long TYPEID = 8414950011643363976L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BValue.class, TYPEID, BValue::new)
+            .gtable(1, "gTable", "int", "int", "int")
+            .gtable(2, "gTable2", "int", "string", "int")
+            .gtable(3, "gTable3", "int", "int", Bean1Family.class)
+            .gtable(4, "gTable4", "int", "string", Bean1Family.class)
+            .build();
+
     private final Zeze.Transaction.GTable.GTable1<Integer, Integer, Integer> _gTable;
     private static final Zeze.Transaction.GTable.GTable1.Factory<Integer, Integer, Integer> factory_gTable
             = Zeze.Transaction.GTable.GTable1.getFactory(Integer.class, Integer.class, Integer.class);

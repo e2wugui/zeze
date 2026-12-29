@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tDepartment extends TableX<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot>
         implements TableReadOnly<String, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRoot, Zeze.Builtin.Collections.DepartmentTree.BDepartmentRootReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BDepartmentRoot.class);
+
     public tDepartment() {
         super(-1108948075, "Zeze_Builtin_Collections_DepartmentTree_tDepartment", null, KEY_CHECK_STRING);
     }

@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public class BSend extends Zeze.Transaction.Bean implements BSendReadOnly {
     public static final long TYPEID = 545774009128015305L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSend.class, TYPEID, BSend::new).data(Data.class, Data::new)
+            .list(1, "linkSids", "long")
+            .field(2, "protocolType", "long")
+            .field(3, "protocolWholeData", "binary")
+            .build();
+
     private final Zeze.Transaction.Collections.PList1<Long> _linkSids;
     private static final Zeze.Transaction.Collections.List1Meta<Long> meta1_linkSids
             = Zeze.Transaction.Collections.List1Meta.get(Long.class);

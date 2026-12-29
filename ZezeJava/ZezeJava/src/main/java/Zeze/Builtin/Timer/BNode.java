@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BNode extends Zeze.Transaction.Bean implements BNodeReadOnly {
     public static final long TYPEID = -44647384323818353L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNode.class, TYPEID, BNode::new)
+            .field(1, "PrevNodeId", "long")
+            .field(2, "NextNodeId", "long")
+            .map(3, "Timers", "string", BTimer.class)
+            .build();
+
     private long _PrevNodeId; // 节点双链表的前一个节点ID, tNodes表的key, 循环指向,不应该无效
     private long _NextNodeId; // 节点双链表的后一个节点ID, tNodes表的key, 循环指向,不应该无效
     private final Zeze.Transaction.Collections.PMap2<String, Zeze.Builtin.Timer.BTimer> _Timers; // 该节点的所有timer, key是timerId(用户指定的,或"@"+Base64编码的自动分配ID), 数量上限是Zeze.Component.Timer.CountPerNode(50)

@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BRankList extends Zeze.Transaction.Bean implements BRankListReadOnly {
     public static final long TYPEID = -1625874326687776700L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRankList.class, TYPEID, BRankList::new)
+            .list(1, "RankList", BRankValue.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PList2<Zeze.Builtin.Game.Rank.BRankValue> _RankList;
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Builtin.Game.Rank.BRankValue> meta1_RankList
             = Zeze.Transaction.Collections.List2Meta.get(Zeze.Builtin.Game.Rank.BRankValue.class);

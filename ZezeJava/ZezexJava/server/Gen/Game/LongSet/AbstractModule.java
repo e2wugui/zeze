@@ -8,6 +8,11 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 12;
     public static final String ModuleName = "LongSet";
     public static final String ModuleFullName = "Game.LongSet";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(Game.LongSet.tIndexs.class)
+            .table(Game.LongSet.tNodeRoot.class)
+            .table(Game.LongSet.tNodes.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

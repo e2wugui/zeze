@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BRoleSocial extends Zeze.Transaction.Bean implements BRoleSocialReadOnly {
     public static final long TYPEID = -8297684941194820763L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRoleSocial.class, TYPEID, BRoleSocial::new)
+            .map(1, "Friends", "long", BFriendInfo.class)
+            .set(2, "Blocked", "long")
+            .list(3, "RecentPartners", "long")
+            .field(4, "MailCount", "int")
+            .field(5, "Signature", "string")
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Long, demo.Game.BFriendInfo> _Friends;
     private static final Zeze.Transaction.Collections.Map2Meta<Long, demo.Game.BFriendInfo> meta2_Friends
             = Zeze.Transaction.Collections.Map2Meta.get(Long.class, demo.Game.BFriendInfo.class);

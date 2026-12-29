@@ -5,6 +5,8 @@ public abstract class AbstractLoginQueueClient implements Zeze.IModule {
     public static final int ModuleId = 11043;
     public static final String ModuleName = "LoginQueueClient";
     public static final String ModuleFullName = "Zeze.Services.LoginQueueClient";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

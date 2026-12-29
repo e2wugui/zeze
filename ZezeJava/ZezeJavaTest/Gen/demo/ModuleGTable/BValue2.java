@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BValue2 extends Zeze.Transaction.Bean implements BValue2ReadOnly {
     public static final long TYPEID = 4226048367927192742L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BValue2.class, TYPEID, BValue2::new)
+            .gtable(1, "gTable", "int", "int", Bean1.class)
+            .build();
+
     private final Zeze.Transaction.GTable.GTable2<Integer, Integer, demo.ModuleGTable.Bean1, demo.ModuleGTable.Bean1ReadOnly> _gTable;
     private static final Zeze.Transaction.GTable.GTable2.Factory<Integer, Integer, demo.ModuleGTable.Bean1, demo.ModuleGTable.Bean1ReadOnly> factory_gTable
             = Zeze.Transaction.GTable.GTable2.getFactory(Integer.class, Integer.class, demo.ModuleGTable.Bean1.class);

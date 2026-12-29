@@ -85,16 +85,6 @@ namespace Zeze.Gen
             return string.Concat(name[..1].ToUpper(), name.AsSpan(1));
         }
 
-        // C# 和 TypeScript 工厂使用点分隔路径，限定方法名首字母大写。
-        internal static string PascalCaseFactory(string name)
-        {
-            var fullName = name.Replace("::", ".");
-            var lastIndex = fullName.LastIndexOf('.');
-            if (lastIndex >= 0)
-                return fullName.Substring(0, lastIndex + 1) + Upper1(fullName.Substring(lastIndex + 1));
-            return fullName;
-        }
-
         public static Ranges GlobalModuleIdChecker { get; private set; } = new();
 
         public static bool Debug { get; private set; }

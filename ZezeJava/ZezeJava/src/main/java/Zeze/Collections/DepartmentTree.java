@@ -1,10 +1,8 @@
 package Zeze.Collections;
 
-
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Collections.DepartmentTree.*;
 import Zeze.Transaction.Bean;
-import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.OutLong;
 import org.jspecify.annotations.Nullable;
 
@@ -17,15 +15,6 @@ public class DepartmentTree<
 		TDepartmentMember extends Bean,
 		TGroupData extends Bean,
 		TDepartmentData extends Bean> {
-	private static final BeanFactory beanFactory = new BeanFactory();
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
 
 	public static class Module extends AbstractDepartmentTree {
 		private final ConcurrentHashMap<String, DepartmentTree<?, ?, ?, ?, ?>> trees = new ConcurrentHashMap<>();
@@ -61,29 +50,26 @@ public class DepartmentTree<
 			if (name.contains("@"))
 				throw new IllegalArgumentException("name contains '@', that is reserved.");
 
-			return (DepartmentTree<
-					TManager,
-					TMember,
-					TDepartmentMember,
-					TGroupData,
-					TDepartmentData>)
-					trees.computeIfAbsent(name,
-							k -> new DepartmentTree<>(this, k,
-									managerClass,
-									memberClass,
-									departmentMemberClass,
-									groupDataClass,
-									departmentDataClass));
+			var tree = trees.computeIfAbsent(name, k -> new DepartmentTree<>(this, k, managerClass,
+					memberClass, departmentMemberClass, groupDataClass, departmentDataClass));
+			if (tree.managerClass != managerClass || tree.memberClass != memberClass
+					|| tree.departmentMemberClass != departmentMemberClass || tree.groupDataClass != groupDataClass
+					|| tree.departmentDataClass != departmentDataClass)
+				throw new IllegalArgumentException("Conflicting department types for " + name);
+			return (DepartmentTree<TManager, TMember, TDepartmentMember, TGroupData, TDepartmentData>)tree;
 		}
 
 	}
 
 	private final Module module;
 	private final String name;
-	private final long managerTypeId;
-	private final long groupDataTypeId;
-	private final long departmentDataTypeId;
+	private final java.util.function.Supplier<TManager> managerFactory;
+	private final java.util.function.Supplier<TGroupData> groupDataFactory;
+	private final java.util.function.Supplier<TDepartmentData> departmentDataFactory;
 
+	private final Class<TManager> managerClass;
+	private final Class<TGroupData> groupDataClass;
+	private final Class<TDepartmentData> departmentDataClass;
 	private final Class<TMember> memberClass;
 	private final Class<TDepartmentMember> departmentMemberClass;
 
@@ -96,13 +82,12 @@ public class DepartmentTree<
 		this.module = module;
 		this.name = name;
 
-		beanFactory.register(managerClass);
-		beanFactory.register(groupDataClass);
-		beanFactory.register(departmentDataClass);
-
-		this.managerTypeId = BeanFactory.typeId(managerClass);
-		this.groupDataTypeId = BeanFactory.typeId(groupDataClass);
-		this.departmentDataTypeId = BeanFactory.typeId(departmentDataClass);
+		this.managerClass = managerClass;
+		this.groupDataClass = groupDataClass;
+		this.departmentDataClass = departmentDataClass;
+		this.managerFactory = BeanConstructor.of(managerClass);
+		this.groupDataFactory = BeanConstructor.of(groupDataClass);
+		this.departmentDataFactory = BeanConstructor.of(departmentDataClass);
 
 		this.memberClass = memberClass;
 		this.departmentMemberClass = departmentMemberClass;
@@ -119,30 +104,26 @@ public class DepartmentTree<
 	// 3. 提供必要的辅助函数完成一些操作。
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	@SuppressWarnings("unchecked")
 	public @Nullable TManager getManagerData(BDepartmentRoot root, String account) {
 		var dynamicManager = root.getManagers().get(account);
 		if (null == dynamicManager)
 			return null;
-		return (TManager)dynamicManager.getBean();
+		return managerClass.cast(dynamicManager.getBean());
 	}
 
-	@SuppressWarnings("unchecked")
 	public @Nullable TManager getManagerData(BDepartmentTreeNode department, String account) {
 		var dynamicManager = department.getManagers().get(account);
 		if (null == dynamicManager)
 			return null;
-		return (TManager)dynamicManager.getBean();
+		return managerClass.cast(dynamicManager.getBean());
 	}
 
-	@SuppressWarnings("unchecked")
 	public TGroupData getGroupData(BDepartmentRoot root) {
-		return (TGroupData)root.getData().getBean();
+		return groupDataClass.cast(root.getData().getBean());
 	}
 
-	@SuppressWarnings("unchecked")
 	public TDepartmentData getDepartmentData(BDepartmentTreeNode department) {
-		return (TDepartmentData)department.getData().getBean();
+		return departmentDataClass.cast(department.getData().getBean());
 	}
 
 	// see checkManagePermission
@@ -232,6 +213,10 @@ public class DepartmentTree<
 	public void destroy() {
 		var root = module._tDepartment.get(name);
 		if (root != null) {
+			if (!root.getData().isEmpty())
+				getGroupData(root);
+			for (var manager : root.getManagers().values())
+				managerClass.cast(manager.getBean());
 			// 快照一级子部门 id 后逐个递归删除，避免删除过程中修改 root.Children。
 			for (var dId : root.getChildren().values().toArray(new Long[0]))
 				deleteDepartment(dId, true);
@@ -242,7 +227,9 @@ public class DepartmentTree<
 
 	public BDepartmentRoot create() {
 		var root = module._tDepartment.getOrAdd(name);
-		root.getData().setBean(beanFactory.createBeanFromSpecialTypeId(groupDataTypeId));
+		if (!root.getData().isEmpty())
+			getGroupData(root);
+		root.getData().setBean(groupDataFactory.get());
 		return root;
 	}
 
@@ -254,17 +241,15 @@ public class DepartmentTree<
 		return 0;
 	}
 
-	@SuppressWarnings("unchecked")
 	private TManager getOrAddRootManager(String account) {
 		var dRoot = module._tDepartment.getOrAdd(name);
-		return (TManager)dRoot.getManagers().computeIfAbsent(account, key -> {
+		return managerClass.cast(dRoot.getManagers().computeIfAbsent(account, key -> {
 			var value = new DepartmentValue();
-			value.setBean(beanFactory.createBeanFromSpecialTypeId(managerTypeId));
+			value.setBean(managerFactory.get());
 			return value;
-		}).getBean();
+		}).getBean());
 	}
 
-	@SuppressWarnings("unchecked")
 	public TManager getOrAddManager(long departmentId, String name) {
 		if (departmentId == 0)
 			return getOrAddRootManager(name);
@@ -272,26 +257,27 @@ public class DepartmentTree<
 		var d = getDepartmentTreeNode(departmentId);
 		if (null == d)
 			throw new IllegalArgumentException("department not found: " + departmentId);
-		return (TManager)d.getManagers().computeIfAbsent(name, key -> {
+		return managerClass.cast(d.getManagers().computeIfAbsent(name, key -> {
 			var value = new DepartmentValue();
-			value.setBean(beanFactory.createBeanFromSpecialTypeId(managerTypeId));
+			value.setBean(managerFactory.get());
 			return value;
-		}).getBean();
+		}).getBean());
 	}
 
-	@SuppressWarnings("unchecked")
 	private @Nullable TManager deleteRootManager(String name) {
 		// 表key是树名(this.name)，managers的key是账号(参数name)。
 		var dRoot = module._tDepartment.get(this.name);
 		if (dRoot == null)
 			return null;
-		var m = dRoot.getManagers().remove(name);
-		if (null == m)
-			return null;
-		return (TManager)m.getBean();
+		var m = dRoot.getManagers().get(name);
+		if (m != null) {
+			var old = managerClass.cast(m.getBean());
+			dRoot.getManagers().remove(name);
+			return old;
+		}
+		return null;
 	}
 
-	@SuppressWarnings("unchecked")
 	public @Nullable TManager deleteManager(long departmentId, String name) {
 		if (departmentId == 0)
 			return deleteRootManager(name);
@@ -299,8 +285,13 @@ public class DepartmentTree<
 		var d = getDepartmentTreeNode(departmentId);
 		if (null == d)
 			return null;
-		var m = d.getManagers().remove(name);
-		return m != null ? (TManager)m.getBean() : null;
+		var m = d.getManagers().get(name);
+		if (m != null) {
+			var old = managerClass.cast(m.getBean());
+			d.getManagers().remove(name);
+			return old;
+		}
+		return null;
 	}
 
 	public long createDepartment(long departmentParent, String dName, int childrenLimit, @Nullable OutLong outDepartmentId) {
@@ -322,7 +313,7 @@ public class DepartmentTree<
 				return module.errorCode(Module.ErrorDepartmentDuplicate);
 		}
 		var child = new BDepartmentTreeNode();
-		child.getData().setBean(beanFactory.createBeanFromSpecialTypeId(departmentDataTypeId));
+		child.getData().setBean(departmentDataFactory.get());
 		child.setName(dName);
 		child.setParentDepartment(departmentParent);
 		module._tDepartmentTree.insert(new BDepartmentKey(name, dId), child);
@@ -338,6 +329,10 @@ public class DepartmentTree<
 			return module.errorCode(Module.ErrorDepartmentNotExist);
 		if (!recursive && !department.getChildren().isEmpty())
 			return module.errorCode(Module.ErrorDeleteDepartmentRemainChildren);
+		if (!department.getData().isEmpty())
+			getDepartmentData(department);
+		for (var manager : department.getManagers().values())
+			managerClass.cast(manager.getBean());
 		for (var child : department.getChildren().values()) {
 			deleteDepartment(child, true);
 		}

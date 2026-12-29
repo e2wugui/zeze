@@ -9,6 +9,27 @@ import org.jspecify.annotations.Nullable;
 public final class BRole extends Zeze.Transaction.Bean implements BRoleReadOnly {
     public static final long TYPEID = 6807186162468233202L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRole.class, TYPEID, BRole::new)
+            .field(1, "Level", "int")
+            .field(2, "Exp", "long")
+            .field(3, "Money", "long")
+            .field(4, "Hp", "int")
+            .field(5, "DamageTotal", "long")
+            .field(6, "Name", "string")
+            .field(7, "Title", "string")
+            .field(8, "Appearance", "string")
+            .field(9, "GuildId", "long")
+            .field(10, "CombatPower", "long")
+            .field(11, "MapId", "int")
+            .field(12, "PosX", "int")
+            .field(13, "PosY", "int")
+            .map(14, "Buffs", "int", "long")
+            .set(15, "Tags", "string")
+            .map(16, "Stats", "int", "int")
+            .field(17, "LastLoginMs", "long")
+            .field(18, "OnlineSeconds", "long")
+            .build();
+
     private int _Level;
     private long _Exp;
     private long _Money;

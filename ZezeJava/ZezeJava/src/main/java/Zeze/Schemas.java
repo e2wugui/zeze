@@ -5,6 +5,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import Zeze.Schema.DynamicDef;
+import Zeze.Schema.ExtensionDef;
+import Zeze.Transaction.Transaction;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -391,8 +396,10 @@ public class Schemas implements Serializable {
 		public boolean isCompatible(String parent, Variable other, Context context) {
 			boolean res = true;
 			// dynamic 兼容检查。
-			if (typeName.equals("dynamic")) {
-				if (!other.typeName.equals("dynamic")) {
+			boolean dynamic = typeName.equals("dynamic") || valueName.equals("dynamic");
+			boolean wasDynamic = other.typeName.equals("dynamic") || other.valueName.equals("dynamic");
+			if (dynamic || wasDynamic) {
+				if (dynamic != wasDynamic) {
 					logger.error("dynamic cannot changed! bean={}, var={}", parent, name);
 					res = false;
 				} else {
@@ -904,6 +911,155 @@ public class Schemas implements Serializable {
 		basicTypes.put(fullTypeName, n);
 		n.compile(this); // 容器需要编译。
 		return n;
+	}
+
+	private static final ThreadLocal<Schemas> scope = new ThreadLocal<>();
+	private volatile Map<DynamicDef, Schema.Index> extensions = Map.of();
+	private final HashMap<String, Schema.Definition> extensionDefinitions = new HashMap<>();
+	private final HashMap<String, Bean> assembledBeans = new HashMap<>();
+	private final HashMap<String, Table> assembledTables = new HashMap<>();
+
+	public Schemas() {
+	}
+
+	protected Schemas(List<ExtensionDef> definitions) {
+		registerExtensions(definitions);
+	}
+
+	public static @Nullable Schemas current() {
+		var txn = Transaction.getCurrent();
+		var proc = txn != null ? txn.getTopProcedure() : null;
+		return proc != null ? proc.getZeze().getSchemas() : scope.get();
+	}
+
+	/** Explicit project scope for standalone codecs. A transaction always takes precedence. */
+	public interface Scope extends AutoCloseable {
+		@Override
+		void close();
+	}
+
+	public final Scope enter() {
+		var previous = scope.get();
+		scope.set(this);
+		return () -> {
+			if (previous == null)
+				scope.remove();
+			else
+				scope.set(previous);
+		};
+	}
+
+	final Schema.Index index(DynamicDef target) {
+		var index = extensions.get(target);
+		return index != null ? index : target.base();
+	}
+
+	public final synchronized void registerExtensions(List<ExtensionDef> definitions) {
+		var next = new IdentityHashMap<>(extensions);
+		var names = new HashMap<>(extensionDefinitions);
+		for (var extension : definitions) {
+			var target = extension.target;
+			if (names.computeIfAbsent(target.name(), ignored -> target) != target)
+				throw new IllegalStateException("Conflicting dynamic definition " + target.name());
+			if (!target.extensible())
+				throw new IllegalArgumentException("Closed dynamic " + target.name());
+			var candidate = extension.candidate;
+			if (names.computeIfAbsent(candidate.name(), ignored -> candidate) != candidate)
+				throw new IllegalStateException("Conflicting candidate definition " + candidate.name());
+			var old = index(target);
+			var updated = next.get(target);
+			if (updated == null || updated == old) {
+				updated = new Schema.Index(old);
+				next.put(target, updated);
+			}
+			updated.add(target, candidate.typeId, candidate);
+			if (candidate.bean != null)
+				Zeze.Transaction.Bean.class.cast(candidate.bean.checked(candidate.typeId));
+			if (candidate.data != null)
+				Zeze.Transaction.Data.class.cast(candidate.data.checked(candidate.typeId));
+		}
+		extensionDefinitions.putAll(names);
+		extensions = next;
+	}
+
+	public final synchronized void assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
+		var fresh = new Schemas();
+		fresh.extensions = extensions;
+		var graph = new Schema.Assembly(fresh, extensionDefinitions);
+		for (var table : registered) {
+			var def = Schema.tableDefOf(table);
+			if (def != null && !table.isMemory())
+				graph.add(table.getName(), def);
+		}
+		// Keep explicit hand-written entries, replace the previous generated graph as a unit.
+		for (var name : fresh.beans.keySet()) {
+			if (beans.get(name) != assembledBeans.get(name))
+				throw new IllegalStateException("Conflicting bean schema " + name);
+		}
+		for (var name : fresh.tables.keySet()) {
+			if (tables.get(name) != assembledTables.get(name))
+				throw new IllegalStateException("Conflicting table schema " + name);
+		}
+		assembledBeans.forEach(beans::remove);
+		assembledTables.forEach(tables::remove);
+		assembledBeans.clear();
+		assembledTables.clear();
+		basicTypes.clear();
+		fresh.beans.values().forEach(this::addBean);
+		fresh.tables.values().forEach(this::addTable);
+		assembledBeans.putAll(fresh.beans);
+		assembledTables.putAll(fresh.tables);
+	}
+
+	final synchronized Schemas forTable(String name, Schema.TableDef definition) {
+		var pending = new Schemas();
+		pending.extensions = extensions;
+		pending.extensionDefinitions.putAll(extensionDefinitions);
+		new Schema.Assembly(pending, extensionDefinitions).add(name, definition);
+		return pending;
+	}
+
+	final synchronized void install(Schemas pending) {
+		assembledTables.putAll(pending.tables);
+		tables.putAll(pending.tables);
+		pending.beans.forEach((name, bean) -> {
+			if (beans.putIfAbsent(name, bean) == null)
+				assembledBeans.put(name, bean);
+		});
+	}
+
+	// Preserve only the reachable history of absent tables. Never install it in the active schema.
+	void encodeForPublish(ByteBuffer output, @Nullable Schemas previous) {
+		if (previous == null || tables.keySet().containsAll(previous.tables.keySet())) {
+			encode(output);
+			return;
+		}
+		var snapshot = new Schemas();
+		snapshot.appVersion = appVersion;
+		snapshot.tables.putAll(tables);
+		snapshot.beans.putAll(beans);
+		var pending = new ArrayDeque<String>();
+		for (var old : previous.tables.values()) {
+			if (snapshot.tables.putIfAbsent(old.name, old) == null) {
+				pending.add(old.keyName);
+				pending.add(old.valueName);
+			}
+		}
+		while (!pending.isEmpty()) {
+			var b = previous.beans.get(pending.remove());
+			if (b == null || snapshot.beans.putIfAbsent(b.name, b) != null)
+				continue;
+			for (var vars : List.of(b.variables, b.deletedVars)) {
+				for (var v : vars.values()) {
+					pending.add(v.typeName);
+					pending.addAll(Arrays.asList(v.keyName.split(",")));
+					pending.add(v.valueName);
+					for (var it = v.dynamicBeans.iterator(); it.moveToNext(); )
+						pending.add(it.value());
+				}
+			}
+		}
+		snapshot.encode(output);
 	}
 
 	public void addBean(Bean bean) {

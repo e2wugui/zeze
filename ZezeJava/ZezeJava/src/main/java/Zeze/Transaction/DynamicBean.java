@@ -1,6 +1,7 @@
 package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Schema.DynamicDef;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.Collection;
@@ -57,14 +58,34 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 		return variableId;
 	}
 
-	/** 仅映射非空业务值，返回非零编号。映射必须稳定且无副作用。 */
-	protected abstract long toTypeId(Bean bean);
+	/** 生成的具名字段共享模块定义，手写映射可覆盖下方两个转换方法。 */
+	protected @Nullable DynamicDef definition() {
+		return null;
+	}
+
+	protected long toTypeId(Bean bean) {
+		return java.util.Objects.requireNonNull(definition()).id(bean);
+	}
 
 	/** 仅接收非零编号，未知编号可返回 null。 */
-	protected abstract @Nullable Bean toBean(long typeId);
+	protected @Nullable Bean toBean(long typeId) {
+		return java.util.Objects.requireNonNull(definition()).create(typeId);
+	}
 
 	@Override
 	public Bean getBean() {
+		var value = currentValue();
+		if (value instanceof UnknownDynamicValue raw)
+			throw raw.exception();
+		return value;
+	}
+
+	@Override
+	public final boolean isUnknown() {
+		return currentValue() instanceof UnknownDynamicValue;
+	}
+
+	final Bean currentValue() {
 		if (!isManaged())
 			return bean;
 		var txn = Transaction.getCurrentVerifyRead(this);
@@ -79,6 +100,8 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 		if (bean == null)
 			bean = new EmptyBean();
 		bean = unwrap(bean);
+		if (bean instanceof UnknownDynamicValue)
+			throw new IllegalArgumentException("Cannot inject unknown dynamic");
 		specialTypeId(bean); // 在挂接和写日志前校验字段允许的类型。
 		replace(bean);
 	}
@@ -110,13 +133,15 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 
 	@Override
 	public long getTypeId() {
-		return specialTypeId(getBean());
+		return specialTypeId(currentValue());
 	}
 
 	/** 对已读取的字段值编码，构造和 reset 的空占位值无需调用手写业务映射。 */
 	public final long specialTypeId(Bean value) {
 		if (value.getClass() == EmptyBean.class)
 			return EmptyBean.TYPEID;
+		if (value instanceof UnknownDynamicValue)
+			return value.typeId();
 		long id = toTypeId(value);
 		if (id == EmptyBean.TYPEID)
 			throw new IllegalArgumentException("typeId 0 is reserved for EmptyBean");
@@ -154,6 +179,20 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 		return value;
 	}
 
+	private Bean readValue(long id, IByteBuffer bb) {
+		var value = createValue(id);
+		if (value == null) {
+			var def = definition();
+			if (def != null)
+				return UnknownDynamicValue.read(def, id, bb);
+			if (!ByteBuffer.IGNORE_INCOMPATIBLE_FIELD)
+				throw new IllegalStateException("incompatible DynamicBean typeId=" + id);
+			value = new EmptyBean();
+		}
+		value.decode(bb);
+		return unwrap(value);
+	}
+
 	public Bean newBean(long typeId) {
 		var bean = createValue(typeId);
 		if (bean == null)
@@ -163,11 +202,18 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	}
 
 	public void assign(DynamicBean other) {
-		setBean(other.getBean().copy());
+		var value = other.currentValue();
+		if (value instanceof UnknownDynamicValue raw)
+			replace(raw.copyFor(definition()));
+		else
+			setBean(value.copy());
 	}
 
 	public void assign(DynamicData other) {
-		setBean(other.getData().toBean());
+		if (other.unknown != null)
+			replace(other.unknown.copyFor(definition()));
+		else
+			setBean(other.getData().toBean());
 	}
 
 	@Override
@@ -176,7 +222,7 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	}
 
 	public boolean isEmpty() {
-		return getBean().getClass() == EmptyBean.class;
+		return currentValue().getClass() == EmptyBean.class;
 	}
 
 	@Override
@@ -186,12 +232,12 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 
 	@Override
 	public boolean negativeCheck() {
-		return getBean().negativeCheck();
+		return currentValue().negativeCheck();
 	}
 
 	@Override
 	public DynamicBean copy() {
-		return createCopy(getBean().copy());
+		return createCopy(currentValue().copy());
 	}
 
 	/** 用已深拷贝的 value 创建同一字段类型的新包装器。 */
@@ -199,7 +245,7 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		var value = getBean();
+		var value = currentValue();
 		bb.WriteLong(specialTypeId(value));
 		value.encode(bb);
 	}
@@ -207,27 +253,18 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	@Override
 	public void decode(IByteBuffer bb) {
 		// 受管值的替换由 replace 写入事务日志。
-		var newTypeId = bb.ReadLong();
-		var newBean = createValue(newTypeId);
-		if (newBean == null) {
-			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD) {
-				newBean = new EmptyBean();
-			} else
-				throw new IllegalStateException("incompatible DynamicBean typeId=" + newTypeId);
-		}
-		newBean.decode(bb);
-		replace(unwrap(newBean));
+		replace(readValue(bb.ReadLong(), bb));
 	}
 
 	@Override
 	public int preAllocSize() {
-		var value = getBean();
+		var value = currentValue();
 		return ByteBuffer.clampPreAllocSize((long)ByteBuffer.WriteLongSize(specialTypeId(value)) + value.preAllocSize());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
-		var value = getBean();
+		var value = currentValue();
 		value.preAllocSize(size - ByteBuffer.WriteLongSize(specialTypeId(value)));
 	}
 
@@ -248,15 +285,12 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 		case 0:
 			return;
 		case LogDynamic.REPLACE_TAG: {
-			long newTypeId = bb.ReadLong();
-			var newBean = createValue(newTypeId);
-			if (newBean == null)
-				throw new IllegalStateException("unknown dynamic value typeId=" + newTypeId);
-			newBean = unwrap(newBean);
-			newBean.decode(bb);
+			var newBean = readValue(bb.ReadLong(), bb);
+			if (bb.ReadByte() != 0)
+				throw new IllegalStateException("expected end of DynamicBean delta");
 			newBean.initRootInfo(rootInfo, this);
 			bean = newBean;
-			break;
+			return;
 		}
 		case LogDynamic.EDIT_TAG: {
 			long expectedTypeId = bb.ReadLong();
@@ -264,6 +298,8 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 			if (typeId != expectedTypeId)
 				throw new IllegalStateException("dynamic edit typeId mismatch: target=" + typeId
 						+ ", delta=" + expectedTypeId);
+			if (bean instanceof UnknownDynamicValue raw)
+				throw raw.exception();
 			bean.applyDelta(bb);
 			break;
 		}
@@ -280,8 +316,13 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	}
 
 	@Override
+	public void buildString(StringBuilder sb, int level) {
+		currentValue().buildString(sb, level);
+	}
+
+	@Override
 	public int hashCode() {
-		var value = getBean();
+		var value = currentValue();
 		return Long.hashCode(specialTypeId(value)) ^ value.hashCode();
 	}
 
@@ -292,8 +333,8 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 		if (o == null || getClass() != o.getClass())
 			return false;
 		var that = (DynamicBean)o;
-		var left = getBean();
-		var right = that.getBean();
+		var left = currentValue();
+		var right = that.currentValue();
 		return specialTypeId(left) == that.specialTypeId(right) && left.equals(right);
 	}
 

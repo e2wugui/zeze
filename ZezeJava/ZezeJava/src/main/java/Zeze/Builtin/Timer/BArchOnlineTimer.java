@@ -10,6 +10,14 @@ import org.jspecify.annotations.Nullable;
 public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BArchOnlineTimerReadOnly {
     public static final long TYPEID = -1410268970794351805L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BArchOnlineTimer.class, TYPEID, BArchOnlineTimer::new)
+            .field(1, "Account", "string")
+            .field(2, "ClientId", "string")
+            .field(3, "TimerObj", TimerObj.class)
+            .field(4, "LoginVersion", "long")
+            .field(5, "SerialId", "long")
+            .build();
+
     private String _Account; // 所属的账号名
     private String _ClientId; // 所属的客户端ID
     private final Zeze.Builtin.Timer.TimerObj _TimerObj; // 定时器参数
@@ -234,7 +242,7 @@ public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BAr
         _s_.append(_i1_).append("Account=").append(getAccount()).append(",\n");
         _s_.append(_i1_).append("ClientId=").append(getClientId()).append(",\n");
         _s_.append(_i1_).append("TimerObj=");
-        _TimerObj.getBean().buildString(_s_, _l_ + 8);
+        _TimerObj.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("LoginVersion=").append(getLoginVersion()).append(",\n");
         _s_.append(_i1_).append("SerialId=").append(getSerialId()).append('\n');

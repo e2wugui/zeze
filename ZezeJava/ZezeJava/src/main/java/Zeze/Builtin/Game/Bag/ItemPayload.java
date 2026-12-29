@@ -2,6 +2,8 @@
 package Zeze.Builtin.Game.Bag;
 
 public final class ItemPayload extends Zeze.Transaction.DynamicBean.Typed<ItemPayload> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Game.Bag.ItemPayload").extensible().bean().build();
+
     public ItemPayload() {
         this(0);
     }
@@ -20,12 +22,7 @@ public final class ItemPayload extends Zeze.Transaction.DynamicBean.Typed<ItemPa
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Bag.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Game.Bag.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BEnterWorldNow extends Zeze.Transaction.Bean implements BEnterWorldNowReadOnly {
     public static final long TYPEID = 2861757223843224449L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BEnterWorldNow.class, TYPEID, BEnterWorldNow::new)
+            .field(1, "MapInstanceId", "int")
+            .field(2, "x", "float")
+            .field(3, "y", "float")
+            .field(4, "z", "float")
+            .field(5, "ResouceId", "int")
+            .build();
+
     private int _MapInstanceId;
     private float _x;
     private float _y;

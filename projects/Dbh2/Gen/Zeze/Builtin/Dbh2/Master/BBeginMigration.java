@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeginMigrationReadOnly {
     public static final long TYPEID = -3110601365669229943L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBeginMigration.class, TYPEID, BBeginMigration::new).data(Data.class, Data::new)
+            .field(1, "DatabaseName", "string")
+            .field(2, "TableName", "string")
+            .field(3, "SourceBucketId", "long")
+            .field(4, "SourceEpoch", "long")
+            .field(5, "IsMove", "bool")
+            .field(6, "SplitKey", "binary")
+            .build();
+
     private String _DatabaseName;
     private String _TableName;
     private long _SourceBucketId;

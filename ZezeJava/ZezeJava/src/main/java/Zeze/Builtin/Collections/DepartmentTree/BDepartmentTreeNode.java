@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements BDepartmentTreeNodeReadOnly {
     public static final long TYPEID = 2712461973987809351L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDepartmentTreeNode.class, TYPEID, BDepartmentTreeNode::new)
+            .field(1, "ParentDepartment", "long")
+            .map(2, "Children", "string", "long")
+            .field(3, "Name", "string")
+            .map(4, "Managers", "string", DepartmentValue.class)
+            .field(5, "Data", DepartmentValue.class)
+            .build();
+
     private long _ParentDepartment; // 0表示第一级部门
     private final Zeze.Transaction.Collections.PMap1<String, Long> _Children; // name 2 id。采用整体保存，因为需要排序和重名判断。需要加数量上限。
     private static final Zeze.Transaction.Collections.Map1Meta<String, Long> meta2_Children
@@ -212,14 +220,14 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
                 }
                 _s_.append(_i2_).append("Key=").append(_e_.getKey()).append(",\n");
                 _s_.append(_i2_).append("Value=");
-                _e_.getValue().getBean().buildString(_s_, _l_ + 12);
+                _e_.getValue().buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);
         }
         _s_.append("},\n");
         _s_.append(_i1_).append("Data=");
-        _Data.getBean().buildString(_s_, _l_ + 8);
+        _Data.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -399,6 +407,12 @@ public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements 
             if (_v_ < 0)
                 return true;
         }
+        for (var _v_ : _Managers.values()) {
+            if (_v_.negativeCheck())
+                return true;
+        }
+        if (_Data.negativeCheck())
+            return true;
         return false;
     }
 

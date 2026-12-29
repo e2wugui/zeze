@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BEquips extends Zeze.Transaction.Bean implements BEquipsReadOnly {
     public static final long TYPEID = 2444609496742764204L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BEquips.class, TYPEID, BEquips::new)
+            .map(1, "Items", "int", BItem.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Integer, ClientGame.Equip.BItem> _Items; // key is equip position
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, ClientGame.Equip.BItem> meta2_Items
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, ClientGame.Equip.BItem.class);

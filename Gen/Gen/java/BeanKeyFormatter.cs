@@ -31,6 +31,8 @@ namespace Zeze.Gen.java
                 sw.WriteLine(beanKey.Comment);
             sw.WriteLine("@SuppressWarnings({\"MethodMayBeStatic\", \"ConstantConditions\", \"ConstantValue\", \"PatternVariableCanBeUsed\", \"RedundantIfStatement\", \"RedundantSuppression\", \"SuspiciousNameCombination\", \"UnusedAssignment\"})");
             sw.WriteLine($"public final class {beanKey.Name} implements Zeze.Transaction.BeanKey, Comparable<{beanKey.Name}> {{");
+            Schemas.CheckReservedEnum(beanKey.FullName, beanKey.Enums);
+            Schemas.WriteBeanKeySchema(sw, beanKey);
 
             // declare enums
             foreach (Enum e in beanKey.Enums)

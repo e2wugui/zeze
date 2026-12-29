@@ -46,6 +46,7 @@ public class TestLinkedMapBrokenData {
 		dbConf.setDatabaseUrl("linkedmap_broken_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestLinkedMapBrokenData" + conf.getServerId(), conf);
+		Zeze.DynamicFixtures.collections(app);
 		// LinkedMap.Module必须在start之前注册（demo.App同序）
 		linkedMapModule = new LinkedMap.Module(app);
 		return app;
@@ -203,6 +204,53 @@ public class TestLinkedMapBrokenData {
 			});
 			// root.head仍指向已删行：重启遍历后断在同一节点=持久断链→ISE（原实现静默返回0）
 			Assertions.assertThrows(IllegalStateException.class, () -> map.walk((k, v) -> true));
+		} finally {
+			app.stop();
+		}
+	}
+
+	@Test
+	public void unknownValuesSurviveCaughtExceptionsAndRollback() throws Exception {
+		var app = newApp();
+		try {
+			app.start();
+			var queue = app.getQueueModule().open("unknown", BMyBean.class);
+			var map = requireNonNull(linkedMapModule).open("unknown", BMyBean.class);
+			var error = Zeze.Transaction.UnknownDynamicTypeException.class;
+			Assertions.assertEquals(0, app.newProcedure(() -> {
+				queue.add(new BMyBean());
+				map.put("key", new BMyBean());
+				return 0;
+			}, "seedKnown").call());
+			for (int result : new int[]{1, 0}) {
+				Assertions.assertEquals(result, app.newProcedure(() -> {
+					var head = requireNonNull(queue.peekNode()).getValues().getFirst().getValue();
+					var node = (Zeze.Builtin.Collections.LinkedMap.BLinkedMapNode)map.getFirstNode(new Zeze.Util.OutLong());
+					var old = requireNonNull(node).getValues().getFirst().getValue();
+					Assertions.assertFalse(head.isUnknown());
+					Assertions.assertFalse(old.isUnknown());
+					for (var field : java.util.List.<Zeze.Transaction.DynamicBean>of(head, old)) {
+						var bytes = Zeze.Serialize.ByteBuffer.Allocate();
+						bytes.WriteLong(12345);
+						bytes.WriteByte(0);
+						field.decode(bytes);
+						Assertions.assertTrue(field.isUnknown());
+					}
+					Assertions.assertThrows(error, () -> { queue.poll(); });
+					Assertions.assertThrows(error, queue::peek);
+					Assertions.assertThrows(error, () -> map.remove("key"));
+					Assertions.assertThrows(error, () -> map.put("key", new BMyBean()));
+					Assertions.assertThrows(error, () -> map.get("key"));
+					Assertions.assertEquals(1, queue.size());
+					Assertions.assertEquals(1, map.size());
+					return result;
+				}, "guardUnknown").call());
+			}
+			Assertions.assertEquals(0, app.newProcedure(() -> {
+				Assertions.assertThrows(error, queue::poll);
+				Assertions.assertThrows(error, () -> map.get("key"));
+				return 0;
+			}, "verifyUnknown").call());
 		} finally {
 			app.stop();
 		}

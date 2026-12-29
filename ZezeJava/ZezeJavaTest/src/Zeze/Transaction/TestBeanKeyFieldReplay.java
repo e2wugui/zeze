@@ -8,6 +8,7 @@ import demo.PageChange;
 import demo.PageKey;
 import demo.PagePosition;
 import harness.Fast;
+import harness.TableTemplate;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -22,8 +23,7 @@ public class TestBeanKeyFieldReplay {
 		var app = Map2TestSupport.newApp("BeanKeyFieldReplay");
 		try {
 			var table = new TableDynamic<PagePosition, PageChange>(app, "page_change_replay",
-					ByteBuffer::encode, PagePosition::readFrom, PageChange::new,
-					false, null, PagePosition.class, PageChange.class);
+					new TableTemplate<>("page_change_replay", PagePosition.class, PageChange.class, ByteBuffer::encode, PagePosition::readFrom, PageChange::new));
 			var records = new ArrayList<byte[]>();
 			table.getChangeListenerMap().addListener((key, record) -> {
 				var bytes = ByteBuffer.Allocate();

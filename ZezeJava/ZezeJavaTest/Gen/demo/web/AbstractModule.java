@@ -8,6 +8,10 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 4;
     public static final String ModuleName = "Web";
     public static final String ModuleFullName = "demo.web";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(demo.web.tHelloCount.class)
+            .table(demo.web.tMap2Bean1.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

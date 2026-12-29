@@ -91,9 +91,9 @@ public class TestGenDataParamTypeidSymmetry {
 		bb.WriteLong(data.typeId());
 		data.encode(bb);
 
-		// 按修复后生成的decode序列：createDataFromSpecialTypeId(ReadLong()) + decode(bb)
+		// 按修复后生成的decode序列：dataRegistry.requireData(ReadLong()) + decode(bb)
 		var reader = ByteBuffer.Wrap(bb.Bytes, 0, bb.WriteIndex);
-		var decoded = GeneratedCodecSupport.factory().createDataFromSpecialTypeId(reader.ReadLong());
+		var decoded = GeneratedCodecSupport.values().requireData(reader.ReadLong());
 		decoded.decode(reader);
 		Assertions.assertEquals(reader.WriteIndex, reader.ReadIndex, "解码后读指针应恰好在编码体末尾");
 

@@ -6,7 +6,6 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.AppBase;
 import Zeze.Application;
@@ -26,16 +25,12 @@ import Zeze.Builtin.Timer.tAccountOfflineTimers;
 import Zeze.Builtin.Timer.tAccountTimers;
 import Zeze.Builtin.Timer.tIndexs;
 import Zeze.Builtin.Timer.tNodes;
-import Zeze.Collections.BeanFactory;
 import Zeze.Game.Online;
-import Zeze.Serialize.RawBean;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
-import Zeze.Transaction.TypedSerializable;
-import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.LongHashSet;
 import Zeze.Util.OutLong;
 import Zeze.Util.Reflect;
@@ -52,39 +47,9 @@ import org.jspecify.annotations.Nullable;
 public class Timer extends AbstractTimer implements TimerScope {
 	static final Logger logger = LogManager.getLogger(Timer.class);
 	private static int CountPerNode = Reflect.inDebugMode ? 1 : 3; // 调试状态下减少timer之间的影响,以免频繁redo
-	private static final BeanFactory beanFactory = new BeanFactory();
-	private static final LongConcurrentHashMap<AtomicLong> exceptCounter = new LongConcurrentHashMap<>();
 
 	public static void setCountPerNode(int countPerNode) {
 		CountPerNode = Math.max(countPerNode, 1);
-	}
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		try {
-			return beanFactory.createBeanFromSpecialTypeId(typeId);
-		} catch (Exception e) {
-			if (exceptCounter.computeIfAbsent(typeId, __ -> new AtomicLong()).getAndIncrement() < 10)
-				logger.error("createBeanFromSpecialTypeId({}) exception:", typeId, e);
-			return new RawBean(typeId);
-		}
-	}
-
-	public static long getOnlineSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createOnlineBeanFromSpecialTypeId(long typeId) {
-		try {
-			return beanFactory.createBeanFromSpecialTypeId(typeId);
-		} catch (Exception e) {
-			if (exceptCounter.computeIfAbsent(typeId, __ -> new AtomicLong()).getAndIncrement() < 10)
-				logger.error("createOnlineBeanFromSpecialTypeId({}) exception:", typeId, e);
-			return new RawBean(typeId);
-		}
 	}
 
 	public final @Nullable Application zeze;
@@ -147,10 +112,6 @@ public class Timer extends AbstractTimer implements TimerScope {
 			// 必须在构造期（Takeover.claim 前）注册作用域，否则 startModules 阶段写定时器会因未 stamp 被 fence 拦截
 			getZeze().getTakeover().addScope(timerTakeoverScope);
 		}
-	}
-
-	static void register(TypedSerializable s) {
-		beanFactory.register(s);
 	}
 
 	public void loadCustomClassAnd() {
@@ -464,10 +425,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 				timer.setTimerObj(simpleTimer);
 				node.getTimers().put(timerId, timer);
 
-				if (customData != null) {
-					register(customData);
+				if (customData != null)
 					timer.getCustomData().setBean(customData);
-				}
 
 				scheduleSimple(serialId, serverId, timerId,
 						Math.max(simpleTimer.getNextExpectedTime() - System.currentTimeMillis(), 1),
@@ -663,10 +622,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 				timer.setTimerObj(cronTimer);
 				node.getTimers().put(timerId, timer);
 
-				if (customData != null) {
-					register(customData);
+				if (customData != null)
 					timer.getCustomData().setBean(customData);
-				}
 
 				scheduleCron(serialId, serverId, timerId, cronTimer, 0, false, cronTimer.getOneByOneKey());
 				return;
@@ -963,6 +920,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 			var node = _tNodes.get(nodeId);
 			if (node != null) {
 				var timer = node.getTimers().get(timerId);
+				if (timer != null && unsupported(timer))
+					return false;
 				if (timer != null)
 					handle = findTimerHandleOrNull(timer.getHandleName());
 			}
@@ -1171,8 +1130,21 @@ public class Timer extends AbstractTimer implements TimerScope {
 		_tNodes.delayRemove(nodeId);
 	}
 
+	// Leave unsupported tasks on disk until the next reload by a capable owner.
+	static boolean unsupported(BTimer timer) {
+		var data = timer.getCustomData();
+		if (data.isUnknown())
+			return true;
+		var value = data.getBean();
+		return value instanceof Zeze.Builtin.Timer.BOfflineRoleCustom role && role.getCustomData().isUnknown()
+				|| value instanceof Zeze.Builtin.Timer.BOfflineAccountCustom account && account.getCustomData().isUnknown();
+	}
+
 	private void cancel(int serverId, String timerId, long nodeId, @Nullable BNode node,
 	                    @Nullable TimerHandle handle) {
+		var saved = node != null ? node.getTimers().get(timerId) : null;
+		if (saved != null && unsupported(saved))
+			return;
 		// 事务成功时，总是尝试cancel future
 		Transaction.whileCommit(() -> cancelFuture(timerId));
 		_tIndexs.remove(timerId);
@@ -1309,6 +1281,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 			var timer = node.getTimers().get(timerId);
 			if (timer == null)
 				throw new IllegalStateException("maybe operate before timer created");
+			if (unsupported(timer))
+				return 0;
 			var handle = findTimerHandle(timer.getHandleName());
 			var simpleTimer = timer.getTimerObj_Zeze_Builtin_Timer_BSimpleTimer();
 			if (simpleTimer.getEndTime() > 0 && simpleTimer.getNextExpectedTime() > simpleTimer.getEndTime()) {
@@ -1399,6 +1373,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 			var timer = node.getTimers().get(timerId);
 			if (timer == null)
 				throw new IllegalStateException("maybe operate before timer created");
+			if (unsupported(timer))
+				return 0;
 			var handle = findTimerHandle(timer.getHandleName());
 			var cronTimer = timer.getTimerObj_Zeze_Builtin_Timer_BCronTimer();
 			if (cronTimer.getEndTime() > 0 && cronTimer.getNextExpectedTime() > cronTimer.getEndTime()) {
@@ -1569,6 +1545,8 @@ public class Timer extends AbstractTimer implements TimerScope {
 			var nodeUnlinked = false;
 			for (var it = node.getTimers().values().iterator(); it.hasNext(); ) {
 				var timer = it.next();
+				if (unsupported(timer))
+					continue;
 				try {
 					var index = _tIndexs.get(timer.getTimerName());
 					if (index == null) {

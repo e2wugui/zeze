@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tRole extends TableX<Long, demo.Game.BRole>
         implements TableReadOnly<Long, demo.Game.BRole, demo.Game.BRoleReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BRole.class);
+
     public tRole() {
         super(-346746253, "demo_Game_tRole", null, fixedKeyCheckMode(9));
     }

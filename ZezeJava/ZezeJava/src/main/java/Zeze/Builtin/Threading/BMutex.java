@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BMutex extends Zeze.Transaction.Bean implements BMutexReadOnly {
     public static final long TYPEID = 7224301299276482451L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMutex.class, TYPEID, BMutex::new).data(Data.class, Data::new)
+            .field(1, "LockName", BLockName.class)
+            .field(2, "TimeoutMs", "int")
+            .build();
+
     private Zeze.Builtin.Threading.BLockName _LockName;
     private int _TimeoutMs;
 

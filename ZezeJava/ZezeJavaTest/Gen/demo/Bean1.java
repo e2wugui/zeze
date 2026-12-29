@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class Bean1 extends Zeze.Transaction.Collections.MapValueBean implements Bean1ReadOnly {
     public static final long TYPEID = -410057899348847631L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(Bean1.class, TYPEID, Bean1::new).data(Data.class, Data::new)
+            .field(1, "V1", "int")
+            .map(2, "V2", "int", "int")
+            .build();
+
     public static final int Enum1 = 4; // enum的注释
 
     private int _V1; // bean1comm		bean1line2

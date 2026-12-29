@@ -2,6 +2,10 @@
 package Zeze.Builtin.Game.Rank;
 
 public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPayload> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Game.Rank.RankPayload").extensible().bean()
+            .candidate(4031590576404079301L, BValueLong.class)
+            .build();
+
     public RankPayload() {
         this(0);
     }
@@ -20,12 +24,7 @@ public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPa
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Game.Rank.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Game.Rank.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

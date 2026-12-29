@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BTimer extends Zeze.Transaction.Collections.MapValueBean implements BTimerReadOnly {
     public static final long TYPEID = -3755541261968580150L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTimer.class, TYPEID, BTimer::new)
+            .field(1, "TimerName", "string")
+            .field(2, "HandleName", "string")
+            .field(3, "TimerObj", TimerObj.class)
+            .field(4, "CustomData", TimerCustomData.class)
+            .field(5, "ConcurrentFireSerialNo", "long")
+            .build();
+
     private String _TimerName; // 用户指定的timerId(用户指定的,或"@"+Base64编码的自动分配ID)
     private String _HandleName; // 用户实现Zeze.Component.TimerHandle接口的完整类名
     private final Zeze.Builtin.Timer.TimerObj _TimerObj; // 定时器参数
@@ -221,10 +229,10 @@ public final class BTimer extends Zeze.Transaction.Collections.MapValueBean impl
         _s_.append(_i1_).append("TimerName=").append(getTimerName()).append(",\n");
         _s_.append(_i1_).append("HandleName=").append(getHandleName()).append(",\n");
         _s_.append(_i1_).append("TimerObj=");
-        _TimerObj.getBean().buildString(_s_, _l_ + 8);
+        _TimerObj.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("CustomData=");
-        _CustomData.getBean().buildString(_s_, _l_ + 8);
+        _CustomData.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("ConcurrentFireSerialNo=").append(getConcurrentFireSerialNo()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
@@ -367,6 +375,8 @@ public final class BTimer extends Zeze.Transaction.Collections.MapValueBean impl
     @Override
     public boolean negativeCheck() {
         if (_TimerObj.negativeCheck())
+            return true;
+        if (_CustomData.negativeCheck())
             return true;
         if (getConcurrentFireSerialNo() < 0)
             return true;

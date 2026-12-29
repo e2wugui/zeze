@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tNodes extends TableX<Long, Game.Timer.BNode>
         implements TableReadOnly<Long, Game.Timer.BNode, Game.Timer.BNodeReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BNode.class);
+
     public tNodes() {
         super(916100549, "Game_Timer_tNodes", null, fixedKeyCheckMode(9));
     }

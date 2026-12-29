@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BTestSchemas extends Zeze.Transaction.Bean implements BTestSchemasReadOnly {
     public static final long TYPEID = -3970310617082156489L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTestSchemas.class, TYPEID, BTestSchemas::new)
+            .field(1, "Var1", "long")
+            .field(2, "Var2", "long")
+            .build();
+
     private long _Var1;
     private long _Var2;
 

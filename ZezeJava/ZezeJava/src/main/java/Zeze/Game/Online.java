@@ -46,7 +46,6 @@ import Zeze.Builtin.Provider.CheckLinkSession;
 import Zeze.Builtin.Provider.Send;
 import Zeze.Builtin.Provider.SetUserState;
 import Zeze.Builtin.ProviderDirect.Transmit;
-import Zeze.Collections.BeanFactory;
 import Zeze.Component.TimerContext;
 import Zeze.Component.TimerHandle;
 import Zeze.Component.TimerRole;
@@ -64,7 +63,6 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
-import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.EventDispatcher;
 import Zeze.Util.IntHashMap;
 import Zeze.Util.LongHashSet;
@@ -84,8 +82,8 @@ import org.jspecify.annotations.Nullable;
  * Game 版角色在线模块：维护角色两级在线状态、本地登录数据、可靠通知、transmit 分发与多 OnlineSet，并按 link 分组向客户端发送协议。
  */
 public class Online extends AbstractOnline {
+	protected static final Zeze.Schema.DynamicDef beanRegistry = Zeze.Builtin.Game.Online.OnlineUserData.SCHEMA;
 	protected static final Logger logger = LogManager.getLogger(Online.class);
-	protected static final BeanFactory beanFactory = new BeanFactory();
 
 	public final ProviderApp providerApp;
 	private final AtomicLong loginTimes = new AtomicLong();
@@ -141,18 +139,6 @@ public class Online extends AbstractOnline {
 
 	protected static Online create(AppBase app) {
 		return GenModule.createRedirectModule(Online.class, app);
-	}
-
-	public static void register(Class<? extends TypedSerializable> cls) {
-		beanFactory.register(cls);
-	}
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
 	}
 
 	public TimerRole getTimerRole() {
@@ -515,7 +501,6 @@ public class Online extends AbstractOnline {
 	}
 
 	private <T extends Bean> void setLocalBean(BLocal bLocal, String key, T bean) {
-		beanFactory.register(bean);
 		var bAny = new BAny();
 		bAny.getAny().setBean(bean);
 		bLocal.getDatas().put(key, bAny);

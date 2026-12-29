@@ -7,6 +7,14 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BConcurrentKey implements Zeze.Transaction.BeanKey, Comparable<BConcurrentKey> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BConcurrentKey.class)
+            .field(1, "RankType", "int")
+            .field(2, "ConcurrentId", "int")
+            .field(3, "TimeType", "int")
+            .field(4, "Year", "int")
+            .field(5, "Offset", "long")
+            .build();
+
     public static final int TimeTypeTotal = 0; // 所有时间
     public static final int TimeTypeDay = 1; // 每天：Year为当前时间的年份，Offset为天
     public static final int TimeTypeWeek = 2; // 每周：Year为基于周的年（getWeekYear，周一为一周之始），Offset为周

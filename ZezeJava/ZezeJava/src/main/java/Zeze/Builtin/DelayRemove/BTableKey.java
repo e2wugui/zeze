@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BTableKey extends Zeze.Transaction.Bean implements BTableKeyReadOnly {
     public static final long TYPEID = 6060766480176216446L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTableKey.class, TYPEID, BTableKey::new)
+            .field(1, "TableName", "string")
+            .field(2, "EncodedKey", "binary")
+            .field(3, "EnqueueTime", "long")
+            .build();
+
     private String _TableName;
     private Zeze.Net.Binary _EncodedKey;
     private long _EnqueueTime;

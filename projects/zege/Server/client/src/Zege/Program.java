@@ -43,9 +43,6 @@ public class Program {
 	public String Self;
 
 	public void run(String[] args) throws Exception {
-		Zeze.Collections.LinkedMap.beanFactory.register(BFriend.class);
-		Zeze.Collections.LinkedMap.beanFactory.register(BGroupMember.class);
-		Zeze.Collections.LinkedMap.beanFactory.register(BDepartmentMember.class);
 
 		var app = App.Instance;
 		var linkIp = "127.0.0.1";

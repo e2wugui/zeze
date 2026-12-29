@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tIndexs extends TableX<String, Zeze.Builtin.Timer.BIndex>
         implements TableReadOnly<String, Zeze.Builtin.Timer.BIndex, Zeze.Builtin.Timer.BIndexReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BIndex.class);
+
     public tIndexs() {
         super(833718, "Zeze_Builtin_Timer_tIndexs", null, KEY_CHECK_STRING);
     }

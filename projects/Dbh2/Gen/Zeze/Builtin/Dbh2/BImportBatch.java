@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BImportBatch extends Zeze.Transaction.Bean implements BImportBatchReadOnly {
     public static final long TYPEID = -5646365070941422863L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BImportBatch.class, TYPEID, BImportBatch::new).data(Data.class, Data::new)
+            .field(1, "MigrationId", "long")
+            .field(2, "SourceTerm", "long")
+            .map(3, "Puts", "binary", "binary")
+            .set(4, "Deletes", "binary")
+            .build();
+
     private long _MigrationId;
     private long _SourceTerm;
     private final Zeze.Transaction.Collections.PMap1<Zeze.Net.Binary, Zeze.Net.Binary> _Puts;

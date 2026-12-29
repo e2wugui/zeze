@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BLinkBroken extends Zeze.Transaction.Bean implements BLinkBrokenReadOnly {
     public static final long TYPEID = 1424702393060691138L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLinkBroken.class, TYPEID, BLinkBroken::new).data(Data.class, Data::new)
+            .field(1, "account", "string")
+            .field(2, "linkSid", "long")
+            .field(3, "reason", "int")
+            .field(4, "userState", BUserState.class)
+            .build();
+
     public static final int REASON_PEER_CLOSED = 0;
 
     private String _account;

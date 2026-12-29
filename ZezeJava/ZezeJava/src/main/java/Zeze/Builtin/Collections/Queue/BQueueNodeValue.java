@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQueueNodeValueReadOnly {
     public static final long TYPEID = 486912310764000976L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueueNodeValue.class, TYPEID, BQueueNodeValue::new)
+            .field(1, "Timestamp", "long")
+            .field(2, "Value", QueueValue.class)
+            .build();
+
     private long _Timestamp;
     private final Zeze.Builtin.Collections.Queue.QueueValue _Value;
 
@@ -115,7 +120,7 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
         _s_.append("Zeze.Builtin.Collections.Queue.BQueueNodeValue: {\n");
         _s_.append(_i1_).append("Timestamp=").append(getTimestamp()).append(",\n");
         _s_.append(_i1_).append("Value=");
-        _Value.getBean().buildString(_s_, _l_ + 8);
+        _Value.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -213,6 +218,8 @@ public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQue
     @Override
     public boolean negativeCheck() {
         if (getTimestamp() < 0)
+            return true;
+        if (_Value.negativeCheck())
             return true;
         return false;
     }

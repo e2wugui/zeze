@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tTakeoverLease extends TableX<Integer, Zeze.Builtin.Takeover.BTakeoverLease>
         implements TableReadOnly<Integer, Zeze.Builtin.Takeover.BTakeoverLease, Zeze.Builtin.Takeover.BTakeoverLeaseReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("int", BTakeoverLease.class);
+
     public tTakeoverLease() {
         super(1920559310, "Zeze_Builtin_Takeover_tTakeoverLease", null, fixedKeyCheckMode(5));
     }

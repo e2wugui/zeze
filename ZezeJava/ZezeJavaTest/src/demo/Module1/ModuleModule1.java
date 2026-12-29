@@ -1,30 +1,6 @@
 package demo.Module1;
 
-import Zeze.Collections.BeanFactory;
-import Zeze.Serialize.RawBean;
-import Zeze.Transaction.Bean;
-import Zeze.Transaction.Data;
-import Zeze.Transaction.TypedSerializable;
-
 public class ModuleModule1 extends AbstractModule {
-	public static final BeanFactory beanFactory = new BeanFactory();
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable s) {
-		return s.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		try {
-			return beanFactory.createBeanFromSpecialTypeId(typeId);
-		} catch (Exception e) {
-			return new RawBean(typeId);
-		}
-	}
-
-	public static Data createDataFromSpecialTypeId(long typeId) {
-		return beanFactory.createDataFromSpecialTypeId(typeId);
-	}
-
 	public void Start(demo.App app) {
 	}
 

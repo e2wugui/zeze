@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BBucketCount extends Zeze.Transaction.Bean implements BBucketCountReadOnly {
     public static final long TYPEID = 2147869342393134029L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBucketCount.class, TYPEID, BBucketCount::new).data(Data.class, Data::new)
+            .field(1, "Count", "int")
+            .build();
+
     private int _Count;
 
     private static final java.lang.invoke.VarHandle vh_Count;

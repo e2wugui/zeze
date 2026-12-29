@@ -72,6 +72,8 @@ namespace Zeze {
 		Bean* NewBean(int64_t typeId)
 		{
 			auto bean = createBean(typeId);
+			if (!bean && typeId != EmptyBean::TYPEID)
+				throw std::invalid_argument("Unknown dynamic type " + std::to_string(typeId));
 			if (!bean)
 				bean = new EmptyBean();
 			this->typeId = typeId != 0 ? typeId : getBean(bean);
@@ -93,6 +95,8 @@ namespace Zeze {
 				this->bean = real;
 			}
 			else {
+				if (typeId != EmptyBean::TYPEID)
+					throw std::runtime_error("Unknown dynamic type " + std::to_string(typeId));
 				bb.SkipUnknownField(ByteBuffer::BEAN);
 				this->typeId = EmptyBean::TYPEID;
 				this->bean.reset(new EmptyBean());

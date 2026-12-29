@@ -7,6 +7,11 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BGlobalThreadId implements Zeze.Transaction.BeanKey, Comparable<BGlobalThreadId> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BGlobalThreadId.class)
+            .field(1, "ServerId", "int")
+            .field(2, "ThreadId", "long")
+            .build();
+
     private int _ServerId;
     private long _ThreadId;
 

@@ -164,6 +164,8 @@ namespace Zeze.Gen.java
                 throw new Exception("custom TypeId is NOT allowed for java: " + bean.Name);
             sw.WriteLine("    public static final long TYPEID = " + bean.TypeId + "L;");
             sw.WriteLine();
+            Schemas.CheckReservedEnum(bean.FullName, bean.Enums);
+            Schemas.WriteBeanSchema(sw, bean);
             // declare enums
             foreach (Enum e in bean.Enums)
             {
@@ -300,8 +302,8 @@ namespace Zeze.Gen.java
                     }
                     else if (vType is TypeDynamic dynamic)
                     {
-                        // 保留 variables() 的动态类型名称列表，供字段元信息查询使用。
-                        value = string.Join(",", dynamic.RealBeans.Values.Select(b => b.FullName));
+                        // 开放类型的完整映射由项目 Schema 提供，包装类不发布不完整的候选列表。
+                        value = string.Join(",", dynamic.AccessorBeans.Select(b => b.FullName));
                     }
                     sw.WriteLine($"{prefix}    _v_.add(new Zeze.Transaction.VariableMeta({v.Id}, \"{v.Name}\", \"{type}\", \"{key}\", \"{value}\"));");
                 }

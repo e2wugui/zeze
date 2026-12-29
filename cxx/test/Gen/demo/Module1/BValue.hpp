@@ -47,7 +47,6 @@ public:
     Zeze::Vector4 Vector4;
     Zeze::Quaternion Quaternion;
     Zeze::DynamicBean Dynamic23;
-
     static Zeze::DynamicBean constructDynamicBean_Dynamic23();
     static int64_t GetSpecialTypeIdFromBean_23(const Zeze::Bean* bean);
     static Zeze::Bean* CreateBeanFromSpecialTypeId_23(int64_t typeId);

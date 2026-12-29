@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly {
     public static final long TYPEID = -1770669781233931946L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BItem.class, TYPEID, BItem::new).data(Data.class, Data::new)
+            .field(14, "Subclass", ItemSubclass.class)
+            .build();
+
     private final demo.Module1.ItemSubclass _Subclass;
 
     public demo.Module1.ItemSubclass getSubclass() {
@@ -130,7 +134,7 @@ public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly 
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("demo.Module1.BItem: {\n");
         _s_.append(_i1_).append("Subclass=");
-        _Subclass.getBean().buildString(_s_, _l_ + 8);
+        _Subclass.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -359,7 +363,7 @@ public static final class Data extends Zeze.Transaction.Data {
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("demo.Module1.BItem: {\n");
         _s_.append(_i1_).append("Subclass=");
-        _Subclass.getData().buildString(_s_, _l_ + 8);
+        _Subclass.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }

@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BNodeRoot extends Zeze.Transaction.Bean implements BNodeRootReadOnly {
     public static final long TYPEID = -8197899126043537498L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNodeRoot.class, TYPEID, BNodeRoot::new)
+            .field(1, "HeadNodeId", "long")
+            .field(2, "TailNodeId", "long")
+            .field(3, "LoadSerialNo", "long")
+            .build();
+
     private long _HeadNodeId;
     private long _TailNodeId;
     private long _LoadSerialNo; // 每次启动加载时都会自增

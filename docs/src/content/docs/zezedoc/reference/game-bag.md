@@ -17,7 +17,7 @@ order: 51
 | 物品移除 | 跨格子累加删除，不足返回 `false` |
 | 移动/交换/拆分 | 单个 `move` 接口完成四种操作 |
 | 排序 | 自定义 `Comparator` |
-| 属性扩展 | `BeanFactory` + `DynamicBean` 支持任意扩展属性 |
+| 属性扩展 | `ItemPayload` 支持声明式扩展属性 |
 | 同步客户端 | 基于 `ChangeListener` 同步数据 |
 
 ## 存储结构
@@ -37,7 +37,7 @@ order: 51
 | `Number` | 2 | `int` | 数量 |
 | `Item` | 3 | `dynamic`（`DynamicBean`） | 任意扩展属性 |
 
-> `Item` 是 `DynamicBean`，通过 `BeanFactory` 注册后可承载任意自定义 Bean，实现「每个物品带自己的扩展属性」。
+> `Item` 是 `DynamicBean`，可以承载 XML 声明的扩展 Bean，实现「每个物品带自己的扩展属性」。
 
 ## 打开背包
 
@@ -209,28 +209,17 @@ bag.setCapacity(100);   // 设置容量（格子数）
 
 ---
 
-## 扩展属性（BeanFactory）
+## 扩展属性
 
-`BItem.Item` 是 `DynamicBean`，可挂载任意自定义 Bean。加入物品时**自动注册**其类型：
+在业务模块声明物品的扩展类型。
 
-```java
-// 自定义扩展 Bean（XML 定义后生成）
-public class EquipExtra extends Bean { ... }
-
-BItem item = new BItem();
-item.setId(2001);
-item.setNumber(1);
-item.getItem().setBean(new EquipExtra());  // 附加扩展属性
-
-bag.add(-1, item);  // 自动调用 Module.register 注册类型
+```xml
+<extend ref="Zeze.Builtin.Game.Bag.ItemPayload">
+  <value bean="EquipExtra"/>
+</extend>
 ```
 
-| 机制 | 说明 |
-|------|------|
-| 自动注册 | `add` 时调用 `Module.register(item.getItem().getBean())` |
-| 持久化 | 注册的 Bean `ClassName` 被持久化，Module `start` 时自动装载 |
-
----
+生成后通过 `item.getItem().setBean(new EquipExtra())` 赋值。
 
 ## 客户端协议
 
@@ -289,4 +278,4 @@ bagModule.getTable().getChangeListenerMap().addListener((key, r) -> {
 
 - [游戏模块总览](./game-overview.md) — Game 模块整体架构
 - [ChangeListener 数据变更监听](./listener.md) — 同步数据给客户端的机制
-- [Bean 数据模型](./bean.md) — DynamicBean、托管状态、BeanFactory
+- [Bean 数据模型](./bean.md) — DynamicBean、托管状态、类型声明

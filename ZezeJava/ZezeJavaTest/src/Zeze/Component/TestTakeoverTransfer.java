@@ -103,6 +103,7 @@ public class TestTakeoverTransfer {
 	public void test1_CsQueueTransfer() throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 600_000); // 不依赖扫描，手动tryTransfer
 		var app = new Application("TestTakeoverTransferCsQ", conf);
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var myId = conf.getServerId();
@@ -165,6 +166,7 @@ public class TestTakeoverTransfer {
 	public void test2_TimerTransferAndVeto() throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 600_000);
 		var app = new Application("TestTakeoverTransferTimer", conf);
+		Zeze.DynamicFixtures.collections(app);
 		// Timer必须先于app.start()构造（表注册要在数据库打开前完成），start后再手动启动
 		// （生产由ProviderApp.startLast负责，这里没有ProviderApp）。
 		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
@@ -302,6 +304,7 @@ public class TestTakeoverTransfer {
 	public void test3_UnexpiredPreciseRetry() throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 600_000);
 		var app = new Application("TestTakeoverTransferRetry", conf);
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var csq = new CsQueue<>(app.getQueueModule(), "TestTakeoverTransferQ4", conf.getServerId(), BMyBean.class, 10);
@@ -339,6 +342,7 @@ public class TestTakeoverTransfer {
 	public void test4_ReleasedServerTakenOverAfterGrace() throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 600_000);
 		var app = new Application("TestTakeoverTransferScaleDown", conf);
+		Zeze.DynamicFixtures.collections(app);
 		// Timer必须先于app.start()构造（表注册要在数据库打开前完成），start后再手动启动。
 		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
 		try {

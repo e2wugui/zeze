@@ -36,6 +36,8 @@ public class LogDynamic extends BeanChange implements TransactionLog {
 	}
 
 	public @Nullable Bean getValue() {
+		if (value instanceof UnknownDynamicValue raw)
+			throw raw.exception();
 		return value;
 	}
 

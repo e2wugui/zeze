@@ -17,7 +17,6 @@ import Zeze.Transaction.ChangeListener;
 import Zeze.Transaction.Changes;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
-import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.OutLong;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -28,15 +27,6 @@ import org.jspecify.annotations.Nullable;
  */
 public class LinkedMap<V extends Bean> {
 	private static final Logger logger = LogManager.getLogger(LinkedMap.class);
-	public static final BeanFactory beanFactory = new BeanFactory();
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
 
 	public static class Module extends AbstractLinkedMap {
 		private final ConcurrentHashMap<String, Object> linkedMaps = new ConcurrentHashMap<>();
@@ -99,7 +89,10 @@ public class LinkedMap<V extends Bean> {
 			if (name.isEmpty())
 				throw new IllegalArgumentException("name is empty.");
 
-			return (LinkedMap<T>)linkedMaps.computeIfAbsent(name, k -> new LinkedMap<>(this, k, valueClass, nodeSize));
+			var existing = linkedMaps.computeIfAbsent(name, k -> new LinkedMap<>(this, k, valueClass, nodeSize));
+			if (!(existing instanceof LinkedMap<?> map) || map.valueClass != valueClass)
+				throw new IllegalArgumentException("Conflicting value class for " + name);
+			return (LinkedMap<T>)existing;
 		}
 
 		public <T extends Bean> LinkedMap<T> open(String name, Class<T> valueClass, int nodeSize) {
@@ -271,15 +264,17 @@ public class LinkedMap<V extends Bean> {
 	private final Module module;
 	private final String name;
 	private final int nodeSize;
-	private final long valueTypeId;
+	private final java.util.function.Supplier<V> valueFactory;
+
+	private final Class<V> valueClass;
 
 	private LinkedMap(Module module, String name, Class<V> valueClass, int nodeSize) {
+		this.valueClass = valueClass;
 		this.module = module;
 		this.name = name;
 		this.nodeSize = nodeSize;
 
-		beanFactory.register(valueClass);
-		this.valueTypeId = BeanFactory.typeId(valueClass);
+		this.valueFactory = BeanConstructor.of(valueClass);
 	}
 
 	public String getName() {
@@ -366,6 +361,7 @@ public class LinkedMap<V extends Bean> {
 		for (int i = 0; i < values.size(); i++) {
 			var e = values.get(i);
 			if (e.getId().equals(id)) {
+				valueClass.cast(e.getValue().getBean());
 				values.remove(i);
 				if (values.isEmpty())
 					removeNodeUnsafe(nodeId.getNodeId(), node);
@@ -390,12 +386,11 @@ public class LinkedMap<V extends Bean> {
 		return nodeId;
 	}
 
-	@SuppressWarnings("unchecked")
 	public V getOrAdd(String id) {
 		var value = get(id);
 		if (null != value)
 			return value;
-		value = (V)beanFactory.createBeanFromSpecialTypeId(valueTypeId);
+		value = valueFactory.get();
 		put(id, value);
 		return value;
 	}
@@ -409,6 +404,7 @@ public class LinkedMap<V extends Bean> {
 	}
 
 	public @Nullable V put(String id, V value, boolean ahead) {
+		valueClass.cast(value);
 		var nodeIdKey = new BLinkedMapKey(name, id);
 		var mappedNodeId = module._tValueIdToNodeId.get(nodeIdKey);
 		var root = getRoot();
@@ -420,8 +416,7 @@ public class LinkedMap<V extends Bean> {
 				throw new IllegalStateException("NodeId Exist. But Node Not Found. maybe broken data. id=" + id);
 			for (var e : node.getValues()) {
 				if (e.getId().equals(id)) {
-					@SuppressWarnings("unchecked")
-					var old = (V)e.getValue().getBean();
+					var old = valueClass.cast(e.getValue().getBean());
 					e.getValue().setBean(value);
 					return old;
 				}
@@ -461,8 +456,7 @@ public class LinkedMap<V extends Bean> {
 			throw new IllegalStateException("NodeId Exist. But Node Not Found. maybe broken data. id=" + id);
 		for (var e : node.getValues()) {
 			if (e.getId().equals(id)) {
-				@SuppressWarnings("unchecked")
-				var value = (V)e.getValue().getBean();
+				var value = valueClass.cast(e.getValue().getBean());
 				return value;
 			}
 		}
@@ -473,7 +467,6 @@ public class LinkedMap<V extends Bean> {
 		return remove(String.valueOf(id));
 	}
 
-	@SuppressWarnings("unchecked")
 	public @Nullable V remove(String id) {
 		var nodeKey = new BLinkedMapKey(name, id);
 		var nodeId = getValidNodeId(id);
@@ -487,6 +480,7 @@ public class LinkedMap<V extends Bean> {
 		for (int i = 0, n = values.size(); i < n; i++) {
 			var e = values.get(i);
 			if (e.getId().equals(id)) {
+				var old = valueClass.cast(e.getValue().getBean());
 				values.remove(i);
 				module._tValueIdToNodeId.remove(nodeKey);
 				var root = getRoot();
@@ -495,7 +489,7 @@ public class LinkedMap<V extends Bean> {
 				root.setCount(root.getCount() - 1);
 				if (values.isEmpty())
 					removeNodeUnsafe(nodeId.getNodeId(), node);
-				return (V)e.getValue().getBean();
+				return old;
 			}
 		}
 		throw new IllegalStateException("NodeId Exist. But Value Not Found.");
@@ -539,7 +533,7 @@ public class LinkedMap<V extends Bean> {
 				}
 				for (var value : node.getValues()) {
 					++count;
-					if (!func.handle(value.getId(), (V)value.getValue().getBean()))
+					if (!func.handle(value.getId(), valueClass.cast(value.getValue().getBean())))
 						return func.endWalk(count); // user break
 				}
 				nodeId = node.getNextNodeId();

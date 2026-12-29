@@ -9,6 +9,21 @@ import org.jspecify.annotations.Nullable;
 public final class TestHashResult extends Zeze.Transaction.Bean implements TestHashResultReadOnly {
     public static final long TYPEID = -5617696701337138972L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(TestHashResult.class, TYPEID, TestHashResult::new)
+            .field(1, "hash", "int")
+            .field(2, "out", "int")
+            .field(3, "serverId", "int")
+            .field(4, "b_oolean", "bool")
+            .field(5, "b_yte", "byte")
+            .field(6, "s_hort", "short")
+            .field(7, "f_loat", "float")
+            .field(8, "l_ong", "long")
+            .field(9, "d_ouble", "double")
+            .field(10, "s_tring", "string")
+            .field(11, "b_inary", "binary")
+            .field(12, "b_ean", TestToServerResult.class)
+            .build();
+
     private int _hash;
     private int _out;
     private int _serverId;

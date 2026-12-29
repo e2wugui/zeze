@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BSkill extends Zeze.Transaction.Collections.MapValueBean implements BSkillReadOnly {
     public static final long TYPEID = -567310546869368175L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSkill.class, TYPEID, BSkill::new)
+            .field(1, "Id", "int")
+            .field(2, "Extra", SkillExtra.class)
+            .build();
+
     private int _Id;
     private final Game.Skill.SkillExtra _Extra;
 
@@ -128,7 +133,7 @@ public final class BSkill extends Zeze.Transaction.Collections.MapValueBean impl
         _s_.append("Game.Skill.BSkill: {\n");
         _s_.append(_i1_).append("Id=").append(getId()).append(",\n");
         _s_.append(_i1_).append("Extra=");
-        _Extra.getBean().buildString(_s_, _l_ + 8);
+        _Extra.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }

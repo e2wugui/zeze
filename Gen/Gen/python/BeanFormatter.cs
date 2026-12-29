@@ -127,48 +127,28 @@ namespace Zeze.Gen.python
             sw.WriteLine();
             sw.WriteLine($"{prefix}@staticmethod");
             sw.WriteLine($"{prefix}def dynamic_bean2id_{var.Name}(_b_):");
-            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
+            // 根据配置的实际类型生成switch。
+            sw.WriteLine($"{prefix}    _t_ = _b_.type_id()");
+            foreach (var real in type.RealBeans)
             {
-                // 根据配置的实际类型生成switch。
-                sw.WriteLine($"{prefix}    _t_ = _b_.type_id()");
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if _t_ == {real.Value.TypeId}:");
-                    sw.WriteLine($"{prefix}        return {real.Key}  # {real.Value.FullName}");
-                }
-                sw.WriteLine($"{prefix}    if _t_ == EmptyBean.TYPEID:");
-                sw.WriteLine($"{prefix}        return EmptyBean.TYPEID");
-                sw.WriteLine($"{prefix}    raise Exception(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}\")");
+                sw.WriteLine($"{prefix}    if _t_ == {real.Value.TypeId}:");
+                sw.WriteLine($"{prefix}        return {real.Key}  # {real.Value.FullName}");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    # noinspection PyShadowingNames");
-                sw.WriteLine($"{prefix}    {Maker.SourceImport(project.Solution)}");
-                sw.WriteLine($"{prefix}    return {type.Definition.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_)");
-            }
+            sw.WriteLine($"{prefix}    if _t_ == EmptyBean.TYPEID:");
+            sw.WriteLine($"{prefix}        return EmptyBean.TYPEID");
+            sw.WriteLine($"{prefix}    raise Exception(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}\")");
             sw.WriteLine();
             sw.WriteLine($"{prefix}@staticmethod");
             sw.WriteLine($"{prefix}def dynamic_id2bean_{var.Name}(_i_):");
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
+            // 根据配置的实际类型生成switch。
+            foreach (var real in type.RealBeans)
             {
-                // 根据配置的实际类型生成switch。
-                foreach (var real in type.RealBeans)
-                {
-                    sw.WriteLine($"{prefix}    if _i_ == {real.Key}:");
-                    sw.WriteLine($"{prefix}        return {real.Value.FullName}()");
-                }
-                sw.WriteLine($"{prefix}    if _i_ == EmptyBean.TYPEID:");
-                sw.WriteLine($"{prefix}        return EmptyBean()");
-                sw.WriteLine($"{prefix}    return None");
+                sw.WriteLine($"{prefix}    if _i_ == {real.Key}:");
+                sw.WriteLine($"{prefix}        return {real.Value.FullName}()");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    # noinspection PyShadowingNames");
-                sw.WriteLine($"{prefix}    {Maker.SourceImport(project.Solution)}");
-                sw.WriteLine($"{prefix}    return {type.Definition.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_i_)");
-            }
+            sw.WriteLine($"{prefix}    if _i_ == EmptyBean.TYPEID:");
+            sw.WriteLine($"{prefix}        return EmptyBean()");
+            sw.WriteLine($"{prefix}    return None");
         }
 
         public void WriteDefine(StreamWriter sw, Project project)

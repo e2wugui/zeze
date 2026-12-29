@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BGetResult extends Zeze.Transaction.Bean implements BGetResultReadOnly {
     public static final long TYPEID = -3248537090181056461L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGetResult.class, TYPEID, BGetResult::new).data(Data.class, Data::new)
+            .field(1, "Null", "bool")
+            .field(2, "Value", "binary")
+            .build();
+
     private boolean _Null;
     private Zeze.Net.Binary _Value;
 

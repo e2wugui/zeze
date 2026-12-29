@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BQuestState extends Zeze.Transaction.Collections.MapValueBean implements BQuestStateReadOnly {
     public static final long TYPEID = -6050575425198898871L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQuestState.class, TYPEID, BQuestState::new)
+            .field(1, "QuestId", "int")
+            .field(2, "Progress", "int")
+            .field(3, "Target", "int")
+            .field(4, "State", "int")
+            .field(5, "UpdateTimeMs", "long")
+            .build();
+
     private int _QuestId;
     private int _Progress;
     private int _Target;

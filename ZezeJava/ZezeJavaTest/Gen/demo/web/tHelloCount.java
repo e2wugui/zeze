@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tHelloCount extends TableX<Long, demo.web.BCount>
         implements TableReadOnly<Long, demo.web.BCount, demo.web.BCountReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BCount.class);
+
     public tHelloCount() {
         super(-968344573, "demo_web_tHelloCount", null, fixedKeyCheckMode(9));
     }

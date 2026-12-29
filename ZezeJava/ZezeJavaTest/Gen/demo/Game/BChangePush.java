@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BChangePush extends Zeze.Transaction.Bean implements BChangePushReadOnly {
     public static final long TYPEID = 1445794556861499550L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BChangePush.class, TYPEID, BChangePush::new)
+            .field(1, "RoleId", "long")
+            .field(2, "TableId", "int")
+            .field(3, "ChangeState", "int")
+            .field(4, "Delta", "binary")
+            .build();
+
     private long _RoleId;
     private int _TableId;
     private int _ChangeState;

@@ -13,9 +13,6 @@ import Zeze.Builtin.Game.Bag.BBag;
 import Zeze.Builtin.Game.Bag.BBagKey;
 import Zeze.Builtin.Game.Bag.BItem;
 import Zeze.Builtin.Game.Bag.tbag;
-import Zeze.Collections.BeanFactory;
-import Zeze.Transaction.Bean;
-import Zeze.Transaction.TypedSerializable;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,15 +22,6 @@ public class Bag {
 	// 物品加入包裹时，自动注册；
 	// 注册的Bean.ClassName会被持久化保存下来。
 	// Module.Start的时候自动装载注册的ClassName。
-	private static final BeanFactory beanFactory = new BeanFactory();
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
 
 	private final Module module;
 
@@ -68,6 +56,7 @@ public class Bag {
 	 * 由于逻辑调用删除物品都是为了使用，如果不够，使用失败，回滚事务是比较合理的。
 	 */
 	public final boolean remove(int id, int number) {
+		checkStacks(id);
 		if (number <= 0) {
 			throw new IllegalArgumentException();
 		}
@@ -103,6 +92,9 @@ public class Bag {
 				return remove(id, number);
 			}
 
+			bItem.getItem().getBean();
+			if (bItem.getNumber() < number)
+				checkStacks(id);
 			if (bItem.getNumber() > number) {
 				bItem.setNumber(bItem.getNumber() - number);
 				return true;
@@ -134,11 +126,11 @@ public class Bag {
 	 * 在嵌套事务中尝试添加，失败的话回滚嵌套事务，然后继续把所有物品转到其他系统。
 	 */
 	public final int add(int positionHint, BItem itemAdd) {
+		itemAdd.getItem().getBean();
+		checkStacks(itemAdd.getId());
 		if (itemAdd.getNumber() <= 0) {
 			throw new IllegalArgumentException();
 		}
-		// 自动注册加入的BItem.Item的class。
-		Module.register(itemAdd.getItem().getBean());
 
 		int pileMax = module.getItemPileMax(itemAdd.getId());
 
@@ -250,6 +242,9 @@ public class Bag {
 		if (from == to)
 			return 0;
 		var itemTo = bean.getItems().get(to);
+		itemFrom.getItem().getBean();
+		if (itemTo != null)
+			itemTo.getItem().getBean();
 		if (null != itemTo) {
 			if (itemFrom.getId() != itemTo.getId()) {
 				if (number < itemFrom.getNumber()) {
@@ -285,7 +280,17 @@ public class Bag {
 		return 0;
 	}
 
+	private void checkStacks(int id) {
+		for (var item : bean.getItems().values()) {
+			if (item.getId() == id)
+				item.getItem().getBean();
+		}
+	}
+
 	public final int destroy(int from) {
+		var item = bean.getItems().get(from);
+		if (item != null)
+			item.getItem().getBean();
 		bean.getItems().remove(from);
 		return 0;
 	}
@@ -296,6 +301,8 @@ public class Bag {
 
 		@SuppressWarnings("unchecked")
 		var sort = (Map.Entry<Integer, BItem>[])bean.getItems().entrySet().toArray(new Map.Entry[0]);
+		for (var item : sort)
+			item.getValue().getItem().getBean();
 		Arrays.sort(sort, comparison);
 		for (int i = 0; i < sort.length; ++i) {
 			BItem copy = sort[i].getValue().copy();
@@ -363,10 +370,6 @@ public class Bag {
 		public @Nullable Bag openOrNull(long roleId, String bagName) {
 			var b = _tbag.get(new BBagKey(roleId, bagName));
 			return null != b ? new Bag(this, b, bagName) : null;
-		}
-
-		public static void register(Bean bean) {
-			beanFactory.register(bean);
 		}
 
 		public void start() {

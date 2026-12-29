@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BSendResult extends Zeze.Transaction.Bean implements BSendResultReadOnly {
     public static final long TYPEID = -7186434891670297524L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSendResult.class, TYPEID, BSendResult::new).data(Data.class, Data::new)
+            .list(1, "ErrorLinkSids", "long")
+            .build();
+
     private final Zeze.Transaction.Collections.PList1<Long> _ErrorLinkSids;
     private static final Zeze.Transaction.Collections.List1Meta<Long> meta1_ErrorLinkSids
             = Zeze.Transaction.Collections.List1Meta.get(Long.class);

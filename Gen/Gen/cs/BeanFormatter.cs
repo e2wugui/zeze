@@ -45,7 +45,7 @@ namespace Zeze.Gen.cs
 
         private void GenDynamicSpecialMethod(StreamWriter sw, string prefix, Types.Variable var, TypeDynamic type, bool isCollection)
         {
-            if (false == isCollection)
+            if (!isCollection && !type.Definition.Extensible)
             {
                 foreach (var real in type.RealBeans)
                     sw.WriteLine($"{prefix}public const long DynamicTypeId_{var.NameUpper1}_{real.Value.Space.Path("_", real.Value.Name)} = {real.Key};");
@@ -55,53 +55,34 @@ namespace Zeze.Gen.cs
 
             sw.WriteLine($"{prefix}public static Zeze.Transaction.DynamicBean NewDynamicBean{var.NameUpper1}()");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-                sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({var.Id}, GetSpecialTypeIdFromBean_{var.Id}, CreateBeanFromSpecialTypeId_{var.Id});");
-            else
-                sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({var.Id}, {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}, {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)});");
+            sw.WriteLine($"{prefix}    return new Zeze.Transaction.DynamicBean({var.Id}, GetSpecialTypeIdFromBean_{var.Id}, CreateBeanFromSpecialTypeId_{var.Id});");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}public static long GetSpecialTypeIdFromBean_{var.Id}(Zeze.Transaction.Bean bean)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
-            {
-                // 根据配置的实际类型生成switch。
-                sw.WriteLine($"{prefix}    switch (bean.TypeId)");
-                sw.WriteLine($"{prefix}    {{");
-                sw.WriteLine($"{prefix}        case Zeze.Transaction.EmptyBean.TYPEID: return Zeze.Transaction.EmptyBean.TYPEID;");
-                foreach (var real in type.RealBeans)
-                    sw.WriteLine($"{prefix}        case {real.Value.TypeId}: return {real.Key}; // {real.Value.FullName}");
-                sw.WriteLine($"{prefix}    }}");
-                sw.WriteLine($"{prefix}    throw new System.Exception(\"Unknown Bean! dynamic@{(var.Bean as Bean).FullName}:{var.Name}\");");
-            }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}(bean);");
-            }
+            // 根据配置的实际类型生成switch。
+            sw.WriteLine($"{prefix}    switch (bean.TypeId)");
+            sw.WriteLine($"{prefix}    {{");
+            sw.WriteLine($"{prefix}        case Zeze.Transaction.EmptyBean.TYPEID: return Zeze.Transaction.EmptyBean.TYPEID;");
+            foreach (var real in type.RealBeans)
+                sw.WriteLine($"{prefix}        case {real.Value.TypeId}: return {real.Key}; // {real.Value.FullName}");
+            sw.WriteLine($"{prefix}    }}");
+            sw.WriteLine($"{prefix}    throw new System.Exception(\"Unknown Bean! dynamic@{(var.Bean as Bean).FullName}:{var.Name}\");");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}public static Zeze.Transaction.Bean CreateBeanFromSpecialTypeId_{var.Id}(long typeId)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
+            // 根据配置的实际类型生成switch。
+            if (type.RealBeans.Count > 0)
             {
-                // 根据配置的实际类型生成switch。
-                if (type.RealBeans.Count > 0)
-                {
-                    sw.WriteLine($"{prefix}    switch (typeId)");
-                    sw.WriteLine($"{prefix}    {{");
-                    //sw.WriteLine($"{prefix}        case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
-                    foreach (var real in type.RealBeans)
-                        sw.WriteLine($"{prefix}        case {real.Key}: return new {real.Value.FullName}();");
-                    sw.WriteLine($"{prefix}    }}");
-                }
-                sw.WriteLine($"{prefix}    return null;");
+                sw.WriteLine($"{prefix}    switch (typeId)");
+                sw.WriteLine($"{prefix}    {{");
+                //sw.WriteLine($"{prefix}        case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
+                foreach (var real in type.RealBeans)
+                    sw.WriteLine($"{prefix}        case {real.Key}: return new {real.Value.FullName}();");
+                sw.WriteLine($"{prefix}    }}");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)}(typeId);");
-            }
+            sw.WriteLine($"{prefix}    return null;");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
         }

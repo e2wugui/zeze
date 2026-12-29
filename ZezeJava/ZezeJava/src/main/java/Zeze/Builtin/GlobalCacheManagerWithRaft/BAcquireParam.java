@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class BAcquireParam extends Zeze.Transaction.Bean implements BAcquireParamReadOnly {
     public static final long TYPEID = -8330630345134214646L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAcquireParam.class, TYPEID, BAcquireParam::new)
+            .field(1, "GlobalKey", "binary")
+            .field(2, "State", "int")
+            .build();
+
     private Zeze.Net.Binary _GlobalKey;
     private int _State;
 

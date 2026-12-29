@@ -9,6 +9,17 @@ import org.jspecify.annotations.Nullable;
 public final class BBucketMeta extends Zeze.Transaction.Bean implements BBucketMetaReadOnly {
     public static final long TYPEID = 8589859502117192635L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBucketMeta.class, TYPEID, BBucketMeta::new).data(Data.class, Data::new)
+            .field(1, "BucketId", "long")
+            .field(2, "Epoch", "long")
+            .field(3, "DatabaseName", "string")
+            .field(4, "TableName", "string")
+            .field(5, "KeyFirst", "binary")
+            .field(6, "KeyLast", "binary")
+            .field(7, "RaftConfig", "string")
+            .map(8, "Host2Raft", "string", "string")
+            .build();
+
     private long _BucketId;
     private long _Epoch;
     private String _DatabaseName;

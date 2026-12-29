@@ -172,16 +172,8 @@ namespace Zeze.Gen.cs
 
         public void Visit(TypeDynamic type)
         {
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            {
-                sw.WriteLine(prefix + variable.NamePrivate + " = new Zeze.Transaction.DynamicBean"
-                    + $"({variable.Id}, GetSpecialTypeIdFromBean_{variable.Id}, CreateBeanFromSpecialTypeId_{variable.Id});");
-            }
-            else
-            {
-                sw.WriteLine(prefix + variable.NamePrivate + " = new Zeze.Transaction.DynamicBean"
-                    + $"({variable.Id}, {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}, {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)});");
-            }
+            sw.WriteLine(prefix + variable.NamePrivate + " = new Zeze.Transaction.DynamicBean"
+                + $"({variable.Id}, GetSpecialTypeIdFromBean_{variable.Id}, CreateBeanFromSpecialTypeId_{variable.Id});");
         }
 
         public void InitialVector(Type type)

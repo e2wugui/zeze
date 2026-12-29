@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BKeepAlive extends Zeze.Transaction.Bean implements BKeepAliveReadOnly {
     public static final long TYPEID = -6747942781414109078L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BKeepAlive.class, TYPEID, BKeepAlive::new).data(Data.class, Data::new)
+            .field(1, "ServerId", "int")
+            .field(2, "AppSerialId", "long")
+            .build();
+
     private int _ServerId;
     private long _AppSerialId;
 

@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tValueIdToNodeId extends TableX<Zeze.Builtin.Collections.LinkedMap.BLinkedMapKey, Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeId>
         implements TableReadOnly<Zeze.Builtin.Collections.LinkedMap.BLinkedMapKey, Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeId, Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeIdReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(BLinkedMapKey.class, BLinkedMapNodeId.class);
+
     public tValueIdToNodeId() {
         super(-1128401683, "Zeze_Builtin_Collections_LinkedMap_tValueIdToNodeId");
     }

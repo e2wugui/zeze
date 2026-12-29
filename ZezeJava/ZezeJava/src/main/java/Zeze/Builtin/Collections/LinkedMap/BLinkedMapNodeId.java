@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BLinkedMapNodeId extends Zeze.Transaction.Bean implements BLinkedMapNodeIdReadOnly {
     public static final long TYPEID = -6424218657633143196L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLinkedMapNodeId.class, TYPEID, BLinkedMapNodeId::new)
+            .field(1, "NodeId", "long")
+            .field(2, "SerialNo", "long")
+            .build();
+
     private long _NodeId; // KeyValue对所属的节点ID. 每个节点有多个KeyValue对共享
     private long _SerialNo; // 建立本映射时的代际号(BLinkedMap.SerialNo)，与root不相等即为clear前旧代映射，当作不存在
 

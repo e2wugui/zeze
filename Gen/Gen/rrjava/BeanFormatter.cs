@@ -166,34 +166,17 @@ namespace Zeze.Gen.rrjava
                 }
 
                 sw.WriteLine($"    private static long getSpecialTypeId_{variable.Id}(Zeze.Raft.RocksRaft.Bean value) {{");
-                if (string.IsNullOrEmpty(dynamic.Definition.GetSpecialTypeIdFromBean))
-                {
-                    sw.WriteLine("        var typeId = value.typeId();");
-                    foreach (var real in dynamic.RealBeans)
-                        sw.WriteLine($"        if (typeId == {real.Value.TypeId}L) return {real.Key}L;");
-                    sw.WriteLine($"        throw new IllegalArgumentException(\"unknown type for {bean.FullName}.{variable.Name}: \" + typeId);");
-                }
-                else
-                    sw.WriteLine($"        return {dynamic.Definition.GetSpecialTypeIdFromBean.Replace("::", ".")}(value);");
+                sw.WriteLine("        var typeId = value.typeId();");
+                foreach (var real in dynamic.RealBeans)
+                    sw.WriteLine($"        if (typeId == {real.Value.TypeId}L) return {real.Key}L;");
+                sw.WriteLine($"        throw new IllegalArgumentException(\"unknown type for {bean.FullName}.{variable.Name}: \" + value.getClass().getName() + \" typeId=\" + typeId);");
                 sw.WriteLine("    }");
                 sw.WriteLine();
 
                 sw.WriteLine($"    private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_{variable.Id}(long typeId) {{");
-                if (string.IsNullOrEmpty(dynamic.Definition.CreateBeanFromSpecialTypeId))
-                {
-                    foreach (var real in dynamic.RealBeans)
-                        sw.WriteLine($"        if (typeId == {real.Key}L) return new {real.Value.FullName}();");
-                    sw.WriteLine("        return null;");
-                }
-                else
-                {
-                    var factory = dynamic.Definition.CreateBeanFromSpecialTypeId.Replace("::", ".");
-                    sw.WriteLine($"        Zeze.Raft.RocksRaft.@Nullable Bean value = {factory}(typeId);");
-                    sw.WriteLine("        if (value == null) return null;");
-                    foreach (var real in dynamic.RealBeans.Values.Distinct())
-                        sw.WriteLine($"        if (value.getClass() == {real.FullName}.class) return value;");
-                    sw.WriteLine($"        throw new IllegalArgumentException(\"undeclared RocksRaft dynamic payload for {bean.FullName}.{variable.Name}: \" + value.getClass().getName());");
-                }
+                foreach (var real in dynamic.RealBeans)
+                    sw.WriteLine($"        if (typeId == {real.Key}L) return new {real.Value.FullName}();");
+                sw.WriteLine("        return null;");
                 sw.WriteLine("    }");
                 sw.WriteLine();
 

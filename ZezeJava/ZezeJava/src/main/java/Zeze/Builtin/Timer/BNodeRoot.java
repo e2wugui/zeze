@@ -10,6 +10,13 @@ import org.jspecify.annotations.Nullable;
 public final class BNodeRoot extends Zeze.Transaction.Bean implements BNodeRootReadOnly {
     public static final long TYPEID = 4685790459206796029L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNodeRoot.class, TYPEID, BNodeRoot::new)
+            .field(1, "HeadNodeId", "long")
+            .field(2, "TailNodeId", "long")
+            .field(3, "LoadSerialNo", "long")
+            .field(4, "Version", "long")
+            .build();
+
     private long _HeadNodeId; // 节点双链表的头结点ID, tNodes表的key, 0表示空链表, 总是在头结点插入
     private long _TailNodeId; // 节点双链表的尾结点ID, tNodes表的key, 0表示空链表
     private long _LoadSerialNo; // 每次启动时都递增的序列号, 用来处理跟接管的并发

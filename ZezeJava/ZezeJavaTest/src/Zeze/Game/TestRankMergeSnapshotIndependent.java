@@ -61,6 +61,7 @@ public class TestRankMergeSnapshotIndependent {
 		rank = new Rank(app);
 		rank.Initialize(app);
 		rank.setFuncConcurrentLevel(t -> 2); // 多段归并路径
+		zeze.registerExtensions(java.util.List.of(Zeze.DynamicFixtures.extension(Rank.beanRegistry, CountedValue::new)));
 		zeze.start();
 	}
 
@@ -137,7 +138,6 @@ public class TestRankMergeSnapshotIndependent {
 	public void sparseRankCopiesOnlyTheReturnedPrefix() {
 		rank.setFuncConcurrentLevel(t -> 4);
 		rank.setFuncRankSize(t -> 1);
-		Rank.register(CountedValue.class);
 		var hint = Rank.newRankKey(1, 9974L);
 		var copies = new AtomicInteger();
 		Assertions.assertEquals(0, zeze.newProcedure(() -> {
@@ -214,5 +214,30 @@ public class TestRankMergeSnapshotIndependent {
 		Assertions.assertEquals(999, ((BValueLong)nextEntry.getDynamicReadOnly().getBean()).getValue());
 		hit.setTableValue(new Zeze.Builtin.Game.Rank.BRankList());
 		Assertions.assertEquals(0, requireNonNull(rank.getRankTotal(key).getTableValue()).getRankListReadOnly().size());
+	}
+
+	@Test
+	public void unknownTailCannotBeTruncatedOrReplaced() throws Exception {
+		rank.setFuncRankSize(t -> 1);
+		var hint = Rank.newRankKey(1, 9975L);
+		Assertions.assertEquals(0, zeze.newProcedure(() -> {
+			var segment = new BRankList();
+			var first = new BRankValue();
+			first.getDynamic().setBean(new BValueLong(100));
+			segment.getRankList().add(first);
+			var tail = new BRankValue();
+			tail.setRoleId(42);
+			var bytes = ByteBuffer.Allocate();
+			bytes.WriteLong(12345);
+			bytes.WriteByte(0);
+			tail.getDynamic().decode(bytes);
+			segment.getRankList().add(tail);
+			rank._trank.put(shard(hint, 0), segment);
+			var error = Zeze.Transaction.UnknownDynamicTypeException.class;
+			Assertions.assertThrows(error, () -> rank.getRankDirect(hint));
+			Assertions.assertThrows(error, () -> rank.updateRank(0, hint, 42, new BValueLong(1)));
+			Assertions.assertEquals(2, segment.getRankList().size());
+			return 0;
+		}, "unknownRankTail").call());
 	}
 }

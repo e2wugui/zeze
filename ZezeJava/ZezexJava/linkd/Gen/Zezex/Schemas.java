@@ -1,7 +1,5 @@
 // auto-generated @formatter:off
 package Zezex;
 
-public class Schemas extends Zeze.Schemas {
-    public Schemas() {
-    }
+public final class Schemas extends Zeze.Schemas {
 }

@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class BInitBucket extends Zeze.Transaction.Bean implements BInitBucketReadOnly {
     public static final long TYPEID = 4440133939086362320L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BInitBucket.class, TYPEID, BInitBucket::new).data(Data.class, Data::new)
+            .field(1, "Meta", BBucketMeta.class)
+            .field(2, "MigrationId", "long")
+            .build();
+
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Dbh2.BBucketMeta> _Meta;
     private long _MigrationId;
 

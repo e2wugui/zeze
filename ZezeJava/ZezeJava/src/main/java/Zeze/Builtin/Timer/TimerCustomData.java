@@ -2,6 +2,13 @@
 package Zeze.Builtin.Timer;
 
 public final class TimerCustomData extends Zeze.Transaction.DynamicBean.Typed<TimerCustomData> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Timer.TimerCustomData").extensible().bean()
+            .candidate(-8019295337231502138L, BOfflineAccountCustom.class)
+            .candidate(-2195913431542088885L, Zeze.Builtin.Game.Online.BDelayLogoutCustom.class)
+            .candidate(-124522910617189691L, BOfflineRoleCustom.class)
+            .candidate(8209690781023670883L, Zeze.Builtin.Online.BDelayLogoutCustom.class)
+            .build();
+
     public TimerCustomData() {
         this(0);
     }
@@ -20,12 +27,7 @@ public final class TimerCustomData extends Zeze.Transaction.DynamicBean.Typed<Ti
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Component.Timer.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Component.Timer.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

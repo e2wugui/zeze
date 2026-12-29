@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BTransmitCronTimer extends Zeze.Transaction.Bean implements BTransmitCronTimerReadOnly {
     public static final long TYPEID = 2513103118161345176L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTransmitCronTimer.class, TYPEID, BTransmitCronTimer::new)
+            .field(1, "TimerId", "string")
+            .field(2, "CronTimer", BCronTimer.class)
+            .field(3, "HandleClass", "string")
+            .field(4, "CustomClass", "string")
+            .field(5, "CustomBean", "binary")
+            .field(6, "LoginVersion", "long")
+            .build();
+
     private String _TimerId;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Timer.BCronTimer> _CronTimer;
     private String _HandleClass;

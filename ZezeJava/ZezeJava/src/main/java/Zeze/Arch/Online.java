@@ -36,7 +36,6 @@ import Zeze.Builtin.Provider.Send;
 import Zeze.Builtin.Provider.SetUserState;
 import Zeze.Builtin.ProviderDirect.BLoginKey;
 import Zeze.Builtin.ProviderDirect.TransmitAccount;
-import Zeze.Collections.BeanFactory;
 import Zeze.Component.TimerContext;
 import Zeze.Component.TimerHandle;
 import Zeze.Component.TimerSpec;
@@ -52,7 +51,6 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
-import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.EventDispatcher;
 import Zeze.Util.IntHashMap;
 import Zeze.Util.LongList;
@@ -68,6 +66,7 @@ import org.jspecify.annotations.Nullable;
  * Arch 版在线模块：维护账号/端点两级在线状态、本地登录数据、可靠通知与 transmit 分发，并按 link 分组向客户端发送协议。
  */
 public class Online extends AbstractOnline {
+	protected static final Zeze.Schema.DynamicDef beanRegistry = Zeze.Builtin.Online.AnyValue.SCHEMA;
 	protected static final Logger logger = LogManager.getLogger(Online.class);
 
 	public final ProviderApp providerApp;
@@ -97,19 +96,6 @@ public class Online extends AbstractOnline {
 		return GenModule.createRedirectModule(Online.class, app);
 	}
 
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static final BeanFactory beanFactory = new BeanFactory();
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
-
-	public static void register(Class<? extends TypedSerializable> cls) {
-		beanFactory.register(cls);
-	}
 
 	private volatile long localActiveTimeout = 600 * 1000; // 活跃时间超时。
 	private static final long LOCAL_CHECK_PERIOD = 600 * 1000; // 检查间隔

@@ -10,6 +10,8 @@ import demo.Bean1ReadOnly;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tAutoKeyRandom extends TableX<Zeze.Net.Binary, demo.Bean1>
         implements TableReadOnly<Zeze.Net.Binary, demo.Bean1, demo.Bean1ReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("binary", demo.Bean1.class);
+
     public tAutoKeyRandom() {
         super(447337544, "demo_Module1_tAutoKeyRandom", null, KEY_CHECK_BINARY);
     }

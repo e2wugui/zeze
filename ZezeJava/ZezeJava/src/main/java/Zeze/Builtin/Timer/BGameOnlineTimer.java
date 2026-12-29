@@ -10,6 +10,13 @@ import org.jspecify.annotations.Nullable;
 public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGameOnlineTimerReadOnly {
     public static final long TYPEID = -3455653027701280193L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGameOnlineTimer.class, TYPEID, BGameOnlineTimer::new)
+            .field(1, "RoleId", "long")
+            .field(2, "TimerObj", TimerObj.class)
+            .field(3, "LoginVersion", "long")
+            .field(4, "SerialId", "long")
+            .build();
+
     private long _RoleId; // 所属的角色ID
     private final Zeze.Builtin.Timer.TimerObj _TimerObj; // 定时器参数
     private long _LoginVersion; // 创建时从tlocal.LoginVersion赋值, 用于触发时再与tonline.LoginVersion验证是否一致
@@ -196,7 +203,7 @@ public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGa
         _s_.append("Zeze.Builtin.Timer.BGameOnlineTimer: {\n");
         _s_.append(_i1_).append("RoleId=").append(getRoleId()).append(",\n");
         _s_.append(_i1_).append("TimerObj=");
-        _TimerObj.getBean().buildString(_s_, _l_ + 8);
+        _TimerObj.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("LoginVersion=").append(getLoginVersion()).append(",\n");
         _s_.append(_i1_).append("SerialId=").append(getSerialId()).append('\n');

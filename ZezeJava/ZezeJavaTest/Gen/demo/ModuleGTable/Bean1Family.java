@@ -1,9 +1,11 @@
 // auto-generated @formatter:off
 package demo.ModuleGTable;
 
-import org.jspecify.annotations.Nullable;
-
 public final class Bean1Family extends Zeze.Transaction.DynamicBean.Typed<Bean1Family> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("demo.ModuleGTable.Bean1Family").bean()
+            .candidate(-7194090735740848088L, Bean1.class)
+            .build();
+
     public static final long TYPEID_demo_ModuleGTable_Bean1 = -7194090735740848088L;
 
     public Bean1Family() {
@@ -24,17 +26,7 @@ public final class Bean1Family extends Zeze.Transaction.DynamicBean.Typed<Bean1F
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == -7194090735740848088L)
-            return -7194090735740848088L; // demo.ModuleGTable.Bean1
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@demo.ModuleGTable.Bean1Family:" + _t_);
-    }
-
-    @Override
-    protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-        if (_t_ == -7194090735740848088L)
-            return new demo.ModuleGTable.Bean1();
-        return null;
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

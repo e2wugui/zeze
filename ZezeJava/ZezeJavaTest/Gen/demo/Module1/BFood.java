@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly {
     public static final long TYPEID = -3820308016141122965L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BFood.class, TYPEID, BFood::new).data(Data.class, Data::new)
+            .field(14, "Subclass", FoodSubclass.class)
+            .build();
+
     private final demo.Module1.FoodSubclass _Subclass;
 
     public demo.Module1.FoodSubclass getSubclass() {
@@ -117,7 +121,7 @@ public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly 
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("demo.Module1.BFood: {\n");
         _s_.append(_i1_).append("Subclass=");
-        _Subclass.getBean().buildString(_s_, _l_ + 8);
+        _Subclass.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -338,7 +342,7 @@ public static final class Data extends Zeze.Transaction.Data {
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("demo.Module1.BFood: {\n");
         _s_.append(_i1_).append("Subclass=");
-        _Subclass.getData().buildString(_s_, _l_ + 8);
+        _Subclass.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }

@@ -10,6 +10,15 @@ import org.jspecify.annotations.Nullable;
 public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implements BOfflineAccountCustomReadOnly {
     public static final long TYPEID = -8019295337231502138L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOfflineAccountCustom.class, TYPEID, BOfflineAccountCustom::new)
+            .field(1, "TimerName", "string")
+            .field(2, "Account", "string")
+            .field(3, "ClientId", "string")
+            .field(4, "LoginVersion", "long")
+            .field(5, "HandleName", "string")
+            .field(6, "CustomData", TimerCustomData.class)
+            .build();
+
     private String _TimerName; // 用户指定的timerId(用户指定的,或"@"+Base64编码的自动分配ID)
     private String _Account; // 关联的账号名
     private String _ClientId; // 关联的客户端ID
@@ -249,7 +258,7 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
         _s_.append(_i1_).append("LoginVersion=").append(getLoginVersion()).append(",\n");
         _s_.append(_i1_).append("HandleName=").append(getHandleName()).append(",\n");
         _s_.append(_i1_).append("CustomData=");
-        _CustomData.getBean().buildString(_s_, _l_ + 8);
+        _CustomData.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -403,6 +412,8 @@ public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implement
     @Override
     public boolean negativeCheck() {
         if (getLoginVersion() < 0)
+            return true;
+        if (_CustomData.negativeCheck())
             return true;
         return false;
     }

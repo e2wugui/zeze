@@ -7,6 +7,11 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BServiceInfoKeyRocks implements Zeze.Transaction.BeanKey, Comparable<BServiceInfoKeyRocks> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BServiceInfoKeyRocks.class)
+            .field(1, "ServiceName", "string")
+            .field(2, "ServiceIdentity", "string")
+            .build();
+
     private String _ServiceName;
     private String _ServiceIdentity;
 

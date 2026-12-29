@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnly {
     public static final long TYPEID = -3414862908883999968L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLogin.class, TYPEID, BLogin::new)
+            .field(1, "SessionName", "string")
+            .build();
+
     private String _SessionName;
 
     private static final java.lang.invoke.VarHandle vh_SessionName;

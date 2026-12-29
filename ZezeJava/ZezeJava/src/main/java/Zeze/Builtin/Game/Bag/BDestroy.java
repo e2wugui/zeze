@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BDestroy extends Zeze.Transaction.Bean implements BDestroyReadOnly {
     public static final long TYPEID = -3139270057603893776L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDestroy.class, TYPEID, BDestroy::new)
+            .field(1, "BagName", "string")
+            .field(2, "Position", "int")
+            .build();
+
     private String _BagName;
     private int _Position;
 

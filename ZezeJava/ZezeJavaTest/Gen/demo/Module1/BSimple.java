@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BSimple extends Zeze.Transaction.Collections.MapValueBean implements BSimpleReadOnly {
     public static final long TYPEID = 4513771153805810055L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSimple.class, TYPEID, BSimple::new).data(Data.class, Data::new)
+            .field(1, "int_1", "int")
+            .field(2, "long2", "long")
+            .field(3, "string3", "string")
+            .field(4, "removed", BRemoved2.class)
+            .build();
+
     private int _int_1; // com aa
     private long _long2; // com aa
     private String _string3; // com aa

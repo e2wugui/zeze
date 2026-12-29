@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BCreateDatabase extends Zeze.Transaction.Bean implements BCreateDatabaseReadOnly {
     public static final long TYPEID = -4068258744708449065L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCreateDatabase.class, TYPEID, BCreateDatabase::new).data(Data.class, Data::new)
+            .field(1, "Database", "string")
+            .build();
+
     private String _Database;
 
     private static final java.lang.invoke.VarHandle vh_Database;

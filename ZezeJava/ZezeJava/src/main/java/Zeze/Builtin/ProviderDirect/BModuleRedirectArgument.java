@@ -9,6 +9,18 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectArgument extends Zeze.Transaction.Data {
     public static final long TYPEID = -5561456902586805165L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.dataBean(BModuleRedirectArgument.class, TYPEID, BModuleRedirectArgument::new)
+            .field(1, "ModuleId", "int")
+            .field(2, "HashCode", "int")
+            .field(3, "RedirectType", "int")
+            .field(4, "MethodFullName", "string")
+            .field(5, "Params", "binary")
+            .field(6, "ServiceNamePrefix", "string")
+            .field(7, "Version", "int")
+            .field(8, "Key", "int")
+            .field(9, "NoOneByOne", "bool")
+            .build();
+
     private int _ModuleId;
     private int _HashCode; // server 计算。see BBind.ChoiceType。
     private int _RedirectType; // 如果是ToServer，ServerId存在HashCode中。

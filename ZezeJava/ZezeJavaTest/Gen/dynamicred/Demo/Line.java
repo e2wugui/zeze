@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     public static final long TYPEID = 5260758296393585156L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(Line.class, TYPEID, Line::new)
+            .list(2, "Amounts", AmountValue.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PList2<dynamicred.Demo.AmountValue> _Amounts;
     private static final Zeze.Transaction.Collections.List2Meta<dynamicred.Demo.AmountValue> meta1_Amounts
             = Zeze.Transaction.Collections.List2Meta.get(dynamicred.Demo.AmountValue.class);
@@ -83,7 +87,7 @@ public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
                     break;
                 }
                 _s_.append(_i2_).append("Item=");
-                _v_.getBean().buildString(_s_, _l_ + 12);
+                _v_.buildString(_s_, _l_ + 12);
                 _s_.append(",\n");
             }
             _s_.append(_i1_);

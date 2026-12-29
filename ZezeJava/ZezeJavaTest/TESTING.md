@@ -86,6 +86,21 @@ Memory 语义测试直接创建 `Config`，不调用该助手；使用共享测�
 
 生产 `Config.createDatabase` 始终按传入配置创建数据库，不读取测试系统属性。`setDatabaseType` 仅设置类型，不记录调用历史。
 
+## Schema 与具名 dynamic 升级测试
+
+在仓库根目录运行 `Gen\PublishGen.bat` 和 `gen_use_publish.bat` 后，使用 JDK 21 执行以下命令。
+
+```powershell
+python -B -m unittest discover -s Gen/tests
+Push-Location ZezeJava
+.\gradlew.bat :ZezeJavaTest:allFastTest
+.\gradlew.bat :ZezeJavaTest:copyTestLib
+Pop-Location
+python -B Gen/tests/schema_upgrade.py
+```
+
+升级脚本在临时目录生成多个 demo 版本，分别编译项目的 Schemas 和 Game 类型。框架、组件表和应用分开编译。各版通过独立类加载器在同一 JVM 中依次启动，使用相同的 Memory 数据库与 serverId。验证 Timer 表和独立跨模块表的升级结果，包括增加候选、保留候选、移除唯一候选、只删除一个候选以及修改候选内部的嵌套字段。拒绝升级时对比 V4 快照原始字节。可设置 `ZEZE_TEST_CLASSPATH` 指向已构建的框架和依赖，路径中不能包含 demo 业务类。
+
 ## JDBC 适配器集成测试
 
 `TestDatabaseMySql`、`TestDatabasePostgreSQL`、`TestDatabaseSqlServer` 使用同一组真实数据库契约，

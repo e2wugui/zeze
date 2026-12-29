@@ -135,7 +135,7 @@ namespace Zeze.Gen.cs
         {
             sw.WriteLine($"{prefix}public {TypeName.GetName(type)}ReadOnly {var.NameUpper1} {{ get; }}");
             sw.WriteLine();
-            foreach (Bean real in type.RealBeans.Values)
+            foreach (Bean real in type.AccessorBeans)
             {
                 string rname = TypeName.GetName(real);
                 sw.WriteLine(prefix + "public " + rname + "ReadOnly " + var.NameUpper1 + "_" + real.Space.Path("_", real.Name) + " { get; }");

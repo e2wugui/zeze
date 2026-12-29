@@ -6,6 +6,8 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 10000;
     public static final String ModuleName = "Linkd";
     public static final String ModuleFullName = "ClientZezex.Linkd";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

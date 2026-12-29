@@ -124,13 +124,13 @@ rank.mergeRank(keyHintFrom, keyHintTo);  // 将 from 合并到 to
 
 ## 注册自定义 Bean 类型
 
-排行榜的值类型通过 **BeanFactory** 管理。自定义值类型需要在启动时注册：
+默认候选为 `BValueLong`。自定义值类型在业务模块内声明。
 
-```java
-Rank.register(MyCustomRankValue.class);
+```xml
+<extend ref="Zeze.Builtin.Game.Rank.RankPayload">
+  <value bean="MyCustomRankValue"/>
+</extend>
 ```
-
-注册的 Bean 类型会持久化其类名，系统在反序列化时通过 `beanFactory` 自动还原。
 
 ## 分布式原理
 

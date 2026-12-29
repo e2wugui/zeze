@@ -25,7 +25,6 @@ import Zeze.Arch.RedirectAllFuture;
 import Zeze.Arch.RedirectFuture;
 import Zeze.Arch.RedirectHash;
 import Zeze.Arch.RedirectToServer;
-import Zeze.Collections.BeanFactory;
 import Zeze.IModule;
 import Zeze.Net.Binary;
 import Zeze.Serialize.Serializable;
@@ -261,7 +260,8 @@ public final class GenModule extends ReentrantLock {
 
 	private static String genModuleCode(String genClassName, Class<?> moduleClass,
 										List<MethodOverride> overrides, AppBase userApp) throws Exception {
-		checkBeanFactorySymbol(moduleClass, overrides);
+		checkRegistry(moduleClass, overrides, Bean.class, "beanRegistry");
+		checkRegistry(moduleClass, overrides, Data.class, "dataRegistry");
 		var sb = new StringBuilderCs();
 		sb.appendLine("// auto-generated @" + "formatter:off");
 		sb.appendLine();
@@ -485,50 +485,34 @@ public final class GenModule extends ReentrantLock {
 		return sb.toString();
 	}
 
-	// 校验模块父类链是否存在可访问静态 beanFactory，供 Bean/Data 多态 decode 使用。
-	private static void checkBeanFactorySymbol
-	(Class<?> moduleClass, List<MethodOverride> overrides) {
-		var methodsNeedingFactory = new ArrayList<String>();
+	// Generated subclasses live in the default package and inherit the module's explicit wire types.
+	private static void checkRegistry(Class<?> module, List<MethodOverride> overrides, Class<?> kind, String name) {
+		var methods = new ArrayList<String>();
 		for (var m : overrides) {
-			var need = false;
-			for (var p : m.allParameters) {
-				if (p.getType() == Bean.class || p.getType() == Data.class) {
-					need = true;
-					break;
-				}
-			}
-			if (!need) {
-				for (var f : m.resultFields) {
-					if (f.getType() == Bean.class || f.getType() == Data.class) {
-						need = true;
-						break;
-					}
-				}
-			}
-			if (need)
-				methodsNeedingFactory.add(m.method.getName());
+			boolean needed = false;
+			for (var parameter : m.allParameters)
+				needed |= parameter.getType() == kind;
+			for (var field : m.resultFields)
+				needed |= field.getType() == kind;
+			if (needed)
+				methods.add(m.method.getName());
 		}
-		if (methodsNeedingFactory.isEmpty())
+		if (methods.isEmpty())
 			return;
-		for (var cls = moduleClass; cls != null; cls = cls.getSuperclass()) {
-			for (var field : cls.getDeclaredFields()) {
-				if (!field.getName().equals("beanFactory") || !Modifier.isStatic(field.getModifiers()))
-					continue;
-				if (!BeanFactory.class.isAssignableFrom(field.getType()))
-					throw new UnsupportedOperationException("redirect Bean/Data param unsupported: beanFactory "
-						+ "field type must be Zeze.Collections.BeanFactory, but is " + field.getType().getName()
-						+ " (module " + moduleClass.getName() + ", methods " + methodsNeedingFactory + ")");
-				if ((field.getModifiers() & (Modifier.PUBLIC | Modifier.PROTECTED)) == 0)
-					throw new UnsupportedOperationException("redirect Bean/Data param unsupported: beanFactory field "
-						+ "must be public or protected (the generated subclass lives in the default package and "
-						+ "inherits across packages), module " + cls.getName() + ", methods " + methodsNeedingFactory);
-				return;
+		for (var cls = module; cls != null; cls = cls.getSuperclass()) {
+			try {
+				var field = cls.getDeclaredField(name);
+				int flags = field.getModifiers();
+				if (Modifier.isStatic(flags) && (Modifier.isPublic(flags) || Modifier.isProtected(flags))
+						&& field.getType() == Zeze.Schema.DynamicDef.class)
+					return;
+				break;
+			} catch (NoSuchFieldException ignored) {
+				// Check the superclass.
 			}
 		}
-		throw new UnsupportedOperationException("redirect Bean/Data param unsupported: module "
-			+ moduleClass.getName() + " (methods " + methodsNeedingFactory + ") has no accessible static "
-			+ "beanFactory in its superclass chain; declare: protected static final "
-			+ "Zeze.Collections.BeanFactory beanFactory = new Zeze.Collections.BeanFactory();");
+		throw new UnsupportedOperationException("redirect " + module.getName() + " " + methods
+				+ " requires protected static Zeze.Schema.DynamicDef " + name);
 	}
 
 	// 根据转发类型选择目标服务器，如果目标服务器是自己，直接调用基类方法完成工作。

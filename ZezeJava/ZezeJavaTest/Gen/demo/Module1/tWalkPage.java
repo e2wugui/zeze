@@ -10,6 +10,8 @@ import demo.Bean1ReadOnly;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tWalkPage extends TableX<Integer, demo.Bean1>
         implements TableReadOnly<Integer, demo.Bean1, demo.Bean1ReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("int", demo.Bean1.class);
+
     public tWalkPage() {
         super(705996042, "demo_Module1_tWalkPage", null, fixedKeyCheckMode(5));
     }

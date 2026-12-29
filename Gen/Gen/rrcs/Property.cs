@@ -201,7 +201,7 @@ namespace Zeze.Gen.rrcs
             var typeName = TypeName.GetName(type);
             sw.WriteLine($"{prefix}public {typeName} {var.NameUpper1} => {var.NamePrivate};");
             sw.WriteLine();
-            foreach (Bean real in type.RealBeans.Values)
+            foreach (Bean real in type.AccessorBeans)
             {
                 string rname = TypeName.GetName(real);
                 string pname = var.NameUpper1 + "_" + real.Space.Path("_", real.Name);

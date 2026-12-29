@@ -10,6 +10,11 @@ import org.jspecify.annotations.Nullable;
 public final class BMyTask01 extends Zeze.Transaction.Bean implements BMyTask01ReadOnly {
     public static final long TYPEID = -3524416178202009108L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMyTask01.class, TYPEID, BMyTask01::new)
+            .field(1, "placeholder", "long")
+            .field(2, "taskNum", "int")
+            .build();
+
     private long _placeholder;
     private int _taskNum;
 

@@ -197,10 +197,13 @@ namespace Zeze.Gen
             }
         }
 
+        internal List<Types.DynamicExtension> Extensions { get; } = new();
         internal List<Types.DynamicDefinition> Dynamics { get; } = new();
 
         public virtual void Compile()
         {
+            foreach (var extension in Extensions)
+                extension.Resolve();
             foreach (var dynamicType in Dynamics)
                 dynamicType.Resolve();
             foreach (Types.Bean bean in Beans.Values)

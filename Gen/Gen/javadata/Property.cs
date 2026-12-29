@@ -124,7 +124,7 @@ namespace Zeze.Gen.javadata
             sw.WriteLine($"{prefix}    return {var.NamePrivate};");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
-            foreach (Bean real in type.RealBeans.Values)
+            foreach (Bean real in type.AccessorBeans)
             {
                 string rname = TypeName.GetName(real);
                 string pname = "get" + var.NameUpper1 + "_" + real.Space.Path("_", real.Name) + "()";

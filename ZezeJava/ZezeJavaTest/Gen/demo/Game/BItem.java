@@ -9,6 +9,18 @@ import org.jspecify.annotations.Nullable;
 public final class BItem extends Zeze.Transaction.Collections.MapValueBean implements BItemReadOnly {
     public static final long TYPEID = -5832249605075278139L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BItem.class, TYPEID, BItem::new)
+            .field(1, "ItemId", "int")
+            .field(2, "Count", "int")
+            .field(3, "Atk", "int")
+            .field(4, "Def", "int")
+            .field(5, "AddHp", "int")
+            .field(6, "Price", "int")
+            .field(7, "Uid", "long")
+            .field(8, "Quality", "int")
+            .field(9, "Extra", ItemExtra.class)
+            .build();
+
     private int _ItemId;
     private int _Count;
     private int _Atk;
@@ -337,7 +349,7 @@ public final class BItem extends Zeze.Transaction.Collections.MapValueBean imple
         _s_.append(_i1_).append("Uid=").append(getUid()).append(",\n");
         _s_.append(_i1_).append("Quality=").append(getQuality()).append(",\n");
         _s_.append(_i1_).append("Extra=");
-        _Extra.getBean().buildString(_s_, _l_ + 8);
+        _Extra.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }

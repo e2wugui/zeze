@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BCommitServerInfo extends Zeze.Transaction.Bean implements BCommitServerInfoReadOnly {
     public static final long TYPEID = -1963860802411768794L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCommitServerInfo.class, TYPEID, BCommitServerInfo::new).data(Data.class, Data::new)
+            .field(1, "Host", "string")
+            .field(2, "Port", "int")
+            .field(3, "Draining", "bool")
+            .build();
+
     private String _Host;
     private int _Port;
     private boolean _Draining;

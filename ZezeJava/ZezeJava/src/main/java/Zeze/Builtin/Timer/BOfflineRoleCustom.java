@@ -10,6 +10,15 @@ import org.jspecify.annotations.Nullable;
 public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements BOfflineRoleCustomReadOnly {
     public static final long TYPEID = -124522910617189691L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOfflineRoleCustom.class, TYPEID, BOfflineRoleCustom::new)
+            .field(1, "TimerName", "string")
+            .field(2, "RoleId", "long")
+            .field(3, "LoginVersion", "long")
+            .field(4, "HandleName", "string")
+            .field(5, "CustomData", TimerCustomData.class)
+            .field(6, "OnlineSetName", "string")
+            .build();
+
     private String _TimerName; // 用户指定的timerId(用户指定的,或"@"+Base64编码的自动分配ID)
     private long _RoleId; // 关联的角色ID
     private long _LoginVersion; // 创建时从tlocal.LogoutVersion赋值, 用于触发时再与tonline.LogoutVersion验证是否一致
@@ -243,7 +252,7 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         _s_.append(_i1_).append("LoginVersion=").append(getLoginVersion()).append(",\n");
         _s_.append(_i1_).append("HandleName=").append(getHandleName()).append(",\n");
         _s_.append(_i1_).append("CustomData=");
-        _CustomData.getBean().buildString(_s_, _l_ + 8);
+        _CustomData.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("OnlineSetName=").append(getOnlineSetName()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
@@ -400,6 +409,8 @@ public final class BOfflineRoleCustom extends Zeze.Transaction.Bean implements B
         if (getRoleId() < 0)
             return true;
         if (getLoginVersion() < 0)
+            return true;
+        if (_CustomData.negativeCheck())
             return true;
         return false;
     }

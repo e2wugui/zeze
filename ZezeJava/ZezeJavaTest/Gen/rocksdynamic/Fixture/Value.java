@@ -17,7 +17,7 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
         var typeId = value.typeId();
         if (typeId == -5493259402015202929L) return 7L;
         if (typeId == -8039584605842835988L) return 8L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Amount: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Amount: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_1(long typeId) {
@@ -33,7 +33,7 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
     private static long getSpecialTypeId_2(Zeze.Raft.RocksRaft.Bean value) {
         var typeId = value.typeId();
         if (typeId == -8039584605842835988L) return 7L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Quantity: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Quantity: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_2(long typeId) {
@@ -53,7 +53,7 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
         var typeId = value.typeId();
         if (typeId == -5493259402015202929L) return 7L;
         if (typeId == 7712256038246874364L) return 8L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Amounts: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Amounts: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_3(long typeId) {
@@ -73,7 +73,7 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
     private static long getSpecialTypeId_4(Zeze.Raft.RocksRaft.Bean value) {
         var typeId = value.typeId();
         if (typeId == -8039584605842835988L) return 7L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Quantities: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Quantities: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_4(long typeId) {
@@ -92,7 +92,7 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
     private static long getSpecialTypeId_5(Zeze.Raft.RocksRaft.Bean value) {
         var typeId = value.typeId();
         if (typeId == -5493259402015202929L) return 7L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.SortedAmounts: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.SortedAmounts: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_5(long typeId) {
@@ -107,7 +107,7 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
     private static long getSpecialTypeId_7(Zeze.Raft.RocksRaft.Bean value) {
         var typeId = value.typeId();
         if (typeId == -5493259402015202929L) return 7L;
-        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Scratch: " + typeId);
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Scratch: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_7(long typeId) {
@@ -120,14 +120,14 @@ public final class Value extends Zeze.Raft.RocksRaft.Bean {
                     Value::getSpecialTypeId_8, Value::createDynamicValue_8);
 
     private static long getSpecialTypeId_8(Zeze.Raft.RocksRaft.Bean value) {
-        return rocksdynamic.Fixture.DynamicFixture.identifyCustomPayload(value);
+        var typeId = value.typeId();
+        if (typeId == 7712256038246874364L) return 71L;
+        throw new IllegalArgumentException("unknown type for rocksdynamic.Fixture.Value.Custom: " + value.getClass().getName() + " typeId=" + typeId);
     }
 
     private static Zeze.Raft.RocksRaft.@Nullable Bean createDynamicValue_8(long typeId) {
-        Zeze.Raft.RocksRaft.@Nullable Bean value = rocksdynamic.Fixture.DynamicFixture.createCustomPayload(typeId);
-        if (value == null) return null;
-        if (value.getClass() == rocksdynamic.Fixture.CustomPayload.class) return value;
-        throw new IllegalArgumentException("undeclared RocksRaft dynamic payload for rocksdynamic.Fixture.Value.Custom: " + value.getClass().getName());
+        if (typeId == 71L) return new rocksdynamic.Fixture.CustomPayload();
+        return null;
     }
 
     public static void registerDynamicFields() {

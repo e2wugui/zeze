@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BPrepareBatch extends Zeze.Transaction.Collections.MapValueBean implements BPrepareBatchReadOnly {
     public static final long TYPEID = 216908947802855063L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BPrepareBatch.class, TYPEID, BPrepareBatch::new).data(Data.class, Data::new)
+            .field(1, "Master", "string")
+            .field(2, "Database", "string")
+            .field(3, "Table", "string")
+            .field(4, "ExpectedBucketId", "long")
+            .field(5, "ExpectedEpoch", "long")
+            .field(6, "Batch", BBatch.class)
+            .build();
+
     private String _Master;
     private String _Database;
     private String _Table;

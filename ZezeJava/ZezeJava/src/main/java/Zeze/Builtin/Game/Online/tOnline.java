@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tOnline extends TableX<Long, Zeze.Builtin.Game.Online.BOnline>
         implements TableReadOnly<Long, Zeze.Builtin.Game.Online.BOnline, Zeze.Builtin.Game.Online.BOnlineReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BOnline.class);
+
     public tOnline() {
         super(-1094649995, "Zeze_Builtin_Game_Online_tOnline", null, fixedKeyCheckMode(9));
     }

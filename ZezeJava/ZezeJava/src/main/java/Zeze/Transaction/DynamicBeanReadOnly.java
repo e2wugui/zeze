@@ -5,5 +5,7 @@ package Zeze.Transaction;
 public interface DynamicBeanReadOnly {
 	long getTypeId();
 
+	boolean isUnknown();
+
 	Bean getBean();
 }

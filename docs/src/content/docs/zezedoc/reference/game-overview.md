@@ -102,7 +102,7 @@ online.getLoginEvents().run((sender, arg) -> {
 | 物品移除 | 跨格子累加，不足返回 `false` |
 | 移动/交换/拆分 | `move` 一接口完成移动、交换、叠加、拆分 |
 | 排序 | 自定义 `Comparator` |
-| 属性扩展 | `BeanFactory` + `DynamicBean` 支持任意扩展 |
+| 属性扩展 | `ItemPayload` 支持声明式扩展 |
 
 ---
 

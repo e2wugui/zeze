@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BKick extends Zeze.Transaction.Bean implements BKickReadOnly {
     public static final long TYPEID = -6855697390328479333L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BKick.class, TYPEID, BKick::new).data(Data.class, Data::new)
+            .field(1, "linksid", "long")
+            .field(2, "code", "int")
+            .field(3, "desc", "string")
+            .field(4, "control", "int")
+            .build();
+
     public static final int ErrorProtocolUnknown = 1;
     public static final int ErrorDecode = 2;
     public static final int ErrorProtocolException = 3;

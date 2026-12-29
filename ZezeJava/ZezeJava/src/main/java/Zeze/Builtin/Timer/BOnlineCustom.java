@@ -10,6 +10,10 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBean implements BOnlineCustomReadOnly {
     public static final long TYPEID = 4804037996721232525L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnlineCustom.class, TYPEID, BOnlineCustom::new)
+            .field(1, "CustomData", OnlineTimerData.class)
+            .build();
+
     private final Zeze.Builtin.Timer.OnlineTimerData _CustomData;
 
     public Zeze.Builtin.Timer.OnlineTimerData getCustomData() {
@@ -75,7 +79,7 @@ public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBe
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("Zeze.Builtin.Timer.BOnlineCustom: {\n");
         _s_.append(_i1_).append("CustomData=");
-        _CustomData.getBean().buildString(_s_, _l_ + 8);
+        _CustomData.buildString(_s_, _l_ + 8);
         _s_.append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
@@ -154,6 +158,13 @@ public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBe
     @Override
     protected void initChildrenRootInfoWithRedo(Zeze.Transaction.Record.RootInfo _r_) {
         _CustomData.initRootInfoWithRedo(_r_, this);
+    }
+
+    @Override
+    public boolean negativeCheck() {
+        if (_CustomData.negativeCheck())
+            return true;
+        return false;
     }
 
     @Override

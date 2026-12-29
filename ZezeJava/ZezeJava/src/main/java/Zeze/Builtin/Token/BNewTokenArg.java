@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BNewTokenArg extends Zeze.Transaction.Bean implements BNewTokenArgReadOnly {
     public static final long TYPEID = 2668590583481037382L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNewTokenArg.class, TYPEID, BNewTokenArg::new).data(Data.class, Data::new)
+            .field(1, "context", "binary")
+            .field(2, "ttl", "long")
+            .build();
+
     private Zeze.Net.Binary _context; // token绑定的自定义上下文
     private long _ttl; // 存活时长(毫秒). 超时会被自动清除token及绑定的所有状态
 

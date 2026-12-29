@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BClearJobState extends Zeze.Transaction.Bean implements BClearJobStateReadOnly {
     public static final long TYPEID = 8599835992466746563L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BClearJobState.class, TYPEID, BClearJobState::new)
+            .field(1, "HeadNodeId", "long")
+            .field(3, "LinkedMapName", "string")
+            .build();
+
     private long _HeadNodeId;
     private String _LinkedMapName;
 

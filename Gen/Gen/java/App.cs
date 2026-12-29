@@ -35,6 +35,8 @@ namespace Zeze.Gen.java
 
             sw.WriteLine("package " + project.Solution.Path() + ";");
             sw.WriteLine();
+            sw.WriteLine("import Zeze.Config;");
+            sw.WriteLine();
             // sw.WriteLine(fcg.ChunkStartTag + " " + ChunkNameImport + " @formatter:off");
             // ImportGen(sw);
             // sw.WriteLine(fcg.ChunkEndTag + " " + ChunkNameImport + " @formatter:on");
@@ -161,6 +163,7 @@ namespace Zeze.Gen.java
             sw.WriteLine("    public void createModules() throws Exception {");
             sw.WriteLine("        lock();");
             sw.WriteLine("        try {");
+            sw.WriteLine("            getZeze().setSchemas(new " + project.Solution.Path(".", "Schemas") + "());");
             sw.WriteLine("            getZeze().initialize(this);");
 
             if (project.AllOrderDefineModules.Count > 0)
@@ -180,7 +183,6 @@ namespace Zeze.Gen.java
                     index++;
                 }
             }
-            sw.WriteLine("            getZeze().setSchemas(new " + project.Solution.Path(".", "Schemas") + "());");
             sw.WriteLine("        } finally {");
             sw.WriteLine("            unlock();");
             sw.WriteLine("        }");

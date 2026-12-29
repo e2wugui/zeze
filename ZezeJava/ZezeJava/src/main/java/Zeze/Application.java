@@ -329,7 +329,20 @@ public final class Application extends ReentrantLock {
 		return schemasPrevious;
 	}
 
-	public void setSchemas(Schemas value) {
+	private final java.util.ArrayList<Schema.ExtensionDef> componentExtensions = new java.util.ArrayList<>();
+
+	public synchronized void registerExtensions(java.util.List<Schema.ExtensionDef> definitions) {
+		if (isStart())
+			throw new IllegalStateException("Register dynamic extensions before startup");
+		var target = schemas != null ? schemas : new Schemas();
+		target.registerExtensions(definitions);
+		componentExtensions.addAll(definitions);
+		schemas = target;
+	}
+
+	public synchronized void setSchemas(Schemas value) {
+		if (value != schemas && !componentExtensions.isEmpty())
+			value.registerExtensions(componentExtensions);
 		schemas = value;
 	}
 
@@ -450,13 +463,62 @@ public final class Application extends ReentrantLock {
 		return startState;
 	}
 
+	private @Nullable Schemas openingSchemas;
+
+	public @Nullable Schemas getSchemasForOpen() {
+		return openingSchemas != null && isHeldByCurrentThread() ? openingSchemas : schemas;
+	}
+
+	private void openCheckedTable(Database database, Table table, Schema.TableDef definition) {
+		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
+		try {
+			while (!operations.tryLock())
+				Thread.sleep(1000);
+			try {
+				var current = java.util.Objects.requireNonNull(schemas);
+				var pending = current.forTable(table.getName(), definition);
+				checkSchemas(pending);
+				openingSchemas = pending;
+				try {
+					database.openDynamicTable(this, table);
+				} finally {
+					openingSchemas = null;
+				}
+				if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
+					table.tryAlter();
+				publishSchemas(pending);
+				current.install(pending);
+			} finally {
+				operations.unlock();
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(e);
+		} catch (Exception e) {
+			throw Zeze.Util.Task.forceThrow(e);
+		}
+	}
+
 	public void openDynamicTable(String dbName, Table table) {
+		openDynamicTable(dbName, table, Schema.tableDefOf(table));
+	}
+
+	public void openDynamicTable(String dbName, Table table, Schema.@Nullable TableDef definition) {
+		// This overload is public across packages. A caller must not bypass or substitute the template schema.
+		if (definition != Schema.tableDefOf(table))
+			throw new IllegalArgumentException("Mismatched schema for " + table.getName());
 		lock();
 		try {
 			var previousName = TableKey.tables.get(table.getId());
 			var database = addTable(dbName, table);
 			try {
-				database.openDynamicTable(this, table);
+				if (definition == null || table.isMemory())
+					database.openDynamicTable(this, table);
+				else {
+					if (schemas == null)
+						schemas = new Schemas();
+					openCheckedTable(database, table, definition);
+				}
 			} catch (Throwable failure) {
 				tables.remove(table.getId(), table);
 				tableNameMap.remove(table.getName(), table);
@@ -599,32 +661,41 @@ public final class Application extends ReentrantLock {
 
 	// 检查数据库元数据兼容性，暂不发布新元数据。
 	void schemasCompatible() throws Exception {
-		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
+		// A hand-written application can register generated components without a project subclass.
+		if (schemas == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
+			schemas = new Schemas();
 		if (schemas != null) {
-			schemas.compile();
-			schemas.setAppVersion(conf.getAppVersion());
-			var keyOfSchemas = ByteBuffer.Allocate(32);
-			var serverId = conf.getServerId();
-			keyOfSchemas.WriteString("zeze.Schemas.V4." + serverId);
-			var dataVersion = defaultDb.requireDirectOperates().getDataWithVersion(keyOfSchemas);
-			if (dataVersion != null && dataVersion.data != null) {
-				schemasPrevious = new Schemas();
-				try {
-					schemasPrevious.decode(dataVersion.data);
-					schemasPrevious.compile();
-				} catch (Exception ex) {
-					schemasPrevious = null;
-					throw new IllegalStateException("Schemas Implement Changed? serverId=" + serverId, ex);
-				}
-				if (Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0) {
-					logger.info("OldAppVersion Skip.");
-					return;
-				}
-
-				schemas.checkCompatible(schemasPrevious, this);
-			}
-			// 元数据须在开表及 tryAlter 成功后发布，避免 DDL 失败重启时误认为升级已完成。
+			schemas.assemble(tableNameMap.values());
+			checkSchemas(schemas);
 		}
+	}
+
+	private void checkSchemas(Schemas schemas) throws Exception {
+		schemasPrevious = null;
+		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
+		schemas.compile();
+		schemas.setAppVersion(conf.getAppVersion());
+		var keyOfSchemas = ByteBuffer.Allocate(32);
+		var serverId = conf.getServerId();
+		keyOfSchemas.WriteString("zeze.Schemas.V4." + serverId);
+		var dataVersion = defaultDb.requireDirectOperates().getDataWithVersion(keyOfSchemas);
+		if (dataVersion != null && dataVersion.data != null) {
+			schemasPrevious = new Schemas();
+			try {
+				schemasPrevious.decode(dataVersion.data);
+				schemasPrevious.compile();
+			} catch (Exception ex) {
+				schemasPrevious = null;
+				throw new IllegalStateException("Schemas Implement Changed? serverId=" + serverId, ex);
+			}
+			if (Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0) {
+				logger.info("OldAppVersion Skip.");
+				return;
+			}
+
+			schemas.checkCompatible(schemasPrevious, this);
+		}
+		// 元数据须在开表及 tryAlter 成功后发布，避免 DDL 失败重启时误认为升级已完成。
 	}
 
 	/**
@@ -632,8 +703,11 @@ public final class Application extends ReentrantLock {
 	 * DDL 成功但发布前崩溃时，tryAlter 根据物理列目录幂等重放。
 	 */
 	void publishSchemas() throws Exception {
-		if (schemas == null)
-			return;
+		if (schemas != null)
+			publishSchemas(schemas);
+	}
+
+	private void publishSchemas(Schemas schemas) throws Exception {
 		if (schemasPrevious != null && Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0)
 			return;
 		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
@@ -661,7 +735,7 @@ public final class Application extends ReentrantLock {
 				version = dataVersion.version;
 			}
 			var newData = ByteBuffer.Allocate(1024);
-			schemas.encode(newData);
+			schemas.encodeForPublish(newData, schemasPrevious);
 			var versionRc = defaultDb.requireDirectOperates().saveDataWithSameVersion(keyOfSchemas, newData, version);
 			if (versionRc == null || versionRc.getValue())
 				break;

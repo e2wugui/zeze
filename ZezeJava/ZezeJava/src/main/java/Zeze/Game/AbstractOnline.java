@@ -5,6 +5,12 @@ public abstract class AbstractOnline implements Zeze.IModule {
     public static final int ModuleId = 11013;
     public static final String ModuleName = "Online";
     public static final String ModuleFullName = "Zeze.Game.Online";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(Zeze.Builtin.Game.Online.tlocal.class)
+            .table(Zeze.Builtin.Game.Online.tOnline.class)
+            .table(Zeze.Builtin.Game.Online.tOnlineShared.class)
+            .table(Zeze.Builtin.Game.Online.tRoleOfflineTimers.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

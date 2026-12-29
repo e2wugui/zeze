@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BQueueNode extends Zeze.Transaction.Bean implements BQueueNodeReadOnly {
     public static final long TYPEID = 400956918018571167L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueueNode.class, TYPEID, BQueueNode::new)
+            .field(1, "NextNodeId", "long")
+            .list(2, "Values", BQueueNodeValue.class)
+            .field(3, "NextNodeKey", BQueueNodeKey.class)
+            .build();
+
     private long _NextNodeId; // 废弃，新的遍历寻找使用NextNodeKey，【但是不能删，兼容需要读取】
     private final Zeze.Transaction.Collections.PList2<Zeze.Builtin.Collections.Queue.BQueueNodeValue> _Values;
     private static final Zeze.Transaction.Collections.List2Meta<Zeze.Builtin.Collections.Queue.BQueueNodeValue> meta1_Values

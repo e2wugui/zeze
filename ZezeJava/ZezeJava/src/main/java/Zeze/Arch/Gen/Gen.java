@@ -395,7 +395,7 @@ final class Gen {
 		if (isZezeValue(type)) {
 			// Bean/Data 按 typeId 多态反建，编码前需先写 typeId。
 			if (type == Bean.class || type == Data.class)
-				sb.appendLine("{}{}.WriteLong({}.typeId());", prefix, bbName, varName);
+				sb.appendLine("{}{}.WriteLong({}.id({}));", prefix, bbName, type == Bean.class ? "beanRegistry" : "dataRegistry", varName);
 			sb.appendLine("{}{}.encode({});", prefix, varName, bbName);
 			return;
 		}
@@ -477,11 +477,10 @@ final class Gen {
 			return;
 		}
 		if (Serializable.class.isAssignableFrom(type)) {
-			// 模块类父类链需提供可访问静态 beanFactory（由 GenModule.checkBeanFactorySymbol 校验）。
 			if (type == Bean.class)
-				sb.appendLine("{}{} = beanFactory.createBeanFromSpecialTypeId({}.ReadLong());", prefix, varName, bbName);
+				sb.appendLine("{}{} = beanRegistry.require({}.ReadLong());", prefix, varName, bbName);
 			else if (type == Data.class)
-				sb.appendLine("{}{} = beanFactory.createDataFromSpecialTypeId({}.ReadLong());", prefix, varName, bbName);
+				sb.appendLine("{}{} = dataRegistry.requireData({}.ReadLong());", prefix, varName, bbName);
 			else if (!isAbstract(type)) // 抽象类型不new：形参已被checkGenElement拒绝，字段原位decode
 				sb.appendLine("{}{} = new {}();", prefix, varName, getTypeName(paramType));
 			sb.appendLine("{}{}.decode({});", prefix, varName, bbName);

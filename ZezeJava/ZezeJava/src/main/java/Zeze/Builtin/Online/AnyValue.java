@@ -2,6 +2,10 @@
 package Zeze.Builtin.Online;
 
 public final class AnyValue extends Zeze.Transaction.DynamicBean.Typed<AnyValue> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Online.AnyValue").extensible().bean()
+            .candidate(5020093653412966560L, Zeze.Builtin.Timer.BOnlineTimers.class)
+            .build();
+
     public AnyValue() {
         this(0);
     }
@@ -20,12 +24,7 @@ public final class AnyValue extends Zeze.Transaction.DynamicBean.Typed<AnyValue>
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Arch.Online.getSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Arch.Online.createBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

@@ -160,6 +160,7 @@ public final class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
+            getZeze().setSchemas(new Zezex.Schemas());
             getZeze().initialize(this);
             var _modules_ = createRedirectModules(redirectModuleClasses());
 
@@ -168,7 +169,6 @@ public final class App extends Zeze.AppBase {
             if (modules.put(Zezex_Linkd.getFullName(), Zezex_Linkd) != null)
                 throw new IllegalStateException("duplicate module name: Zezex_Linkd");
 
-            getZeze().setSchemas(new Zezex.Schemas());
         } finally {
             unlock();
         }

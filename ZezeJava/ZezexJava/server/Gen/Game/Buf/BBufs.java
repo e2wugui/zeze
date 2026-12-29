@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BBufs extends Zeze.Transaction.Bean implements BBufsReadOnly {
     public static final long TYPEID = -6095071065680829700L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBufs.class, TYPEID, BBufs::new)
+            .map(1, "Bufs", "int", BBuf.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Integer, Game.Buf.BBuf> _Bufs;
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, Game.Buf.BBuf> meta2_Bufs
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, Game.Buf.BBuf.class);

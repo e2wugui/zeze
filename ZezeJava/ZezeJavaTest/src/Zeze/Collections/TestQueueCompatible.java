@@ -130,6 +130,7 @@ public class TestQueueCompatible {
 	@Test
 	public void test1_LegacyDrainThenAccess() throws Exception {
 		var app = new Application("TestQueueCompatibleDrain", newConf("off"));
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var module = app.getQueueModule();
@@ -181,6 +182,7 @@ public class TestQueueCompatible {
 	@Test
 	public void test2_SpliceClearLegacyNoRevive() throws Exception {
 		var app = new Application("TestQueueCompatibleSplice", newConf("off"));
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var module = app.getQueueModule();
@@ -230,6 +232,7 @@ public class TestQueueCompatible {
 	public void test3_TransferAllClearLegacyNoRevive() throws Exception {
 		var conf = newConf("on");
 		var app = new Application("TestQueueCompatibleTransfer", conf);
+		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var module = app.getQueueModule();

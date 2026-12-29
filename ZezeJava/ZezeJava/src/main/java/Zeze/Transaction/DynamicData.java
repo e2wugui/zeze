@@ -1,5 +1,6 @@
 package Zeze.Transaction;
 
+import Zeze.Schema.DynamicDef;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
@@ -30,22 +31,31 @@ public abstract class DynamicData extends Data {
 	protected DynamicData() {
 	}
 
+	transient @Nullable UnknownDynamicValue unknown;
+
+	public final boolean isUnknown() {
+		return unknown != null;
+	}
+
 	public Data getData() {
+		if (unknown != null)
+			throw unknown.exception();
 		return data;
 	}
 
 	public void setData(@Nullable Data data) {
 		var value = data != null ? unwrap(data) : EmptyBean.Data.instance;
 		specialTypeId(value); // 在替换前校验目标字段允许的类型。
+		unknown = null;
 		this.data = value;
 	}
 
 	private static Data unwrap(Data value) {
-		return value instanceof DynamicData dynamic ? dynamic.data : value;
+		return value instanceof DynamicData dynamic ? dynamic.getData() : value;
 	}
 
 	public long getTypeId() {
-		return specialTypeId(data);
+		return unknown != null ? unknown.typeId() : specialTypeId(data);
 	}
 
 	@Override
@@ -54,10 +64,18 @@ public abstract class DynamicData extends Data {
 	}
 
 	/** 仅映射非空业务值，返回非零编号。映射必须稳定且无副作用。 */
-	protected abstract long toTypeId(Data data);
+	protected @Nullable DynamicDef definition() {
+		return null;
+	}
+
+	protected long toTypeId(Data data) {
+		return java.util.Objects.requireNonNull(definition()).id(data);
+	}
 
 	/** 仅接收非零编号，未知编号可返回 null。 */
-	protected abstract @Nullable Data toData(long typeId);
+	protected @Nullable Data toData(long typeId) {
+		return java.util.Objects.requireNonNull(definition()).createData(typeId);
+	}
 
 	public final long specialTypeId(Data value) {
 		if (value == EmptyBean.Data.instance)
@@ -82,16 +100,29 @@ public abstract class DynamicData extends Data {
 		var data = createValue(typeId);
 		if (data == null)
 			throw new IllegalStateException("incompatible DynamicData typeId=" + typeId);
+		unknown = null;
 		this.data = unwrap(data);
 		return data;
 	}
 
 	public void assign(DynamicData other) {
-		setData(other.data.copy());
+		if (other.unknown != null)
+			retain(other.unknown.copyFor(definition()));
+		else
+			setData(other.data.copy());
 	}
 
 	public void assign(DynamicBean other) {
-		setData(other.getBean().toData());
+		var value = other.currentValue();
+		if (value instanceof UnknownDynamicValue raw)
+			retain(raw.copyFor(definition()));
+		else
+			setData(value.toData());
+	}
+
+	private void retain(UnknownDynamicValue raw) {
+		unknown = raw;
+		data = EmptyBean.Data.instance;
 	}
 
 	@Override
@@ -105,26 +136,30 @@ public abstract class DynamicData extends Data {
 	}
 
 	public boolean isEmpty() {
-		return data == EmptyBean.Data.instance;
+		return unknown == null && data == EmptyBean.Data.instance;
 	}
 
 	@Override
 	public void reset() {
+		unknown = null;
 		data = EmptyBean.Data.instance;
 	}
 
 	@Override
 	public DynamicData copy() {
 		var copy = (DynamicData)clone();
+		copy.unknown = unknown != null ? unknown.copy() : null;
 		copy.data = data.copy();
 		return copy;
 	}
 
 	@Override
 	public void encode(ByteBuffer bb) {
-		var value = data;
-		bb.WriteLong(specialTypeId(value));
-		value.encode(bb);
+		bb.WriteLong(getTypeId());
+		if (unknown != null)
+			unknown.encode(bb);
+		else
+			data.encode(bb);
 	}
 
 	@Override
@@ -132,29 +167,49 @@ public abstract class DynamicData extends Data {
 		var newTypeId = bb.ReadLong();
 		var newData = createValue(newTypeId);
 		if (newData == null) {
+			var def = definition();
+			if (def != null) {
+				retain(UnknownDynamicValue.read(def, newTypeId, bb));
+				return;
+			}
 			if (ByteBuffer.IGNORE_INCOMPATIBLE_FIELD)
 				newData = EmptyBean.Data.instance;
 			else
 				throw new IllegalStateException("incompatible DynamicData typeId=" + newTypeId);
 		}
 		newData.decode(bb);
+		unknown = null;
 		data = unwrap(newData);
 	}
 
 	@Override
 	public int preAllocSize() {
+		if (unknown != null)
+			return ByteBuffer.clampPreAllocSize(9L + unknown.getRawData().size());
 		var value = data;
 		return ByteBuffer.clampPreAllocSize((long)ByteBuffer.WriteLongSize(specialTypeId(value)) + value.preAllocSize());
 	}
 
 	@Override
 	public void preAllocSize(int size) {
+		if (unknown != null)
+			return;
 		var value = data;
 		value.preAllocSize(size - ByteBuffer.WriteLongSize(specialTypeId(value)));
 	}
 
 	@Override
+	public void buildString(StringBuilder sb, int level) {
+		if (unknown != null)
+			unknown.buildString(sb, level);
+		else
+			data.buildString(sb, level);
+	}
+
+	@Override
 	public int hashCode() {
+		if (unknown != null)
+			return unknown.hashCode();
 		var value = data;
 		return Long.hashCode(specialTypeId(value)) ^ value.hashCode();
 	}
@@ -166,6 +221,8 @@ public abstract class DynamicData extends Data {
 		if (o == null || getClass() != o.getClass())
 			return false;
 		var that = (DynamicData)o;
+		if (unknown != null || that.unknown != null)
+			return java.util.Objects.equals(unknown, that.unknown);
 		var left = data;
 		var right = that.data;
 		return specialTypeId(left) == that.specialTypeId(right) && left.equals(right);

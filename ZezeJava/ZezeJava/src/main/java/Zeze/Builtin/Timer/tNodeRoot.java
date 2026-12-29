@@ -10,6 +10,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tNodeRoot extends TableX<Integer, Zeze.Builtin.Timer.BNodeRoot>
         implements TableReadOnly<Integer, Zeze.Builtin.Timer.BNodeRoot, Zeze.Builtin.Timer.BNodeRootReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("int", BNodeRoot.class);
+
     public tNodeRoot() {
         super(1952520306, "Zeze_Builtin_Timer_tNodeRoot", null, fixedKeyCheckMode(5));
     }

@@ -106,7 +106,7 @@ namespace Zeze.Gen.cxx
         public void Visit(TypeDynamic type)
         {
             var typeName = TypeName.GetName(type);
-            foreach (Bean real in type.RealBeans.Values)
+            foreach (Bean real in type.AccessorBeans)
             {
                 string pname = "Get" + var.NameUpper1 + "_" + real.Space.Path("_", real.Name) + "()";
                 sw.WriteLine(prefix + real.FullCxxName + "* " + pname + " {");

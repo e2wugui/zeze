@@ -53,10 +53,10 @@
 		<bean name="BFood">
 			<variable id="14" name="Subclass" type="FoodSubclass"/>
 		</bean>
-		<dynamic name="CustomPayload">
-			<GetSpecialTypeIdFromBean value="demo.Module1.ModuleModule1::getSpecialTypeIdFromBean"/>
-			<CreateBeanFromSpecialTypeId value="demo.Module1.ModuleModule1::createBeanFromSpecialTypeId"/>
-			<CreateDataFromSpecialTypeId value="demo.Module1.ModuleModule1::createDataFromSpecialTypeId"/>
+		<dynamic name="CustomPayload" extensible="true">
+			<value bean="demo.Bean1"/>
+			<value bean="BSimple"/>
+			<value bean="BItem"/>
 		</dynamic>
 		<dynamic name="SimpleFamily">
 			<value bean="BSimple"/>

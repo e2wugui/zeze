@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BTakeoverLease extends Zeze.Transaction.Bean implements BTakeoverLeaseReadOnly {
     public static final long TYPEID = -7205020741574480182L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTakeoverLease.class, TYPEID, BTakeoverLease::new)
+            .field(1, "Epoch", "long")
+            .field(2, "ExpireAt", "long")
+            .build();
+
     private long _Epoch; // 代际号：claim时 old+1，抢占式，重启不等旧租约过期
     private long _ExpireAt; // 毫秒时间戳；owner周期续约；正常关闭刷新为now+TTL宽限期（到期被接管，缩容）；0=墓碑(已被接管)
 

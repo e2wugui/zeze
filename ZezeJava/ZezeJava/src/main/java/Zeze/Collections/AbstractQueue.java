@@ -5,6 +5,10 @@ public abstract class AbstractQueue implements Zeze.IModule {
     public static final int ModuleId = 11006;
     public static final String ModuleName = "Queue";
     public static final String ModuleFullName = "Zeze.Collections.Queue";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(Zeze.Builtin.Collections.Queue.tQueueNodes.class)
+            .table(Zeze.Builtin.Collections.Queue.tQueues.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

@@ -276,6 +276,7 @@ public final class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
+            getZeze().setSchemas(new Game.Schemas());
             getZeze().initialize(this);
             var _modules_ = createRedirectModules(redirectModuleClasses());
 
@@ -329,7 +330,6 @@ public final class App extends Zeze.AppBase {
             if (modules.put(Game_LongSet.getFullName(), Game_LongSet) != null)
                 throw new IllegalStateException("duplicate module name: Game_LongSet");
 
-            getZeze().setSchemas(new Game.Schemas());
         } finally {
             unlock();
         }

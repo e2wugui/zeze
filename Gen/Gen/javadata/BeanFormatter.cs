@@ -37,6 +37,11 @@ namespace Zeze.Gen.javadata
             var className = bean.OnlyData ? bean.Name : bean.Name + ".Data";
             sw.WriteLine("    public static final long TYPEID = " + bean.TypeId + "L;");
             sw.WriteLine();
+            if (Program.isOnlyData(bean) && !bean.IsRocks && !bean.RedirectResult)
+            {
+                java.Schemas.CheckReservedEnum(bean.FullName, bean.Enums);
+                java.Schemas.WriteBeanSchema(sw, bean);
+            }
             // declare enums
             foreach (Enum e in bean.Enums)
             {

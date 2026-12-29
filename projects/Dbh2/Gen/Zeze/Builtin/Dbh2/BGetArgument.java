@@ -10,6 +10,14 @@ import org.jspecify.annotations.Nullable;
 public final class BGetArgument extends Zeze.Transaction.Bean implements BGetArgumentReadOnly {
     public static final long TYPEID = 4922212073054736979L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGetArgument.class, TYPEID, BGetArgument::new).data(Data.class, Data::new)
+            .field(1, "Database", "string")
+            .field(2, "Table", "string")
+            .field(3, "Key", "binary")
+            .field(4, "ExpectedBucketId", "long")
+            .field(5, "ExpectedEpoch", "long")
+            .build();
+
     private String _Database;
     private String _Table;
     private Zeze.Net.Binary _Key;

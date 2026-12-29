@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BMap2Bean1 extends Zeze.Transaction.Bean implements BMap2Bean1ReadOnly {
     public static final long TYPEID = -4991726166554153557L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMap2Bean1.class, TYPEID, BMap2Bean1::new)
+            .map(1, "map2", "int", demo.Bean1.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Integer, demo.Bean1> _map2;
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, demo.Bean1> meta2_map2
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, demo.Bean1.class);

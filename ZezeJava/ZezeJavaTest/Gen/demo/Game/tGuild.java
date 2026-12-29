@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tGuild extends TableX<Long, demo.Game.BGuild>
         implements TableReadOnly<Long, demo.Game.BGuild, demo.Game.BGuildReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BGuild.class);
+
     public tGuild() {
         super(-1911552614, "demo_Game_tGuild", null, fixedKeyCheckMode(9));
     }

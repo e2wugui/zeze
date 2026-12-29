@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BAuth extends Zeze.Transaction.Bean implements BAuthReadOnly {
     public static final long TYPEID = -4648907590533302561L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAuth.class, TYPEID, BAuth::new)
+            .field(1, "Account", "string")
+            .field(2, "Token", "string")
+            .field(3, "AppVersion", "string")
+            .field(4, "LoginQueueToken", "binary")
+            .build();
+
     private String _Account;
     private String _Token; // security. maybe password
     private String _AppVersion; // "1.2.3.4"

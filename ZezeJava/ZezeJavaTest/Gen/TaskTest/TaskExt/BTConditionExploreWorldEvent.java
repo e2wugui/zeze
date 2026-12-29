@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BTConditionExploreWorldEvent extends Zeze.Transaction.Bean implements BTConditionExploreWorldEventReadOnly {
     public static final long TYPEID = 9166177412975401838L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTConditionExploreWorldEvent.class, TYPEID, BTConditionExploreWorldEvent::new)
+            .field(1, "exploreRate", "double")
+            .build();
+
     private double _exploreRate; // 大地图探索率：0 - 100
 
     private static final java.lang.invoke.VarHandle vh_exploreRate;

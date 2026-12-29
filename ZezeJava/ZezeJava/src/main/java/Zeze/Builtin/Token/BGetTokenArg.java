@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BGetTokenArg extends Zeze.Transaction.Bean implements BGetTokenArgReadOnly {
     public static final long TYPEID = 3072398246496713168L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGetTokenArg.class, TYPEID, BGetTokenArg::new).data(Data.class, Data::new)
+            .field(1, "token", "string")
+            .field(2, "maxCount", "long")
+            .build();
+
     private String _token; // 请求token
     private long _maxCount; // 此值＞0且请求token次数(包括当前请求)≥此值时,服务器会清除此token及绑定的所有状态(当前请求仍然能正常获得)
 

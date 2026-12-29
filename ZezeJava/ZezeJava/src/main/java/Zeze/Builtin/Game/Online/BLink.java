@@ -7,6 +7,12 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BLink implements Zeze.Transaction.BeanKey, Comparable<BLink> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BLink.class)
+            .field(1, "LinkName", "string")
+            .field(2, "LinkSid", "long")
+            .field(3, "State", "int")
+            .build();
+
     private String _LinkName; // link名, 一般为"地址_端口"
     private long _LinkSid; // link上的sessionId
     private int _State; // 登录状态, 见上面e开头的枚举定义

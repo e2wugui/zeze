@@ -181,6 +181,33 @@ namespace Zeze.Gen
         internal bool SkipBuiltin(string fullName) => BuiltinNotGen && fullName.StartsWith("Zeze.Builtin.", StringComparison.Ordinal);
         internal string JavaCommonDir => this is Component || string.IsNullOrEmpty(CommonDir) ? GenDir : CommonDir;
 
+        internal Dictionary<Types.DynamicDefinition, SortedDictionary<long, Types.Bean>> Extensions { get; } = new();
+
+        private void CollectExtensions(ModuleSpace space)
+        {
+            foreach (var extension in space.Extensions)
+            {
+                var target = extension.Target;
+                target.CollectKinds();
+                if (!Extensions.TryGetValue(target, out var values))
+                {
+                    values = new();
+                    foreach (var pair in target.RealBeans)
+                        values.Add(pair.Key, pair.Value);
+                    Extensions.Add(target, values);
+                }
+                foreach (var bean in extension.Beans)
+                {
+                    if (target.HasBean && bean.OnlyData)
+                        throw new Exception($"Cannot extend {target.FullName} with Data-only {bean.FullName}");
+                    if (target.HasData)
+                        bean.Depends(Program.DataBeans, null);
+                    if (!values.TryAdd(bean.TypeId, bean))
+                        throw new Exception($"Duplicate candidate or typeId for {target.FullName}: {bean.FullName}");
+                }
+            }
+        }
+
         internal void Prepare(java.DynamicMapping mappings)
         {
             if (Platform.Length == 0)
@@ -188,6 +215,10 @@ namespace Zeze.Gen
 
             MakingInstance = this;
             AllOrderDefineModules = IncludeAllModules.Equals("true") ? GetSolutionAllModules() : GetAllOrderdRefModules();
+
+            CollectExtensions(Solution);
+            foreach (var module in AllOrderDefineModules)
+                CollectExtensions(module);
 
             var _AllProtocols = new HashSet<Protocol>();
             foreach (Module mod in AllOrderDefineModules) // 这里本不该用 AllModules。只要第一层的即可，里面会递归。
@@ -214,6 +245,10 @@ namespace Zeze.Gen
             string parent = Program.Debug ? "Project(" + Name + ')' : null;
             {
                 HashSet<Types.Type> depends = new HashSet<Types.Type>();
+                foreach (var (target, values) in Extensions)
+                    foreach (var (id, bean) in values)
+                        if (!target.RealBeans.ContainsKey(id) && bean.Space.Solution == Solution)
+                            bean.Depends(depends, parent);
                 foreach (Protocol protocol in AllProtocols.Values)
                 {
                     protocol.Depends(depends, parent);

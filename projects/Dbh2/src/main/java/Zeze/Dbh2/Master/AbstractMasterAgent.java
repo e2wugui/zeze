@@ -5,6 +5,8 @@ public abstract class AbstractMasterAgent implements Zeze.IModule {
     public static final int ModuleId = 11027;
     public static final String ModuleName = "MasterAgent";
     public static final String ModuleFullName = "Zeze.Dbh2.Master.MasterAgent";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

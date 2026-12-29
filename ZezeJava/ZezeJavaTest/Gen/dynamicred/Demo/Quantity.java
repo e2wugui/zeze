@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class Quantity extends Zeze.Transaction.Bean implements QuantityReadOnly {
     public static final long TYPEID = 4144526925789372221L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(Quantity.class, TYPEID, Quantity::new)
+            .field(1, "quantity", "int")
+            .build();
+
     private int _quantity;
 
     private static final java.lang.invoke.VarHandle vh_quantity;

@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BQueueTask extends Zeze.Transaction.Bean implements BQueueTaskReadOnly {
     public static final long TYPEID = 3220291684741669511L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueueTask.class, TYPEID, BQueueTask::new)
+            .field(1, "QueueName", "string")
+            .field(2, "TaskType", "int")
+            .field(3, "TaskId", "long")
+            .field(4, "TaskParam", "binary")
+            .field(5, "PrevTaskId", "long")
+            .build();
+
     private String _QueueName; // 队列名称。
     private int _TaskType; // 任务类型。
     private long _TaskId; // 任务编号，必须递增。

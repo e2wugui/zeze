@@ -127,7 +127,7 @@ public final class FastServerIds {
 	public static final int TEST_APPLICATION_RESTART_CONTRACT = seg("TestApplicationRestartContract", 7470, 1);
 	public static final int TEST_GAME_LINK_BROKEN_TRIGGER_RC = seg("TestGameLinkBrokenTriggerRc", 7480, 4);
 	public static final int TEST_CLEAR_TABLE_CACHE_TIMERS = seg("TestClearTableCacheTimers", 7490, 2);
-	public static final int TEST_LINKED_MAP_BROKEN_DATA = seg("TestLinkedMapBrokenData", 7510, 4);
+	public static final int TEST_LINKED_MAP_BROKEN_DATA = seg("TestLinkedMapBrokenData", 7510, 5);
 	public static final int TEST_DELAY_REMOVE_ON_TIMER = seg("TestDelayRemoveOnTimer", 7530, 3);
 	public static final int TEST_REDUCE_INVALID_ALL_FLUSH = seg("TestReduceInvalidAllFlush", 7540, 1);
 	public static final int TEST_QUEUE_COMPATIBLE = seg("TestQueueCompatible", 7550, 3);

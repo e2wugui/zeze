@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigrationRefReadOnly {
     public static final long TYPEID = 3032634174288716489L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMigrationRef.class, TYPEID, BMigrationRef::new).data(Data.class, Data::new)
+            .field(1, "DatabaseName", "string")
+            .field(2, "TableName", "string")
+            .field(3, "SourceBucketId", "long")
+            .field(4, "MigrationId", "long")
+            .field(5, "SourceEpoch", "long")
+            .build();
+
     private String _DatabaseName;
     private String _TableName;
     private long _SourceBucketId;

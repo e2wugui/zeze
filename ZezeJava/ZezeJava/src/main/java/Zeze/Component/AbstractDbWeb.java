@@ -5,6 +5,8 @@ public abstract class AbstractDbWeb implements Zeze.IModule {
     public static final int ModuleId = 11021;
     public static final String ModuleName = "DbWeb";
     public static final String ModuleFullName = "Zeze.Component.DbWeb";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

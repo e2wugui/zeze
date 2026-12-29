@@ -299,7 +299,7 @@ namespace Zeze.Gen.java
         public void Visit(TypeDynamic type)
         {
             sw.WriteLine($"{prefix}_s_.append(_i{(var != null ? 1 : 2)}_).append(\"{varname}=\");");
-            sw.WriteLine($"{prefix}{NamePrivate}.get{(isData ? "Data" : "Bean")}().buildString(_s_, _l_ + {INDENT_SIZE * (var != null ? 2 : 3)});");
+            sw.WriteLine($"{prefix}{NamePrivate}.buildString(_s_, _l_ + {INDENT_SIZE * (var != null ? 2 : 3)});");
             sw.WriteLine(prefix + (sep != 0 ? $"_s_.append(\"{sep}\\n\");" : "_s_.append('\\n');"));
         }
 

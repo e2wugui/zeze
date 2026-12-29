@@ -9,6 +9,17 @@ import org.jspecify.annotations.Nullable;
 public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements BAchillesHeelConfigReadOnly {
     public static final long TYPEID = 6351123425648255834L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAchillesHeelConfig.class, TYPEID, BAchillesHeelConfig::new)
+            .field(1, "MaxNetPing", "int")
+            .field(2, "ServerProcessTime", "int")
+            .field(3, "ServerReleaseTimeout", "int")
+            .field(4, "LeaseEnabled", "bool")
+            .field(5, "PermissionEpoch", "long")
+            .field(6, "LeaseDurationMs", "int")
+            .field(7, "FenceSlotCount", "int")
+            .field(8, "DeploymentId", "string")
+            .build();
+
     private int _MaxNetPing;
     private int _ServerProcessTime;
     private int _ServerReleaseTimeout;

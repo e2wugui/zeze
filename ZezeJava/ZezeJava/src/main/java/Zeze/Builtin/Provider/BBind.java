@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly {
     public static final long TYPEID = 318036402741860020L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBind.class, TYPEID, BBind::new).data(Data.class, Data::new)
+            .map(1, "modules", "int", BModule.class)
+            .set(2, "linkSids", "long")
+            .build();
+
     public static final int ResultSuccess = 0;
     public static final int ResultFailed = 1;
 

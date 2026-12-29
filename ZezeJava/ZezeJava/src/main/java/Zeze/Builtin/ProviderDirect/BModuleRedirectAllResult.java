@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectAllResult extends Zeze.Transaction.Bean implements BModuleRedirectAllResultReadOnly {
     public static final long TYPEID = -6979067915808179070L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BModuleRedirectAllResult.class, TYPEID, BModuleRedirectAllResult::new).data(Data.class, Data::new)
+            .field(1, "ModuleId", "int")
+            .field(2, "ServerId", "int")
+            .field(3, "SourceProvider", "long")
+            .field(4, "MethodFullName", "string")
+            .field(5, "SessionId", "long")
+            .map(6, "Hashes", "int", BModuleRedirectAllHash.class)
+            .build();
+
     private int _ModuleId;
     private int _ServerId; // 目标server的id。
     private long _SourceProvider; // 从BModuleRedirectAllRequest里面得到。

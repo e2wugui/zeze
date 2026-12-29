@@ -146,6 +146,7 @@ public class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
+            getZeze().setSchemas(new ClientGame.Schemas());
             getZeze().initialize(this);
             var _modules_ = createRedirectModules(redirectModuleClasses());
 
@@ -184,7 +185,6 @@ public class App extends Zeze.AppBase {
             if (modules.put(ClientGame_Equip.getFullName(), ClientGame_Equip) != null)
                 throw new IllegalStateException("duplicate module name: ClientGame_Equip");
 
-            getZeze().setSchemas(new ClientGame.Schemas());
         } finally {
             unlock();
         }

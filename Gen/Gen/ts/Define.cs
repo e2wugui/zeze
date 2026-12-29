@@ -111,18 +111,10 @@ namespace Zeze.Gen.ts
         {
             // string tName = TypeName.GetName(type);
             var bean = (Bean)type.Variable.Bean;
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            {
-                sw.WriteLine($"{prefix}const {varname} = new Zeze.DynamicBean("
-                + $"{bean.Space.Path("_", bean.Name)}.GetSpecialTypeIdFromBean_{type.Variable.Id}, "
-                + $"{bean.Space.Path("_", bean.Name)}.CreateBeanFromSpecialTypeId_{type.Variable.Id}"
-                + ");");
-            }
-            else
-            {
-                sw.WriteLine($"{prefix}const {varname} = new Zeze.DynamicBean"
-                    + $"(0, {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}, {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)});");
-            }
+            sw.WriteLine($"{prefix}const {varname} = new Zeze.DynamicBean("
+            + $"{bean.Space.Path("_", bean.Name)}.GetSpecialTypeIdFromBean_{type.Variable.Id}, "
+            + $"{bean.Space.Path("_", bean.Name)}.CreateBeanFromSpecialTypeId_{type.Variable.Id}"
+            + ");");
         }
 
         public void Visit(TypeQuaternion type)

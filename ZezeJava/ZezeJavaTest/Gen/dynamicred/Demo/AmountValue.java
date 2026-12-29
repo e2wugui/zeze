@@ -1,9 +1,11 @@
 // auto-generated @formatter:off
 package dynamicred.Demo;
 
-import org.jspecify.annotations.Nullable;
-
 public final class AmountValue extends Zeze.Transaction.DynamicBean.Typed<AmountValue> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("dynamicred.Demo.AmountValue").bean()
+            .candidate(7L, Amount.class)
+            .build();
+
     public static final long TYPEID_dynamicred_Demo_Amount = 7L;
 
     public AmountValue() {
@@ -24,17 +26,7 @@ public final class AmountValue extends Zeze.Transaction.DynamicBean.Typed<Amount
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        var _t_ = _b_.typeId();
-        if (_t_ == 5587247785002748608L)
-            return 7L; // dynamicred.Demo.Amount
-        throw new UnsupportedOperationException("Unknown Bean! dynamic@dynamicred.Demo.AmountValue:" + _t_);
-    }
-
-    @Override
-    protected Zeze.Transaction.@Nullable Bean toBean(long _t_) {
-        if (_t_ == 7L)
-            return new dynamicred.Demo.Amount();
-        return null;
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

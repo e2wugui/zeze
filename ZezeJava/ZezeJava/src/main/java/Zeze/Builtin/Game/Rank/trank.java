@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class trank extends TableX<Zeze.Builtin.Game.Rank.BConcurrentKey, Zeze.Builtin.Game.Rank.BRankList>
         implements TableReadOnly<Zeze.Builtin.Game.Rank.BConcurrentKey, Zeze.Builtin.Game.Rank.BRankList, Zeze.Builtin.Game.Rank.BRankListReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(BConcurrentKey.class, BRankList.class);
+
     public trank() {
         super(-2043108039, "Zeze_Builtin_Game_Rank_trank", null, fixedKeyCheckMode(35));
     }

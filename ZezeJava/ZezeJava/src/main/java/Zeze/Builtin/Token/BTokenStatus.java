@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenStatusReadOnly {
     public static final long TYPEID = 3897751576670303080L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTokenStatus.class, TYPEID, BTokenStatus::new).data(Data.class, Data::new)
+            .field(1, "newCount", "long")
+            .field(2, "curCount", "long")
+            .field(3, "connectCount", "int")
+            .field(4, "perfLog", "string")
+            .build();
+
     private long _newCount; // 已分配的token数量
     private long _curCount; // 当前有效的token数量
     private int _connectCount; // 当前的网络连接数量

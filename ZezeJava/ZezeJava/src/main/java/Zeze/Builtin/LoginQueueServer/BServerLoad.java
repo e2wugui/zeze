@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BServerLoad extends Zeze.Transaction.Bean implements BServerLoadReadOnly {
     public static final long TYPEID = 721066858319381566L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BServerLoad.class, TYPEID, BServerLoad::new).data(Data.class, Data::new)
+            .field(1, "ServerId", "int")
+            .field(2, "ServiceIp", "string")
+            .field(3, "ServicePort", "int")
+            .field(4, "Load", Zeze.Builtin.Provider.BLoad.class)
+            .build();
+
     private int _ServerId;
     private String _ServiceIp; // LinkdService公开给客户端的Ip或者ProviderIp(Redirect)。
     private int _ServicePort;

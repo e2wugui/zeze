@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLinkedMapNodeReadOnly {
     public static final long TYPEID = 3432187612551867839L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLinkedMapNode.class, TYPEID, BLinkedMapNode::new)
+            .field(1, "PrevNodeId", "long")
+            .field(2, "NextNodeId", "long")
+            .list(3, "Values", BLinkedMapNodeValue.class)
+            .build();
+
     private long _PrevNodeId; // 前一个节点ID. 0表示已到达开头。
     private long _NextNodeId; // 后一个节点ID. 0表示已到达结尾。
     private final Zeze.Transaction.Collections.PList2<Zeze.Builtin.Collections.LinkedMap.BLinkedMapNodeValue> _Values; // 多个KeyValue对,容量由LinkedMap构造时的nodeSize决定
@@ -278,6 +284,10 @@ public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLink
             return true;
         if (getNextNodeId() < 0)
             return true;
+        for (var _v_ : _Values) {
+            if (_v_.negativeCheck())
+                return true;
+        }
         return false;
     }
 

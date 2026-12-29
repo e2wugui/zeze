@@ -9,6 +9,15 @@ import org.jspecify.annotations.Nullable;
 public final class BRoleQuest extends Zeze.Transaction.Bean implements BRoleQuestReadOnly {
     public static final long TYPEID = -6497535183623744436L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRoleQuest.class, TYPEID, BRoleQuest::new)
+            .map(1, "ActiveQuests", "int", BQuestState.class)
+            .set(2, "CompletedQuests", "int")
+            .list(3, "Tracks", "long")
+            .list(4, "AuditLog", BLogEntry.class)
+            .field(5, "DailyScore", "int")
+            .field(6, "WorldBossContrib", "long")
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Integer, demo.Game.BQuestState> _ActiveQuests;
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, demo.Game.BQuestState> meta2_ActiveQuests
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, demo.Game.BQuestState.class);

@@ -126,52 +126,36 @@ namespace Zeze.Gen.confcs
 
             sw.WriteLine($"{prefix}public static long GetSpecialTypeIdFromBean_{var.Id}(Zeze.Util.ConfBean bean)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.Definition.GetSpecialTypeIdFromBean))
+            // 根据配置的实际类型生成switch。
+            if (type.RealBeans.Count > 0)
             {
-                // 根据配置的实际类型生成switch。
-                if (type.RealBeans.Count > 0)
-                {
-                    sw.WriteLine($"{prefix}    switch (bean.TypeId)");
-                    sw.WriteLine($"{prefix}    {{");
-                    // sw.WriteLine($"{prefix}        case Zeze.Util.ConfEmptyBean.TYPEID: return Zeze.Util.ConfEmptyBean.TYPEID;");
-                    foreach (var real in type.RealBeans)
-                        sw.WriteLine(
-                            $"{prefix}        case {real.Value.TypeId}: return {real.Key}; // {real.Value.FullName}");
-                    sw.WriteLine($"{prefix}    }}");
-                }
-                // confcs用于客户端，可能存在老的客户端，此时发现不支持新增bean，不抛出异常。
-                sw.WriteLine($"{prefix}    return 0;");
-                //sw.WriteLine($"{prefix}    throw new System.Exception(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}: \" + bean.GetType());");
+                sw.WriteLine($"{prefix}    switch (bean.TypeId)");
+                sw.WriteLine($"{prefix}    {{");
+                // sw.WriteLine($"{prefix}        case Zeze.Util.ConfEmptyBean.TYPEID: return Zeze.Util.ConfEmptyBean.TYPEID;");
+                foreach (var real in type.RealBeans)
+                    sw.WriteLine(
+                        $"{prefix}        case {real.Value.TypeId}: return {real.Key}; // {real.Value.FullName}");
+                sw.WriteLine($"{prefix}    }}");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}(bean);");
-            }
+            // confcs用于客户端，可能存在老的客户端，此时发现不支持新增bean，不抛出异常。
+            sw.WriteLine($"{prefix}    return 0;");
+            //sw.WriteLine($"{prefix}    throw new System.Exception(\"Unknown Bean! dynamic@{((Bean)var.Bean).FullName}:{var.Name}: \" + bean.GetType());");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
             sw.WriteLine($"{prefix}public static Zeze.Util.ConfBean CreateBeanFromSpecialTypeId_{var.Id}(long typeId)");
             sw.WriteLine($"{prefix}{{");
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId))
+            if (type.RealBeans.Count > 0)
             {
-                if (type.RealBeans.Count > 0)
-                {
-                    sw.WriteLine($"{prefix}    switch (typeId)");
-                    sw.WriteLine($"{prefix}    {{");
-                    //sw.WriteLine($"{prefix}        case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
-                    foreach (var real in type.RealBeans)
-                        sw.WriteLine($"{prefix}        case {real.Key}: return new {real.Value.FullName}();");
-                    sw.WriteLine($"{prefix}    }}");
-                }
-                // confcs用于客户端，可能存在老的客户端，此时发现不支持新增bean，不抛出异常。
-                sw.WriteLine($"{prefix}    return null;");
-                //sw.WriteLine($"{prefix}    throw new System.Exception(\"Unknown TypeId! dynamic@{((Bean)var.Bean).FullName}:{var.Name}: \" + typeId);");
+                sw.WriteLine($"{prefix}    switch (typeId)");
+                sw.WriteLine($"{prefix}    {{");
+                //sw.WriteLine($"{prefix}        case Zeze.Transaction.EmptyBean.TYPEID: return new Zeze.Transaction.EmptyBean();");
+                foreach (var real in type.RealBeans)
+                    sw.WriteLine($"{prefix}        case {real.Key}: return new {real.Value.FullName}();");
+                sw.WriteLine($"{prefix}    }}");
             }
-            else
-            {
-                // 转发给全局静态（static）函数。
-                sw.WriteLine($"{prefix}    return {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)}(typeId);");
-            }
+            // confcs用于客户端，可能存在老的客户端，此时发现不支持新增bean，不抛出异常。
+            sw.WriteLine($"{prefix}    return null;");
+            //sw.WriteLine($"{prefix}    throw new System.Exception(\"Unknown TypeId! dynamic@{((Bean)var.Bean).FullName}:{var.Name}: \" + typeId);");
             sw.WriteLine($"{prefix}}}");
             sw.WriteLine();
         }

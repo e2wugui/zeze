@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 public final class BAnnounceLinkInfo extends Zeze.Transaction.Bean implements BAnnounceLinkInfoReadOnly {
     public static final long TYPEID = 6291432069805514560L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAnnounceLinkInfo.class, TYPEID, BAnnounceLinkInfo::new).data(Data.class, Data::new).build();
+
     public BAnnounceLinkInfo() {
     }
 

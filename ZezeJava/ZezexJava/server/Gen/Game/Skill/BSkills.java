@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BSkills extends Zeze.Transaction.Bean implements BSkillsReadOnly {
     public static final long TYPEID = -6850420950998469956L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSkills.class, TYPEID, BSkills::new)
+            .map(1, "Skills", "int", BSkill.class)
+            .build();
+
     private final Zeze.Transaction.Collections.PMap2<Integer, Game.Skill.BSkill> _Skills;
     private static final Zeze.Transaction.Collections.Map2Meta<Integer, Game.Skill.BSkill> meta2_Skills
             = Zeze.Transaction.Collections.Map2Meta.get(Integer.class, Game.Skill.BSkill.class);

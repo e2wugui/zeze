@@ -16,8 +16,10 @@ sidebar:
 
 | 属性 | 必填 | 说明 |
 |------|------|------|
-| **name** | 是 | 解决方案名称，作为生成代码的顶层命名空间。例如 `name="Game"` 将在 Java 中生成到 `Game.*` 包下 |
+| **name** | 是 | 解决方案的根命名空间，支持单段名称和用点分隔的多层包名。例如 `name="com.acme.game"` 下的 `Login` 模块生成到 Java 包 `com.acme.game.Login`，目录为 `com/acme/game/Login/`。每段须为合法名称，不能使用保留字 |
 | **ModuleIdAllowRanges** | 是 | 模块 ID 的合法范围。支持区间（`1-1000`）和离散值（`100`），支持逗号分隔多段（`1-5,100`）。当系统包含多个 solution 时，各范围不可重叠 |
+
+已有项目更改 `solution.name` 会改变类型全名。请同步更新 XML 中的全名引用和手写代码，并核对按全名自动生成的 Bean TypeId、协议 ID 和表 ID，避免影响已有数据和客户端兼容性。
 
 ## import 引入其他文件
 
@@ -139,24 +141,52 @@ Java 生成器会合并同一次运行中写入同一文件的所有项目需求
 
 Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头，也不能使用 `class`、`record`、`var` 等保留名称或注解名 `Nullable`。同一动态类型中，候选 Bean 的全名将点替换为下划线后必须互不相同，否则会生成同名的 `TYPEID_` 常量。项目设置 `BuiltinNG="true"` 时，引用 `Zeze.Builtin` 下的动态类型不会在该项目中重复生成包装类。
 
-需要生成内部类 `Data` 时，动态类型本身也不能命名为 `Data`。只要生成 Java 事务 Bean 包装类，所有显式候选都必须能创建事务 Bean，即使用了自定义工厂也一样。若候选项声明了 `UseData="only"`，可以改用 `UseData="true"` 同时生成 Bean 和 Data，或将该动态类型仅用于 Data。
+需要生成内部类 `Data` 时，动态类型本身也不能命名为 `Data`。只要生成 Java 事务 Bean 包装类，所有显式候选都必须能创建事务 Bean。若候选项声明了 `UseData="only"`，可以改用 `UseData="true"` 同时生成 Bean 和 Data，或将该动态类型仅用于 Data。
 
-自定义工厂在动态类型上声明。没有静态候选时，Java 必须提供 `GetSpecialTypeIdFromBean`，并按生成目标提供 `CreateBeanFromSpecialTypeId` 和/或 `CreateDataFromSpecialTypeId`。每种工厂方法最多声明一次，声明时 `value` 必须填写非空的方法名。
+#### 扩展具名动态类型
+
+定义方用 `extensible="true"` 允许其他模块添加候选。可扩展类型使用 Bean 自身的 typeId。固定编号（如 `BWeapon:1`）请使用封闭的动态类型。
 
 ```xml
-<dynamic name="SimpleFamily">
-  <value bean="BSimple"/>
-</dynamic>
-<dynamic name="CustomPayload">
-  <GetSpecialTypeIdFromBean value="demo.Module1.ModuleModule1::getSpecialTypeIdFromBean"/>
-  <CreateBeanFromSpecialTypeId value="demo.Module1.ModuleModule1::createBeanFromSpecialTypeId"/>
-  <CreateDataFromSpecialTypeId value="demo.Module1.ModuleModule1::createDataFromSpecialTypeId"/>
+<dynamic name="TimerCustomData" extensible="true">
+  <value bean="BOfflineRoleCustom"/>
+  <value bean="BOfflineAccountCustom"/>
 </dynamic>
 ```
 
+应用导入框架的 `solution.zeze.xml` 后，在项目引用的业务模块内声明扩展。`ref` 指向具名动态类型，候选的短名在扩展所在模块解析。
+
+```xml
+<extend ref="Zeze.Builtin.Timer.TimerCustomData">
+  <value bean="BActivityTimerData"/>
+</extend>
+```
+
+可扩展字段只生成通用访问接口。以 Timer 为例，用 `timer.getCustomData().setBean(data)` 写入，用 `timer.getCustomData().getBean()` 读取。只读接口提供 `getCustomDataReadOnly()`。只有封闭类型生成逐候选的访问器和编号常量。
+
+Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`Zeze.Builtin.Timer.TimerCustomData.SCHEMA` 提供候选编号、构造和按历史类名查找的能力。模块和组件的 `SCHEMA` 使用 `.table(tMail.class)` 和 `.extend(TimerCustomData.class, BTimerPayload.class)` 声明表和扩展。项目的 `Schemas` 按模块类汇总扩展，数据库兼容检查从实际注册的表实例出发。请重新生成并编译框架、组件与应用。手动启动时先执行 `zeze.setSchemas(new demo.Schemas())`，再注册组件和启动应用。
+
+事务内使用当前应用的扩展。独立编解码默认只认识内置候选。需要识别扩展时显式限定作用域，离开作用域后恢复之前的项目。
+
+```java
+try (var ignored = schemas.enter()) {
+    timer.decode(bytes);
+}
+```
+
+删除 XML 的 `preserveUnknown` 属性。原来显式设置为 `false` 的开放类型也会保留未知值。Java 的 Bean 和 Data 在完整二进制读取或整体替换时保留未知编号和原始内容，支持复制、互转和原样编码。用 `isUnknown()` 和 `getTypeId()` 判断状态。访问未知内容会抛出 `UnknownDynamicTypeException`，不能主动写入未知编号或 `RawBean`。无法解释的增量编辑需要重新加载完整值。封闭类型拒绝未知编号。JSON 和 SQL 的 JSON 字段不能透明转发未知二进制内容，遇到未知类型会失败。此二进制保留约定仅适用于 Java 普通事务 Bean 及其 Data。C++、TypeScript、Python 和 confcs 读取未声明的非零编号时会报错，调用方应保留原始消息，升级后再读取。
+
+Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未知载荷参与比较和截断。Timer 装载时保留未知任务和索引，继续处理同节点的其他任务。具备相应扩展的实例下次装载时再处理这些任务。在线定时器遇到未知本地数据时暂停本次调度，不循环重试。
+
+应用和组件都从已注册的持久化表出发收集 Schema。内存表、`noSchema="true"`、RocksRaft 表和未提供描述的手写表不进入普通数据库检查。只声明扩展不会启用组件表。离线检查请先调用 `schemas.assemble(zeze.getTables().values())`，再执行 `schemas.compile()`。
+
+缺席表的历史结构及其可达依赖保留在 V4 发布快照内，不参与当前运行时注册。恢复表时仍会检查旧候选。已经丢失的映射无法自动恢复。动态打开有描述的表（包括 HTTP 会话表及通过生成模板创建的 `TableDynamic`）会按实际表名先检查，再开表、执行 DDL 并发布。手写模板未提供静态 `SCHEMA` 时，由调用方保证兼容。
+
+Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.Schema.DynamicDef beanRegistry` / `dataRegistry`，指向模块中的具名动态定义。生成的包装类已移除公开的 `REGISTRY`。
+
 #### 迁移已有字段
 
-生成器不再接受匿名声明。将字段内的候选项和工厂移到具名定义中。原先的 `dynamic:BSimple` 若只有一个候选，可改用上面的 `SimpleFamily`。保留原字段 ID、候选 Bean 和编号映射，尤其不要给原本使用全局 typeId 的候选项重新编号。合并定义前应确认映射和工厂语义相同。
+生成器不再接受匿名声明。旧的三个工厂回调已移除。将已落库和可能写入的 Bean 全部列在具名定义或扩展中。保留原字段 ID、候选 Bean 和编号映射，尤其不要给原本使用全局 typeId 的候选项重新编号。合并定义前应确认编号映射相同。
 
 `bean` 和 `dynamic` 不再接受 `base` 属性。原先自动收集的每个候选都要显式列出。原来依赖 Bean 继承的字段需要改用组合或直接声明，注意为同一 Bean 的字段分配唯一编号。旧 confcs 继承编码包含单独的父类字段段落，不能靠删除属性直接迁移。若存在这类历史数据，应先用旧模型读取，再按新模型转换并写回。
 

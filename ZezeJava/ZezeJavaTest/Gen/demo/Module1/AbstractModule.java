@@ -9,6 +9,18 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 1;
     public static final String ModuleName = "Module1";
     public static final String ModuleFullName = "demo.Module1";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .table(demo.Module1.Table1.class)
+            .table(demo.Module1.Table2.class)
+            .table(demo.Module1.Table3.class)
+            .table(demo.Module1.TableImportant.class)
+            .table(demo.Module1.tAutokey.class)
+            .table(demo.Module1.tAutoKeyRandom.class)
+            .table(demo.Module1.tCollectionWorkload.class)
+            .table(demo.Module1.tflush.class)
+            .table(demo.Module1.tTestSchemas.class)
+            .table(demo.Module1.tWalkPage.class)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

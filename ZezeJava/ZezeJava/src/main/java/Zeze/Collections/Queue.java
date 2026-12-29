@@ -1,6 +1,5 @@
 package Zeze.Collections;
 
-
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Builtin.Collections.Queue.BQueue;
 import Zeze.Builtin.Collections.Queue.BQueueNode;
@@ -9,7 +8,6 @@ import Zeze.Builtin.Collections.Queue.BQueueNodeValue;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.TableWalkHandle;
 import Zeze.Transaction.Transaction;
-import Zeze.Transaction.TypedSerializable;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Contract;
@@ -19,16 +17,7 @@ import org.jspecify.annotations.Nullable;
  * 持久化 FIFO 队列：节点分片存储，支持分批读取与断链诊断。
  */
 public class Queue<V extends Bean> {
-	private static final BeanFactory beanFactory = new BeanFactory();
 	private static final Logger logger = LogManager.getLogger(Queue.class);
-
-	public static long getSpecialTypeIdFromBean(TypedSerializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
 
 	public static class Module extends AbstractQueue {
 		private final ConcurrentHashMap<String, Queue<?>> queues = new ConcurrentHashMap<>();
@@ -61,7 +50,10 @@ public class Queue<V extends Bean> {
 				throw new IllegalArgumentException("name is empty.");
 			if (nodeSize < 1)
 				throw new IllegalArgumentException("nodeSize < 1");
-			return (Queue<T>)queues.computeIfAbsent(name, key -> new Queue<>(this, key, valueClass, nodeSize));
+			var existing = queues.computeIfAbsent(name, key -> new Queue<>(this, key, valueClass, nodeSize));
+			if (existing.valueClass != valueClass)
+				throw new IllegalArgumentException("Conflicting value class for " + name);
+			return (Queue<T>)existing;
 		}
 
 		// 可以指定serverId，用于测试，但应用确实需要访问指定serverId的CsQueue，也可使用，但要小心。
@@ -87,11 +79,13 @@ public class Queue<V extends Bean> {
 	private final String name;
 	private final int nodeSize;
 
+	private final Class<V> valueClass;
+
 	private Queue(Module module, String name, Class<V> valueClass, int nodeSize) {
+		this.valueClass = valueClass;
 		this.module = module;
 		this.name = name;
 		this.nodeSize = nodeSize;
-		beanFactory.register(valueClass);
 	}
 
 	public String getName() {
@@ -199,6 +193,8 @@ public class Queue<V extends Bean> {
 			return null;
 		}
 
+		for (var entry : head.getValues())
+			valueClass.cast(entry.getValue().getBean());
 		root.setHeadNodeKey(head.getNextNodeKey());
 		root.setCount(root.getCount() - head.getValues().size());
 		module._tQueueNodes.remove(headKey);
@@ -267,7 +263,8 @@ public class Queue<V extends Bean> {
 		}
 
 		var nodeValues = head.getValues();
-		var nodeValue = nodeValues.removeFirst();
+		var value = valueClass.cast(nodeValues.getFirst().getValue().getBean());
+		nodeValues.removeFirst();
 		root.setCount(root.getCount() - 1);
 		if (nodeValues.isEmpty()) {
 			root.setHeadNodeKey(head.getNextNodeKey());
@@ -277,8 +274,6 @@ public class Queue<V extends Bean> {
 				root.setTailNodeKey(new BQueueNodeKey(name, 0));
 		}
 
-		@SuppressWarnings("unchecked")
-		var value = (V)nodeValue.getValue().getBean();
 		return value;
 	}
 
@@ -299,8 +294,7 @@ public class Queue<V extends Bean> {
 			return null;
 		}
 
-		@SuppressWarnings("unchecked")
-		var value = (V)head.getValues().getFirst().getValue().getBean();
+		var value = valueClass.cast(head.getValues().getFirst().getValue().getBean());
 		return value;
 	}
 
@@ -313,6 +307,9 @@ public class Queue<V extends Bean> {
 	 * 用作queue, 值追加到尾节点的最后, 满则追加一个尾节点。
 	 */
 	public void add(V value) {
+		var nodeValue = new BQueueNodeValue();
+		nodeValue.setTimestamp(System.currentTimeMillis());
+		nodeValue.getValue().setBean(valueClass.cast(value));
 		var root = getOrAddRoot();
 		var empty = root.getHeadNodeKey().getNodeId() == 0;
 		var tailNodeKey = root.getTailNodeKey();
@@ -349,9 +346,6 @@ public class Queue<V extends Bean> {
 				tail.setNextNodeKey(newNodeKey);
 			module._tQueueNodes.insert(newNodeKey, tail = new BQueueNode());
 		}
-		var nodeValue = new BQueueNodeValue();
-		nodeValue.setTimestamp(System.currentTimeMillis());
-		nodeValue.getValue().setBean(value);
 		tail.getValues().add(nodeValue);
 		root.setCount(root.getCount() + 1);
 	}
@@ -360,6 +354,9 @@ public class Queue<V extends Bean> {
 	 * 用作stack, 值追加到头节点的首位, 满则追加一个头节点
 	 */
 	public void push(V value) {
+		var nodeValue = new BQueueNodeValue();
+		nodeValue.setTimestamp(System.currentTimeMillis());
+		nodeValue.getValue().setBean(valueClass.cast(value));
 		var root = getOrAddRoot();
 		var headNodeKey = root.getHeadNodeKey();
 		var head = headNodeKey.getNodeId() != 0 ? getNode(headNodeKey) : null;
@@ -374,9 +371,6 @@ public class Queue<V extends Bean> {
 			if (headNodeKey.getNodeId() != 0)
 				head.setNextNodeKey(headNodeKey);
 		}
-		var nodeValue = new BQueueNodeValue();
-		nodeValue.setTimestamp(System.currentTimeMillis());
-		nodeValue.getValue().setBean(value);
 		head.getValues().add(0, nodeValue);
 		root.setCount(root.getCount() + 1);
 	}
@@ -417,7 +411,7 @@ public class Queue<V extends Bean> {
 				}
 				for (var value : node.getValues()) {
 					++count;
-					if (!func.handle(nodeKey, (V)value.getValue().getBean()))
+					if (!func.handle(nodeKey, valueClass.cast(value.getValue().getBean())))
 						return func.endWalk(count); // user break
 				}
 				nodeKey = node.getNextNodeKey();

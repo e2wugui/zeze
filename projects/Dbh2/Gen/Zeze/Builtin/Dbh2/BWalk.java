@@ -9,6 +9,16 @@ import org.jspecify.annotations.Nullable;
 public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly {
     public static final long TYPEID = 2689376469133093665L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BWalk.class, TYPEID, BWalk::new).data(Data.class, Data::new)
+            .field(1, "ExclusiveStartKey", "binary")
+            .field(2, "ProposeLimit", "int")
+            .field(3, "Desc", "bool")
+            .field(4, "Prefix", "binary")
+            .field(5, "ExpectedBucketId", "long")
+            .field(6, "ExpectedEpoch", "long")
+            .field(7, "HasExclusiveStartKey", "bool")
+            .build();
+
     private Zeze.Net.Binary _ExclusiveStartKey;
     private int _ProposeLimit;
     private boolean _Desc;

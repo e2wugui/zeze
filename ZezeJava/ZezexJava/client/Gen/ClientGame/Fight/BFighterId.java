@@ -7,6 +7,11 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BFighterId implements Zeze.Transaction.BeanKey, Comparable<BFighterId> {
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BFighterId.class)
+            .field(1, "Type", "int")
+            .field(2, "InstanceId", "long")
+            .build();
+
     public static final int TypeRole = 1;
     public static final int TypeMonster = 2;
     public static final int TypePet = 2; // ...

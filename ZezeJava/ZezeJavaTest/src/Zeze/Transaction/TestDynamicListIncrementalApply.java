@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import Zeze.Application;
-import Zeze.Arch.Online;
+import Zeze.Builtin.Online.AnyValue;
 import Zeze.Builtin.Online.BAny;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
@@ -25,6 +25,7 @@ import harness.Regression;
 import harness.FastServerIds;
 import harness.ForkedJvmExtension;
 import harness.proc.Procs;
+import harness.TableTemplate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -141,17 +142,17 @@ public class TestDynamicListIncrementalApply {
 			var writing = args[1].equals("write");
 			var app = newApp(args[0]);
 			try {
-				Online.register(Order.class);
+				app.registerExtensions(java.util.List.of(Zeze.DynamicFixtures.extension(
+						Zeze.Builtin.Online.AnyValue.SCHEMA, Order::new)));
 				app.start();
-				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_incremental", key -> {
-					var bb = ByteBuffer.Allocate();
-					bb.WriteLong(key);
-					return bb;
-				}, ByteBuffer::ReadLong, BAny::new, false, null, Long.class, BAny.class);
+				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_incremental",
+						TableTemplate.longKey("runtime_dynamic_incremental", BAny.class, BAny::new));
 				if (writing)
 					writeChanges(app, table);
 				else
-					applyChanges(table);
+					try (var ignored = app.getSchemas().enter()) {
+						applyChanges(table);
+					}
 			} finally {
 				app.stop();
 			}
@@ -276,11 +277,8 @@ public class TestDynamicListIncrementalApply {
 			var app = newApp(args[0]);
 			try {
 				app.start();
-				var orders = new TableDynamic<Long, Order>(app, "dynamic_list_incremental_orders", key -> {
-					var bb = ByteBuffer.Allocate();
-					bb.WriteLong(key);
-					return bb;
-				}, ByteBuffer::ReadLong, InheritedOrder::new, false, null, Long.class, InheritedOrder.class);
+				var orders = new TableDynamic<Long, Order>(app, "dynamic_list_incremental_orders",
+						TableTemplate.longKey("dynamic_list_incremental_orders", InheritedOrder.class, InheritedOrder::new));
 				var records = capture(orders);
 				assertEquals(Procedure.Success, app.newProcedure(() -> {
 					orders.put(1001L, new InheritedOrder());

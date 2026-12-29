@@ -399,10 +399,8 @@ public class TimerAccount extends TimerOnlineBase<BAccountClientId> {
 
 		var timer = online.providerApp.zeze.getTimer();
 		var custom = new BOfflineAccountCustom(timerId, account, clientId, logoutVersion, handleClass.getName());
-		if (customData != null) {
-			Timer.register(customData);
+		if (customData != null)
 			custom.getCustomData().setBean(customData);
-		}
 		timer.schedule(timerId, builder.build(), OfflineHandle.class, custom);
 		var config = timer.getZeze().getConfig();
 		var offline = timer.tAccountOfflineTimers().getOrAdd(new BAccountClientId(account, clientId));
@@ -483,10 +481,8 @@ public class TimerAccount extends TimerOnlineBase<BAccountClientId> {
 
 		var timer = online.providerApp.zeze.getTimer();
 		var custom = new BOfflineAccountCustom(timerId, account, clientId, logoutVersion, handleClass.getName());
-		if (customData != null) {
-			Timer.register(customData);
+		if (customData != null)
 			custom.getCustomData().setBean(customData);
-		}
 		if (index != null) {
 			if (timer.cronEquals(index, timerId, builder, OfflineHandle.class, custom))
 				return;

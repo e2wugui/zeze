@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tGTable2 extends TableX<Long, demo.ModuleGTable.BValue2>
         implements TableReadOnly<Long, demo.ModuleGTable.BValue2, demo.ModuleGTable.BValue2ReadOnly> {
+    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BValue2.class);
+
     public tGTable2() {
         super(-515193034, "demo_ModuleGTable_tGTable2", null, fixedKeyCheckMode(9));
     }

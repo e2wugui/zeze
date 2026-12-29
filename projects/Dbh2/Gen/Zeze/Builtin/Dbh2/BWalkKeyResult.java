@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BWalkKeyResult extends Zeze.Transaction.Bean implements BWalkKeyResultReadOnly {
     public static final long TYPEID = 7613011447108499443L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BWalkKeyResult.class, TYPEID, BWalkKeyResult::new).data(Data.class, Data::new)
+            .list(1, "Keys", "binary")
+            .field(2, "BucketEnd", "bool")
+            .build();
+
     private final Zeze.Transaction.Collections.PList1<Zeze.Net.Binary> _Keys;
     private static final Zeze.Transaction.Collections.List1Meta<Zeze.Net.Binary> meta1_Keys
             = Zeze.Transaction.Collections.List1Meta.get(Zeze.Net.Binary.class);

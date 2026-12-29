@@ -10,6 +10,10 @@ import org.jspecify.annotations.Nullable;
 public final class BUnequipement extends Zeze.Transaction.Bean implements BUnequipementReadOnly {
     public static final long TYPEID = -1486699047078318477L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BUnequipement.class, TYPEID, BUnequipement::new)
+            .field(1, "EquipPos", "int")
+            .build();
+
     private int _EquipPos;
 
     private static final java.lang.invoke.VarHandle vh_EquipPos;

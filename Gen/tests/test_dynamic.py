@@ -98,11 +98,9 @@ class DynamicTest(unittest.TestCase):
         self.generate(self.model.replace("Payload", "类型2"), project("A", "Plain"))
 
     def test_validate_before_writing_projects(self):
-        model = self.model.replace('<value bean="Value:7"/>',
-                                   '<GetSpecialTypeIdFromBean value="Factory::id"/>'
-                                   '<CreateBeanFromSpecialTypeId value="Factory::create"/>')
+        model = self.model.replace('<value bean="Value:7"/>', '')
         root = self.generate(model, project("A", "Plain") + project("B", "Record"),
-                             "requires <CreateDataFromSpecialTypeId>")
+                             "Empty dynamic check.Demo.Payload")
         self.assertEqual(list(root.rglob("*.java")), [])
 
     def test_builtin_names(self):
@@ -117,14 +115,15 @@ class DynamicTest(unittest.TestCase):
                 with self.subTest(tag=tag, values=values):
                     nodes = "".join(f'<{tag} value="{value}"/>' for value in values)
                     model = self.model.replace("</dynamic>", nodes + "</dynamic>")
-                    self.generate(model, project("A", "Plain"), f"Invalid or duplicate <{tag}> in check.Demo.Payload")
+                    self.generate(model, project("A", "Plain"), f"Unexpected <{tag}> in check.Demo.Payload")
 
     def test_solution_prefix(self):
         client = project("A", "Plain").replace("<project ", '<project SolutionName="Client" ')
         root = self.generate(self.model, client + project("B", "Record"))
         code = (root / "shared/Clientcheck/Demo/Payload.java").read_text(encoding="utf-8")
         self.assertIn("package Clientcheck.Demo;", code)
-        self.assertIn("new Clientcheck.Demo.Value()", code)
+        self.assertIn('"Clientcheck.Demo.Payload"', code)
+        self.assertIn("return SCHEMA;", code)
         self.assertNotIn("class Data ", code)
 
     def test_only_data_candidate(self):
@@ -132,7 +131,12 @@ class DynamicTest(unittest.TestCase):
         self.generate(model, project("A", "Plain"), "check.Demo.Value is Data-only")
         self.generate(model, project("B", "Record"))
         custom = model.replace("</dynamic>", '<CreateBeanFromSpecialTypeId value="Factory::create"/></dynamic>')
-        self.generate(custom, project("A", "Plain"), "check.Demo.Value is Data-only")
+        self.generate(custom, project("A", "Plain"), "Unexpected <CreateBeanFromSpecialTypeId>")
+
+    def test_removed_preserve_unknown(self):
+        for value in ("true", "false"):
+            self.generate(self.model.replace('name="Payload"', f'name="Payload" preserveUnknown="{value}"'),
+                          project("A", "Plain"), "Remove preserveUnknown")
 
     def test_removed_base(self):
         for platform in ("java", "conf+cs+net"):
@@ -142,20 +146,95 @@ class DynamicTest(unittest.TestCase):
                     self.generate(model, project("A", "Plain").replace('platform="java"', f'platform="{platform}"'),
                                   f"{tag}.base is no longer supported at check.Demo.{name}")
 
-    def test_required_factories(self):
-        tags = ("GetSpecialTypeIdFromBean", "CreateBeanFromSpecialTypeId", "CreateDataFromSpecialTypeId")
-        def model(*selected):
-            methods = "".join(f'<{tag} value="Factory::{tag}"/>' for tag in selected)
-            return self.model.replace('<value bean="Value:7"/>', methods)
+    def test_extensible_does_not_publish_partial_accessors(self):
+        model = self.model.replace('name="Payload"', 'name="Payload" extensible="true"').replace('Value:7', 'Value')
+        for extensible, body in ((True, model), (False, self.model)):
+            root = self.generate(body.replace('name="Plain"', 'name="Plain" UseData="true"'), project("A", "Plain"))
+            files = root / "shared/check/Demo"
+            for name, method in (("Plain", "getItem_check_Demo_Value()"),
+                                 ("Plain", "setItem(check.Demo.Value "),
+                                 ("Plain", "setItem(check.Demo.Value.Data "),
+                                 ("PlainReadOnly", "getItem_check_Demo_ValueReadOnly()"),
+                                 ("Payload", "TYPEID_check_Demo_Value")):
+                self.assertEqual(method in (files / (name + ".java")).read_text(), not extensible, method)
+            code = (files / "Plain.java").read_text()
+            self.assertIn("getItem()", code)
+            self.assertIn("getItemReadOnly()", code)
 
-        bean, data = project("A", "Plain"), project("B", "Record")
-        self.generate(model(*tags[:2]), bean)
-        self.generate(model(tags[0], tags[2]), data)
-        self.generate(model(*tags), bean + data)
-        for missing in tags:
-            with self.subTest(missing=missing):
-                self.generate(model(*(tag for tag in tags if tag != missing)), bean + data,
-                              f"check.Demo.Payload requires <{missing}>")
+    def test_project_extensions_are_isolated(self):
+        model = self.model.replace('name="Payload"', 'name="Payload" extensible="true"').replace('Value:7', 'Value')
+        extra = ('<module name="Activity" id="102"><bean name="TimerData"/>'
+                 '<extend ref="check.Demo.Payload"><value bean="TimerData"/></extend></module>')
+        first = project("A", "Plain").replace("</project>", '<module ref="Activity"/></project>')
+        root = self.generate(model, first + project("B", "Record"), extra=extra)
+        for path in ["shared/check/Demo/Payload.java", "B/check/Schemas.java"]:
+            self.assertNotIn("TimerData", (root / path).read_text())
+        schema = (root / "A/check/Schemas.java").read_text()
+        self.assertIn("Zeze.Schema.extensionsOf(check.Activity.AbstractModule.class)", schema)
+        module = (root / "A/check/Activity/AbstractModule.java").read_text()
+        self.assertIn(".extend(check.Demo.Payload.class, check.Activity.TimerData.class)", module)
+        bean_code = (root / "shared/check/Activity/TimerData.java").read_text()
+        self.assertIn("TimerData::new", bean_code)
+        self.assertIn("Data::new", bean_code)
+
+    def test_component_schema_survives_last_extension_and_cross_module_reference(self):
+        framework = GEN.parents[1] / "ZezeJava/ZezeJava/solution.zeze.xml"
+        extra = f"""
+            <import file="{framework.as_posix()}"/>
+            <module name="Store" id="102">
+                <bean name="Record">
+                    <variable id="1" name="Items" type="list[Zeze.Builtin.Timer.TimerCustomData]"/>
+                </bean>
+                <table name="tRecords" key="long" value="Record"/>
+                <table name="tIgnored" key="long" value="Record" noSchema="true"/>
+                <table name="tLocal" key="long" value="Record" memory="true"/>
+            </module>"""
+        projects = """
+            <component name="Store" GenDir="component" SrcDir="src" PackagePath="check/Store" platform="zeze+java">
+                <service name="" handle="server"><module ref="Store"/></service>
+            </component>
+            <project name="App" GenDir="out" SrcDir="src" platform="java"><module ref="Demo"/></project>"""
+        payload = """
+            <bean name="Detail"><variable id="1" name="Count" type="long"/></bean>
+            <bean name="Payload"><variable id="1" name="Info" type="Detail"/></bean>"""
+        extension = '<extend ref="Zeze.Builtin.Timer.TimerCustomData"><value bean="Payload"/></extend>'
+        old = self.generate(payload + extension, projects, extra=extra)
+        new = self.generate(payload, projects, extra=extra)
+        record_path = "component/check/Store/Record.java"
+        base = (old / record_path).read_text()
+        self.assertEqual(base, (new / record_path).read_text())
+        self.assertIn("Zeze.Builtin.Timer.TimerCustomData.class", base)
+        self.assertNotIn("check.Demo.Payload", base)
+        table = (old / "component/check/Store/tRecords.java").read_text()
+        self.assertIn("public static final Zeze.Schema.TableDef SCHEMA", table)
+        self.assertNotIn("getSchema()", table)
+        for name in ("tIgnored", "tLocal"):
+            self.assertNotIn("TableDef SCHEMA", (old / f"component/check/Store/{name}.java").read_text())
+        component = (old / "src/check/Store/AbstractStore.java").read_text()
+        self.assertIn(".table(check.Store.tRecords.class)", component)
+        self.assertNotIn(".table(check.Store.tIgnored.class)", component)
+        self.assertNotIn(".table(check.Store.tLocal.class)", component)
+        before = (old / "out/check/Schemas.java").read_text()
+        after = (new / "out/check/Schemas.java").read_text()
+        self.assertIn("Zeze.Schema.extensionsOf(check.Demo.AbstractModule.class)", before)
+        module = (old / "out/check/Demo/AbstractModule.java").read_text()
+        self.assertIn(".extend(Zeze.Builtin.Timer.TimerCustomData.class, check.Demo.Payload.class)", module)
+        self.assertIn("Detail.class", (old / "out/check/Demo/Payload.java").read_text())
+        self.assertNotIn("Zeze.Schema.extensionsOf(", after)
+        for schema in (before, after):
+            self.assertNotIn("Zeze_Builtin_Timer_tNodes", schema)
+            self.assertNotIn("check_Store_tRecords", schema)
+
+    def test_reject_invalid_extensions(self):
+        ref = '<extend ref="Payload"><value bean="Value"/></extend>'
+        self.generate(self.model + ref, project("A", "Plain"), "Cannot extend closed dynamic")
+        model = self.model.replace('name="Payload"', 'name="Payload" extensible="true"')
+        self.generate(model, project("A", "Plain"), "requires natural Bean type IDs")
+        model = model.replace('Value:7', 'Value')
+        app = project("A", "Plain").replace("</project>", '<module ref="Demo"/></project>')
+        self.generate(model + ref, app, "Duplicate candidate or typeId")
+        self.generate(model + '<extend ref="Payload"/>', app, "Empty extension")
+        self.generate(model + '<extend ref="Missing"/>', app, "NamedObject not found")
 
     def test_nullable_name(self):
         model = self.model.replace("Payload", "Nullable")

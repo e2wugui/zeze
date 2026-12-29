@@ -102,6 +102,16 @@
 	</module>
 
 	<module name="Friend" id="2">
+		<extend ref="Zeze.Builtin.Collections.LinkedMap.LinkedMapValue">
+			<value bean="BFriend"/>
+			<value bean="BGroupMember"/>
+			<value bean="BDepartmentMember"/>
+		</extend>
+		<extend ref="Zeze.Builtin.Collections.DepartmentTree.DepartmentValue">
+			<value bean="BManager"/>
+			<value bean="BGroupData"/>
+			<value bean="BDepartmentData"/>
+		</extend>
 		<enum name="eDepartmentNotFound"        value="1"/>
 		<enum name="eFriendNodeNotFound"        value="2"/>
 		<enum name="eMemberNodeNotFound"        value="3"/>

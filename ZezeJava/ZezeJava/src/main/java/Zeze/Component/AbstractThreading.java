@@ -5,6 +5,8 @@ public abstract class AbstractThreading implements Zeze.IModule {
     public static final int ModuleId = 11030;
     public static final String ModuleName = "Threading";
     public static final String ModuleFullName = "Zeze.Component.Threading";
+    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module(ModuleFullName)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

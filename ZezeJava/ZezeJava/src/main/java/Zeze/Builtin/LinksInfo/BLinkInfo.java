@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BLinkInfo extends Zeze.Transaction.Bean implements BLinkInfoReadOnly {
     public static final long TYPEID = -4351959562089154457L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLinkInfo.class, TYPEID, BLinkInfo::new).data(Data.class, Data::new)
+            .field(1, "Ip", "string")
+            .field(2, "Port", "int")
+            .field(3, "Extra", "binary")
+            .build();
+
     private String _Ip;
     private int _Port;
     private Zeze.Net.Binary _Extra;

@@ -38,7 +38,7 @@ order: 1
 
 | 属性 | 必填 | 说明 |
 |------|------|------|
-| `name` | 是 | 顶层命名空间。生成的 Java 类会落在 `Zeze.<name>.<module>` 下 |
+| `name` | 是 | 根命名空间，支持 `Game` 或 `com.acme.game` 等多层包名。每段单独校验。模块名仍为单段，例如 `Login` 模块中的 `BUser` 的全名为 `com.acme.game.Login.BUser` |
 | `ModuleIdAllowRanges` | 是 | 模块 id 的合法范围。支持区间（`1-1000`）、离散值（`100`）、逗号分隔混合（`1-1000,2000`）。多个 solution 文件合并后范围不可重叠 |
 | `ProtocolBase` | 否 | Java 单向协议的默认基类，供子模块继承 |
 | `RpcBase` | 否 | Rpc 的默认基类，供子模块继承 |
@@ -231,13 +231,17 @@ Bean 是结构化数据的基本单元，自动参与事务。详见 [Bean 数�
 | `<value bean="..."/>` | 列出可能持有的 Bean |
 | 完全限定名 | 可跨模块引用，如 `<value bean="Game.Item.BHorseExtra"/>` |
 | 显式 typeId | `<value bean="demo.Bean1:1"/>` 指定 typeId 为 1 |
-| 自定义工厂 | `GetSpecialTypeIdFromBean`、`CreateBeanFromSpecialTypeId` 和 `CreateDataFromSpecialTypeId` 各最多声明一次，声明时 `value` 不能为空 |
+| 扩展 | 定义方设置 `extensible="true"`，业务模块用 `<extend ref="全名"><value bean="候选名"/></extend>` 添加候选 |
+
+Java 应用和组件按注册的持久化表收集结构，项目扩展只影响可达的具名 dynamic。移除最后一个扩展或改变原有编号映射会导致启动检查失败。暂时停用表时，数据库快照保留该表及其可达的历史定义。升级请同时重新生成框架、组件和应用。
+
+原有 XML 属性 `preserveUnknown` 必须删除。Java 开放类型完整解码时保留未知值，封闭类型拒绝未知值。业务可通过 `isUnknown()` 和 `getTypeId()` 判断，读取未知内容会抛出 `UnknownDynamicTypeException`。事务外通过 `try (var scope = schemas.enter())` 选择项目。
 
 `bean` 和 `dynamic` 不支持 `base` 属性。候选项必须是 Bean，不能直接引用另一个 dynamic。候选 Bean 可以包含动态字段。启用 `MappingClass` 时，沿直接动态字段展开的候选链不能成环。未设置时用 `EmptyBean`（typeId=0）表示。详见 [Bean 数据模型](./bean.md)。
 
 Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头，也不能使用 `class`、`record`、`var` 等保留名称或注解名 `Nullable`。同一动态类型中，候选 Bean 的全名将点替换为下划线后必须互不相同，否则会生成同名的 `TYPEID_` 常量。项目设置 `BuiltinNG="true"` 时，引用 `Zeze.Builtin` 下的动态类型不会在该项目中重复生成包装类。
 
-生成内部类 `Data` 时，外层动态类型不能同名。Java 事务 Bean 包装类不接受 `UseData="only"` 的候选项。无静态候选时，必须配置编号转换方法和各生成目标对应的解码工厂。多个项目共用同一动态包装文件时，应在同一次生成中合并 Bean 和 Data 需求。
+生成内部类 `Data` 时，外层动态类型不能同名。Java 事务 Bean 包装类不接受 `UseData="only"` 的候选项。没有静态候选时需声明可扩展类型。多个项目共用同一动态包装文件时，应在同一次生成中合并 Bean 和 Data 需求。
 
 ---
 

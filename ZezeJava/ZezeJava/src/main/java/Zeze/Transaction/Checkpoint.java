@@ -79,29 +79,31 @@ public final class Checkpoint {
 					var table = (TableX<?, ?>)record.getTable();
 					var key = record.getObjectKey();
 					var value = record.getDirtyValue();
-					var relational = table.isRelationalMapping() && table.getDatabase() instanceof DatabaseRelationalMapping;
-					if (relational) {
-						if (value != null)
-							table.checkObjectKeyLength(key);
-						var sqlKey = table.encodeSqlKey(key);
-						var sqlVal = TableX.encodeSqlValue(value);
-						sqlKeys[index] = sqlKey;
-						sqlValues[index] = sqlVal;
-						if (observe) {
-							++dirtyCount;
-							flushBytes += sqlKey.getSql().length() + (sqlVal != null ? sqlVal.getSql().length() : 0);
-						}
-					} else {
-						var binaryKey = table.encodeKey(key);
-						// 写入时校验二进制键长度。删除时允许清理存量超长键。
-						if (value != null)
-							Database.checkKvKeyLength(table.getName(), binaryKey);
-						var encodedVal = TableX.encodeValue(value);
-						keys[index] = binaryKey;
-						values[index] = encodedVal;
-						if (observe) {
-							++dirtyCount;
-							flushBytes += binaryKey.size() + (encodedVal != null ? encodedVal.size() : 0);
+					try (var ignored = table.codecScope()) {
+						var relational = table.isRelationalMapping() && table.getDatabase() instanceof DatabaseRelationalMapping;
+						if (relational) {
+							if (value != null)
+								table.checkObjectKeyLength(key);
+							var sqlKey = table.encodeSqlKey(key);
+							var sqlVal = TableX.encodeSqlValue(value);
+							sqlKeys[index] = sqlKey;
+							sqlValues[index] = sqlVal;
+							if (observe) {
+								++dirtyCount;
+								flushBytes += sqlKey.getSql().length() + (sqlVal != null ? sqlVal.getSql().length() : 0);
+							}
+						} else {
+							var binaryKey = table.encodeKey(key);
+							// 写入时校验二进制键长度。删除时允许清理存量超长键。
+							if (value != null)
+								Database.checkKvKeyLength(table.getName(), binaryKey);
+							var encodedVal = TableX.encodeValue(value);
+							keys[index] = binaryKey;
+							values[index] = encodedVal;
+							if (observe) {
+								++dirtyCount;
+								flushBytes += binaryKey.size() + (encodedVal != null ? encodedVal.size() : 0);
+							}
 						}
 					}
 				}

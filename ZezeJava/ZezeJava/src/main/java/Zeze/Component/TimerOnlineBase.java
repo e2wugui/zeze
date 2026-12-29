@@ -3,6 +3,7 @@ package Zeze.Component;
 import Zeze.Application;
 import Zeze.Builtin.Timer.BCronTimer;
 import Zeze.Builtin.Timer.BOnlineTimers;
+import Zeze.Builtin.Timer.OnlineTimerData;
 import Zeze.Builtin.Timer.BSimpleTimer;
 import Zeze.Builtin.Timer.BTransmitCronTimer;
 import Zeze.Builtin.Timer.BTransmitSimpleTimer;
@@ -118,6 +119,7 @@ abstract class TimerOnlineBase<I> {
 				p.setSimpleTimer(simpleTimer);
 				p.setLoginVersion(sharedVersion);
 				if (customData != null) {
+					Zeze.Builtin.Timer.OnlineTimerData.SCHEMA.id(customData);
 					p.setCustomClass(customData.getClass().getName());
 					p.setCustomBean(new Binary(ByteBuffer.encode(customData)));
 				}
@@ -134,10 +136,8 @@ abstract class TimerOnlineBase<I> {
 				timerId, identityString(id), handleClass.getName());
 
 		var timerLocal = getOrAddLocalTimers(id).getTimerIds().getOrAdd(timerId);
-		if (customData != null) {
-			Timer.register(customData);
+		if (customData != null)
 			timerLocal.getCustomData().setBean(customData);
-		}
 		var delay = Math.max(simpleTimer.getNextExpectedTime() - System.currentTimeMillis(), 1);
 		var oneByOneKey = simpleTimer.getOneByOneKey();
 		scheduleOnlineSimple(timerId, delay, timer().findTimerHandle(handleClass.getName()), oneByOneKey);
@@ -162,6 +162,7 @@ abstract class TimerOnlineBase<I> {
 				p.setHandleClass(handleClass.getName());
 				p.setLoginVersion(sharedVersion);
 				if (customData != null) {
+					Zeze.Builtin.Timer.OnlineTimerData.SCHEMA.id(customData);
 					p.setCustomClass(customData.getClass().getName());
 					p.setCustomBean(new Binary(ByteBuffer.encode(customData)));
 				}
@@ -178,10 +179,8 @@ abstract class TimerOnlineBase<I> {
 				timerId, identityString(id), handleClass.getName());
 
 		var timerLocal = getOrAddLocalTimers(id).getTimerIds().getOrAdd(timerId);
-		if (customData != null) {
-			Timer.register(customData);
+		if (customData != null)
 			timerLocal.getCustomData().setBean(customData);
-		}
 		scheduleOnlineCron(timerId, cronTimer, timer().findTimerHandle(handleClass.getName()),
 				cronTimer.getOneByOneKey());
 	}
@@ -305,12 +304,10 @@ abstract class TimerOnlineBase<I> {
 					identityString(id), timerId);
 	}
 
-	private @Nullable Bean decodeCustom(String customClass, Binary customBean)
-			throws ReflectiveOperationException {
+	private @Nullable Bean decodeCustom(String customClass, Binary customBean) {
 		if (customClass.isEmpty())
 			return null;
-		var custom = (Bean)Class.forName(customClass)
-				.getConstructor((Class<?>[])null).newInstance((Object[])null);
+		var custom = Zeze.Builtin.Timer.OnlineTimerData.SCHEMA.requireClassName(customClass);
 		custom.decode(ByteBuffer.Wrap(customBean));
 		return custom;
 	}
@@ -474,6 +471,10 @@ abstract class TimerOnlineBase<I> {
 				return 0;
 			}
 
+			var local = getLocalTimers(id);
+			var saved = local != null ? local.getTimerIds().get(timerId) : null;
+			if (saved != null && saved.getCustomData().isUnknown())
+				return 0; // Leave the registration intact until a capable owner can reload it.
 			var serialSaved = bTimer.getSerialId();
 			var r = fireKind.execute(bTimer, id, handle);
 

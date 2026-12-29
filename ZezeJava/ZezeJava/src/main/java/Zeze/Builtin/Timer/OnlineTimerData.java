@@ -2,6 +2,8 @@
 package Zeze.Builtin.Timer;
 
 public final class OnlineTimerData extends Zeze.Transaction.DynamicBean.Typed<OnlineTimerData> {
+    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Timer.OnlineTimerData").extensible().bean().build();
+
     public OnlineTimerData() {
         this(0);
     }
@@ -20,12 +22,7 @@ public final class OnlineTimerData extends Zeze.Transaction.DynamicBean.Typed<On
     }
 
     @Override
-    protected long toTypeId(Zeze.Transaction.Bean _b_) {
-        return Zeze.Component.Timer.getOnlineSpecialTypeIdFromBean(_b_);
-    }
-
-    @Override
-    protected Zeze.Transaction.Bean toBean(long _t_) {
-        return Zeze.Component.Timer.createOnlineBeanFromSpecialTypeId(_t_);
+    protected Zeze.Schema.DynamicDef definition() {
+        return SCHEMA;
     }
 }

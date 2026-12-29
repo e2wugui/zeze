@@ -10,6 +10,16 @@ import org.jspecify.annotations.Nullable;
 public final class BDispatch extends Zeze.Transaction.Bean implements BDispatchReadOnly {
     public static final long TYPEID = -496680173908943081L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDispatch.class, TYPEID, BDispatch::new).data(Data.class, Data::new)
+            .field(1, "linkSid", "long")
+            .field(2, "account", "string")
+            .field(3, "protocolType", "long")
+            .field(4, "protocolData", "binary")
+            .field(5, "context", "string")
+            .field(6, "contextx", "binary")
+            .field(7, "onlineSetName", "string")
+            .build();
+
     private long _linkSid;
     private String _account;
     private long _protocolType;

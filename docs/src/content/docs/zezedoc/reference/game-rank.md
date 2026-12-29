@@ -139,7 +139,7 @@ var future = rank.updateRank(roleIdHash, key, roleId, new BValueLong(combatPower
 | 1. 路由分组 | `ConcurrentId = hash % ConcurrentLevel` 定位分组 |
 | 2. 先删旧值 | 删除该 roleId 的旧记录（若有） |
 | 3. 插入新值 | 按比较器插入有序位置，超过 `ComputeCount` 截断 |
-| 4. 自动注册 | 调用 `beanFactory.register(value)` 注册值类型 |
+| 4. 类型检查 | 值类型必须在 `RankPayload` 中声明 |
 
 > `oneByOne=true`（默认）：同一 hash 的请求排队串行，避免并发冲突。
 
@@ -298,7 +298,7 @@ public RedirectFuture<Long> updateRank(int hash, BConcurrentKey keyHint, long ro
 | 注意点 | 说明 |
 |--------|------|
 | **ConcurrentLevel 不可随意改** | 改变会导致分组数据全部失效，需清除重建 |
-| **值类型需注册** | `updateRank` 时自动注册，自定义比较器需类型匹配 |
+| **值类型需注册** | 扩展 `RankPayload` 声明候选，自定义比较器需类型匹配 |
 | **估算名次仅支持 Long** | `getRankPositionWithGuess` 仅 `BValueLong` |
 | **缓存一致性** | `getRankTotal` 带缓存，过期重建；需实时用 `getRankDirect` |
 | **服务器数 ≤ 分组数** | 初期服务器数一般小于分组数，每台处理多分组 |

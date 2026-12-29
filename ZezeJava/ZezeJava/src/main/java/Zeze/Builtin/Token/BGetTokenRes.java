@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BGetTokenRes extends Zeze.Transaction.Bean implements BGetTokenResReadOnly {
     public static final long TYPEID = 4780430105301681046L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGetTokenRes.class, TYPEID, BGetTokenRes::new).data(Data.class, Data::new)
+            .field(1, "context", "binary")
+            .field(2, "count", "long")
+            .field(3, "time", "long")
+            .field(4, "addr", "string")
+            .build();
+
     private Zeze.Net.Binary _context; // token绑定的自定义上下文. token已失效(状态已清除)时为空
     private long _count; // 此token已被GetToken访问的次数(包括当前访问). token已失效(状态已清除)时为0
     private long _time; // 此token已存活时间(毫秒). token已失效(状态已清除)时为负值

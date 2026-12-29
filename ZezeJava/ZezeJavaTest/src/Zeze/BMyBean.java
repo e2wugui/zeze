@@ -12,6 +12,7 @@ import Zeze.Util.Task;
 import org.junit.jupiter.api.Assertions;
 
 public class BMyBean extends Bean {
+
 	@Override
 	public void decode(IByteBuffer bb) {
 		int tag = bb.ReadByte();

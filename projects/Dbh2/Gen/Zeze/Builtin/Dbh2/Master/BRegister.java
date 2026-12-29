@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BRegister extends Zeze.Transaction.Bean implements BRegisterReadOnly {
     public static final long TYPEID = -3200018963971290421L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRegister.class, TYPEID, BRegister::new).data(Data.class, Data::new)
+            .field(1, "Dbh2RaftAcceptorName", "string")
+            .field(2, "Port", "int")
+            .field(3, "BucketCount", "int")
+            .build();
+
     private String _Dbh2RaftAcceptorName;
     private int _Port;
     private int _BucketCount;

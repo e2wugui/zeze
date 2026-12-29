@@ -464,6 +464,8 @@ public class TestServerSideRoleLogin {
 				Transaction.whileCommit(delayedLogout::countDown);
 				return Procedure.Success;
 			});
+			zeze.registerExtensions(java.util.List.of(Zeze.Schema.extend(
+					Zeze.Builtin.Game.Online.OnlineUserData.SCHEMA, Zeze.Builtin.Game.Online.BNotify.SCHEMA)));
 			zeze.start();
 			zeze.getTimer().start();
 		}

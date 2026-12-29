@@ -109,15 +109,10 @@ namespace Zeze.Gen.cs
             {
                 sw.WriteLine($"{prefix}{confcs.TypeName.GetName(type)} {varname} = null;");
             }
-            else if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            {
-                sw.WriteLine($"{prefix}var {varname} = new Zeze.Transaction.DynamicBean"
-                    + $"(0, GetSpecialTypeIdFromBean_{type.Variable.Id}, CreateBeanFromSpecialTypeId_{type.Variable.Id});");
-            }
             else
             {
                 sw.WriteLine($"{prefix}var {varname} = new Zeze.Transaction.DynamicBean"
-                    + $"(0, {Program.PascalCaseFactory(type.Definition.GetSpecialTypeIdFromBean)}, {Program.PascalCaseFactory(type.Definition.CreateBeanFromSpecialTypeId)});");
+                    + $"(0, GetSpecialTypeIdFromBean_{type.Variable.Id}, CreateBeanFromSpecialTypeId_{type.Variable.Id});");
             }
         }
 

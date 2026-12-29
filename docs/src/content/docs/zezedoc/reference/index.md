@@ -68,7 +68,7 @@ order: 0
 
 | 文档 | 说明 |
 |---|---|
-| [集合总览](./coll-overview.md) | 统一初始化、BeanFactory、与 Table 的关系 |
+| [集合总览](./coll-overview.md) | 统一初始化、类型声明、与 Table 的关系 |
 | [Queue](./coll-queue.md) | FIFO 队列 / LIFO 栈、CsQueue 跨服务器 |
 | [LinkedMap](./coll-linked-map.md) | 有序双向链表映射，背包/排行榜 |
 | [CHashMap](./coll-chashmap.md) | 一致性哈希并发 Map |

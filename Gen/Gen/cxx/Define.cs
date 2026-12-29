@@ -99,17 +99,9 @@ namespace Zeze.Gen.cxx
 
         public void Visit(TypeDynamic type)
         {
-            if (string.IsNullOrEmpty(type.Definition.CreateBeanFromSpecialTypeId)) // 判断一个就够了。
-            {
-                sw.WriteLine($"{prefix}Zeze::DynamicBean {varname}"
-                    + $"({type.Variable.Bean.Name}::GetSpecialTypeIdFromBean_{type.Variable.Id}, "
-                    + $"{type.Variable.Bean.Name}::CreateBeanFromSpecialTypeId_{type.Variable.Id});");
-            }
-            else
-            {
-                sw.WriteLine($"{prefix}Zeze::DynamicBean {varname}"
-                    + $"({type.Definition.GetSpecialTypeIdFromBean}, {type.Definition.CreateBeanFromSpecialTypeId});");
-            }
+            sw.WriteLine($"{prefix}Zeze::DynamicBean {varname}"
+                + $"({type.Variable.Bean.Name}::GetSpecialTypeIdFromBean_{type.Variable.Id}, "
+                + $"{type.Variable.Bean.Name}::CreateBeanFromSpecialTypeId_{type.Variable.Id});");
         }
 
         public void Visit(TypeQuaternion type)

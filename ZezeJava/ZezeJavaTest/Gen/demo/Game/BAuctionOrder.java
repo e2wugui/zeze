@@ -9,6 +9,18 @@ import org.jspecify.annotations.Nullable;
 public final class BAuctionOrder extends Zeze.Transaction.Bean implements BAuctionOrderReadOnly {
     public static final long TYPEID = -8716878741453861587L;
 
+    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAuctionOrder.class, TYPEID, BAuctionOrder::new)
+            .field(1, "OrderId", "long")
+            .field(2, "SellerId", "long")
+            .field(3, "Item", BItem.class)
+            .field(4, "Price", "long")
+            .field(5, "ShardId", "int")
+            .field(6, "CreateTimeMs", "long")
+            .field(7, "ExpireTimeMs", "long")
+            .field(8, "Status", "int")
+            .field(9, "TimerId", "string")
+            .build();
+
     private long _OrderId;
     private long _SellerId;
     private final Zeze.Transaction.Collections.CollOne<demo.Game.BItem> _Item;
