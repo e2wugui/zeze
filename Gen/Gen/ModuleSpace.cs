@@ -34,41 +34,44 @@ namespace Zeze.Gen
         public int PathDepth()
         {
             int depth = 0;
-            for (ModuleSpace p = Parent; p != null; p = p.Parent)
+            var root = this;
+            while (root.Parent != null)
+            {
+                root = root.Parent;
                 ++depth;
-            return depth;
+            }
+            return depth + root.Name.AsSpan().Count('.');
         }
 
         public List<string> Paths()
         {
             var path = new List<string>();
-            path.Add(Name);
-            for (ModuleSpace p = Parent; p != null; p = p.Parent)
-                path.Add(p.Name);
+            var root = this;
+            while (root.Parent != null)
+            {
+                path.Add(root.Name);
+                root = root.Parent;
+            }
             path.Reverse();
+            path.InsertRange(0, root.Name.Split('.'));
             return path;
         }
 
         public string Path(string sep = ".", string ObjectName = null)
         {
+            // Only the solution can contain dots. Keep file extensions in ObjectName intact.
             string path = Name;
             for (ModuleSpace p = Parent; p != null; p = p.Parent)
-                path = p.Name + sep + path;
-            if (ObjectName == null)
-                return path;
-
-            return path + sep + ObjectName;
+                path = p.Name + "." + path;
+            if (sep != ".")
+                path = path.Replace(".", sep);
+            return ObjectName == null ? path : path + sep + ObjectName;
         }
 
         public string PathPinyin(string sep = ".", string ObjectName = null)
         {
-            string path = NamePinyin;
-            for (ModuleSpace p = Parent; p != null; p = p.Parent)
-                path = p.NamePinyin + sep + path;
-            if (ObjectName == null)
-                return path;
-
-            return path + sep + ObjectName;
+            var path = string.Join(sep, Paths().ConvertAll(Program.ToPinyin));
+            return ObjectName == null ? path : path + sep + ObjectName;
         }
 
         public string GetFullPath(string baseDir, string fileName =  null)
@@ -148,7 +151,17 @@ namespace Zeze.Gen
 
             Parent = parent;
             Name = self.GetAttribute("name").Trim();
-            Program.CheckReserveName(Name, parent?.Path());
+            if (parent == null)
+            {
+                foreach (var part in Name.Split('.'))
+                {
+                    Program.CheckReserveName(part, Name);
+                    if (char.IsDigit(part[0]))
+                        throw new Exception($"Invalid solution name '{Name}': '{part}' starts with a digit");
+                }
+            }
+            else
+                Program.CheckReserveName(Name, parent.Path());
             DefaultTransactionLevel = self.GetAttribute("DefaultTransactionLevel").Trim();
             ProtocolBase = self.GetAttributeNode("ProtocolBase")?.Value ?? parent?.ProtocolBase ?? "";
             RpcBase = self.GetAttributeNode("RpcBase")?.Value ?? parent?.RpcBase ?? "";

@@ -114,4 +114,8 @@ Gen.exe -BeautifulVariableId solution.xml              :: 仅整理 XML 变量 i
 
 ## 命名约束
 
+`<solution name="com.comp.project">` 支持用点分隔的多段名称。每段单独校验，不能为空或以数字开头。`module.name` 仍限单个标识符。
+
+例如模块 `Demo` 的逻辑全名为 `com.comp.project.Demo`，对应目录 `com/comp/project/Demo`、App 成员名 `com_comp_project_Demo` 和 C++ 命名空间 `com::comp::project::Demo`。完整逻辑名参与 Bean、Protocol 和 Table 的默认 ID 计算，重命名 solution 会影响这些 ID。
+
 生成的标识符在 Java/C#/C++/JS/TS/Lua **多语言保留字并集**中不能冲突，名字也不能以 `_` 开头或结尾。定义命名时需顾及所有目标语言。

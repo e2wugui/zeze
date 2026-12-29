@@ -11,7 +11,7 @@ namespace Zeze.Gen.python
             this.beanKey = beanKey;
         }
 
-        public void Make(string baseDir, Project project)
+        public void Make(string baseDir, Maker maker)
         {
             using var sw = beanKey.Space.OpenWriter(baseDir, beanKey.Name + ".py");
             if (sw == null)
@@ -25,7 +25,7 @@ namespace Zeze.Gen.python
             sw.WriteLine("# noinspection PyUnresolvedReferences");
             sw.WriteLine("from zeze.vector import *");
             sw.WriteLine("# noinspection PyUnresolvedReferences");
-            sw.WriteLine($"import gen.{project.Solution.Name} as {project.Solution.Name}");
+            sw.WriteLine(maker.GeneratedImports);
             sw.WriteLine();
             sw.WriteLine();
             sw.WriteLine("# noinspection GrazieInspection,PyPep8Naming,PyShadowingBuiltins");

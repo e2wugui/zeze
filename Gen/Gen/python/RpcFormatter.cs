@@ -9,7 +9,7 @@
             this.rpc = rpc;
         }
 
-        public void Make(string baseDir, Project project)
+        public void Make(string baseDir, Maker maker)
         {
             using var sw = rpc.Space.OpenWriter(baseDir, rpc.Name + ".py");
             if (sw == null)
@@ -20,7 +20,7 @@
             sw.WriteLine("from zeze.bean import *");
             sw.WriteLine("from zeze.net import *");
             sw.WriteLine("# noinspection PyUnresolvedReferences");
-            sw.WriteLine($"import gen.{project.Solution.Name} as {project.Solution.Name}");
+            sw.WriteLine(maker.GeneratedImports);
             sw.WriteLine();
             sw.WriteLine();
             sw.WriteLine($"class {rpc.Name}(Rpc):");

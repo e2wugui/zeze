@@ -120,11 +120,7 @@ namespace Zeze.Gen.luaClient
                     }
                     case ModuleSpace ms:
                     {
-                        // 仅 Module 暴露 full_name（= Module.FullName=Path()）；Solution 不暴露——镜像旧反射版：
-                        // ModuleSpace 基类没有 full_name 属性，反射为 null（决定 LuaRoot 的 module_names 是否含 solution、
-                        // LuaMeta 的 package.loaded[''] 等）。
-                        var so = new ScriptObject { {"name", ms.Name}, {"id", ms.Id} };
-                        if (ms is Module) so.Add("full_name", ms.Path());
+                        var so = new ScriptObject { {"name", ms.Name}, {"full_name", ms.Path()}, {"id", ms.Id} };
                         _map[ms] = so;
                         pending.Push(ms.Solution); // 循环引用（Solution.Solution==Solution）由 _map 去重切断
                         Enqueue(pending, ms.Beans.Values);
@@ -236,7 +232,6 @@ namespace Zeze.Gen.luaClient
                 RefModules.Add(ms);
             }
 
-            // Solution 不设 full_name（镜像反射版 Solution 无此属性），LuaRoot 的 module_names = map 'full_name' 会得到 null→循环跳过，与 genold 一致。
             Model = new ScriptObject
             {
                 {"modules", modulesArr},

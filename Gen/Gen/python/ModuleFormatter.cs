@@ -7,15 +7,15 @@ namespace Zeze.Gen.python
 {
     public class ModuleFormatter
     {
-        readonly Project project;
+        readonly Maker maker;
         public readonly Module module;
         readonly string genDir;
         readonly string srcDir;
         readonly string moduleName;
 
-        public ModuleFormatter(Project project, Module module, string genDir, string srcDir)
+        public ModuleFormatter(Maker maker, Module module, string genDir, string srcDir)
         {
-            this.project = project;
+            this.maker = maker;
             this.module = module;
             this.genDir = genDir;
             this.srcDir = srcDir;
@@ -35,7 +35,7 @@ namespace Zeze.Gen.python
                 return;
 
             sw.WriteLine("# noinspection PyUnresolvedReferences");
-            sw.WriteLine($"import gen.{project.Solution.Name} as {project.Solution.Name}");
+            sw.WriteLine(maker.GeneratedImports);
             sw.WriteLine();
             sw.WriteLine();
             sw.WriteLine($"class Module{moduleName}({module.Path(".", "AbstractModule")}):");
@@ -241,10 +241,10 @@ namespace Zeze.Gen.python
 
             sw.WriteLine("# auto-generated @formatter:off");
             sw.WriteLine("# noinspection PyUnresolvedReferences");
-            sw.WriteLine($"import gen.{project.Solution.Name} as {project.Solution.Name}");
+            sw.WriteLine(maker.GeneratedImports);
             sw.WriteLine();
             sw.WriteLine();
-            var classBase = !project.EnableBase || string.IsNullOrEmpty(module.ClassBase) ? "" : $"({module.ClassBase})";
+            var classBase = !maker.Project.EnableBase || string.IsNullOrEmpty(module.ClassBase) ? "" : $"({module.ClassBase})";
             sw.WriteLine($"# noinspection PyMethodMayBeStatic,PyPep8Naming");
             sw.WriteLine($"class AbstractModule{classBase}:");
             if (module.Comment.Length > 0)

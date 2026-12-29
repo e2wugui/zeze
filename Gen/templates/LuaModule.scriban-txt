@@ -82,7 +82,7 @@ end}}
 local message_core = require '{{lua_util_dir}}.message_core'
 local message_init = require '{{message_namespace}}.message_init'
 
-local {{module.name}} = {}
+local {{local_name}} = {}
 {{ for bean in l }}
 ---@class {{toname bean.full_name}} : {{message_namespace}}.Bean
 {{- for e in  bean.enums}}
@@ -92,7 +92,7 @@ local {{module.name}} = {}
 ---@field {{variable.name}} {{ typestr(variable.variable_type) }}
 {{- end }}
 ---@field new fun(t: table):{{toname bean.full_name}}
-{{module.name}}.{{bean.name}} = {
+{{local_name}}.{{bean.name}} = {
     __type_name__ = '{{bean.full_name}}',
     __type_id__ = '{{bean.type_id}}',
     new = message_core.bean_new,
@@ -113,10 +113,10 @@ for variable in bean.variables
     end
 end -}}
 {{- if bean_variables.size > 0 }}
-{{module.name}}.{{bean.name}}.__index = message_core.build_index({{module.name}}.{{bean.name}})
-{{module.name}}.{{bean.name}}.__newindex = message_core.build_newindex({{module.name}}.{{bean.name}})
+{{local_name}}.{{bean.name}}.__index = message_core.build_index({{local_name}}.{{bean.name}})
+{{local_name}}.{{bean.name}}.__newindex = message_core.build_newindex({{local_name}}.{{bean.name}})
 {{- else }}
-{{module.name}}.{{bean.name}}.__index = {{module.name}}.{{bean.name}}
+{{local_name}}.{{bean.name}}.__index = {{local_name}}.{{bean.name}}
 {{- end}}
 {{end }}
 
@@ -134,7 +134,7 @@ end -}}
 {{- for e in  protocol.enums}}
 ---@field {{e.name}} integer
 {{- end }}
-{{module.name}}.{{protocol.name}} = {
+{{local_name}}.{{protocol.name}} = {
     __type_name__ = '{{protocol.full_name}}',
     __type_id__ = '{{protocol.type_id}}',
     protocolId = {{protocol.id}},
@@ -154,15 +154,15 @@ end -}}
     {{- end }}
 }
 
-{{module.name}}.{{protocol.name}}.__index = message_core.build_index({{module.name}}.{{protocol.name}})
-{{module.name}}.{{protocol.name}}.__newindex = message_core.build_newindex({{module.name}}.{{protocol.name}})
+{{local_name}}.{{protocol.name}}.__index = message_core.build_index({{local_name}}.{{protocol.name}})
+{{local_name}}.{{protocol.name}}.__newindex = message_core.build_newindex({{local_name}}.{{protocol.name}})
 
 {{- end }}
 {{- for enum in module.enums }}
-{{module.name}}.{{enum.name}} = {{enum.value}}
+{{local_name}}.{{enum.name}} = {{enum.value}}
 {{- end}}
 
-function {{module.name}}.__reg__()
+function {{local_name}}.__reg__()
 {{- for bean in l }}
 {{- bean_variables = []
 for variable in bean.variables
@@ -171,19 +171,19 @@ for variable in bean.variables
     end
 end -}}
     {{- if bean_variables.size > 0 }}
-    {{module.name}}.{{bean.name}}.__reg_beans = {}
+    {{local_name}}.{{bean.name}}.__reg_beans = {}
         {{- for variable in bean_variables}}
-    {{module.name}}.{{bean.name}}.__reg_beans.{{variable.name}} = message_init.{{variable.variable_type.full_name}}
+    {{local_name}}.{{bean.name}}.__reg_beans.{{variable.name}} = message_init.{{variable.variable_type.full_name}}
         {{- end }}
     {{- end }}
 {{- end }}
 {{- for protocol in protocols }}
-    {{module.name}}.{{protocol.name}}.__reg_beans = {}
-    {{module.name}}.{{protocol.name}}.__reg_beans.argument = message_init.{{protocol.argument_type?.full_name ?? "EmptyBean"}}
+    {{local_name}}.{{protocol.name}}.__reg_beans = {}
+    {{local_name}}.{{protocol.name}}.__reg_beans.argument = message_init.{{protocol.argument_type?.full_name ?? "EmptyBean"}}
     {{- if protocol.result}}
-    {{module.name}}.{{protocol.name}}.__reg_beans.result = message_init.{{protocol.result_type?.full_name ?? "EmptyBean"}}
+    {{local_name}}.{{protocol.name}}.__reg_beans.result = message_init.{{protocol.result_type?.full_name ?? "EmptyBean"}}
     {{- end}}
 {{- end }}
 end
 
-return {{module.name}}
+return {{local_name}}

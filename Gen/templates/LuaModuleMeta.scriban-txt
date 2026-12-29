@@ -4,13 +4,13 @@
     end
 -}}
 local message = require '{{toname 'message'}}'
-local {{module.name}} = { }
+local {{local_name}} = { }
 
 {{- beansandbeankeys = array.add_range beankeys beans }}
 
 {{- for bean in beansandbeankeys }}
 
-{{module.name}}.{{ bean.name }} = {
+{{local_name}}.{{ bean.name }} = {
     name = '{{ bean.full_name }}',
     type_id = '{{ bean.type_id }}',
     metatable = message.{{ bean.full_name }},
@@ -33,7 +33,7 @@ local {{module.name}} = { }
 
 {{- for protocol in protocols }}
 
-{{module.name}}.{{ protocol.name }} = {
+{{local_name}}.{{ protocol.name }} = {
     name = '{{ protocol.full_name }}',
     id = '{{ protocol.id }}',
     type_id = '{{ protocol.type_id }}',
@@ -45,13 +45,13 @@ local {{module.name}} = { }
 }
 {{- end }}
 
-function {{module.name}}.__reg__(meta)
+function {{local_name}}.__reg__(meta)
 {{- for bean in beansandbeankeys }}
-    meta.beans['{{bean.full_name}}'] = {{module.name}}.{{bean.name}}
+    meta.beans['{{bean.full_name}}'] = {{local_name}}.{{bean.name}}
 {{- end }}
 {{- for protocol in protocols }}
-    meta.protocols['{{protocol.full_name}}'] = {{module.name}}.{{protocol.name}}
+    meta.protocols['{{protocol.full_name}}'] = {{local_name}}.{{protocol.name}}
 {{- end }}
 end
 
-return {{module.name}}
+return {{local_name}}

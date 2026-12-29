@@ -298,7 +298,7 @@ namespace Zeze.Gen.cxx
             if (GenCpp)
             {
                 sw.WriteLine($"#include \"Module{moduleName}.h\"");
-                sw.WriteLine($"#include \"Gen/{project.Solution.Name}/App.h\"");
+                sw.WriteLine($"#include \"Gen/{project.Solution.Path("/")}/App.h\"");
             }
             else
             {
@@ -310,12 +310,12 @@ namespace Zeze.Gen.cxx
         {
             if (GenCpp)
             {
-                sw.WriteLine($"    Module{moduleName}::Module{moduleName}({project.Solution.Name}::App* app) : AbstractModule(app) {{");
+                sw.WriteLine($"    Module{moduleName}::Module{moduleName}({project.Solution.Path("::")}::App* app) : AbstractModule(app) {{");
                 sw.WriteLine("    }");
             }
             else
             {
-                sw.WriteLine($"    Module{moduleName}({project.Solution.Name}::App* app);");
+                sw.WriteLine($"    Module{moduleName}({project.Solution.Path("::")}::App* app);");
             }
         }
 
@@ -415,10 +415,10 @@ namespace Zeze.Gen.cxx
         void ModuleGen(StreamWriter sw)
         {
             sw.WriteLine();
-            sw.WriteLine($"    {project.Solution.Name}::App* App;");
+            sw.WriteLine($"    {project.Solution.Path("::")}::App* App;");
             sw.WriteLine();
 
-            sw.WriteLine($"    AbstractModule({project.Solution.Name}::App* app);");
+            sw.WriteLine($"    AbstractModule({project.Solution.Path("::")}::App* app);");
             sw.WriteLine("    virtual void UnRegister() override;");
         }
 
@@ -451,7 +451,7 @@ namespace Zeze.Gen.cxx
             if (swcpp == null)
                 return;
             swcpp.WriteLine($"#include \"AbstractModule.hpp\"");
-            swcpp.WriteLine($"#include \"Gen/{project.Solution.Name}/App.h\"");
+            swcpp.WriteLine($"#include \"Gen/{project.Solution.Path("/")}/App.h\"");
             swcpp.WriteLine();
             var paths = module.Paths();
             foreach (var path in paths)
@@ -461,7 +461,7 @@ namespace Zeze.Gen.cxx
             swcpp.WriteLine($"    const char* AbstractModule::ModuleName = \"{moduleName}\";");
             swcpp.WriteLine($"    const char* AbstractModule::ModuleFullName = \"{module.Path()}\";");
             swcpp.WriteLine();
-            swcpp.WriteLine($"    AbstractModule::AbstractModule({project.Solution.Name}::App* app)");
+            swcpp.WriteLine($"    AbstractModule::AbstractModule({project.Solution.Path("::")}::App* app)");
             swcpp.WriteLine("    {");
             swcpp.WriteLine("        App = app;");
             swcpp.WriteLine("        // register protocol factory and handles");
@@ -489,7 +489,7 @@ namespace Zeze.Gen.cxx
                 sw.WriteLine($"#include \"Gen/{p.Space.Path("/", p.Name + ".hpp")}\"");
             }
             sw.WriteLine();
-            sw.WriteLine($"namespace {project.Solution.Name} {{");
+            sw.WriteLine($"namespace {project.Solution.Path("::")} {{");
                 sw.WriteLine("    class App;");
             sw.WriteLine("}");
             foreach (var path in paths)

@@ -42,13 +42,8 @@ namespace Zeze.Gen.ts
 
         private void Import(System.IO.StreamWriter sw)
         {
-            string path = "../../";
-            for (var parent = module.Parent; parent is not Solution; parent = parent.Parent)
-                path += "../";
-            var path1 = module.Solution.Name == "Zeze" ? path[3..] + "zeze" : path + "Zeze/zeze";
-            sw.WriteLine($"import {{ Zeze }} from '{path1}';");
-            path1 = module.Solution.Name == project.Solution.Name
-                ? path.Length > 3 ? path[3..] : "./" : path + project.Solution.Name + '/';
+            sw.WriteLine($"import {{ Zeze }} from '{Maker.ImportPath(module, "Zeze/zeze")}';");
+            var solution = project.Solution;
             var needp = NeedRegisterProtocol();
             if (needp.Count > 0)
             {
@@ -59,9 +54,9 @@ namespace Zeze.Gen.ts
                 }
                 if (needp.Count > 0)
                     importp.Length -= 2;
-                sw.WriteLine($"import {{ {importp} }} from '{path1}gen';");
+                sw.WriteLine($"import {{ {importp} }} from '{Maker.ImportPath(module, solution.Path("/", "gen"))}';");
             }
-            sw.WriteLine($"import App from '{path1}App';");
+            sw.WriteLine($"import App from '{Maker.ImportPath(module, solution.Path("/", "App"))}';");
         }
 
         private List<Protocol> NeedRegisterProtocol()

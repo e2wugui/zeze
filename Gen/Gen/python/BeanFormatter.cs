@@ -15,7 +15,7 @@ namespace Zeze.Gen.python
             this.bean = bean;
         }
 
-        public void Make(string baseDir, Project project)
+        public void Make(string baseDir, Maker maker)
         {
             using StreamWriter sw = bean.Space.OpenWriter(baseDir, bean.Name + ".py");
             if (sw == null)
@@ -29,14 +29,14 @@ namespace Zeze.Gen.python
             sw.WriteLine("# noinspection PyUnresolvedReferences");
             sw.WriteLine("from zeze.vector import *");
             sw.WriteLine("# noinspection PyUnresolvedReferences");
-            sw.WriteLine($"import gen.{project.Solution.Name} as {project.Solution.Name}");
+            sw.WriteLine(maker.GeneratedImports);
             sw.WriteLine();
             sw.WriteLine();
             sw.WriteLine("# noinspection GrazieInspection,PyPep8Naming,PyShadowingBuiltins");
             sw.WriteLine($"class {bean.Name}(Bean):");
             if (bean.Comment.Length > 0)
                 sw.WriteLine($"{Maker.toPythonComment(bean.Comment, "    ")}");
-            WriteDefine(sw, project);
+            WriteDefine(sw, maker.Project);
         }
 
         public static SortedSet<string> CollectImports(List<Variable> vars)
@@ -144,7 +144,7 @@ namespace Zeze.Gen.python
             {
                 // 转发给全局静态（static）函数。
                 sw.WriteLine($"{prefix}    # noinspection PyShadowingNames");
-                sw.WriteLine($"{prefix}    import {project.Solution.Name} as {project.Solution.Name}");
+                sw.WriteLine($"{prefix}    {Maker.SourceImport(project.Solution)}");
                 sw.WriteLine($"{prefix}    return {type.Definition.GetSpecialTypeIdFromBean.Replace("::", ".")}(_b_)");
             }
             sw.WriteLine();
@@ -166,7 +166,7 @@ namespace Zeze.Gen.python
             {
                 // 转发给全局静态（static）函数。
                 sw.WriteLine($"{prefix}    # noinspection PyShadowingNames");
-                sw.WriteLine($"{prefix}    import {project.Solution.Name} as {project.Solution.Name}");
+                sw.WriteLine($"{prefix}    {Maker.SourceImport(project.Solution)}");
                 sw.WriteLine($"{prefix}    return {type.Definition.CreateBeanFromSpecialTypeId.Replace("::", ".")}(_i_)");
             }
         }

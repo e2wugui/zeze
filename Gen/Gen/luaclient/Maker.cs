@@ -103,6 +103,7 @@ namespace Zeze.Gen.luaClient
                     var so = new ScriptObject
                     {
                         {"module", mso},
+                        {"local_name", module.Name.Replace('.', '_')},
                         {"beans", mso["beans"]},
                         {"beankeys", mso["beankeys"]},
                         {"protocols", mso["protocols"]},
@@ -147,7 +148,7 @@ namespace Zeze.Gen.luaClient
             {
                 // 顺序保持与原实现一致：HashSet<string> 决定 solution_names 的遍历序
                 var solutionNamesSet = new HashSet<string>();
-                foreach (var m in refModules) solutionNamesSet.Add(m.Solution.Name);
+                foreach (var m in refModules) solutionNamesSet.Add(m.Solution.RootName);
                 var solutionNames = new ScriptArray();
                 foreach (var name in solutionNamesSet) solutionNames.Add(name);
 
@@ -269,6 +270,7 @@ namespace Zeze.Gen.luaClient
 
                 string luaRoot = Render(luaInitTemplate, new ScriptObject { {"modules", modules} });
 
+                FileSystem.CreateDirectory(srcDir);
                 var fullFileName = Path.Combine(srcDir, "module.lua");
 
                 FileChunkGen fileChunkGen = new FileChunkGen("--- [[ AUTO GENERATE START ]] ---",

@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Linq;
 using Zeze.Util;
 
 namespace Zeze.Gen.python
@@ -26,7 +27,8 @@ namespace Zeze.Gen.python
 
             sw.WriteLine("# auto-generated @formatter:off");
             sw.WriteLine("# noinspection PyUnresolvedReferences");
-            sw.WriteLine($"import {project.Solution.Name} as {project.Solution.Name}");
+            foreach (var solution in project.AllOrderDefineModules.Select(m => m.Solution).Prepend(project.Solution).Distinct())
+                sw.WriteLine(Maker.SourceImport(solution));
             sw.WriteLine();
             sw.WriteLine();
             sw.WriteLine($"class {appClassName}:");

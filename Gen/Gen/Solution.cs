@@ -6,6 +6,15 @@ namespace Zeze.Gen
 {
     public class Solution : ModuleSpace
     {
+        public string RootName
+        {
+            get
+            {
+                int dot = Name.IndexOf('.');
+                return dot < 0 ? Name : Name[..dot];
+            }
+        }
+
         public global::Zeze.Util.Ranges ModuleIdAllowRanges { get; }
         public global::Zeze.Util.Ranges ModuleIdCurrentRanges { get; private set; } = new();
 

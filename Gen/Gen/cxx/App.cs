@@ -29,10 +29,10 @@ namespace Zeze.Gen.cxx
             }
             foreach (Service m in project.Services.Values)
             {
-                sw.WriteLine($"#include \"{project.Solution.Name}/{m.Name}.h\"");
+                sw.WriteLine($"#include \"{project.Solution.Path("/")}/{m.Name}.h\"");
             }
             sw.WriteLine();
-            sw.WriteLine($"namespace {project.Solution.Name} {{");
+            sw.WriteLine($"namespace {project.Solution.Path("::")} {{");
             sw.WriteLine();
             sw.WriteLine("class App {");
             sw.WriteLine("public:");
@@ -67,7 +67,7 @@ namespace Zeze.Gen.cxx
             //sw.WriteLine();
 
             foreach (Service m in project.Services.Values)
-                sw.WriteLine($"    std::unique_ptr<{project.Solution.Name}::{m.Name}> " + m.Name + ";");
+                sw.WriteLine($"    std::unique_ptr<{project.Solution.Path("::")}::{m.Name}> " + m.Name + ";");
             if (project.Services.Count > 0)
                 sw.WriteLine();
 
@@ -82,7 +82,7 @@ namespace Zeze.Gen.cxx
 
             sw.WriteLine("    void CreateService() {");
             foreach (Service m in project.Services.Values)
-                sw.WriteLine($"        {m.Name}.reset(new {project.Solution.Name}::{m.Name}());");
+                sw.WriteLine($"        {m.Name}.reset(new {project.Solution.Path("::")}::{m.Name}());");
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    void CreateModules() {");

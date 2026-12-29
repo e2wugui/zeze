@@ -12,23 +12,14 @@ message.vector2int = message_init.vector2int
 message.vector3 = message_init.vector3
 message.vector3int = message_init.vector3int
 message.vector4 = message_init.vector4
-{{_set = [solution.name]}}
-{{-
-modules_list = []
-solution_in_module = false
-for module in modules
-    modules_list = array.add modules_list module
-    if module == solution
-        solution_in_module = true
-    end
+{{_set = []}}
+{{- module_names = modules | array.map 'full_name'
+empty_solution = !(array.contains module_names solution.name)
+if empty_solution
+    module_names = array.add module_names solution.name
 end
+module_names = array.sort module_names
 -}}
-{{-if solution_in_module}}
-message.{{solution.name}} = require "{{toname solution.name}}"
-{{-else}}
-message.{{solution.name}} = {}
-{{-end}}
-{{-module_names = modules_list | array.map 'full_name'| array.sort }}
 {{-for module_name in module_names}}
 {{- name_space_array = string.split(module_name, '.')
    name_space_array =  array.remove_at(name_space_array, -1)
@@ -44,12 +35,19 @@ message.{{name_space}} = {}
 {{-_set = array.add _set name_space }}
     {{-end}}
 {{-end}}
+{{-if empty_solution && module_name == solution.name}}
+message.{{module_name}} = {}
+{{-else}}
 message.{{module_name}} = require "{{toname module_name}}"
+{{-end}}
 {{-_set = array.add _set module_name }}
 {{-end}}
 
 message_init.init(message)
-{{for module_name in module_names}}
+{{for module_name in module_names
+    if empty_solution && module_name == solution.name
+        continue
+    end }}
 message.{{module_name}}.__reg__()
 {{-end}}
 

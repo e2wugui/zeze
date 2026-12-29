@@ -55,9 +55,9 @@ namespace Zeze.Gen.cxx
                     sw.WriteLine("// auto-generated");
                     sw.WriteLine();
                     foreach (var m in Project.Services.Values)
-                        sw.WriteLine($"#include \"{Project.Solution.Name}/{m.Name}.h\"");
+                        sw.WriteLine($"#include \"{Project.Solution.Path("/")}/{m.Name}.h\"");
                     sw.WriteLine();
-                    sw.WriteLine($"namespace {Project.Solution.Name}");
+                    sw.WriteLine($"namespace {Project.Solution.Path("::")}");
                     sw.WriteLine($"{{");
                     sw.WriteLine($"    class App");
                     sw.WriteLine($"    {{");

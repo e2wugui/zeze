@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Linq;
 
 namespace Zeze.Gen.python
 {
@@ -6,10 +7,23 @@ namespace Zeze.Gen.python
     {
         public Project Project { get; }
 
+        internal string GeneratedImports { get; }
+
         public Maker(Project project)
         {
             Project = project;
+            // Generated types use fully qualified names, including those from imported solutions.
+            var roots = project.AllBeans.Values.Select(b => b.Space.Solution.RootName)
+                .Concat(project.AllBeanKeys.Values.Select(b => b.Space.Solution.RootName))
+                .Concat(project.AllProtocols.Values.Select(p => p.Space.Solution.RootName))
+                .Concat(project.AllOrderDefineModules.Select(m => m.Solution.RootName))
+                .Prepend(project.Solution.RootName).Distinct();
+            GeneratedImports = string.Join(System.Environment.NewLine, roots.Select(root => $"import gen.{root} as {root}"));
         }
+
+        // A dotted import binds the root package, so full names remain valid Python expressions.
+        internal static string SourceImport(Solution solution) => solution.Name.Contains('.')
+            ? $"import {solution.Name}" : $"import {solution.Name} as {solution.Name}";
 
         public static string toPythonComment(string s, string prefix = "")
         {
@@ -32,25 +46,27 @@ namespace Zeze.Gen.python
 
             // gen common
             Program.ParallelEach(Project.AllBeans.Values,
-                bean => new BeanFormatter(bean).Make(genCommonDir, Project));
+                bean => new BeanFormatter(bean).Make(genCommonDir, this));
             Program.ParallelEach(Project.AllBeanKeys.Values,
-                beanKey => new BeanKeyFormatter(beanKey).Make(genCommonDir, Project));
+                beanKey => new BeanKeyFormatter(beanKey).Make(genCommonDir, this));
             Program.ParallelEach(Project.AllProtocols.Values, protocol =>
             {
                 if (protocol is Rpc rpc)
-                    new RpcFormatter(rpc).Make(genCommonDir, Project);
+                    new RpcFormatter(rpc).Make(genCommonDir, this);
                 else
-                    new ProtocolFormatter(protocol).Make(genCommonDir, Project);
+                    new ProtocolFormatter(protocol).Make(genCommonDir, this);
             });
             new App(Project, genCommonDir).Make();
-            Program.FlushOutputs();
-            GenInit(genCommonDir);
 
             // gen project
             Program.ParallelEach(Project.AllOrderDefineModules,
-                module => new ModuleFormatter(Project, module, genDir, srcDir).Make());
+                module => new ModuleFormatter(this, module, genDir, srcDir).Make());
             Program.ParallelEach(Project.Services.Values,
                 service => new ServiceFormatter(service, srcDir).Make());
+
+            // Include AbstractModule.py even on the first run in an empty directory.
+            Program.FlushOutputs();
+            GenInit(genCommonDir);
         }
 
         public void GenInit(string baseDir)

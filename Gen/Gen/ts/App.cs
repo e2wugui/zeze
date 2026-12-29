@@ -66,15 +66,11 @@ namespace Zeze.Gen.ts
 
         private void ImportGen(System.IO.StreamWriter sw)
         {
-            sw.WriteLine("import { Zeze } from '../Zeze/zeze';");
+            sw.WriteLine($"import {{ Zeze }} from '{Maker.ImportPath(project.Solution, "Zeze/zeze")}';");
             foreach (Module m in project.AllOrderDefineModules)
             {
                 var clsName = "Module" + Program.Upper1(m.Name);
-                var path = m.Path("/", clsName);
-                if (m.Solution.Name == project.Solution.Name)
-                    path = "./" + path[(path.IndexOf('/') + 1)..];
-                else
-                    path = "../" + path;
+                var path = Maker.ImportPath(project.Solution, m.Path("/", clsName));
                 sw.WriteLine("import " + clsName  + " from '" + path + "';");
             }
         }
