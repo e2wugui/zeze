@@ -14,8 +14,8 @@ public class AchillesHeelConfig {
 	public static final int DEFAULT_LEASE_DURATION_MS = 30_000;
 	/** 范式 D 外部 Daemon 强杀兜底阈值（33 秒）。 */
 	public static final int DEFAULT_LEASE_KILL_MS = 33_000;
-	/** 范式 D GCM 最早超时回收阈值（35 秒，严格大于 30s 读租约 + 33s 强杀余量）。 */
-	public static final int DEFAULT_GCM_LEASE_RECLAIM_MS = 35_000;
+	/** 默认 40 秒回收，配合 30 秒读租约为非 Raft GCM 留出 5 秒 Leader 授权窗口。 */
+	public static final int DEFAULT_GCM_LEASE_RECLAIM_MS = 40_000;
 	/** 范式 D 失联软保护阈值（10 秒，提前触发 Checkpoint 压低 RPO）。 */
 	public static final int DEFAULT_SOFT_PROTECT_IDLE_MS = 10_000;
 	/** 范式 D 短心跳周期（3 秒）。 */

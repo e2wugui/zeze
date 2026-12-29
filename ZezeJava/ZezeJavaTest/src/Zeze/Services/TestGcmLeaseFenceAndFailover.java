@@ -1027,6 +1027,26 @@ public class TestGcmLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void testLeaderCheckDueWithinTwoDaemonTicks() throws Exception {
+		for (int reclaimMs : new int[]{0, 35_000, 30_500, 30_050}) {
+			var coord = GcmLeaseCoordinator.open(null, new InMemoryLeaseControlPlane(), null,
+					"dep-leader-ticks", 0, 1, "local", 0, reclaimMs, 16);
+			try {
+				Assertions.assertEquals(reclaimMs == 0 ? 40_000 : reclaimMs, coord.getGcmReclaimTimeoutMs());
+				long window = (long)readField(coord, "leaderLeaseWindowNanos");
+				var deadline = (java.util.concurrent.atomic.AtomicLong)readField(coord, "leaderLeaseDeadlineBootNanos");
+				long firstCheck = (long)readField(coord, "nextLeaderCheckBootNanos");
+				long periodMs = coord.recommendedDaemonPeriodMs();
+				Assertions.assertTrue(periodMs >= 10 && periodMs <= 500);
+				Assertions.assertTrue(deadline.get() - window + TimeUnit.MILLISECONDS.toNanos(2 * periodMs) >= firstCheck,
+						"Leader check misses second tick for reclaimMs=" + reclaimMs);
+			} finally {
+				coord.close();
+			}
+		}
+	}
+
+	@Test
 	public void testDeposedOldGcmCannotRevokeLiveSessionAndStepsDown() throws Exception {
 		Task.tryInitThreadPool();
 		int baseId = nextId.getAndAdd(2);

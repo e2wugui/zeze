@@ -312,8 +312,9 @@ public final class GcmLeaseCoordinator {
 	}
 
 	public long recommendedDaemonPeriodMs() {
-		long checkMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(leaderCheckIntervalNanos()));
-		return Math.min(500L, Math.max(10L, checkMs / 2));
+		// 半个自检间隔向上取整到毫秒，避免两个守护周期仍差不足 2ms 而推迟到第三轮。
+		long periodMs = Math.ceilDiv(leaderCheckIntervalNanos(), TimeUnit.MILLISECONDS.toNanos(2));
+		return Math.clamp(periodMs, 10L, 500L);
 	}
 
 	private long leaderCheckIntervalNanos() {
