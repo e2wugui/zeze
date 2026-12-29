@@ -1,6 +1,7 @@
 package Zeze.Dbh2;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -11,8 +12,10 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import Zeze.Builtin.Dbh2.BBatchTid;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
+import Zeze.Builtin.Dbh2.Commit.BCommitBucket;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Builtin.Dbh2.Commit.BTransactionState;
+import Zeze.Dbh2.Master.MasterTable;
 import Zeze.IModule;
 import Zeze.Raft.RaftRpc;
 import Zeze.Serialize.ByteBuffer;
@@ -46,6 +49,11 @@ public class CommitRocks {
 		Dbh2Config getDbh2Config();
 		long nextTransactionId(String masterName);
 		Dbh2Agent openBucket(String raftConfig);
+
+		/** 直接读取 Master 主拓扑，不能使用客户端路由缓存。 */
+		default MasterTable.@Nullable Data getMasterBuckets(String masterName, String database, String table) {
+			return null;
+		}
 	}
 
 	/** prepare 阶段在落盘 eCommitting 之前失败且已干净回滚的确定性瞬态冲突（上层可安全重试，不触发 TAINTED_HALT）。 */
@@ -412,7 +420,14 @@ public class CommitRocks {
 
 		try {
 			if (state.getState() == Commit.eCommitting) {
-				deliverCommitsOrdered(tid, key, state);
+				try {
+					deliverCommitsOrdered(tid, key, state);
+				} catch (Exception ex) {
+					if (ex instanceof RocksDBException || interrupted(ex) || !pruneRetiredBuckets(tid, key, state))
+						throw ex;
+					// 仅在确认有参与桶退役后再交付一次，仍失败则按原策略退避。
+					deliverCommitsOrdered(tid, key, state);
+				}
 			} else {
 				undoAll(tid, key, state);
 			}
@@ -424,6 +439,64 @@ public class CommitRocks {
 					? RedoOutcome.FAILED_COMMITTING
 					: RedoOutcome.FAILED_ABORTED;
 		}
+	}
+
+	private static boolean interrupted(Exception ex) {
+		if (ex instanceof InterruptedException || Zeze.Util.Task.getRootCause(ex) instanceof InterruptedException)
+			Thread.currentThread().interrupt();
+		return Thread.currentThread().isInterrupted();
+	}
+
+	private record TableKey(String database, String table) {
+	}
+
+	// 仅用于 eCommitting 的后台重做。Prepare 成功的桶只有 Move 才会退出主拓扑，
+	// 而 Move 提交前必须排空事务。该 tid 已决定提交，故已退役桶必定执行过 Commit。
+	private boolean pruneRetiredBuckets(long tid, byte[] key, BTransactionState.Data state) throws RocksDBException {
+		var buckets = state.getBuckets();
+		var identities = state.getBucketIdentities();
+		if (state.getMaster().isEmpty() || identities.size() != buckets.size())
+			return false;
+		var retired = new ArrayList<String>();
+		var activeByTable = new HashMap<TableKey, Set<Long>>();
+		var fences = new HashSet<>(state.getFenceBuckets());
+		boolean businessPending = buckets.size() > fences.size();
+		for (int i = 0; i < buckets.size(); i++) {
+			if (closed || Thread.currentThread().isInterrupted())
+				return false;
+			var bucket = buckets.get(i);
+			// 只检查当前交付阶段，未轮到的栅栏桶不能提前裁剪。
+			if (fences.contains(bucket) && (businessPending || !bucket.equals(state.getFenceBuckets().getFirst())))
+				continue;
+			var id = identities.get(i);
+			if (id.getBucketId() <= 0 || id.getDatabase().isEmpty() || id.getTable().isEmpty())
+				continue;
+			var table = new TableKey(id.getDatabase(), id.getTable());
+			var active = activeByTable.get(table);
+			if (active == null) {
+				active = new HashSet<>();
+				try {
+					var snapshot = host.getMasterBuckets(state.getMaster(), table.database(), table.table());
+					if (snapshot != null) {
+						for (var meta : snapshot.buckets())
+							active.add(meta.getBucketId());
+					}
+				} catch (Exception ex) {
+					if (interrupted(ex))
+						return false;
+					logger.warn("redo topology unavailable tid={} table={}", tid, table, ex);
+					active.clear();
+				}
+				activeByTable.put(table, active);
+			}
+			if (!active.isEmpty() && !active.contains(id.getBucketId()))
+				retired.add(bucket);
+		}
+		if (retired.isEmpty())
+			return false;
+		pruneConfirmedBucketsLocked(tid, key, state, retired, true, Commit.eCommitting);
+		logger.info("redo confirmed retired buckets tid={} count={}", tid, retired.size());
+		return true;
 	}
 
 	private void scheduleFastRedo(long delayMs) {
@@ -824,19 +897,43 @@ public class CommitRocks {
 				return;
 			var confirmedSet = new HashSet<>(confirmed);
 			var next = cur.copy();
-			boolean changed = next.getBuckets().removeIf(confirmedSet::contains);
+			boolean changed = removeParticipants(next, confirmedSet);
 			if (alsoRemoveFence)
 				changed |= next.getFenceBuckets().removeIf(confirmedSet::contains);
 			if (!changed)
 				return;
 			// 先持久化拷贝副本，落盘成功后再同步修改内存 state，避免落盘异常导致内存提前裁剪而磁盘滞留旧桶
 			saveCommitPoint(tidBytes, next, expectedState);
-			state.getBuckets().removeIf(confirmedSet::contains);
+			removeParticipants(state, confirmedSet);
 			if (alsoRemoveFence)
 				state.getFenceBuckets().removeIf(confirmedSet::contains);
 		} finally {
 			lock.unlock();
 		}
+	}
+
+	private static boolean removeParticipants(BTransactionState.Data state, Set<String> confirmed) {
+		var buckets = state.getBuckets();
+		var identities = state.getBucketIdentities();
+		int size = buckets.size();
+		if (size != identities.size())
+			throw new IllegalStateException("Dbh2 participant identity count mismatch");
+		// 同步压缩两个平行列表，保留原顺序，避免逐项删除反复搬移尾部。
+		int keep = 0;
+		for (int i = 0; i < size; ++i) {
+			if (confirmed.contains(buckets.get(i)))
+				continue;
+			if (keep != i) {
+				buckets.set(keep, buckets.get(i));
+				identities.set(keep, identities.get(i));
+			}
+			keep++;
+		}
+		if (keep == size)
+			return false;
+		buckets.subList(keep, size).clear();
+		identities.subList(keep, size).clear();
+		return true;
 	}
 
 	private @Nullable Throwable awaitCommitFuturesPartial(List<BucketCommitFuture> futures,
@@ -930,6 +1027,10 @@ public class CommitRocks {
 		for (var e : batches.getDatas().entrySet()) {
 			bState.getBuckets().add(e.getKey());
 			var pb = e.getValue();
+			if (bState.getBucketIdentities().isEmpty())
+				bState.setMaster(pb.getMaster());
+			bState.getBucketIdentities().add(new BCommitBucket.Data(
+					pb.getDatabase(), pb.getTable(), pb.getExpectedBucketId()));
 			if (LeaseFence.TABLE_NAME.equals(pb.getTable()) || !pb.getBatch().getFenceGuards().isEmpty()) {
 				if (isFloorCheckBatch(pb))
 					floorCheckBuckets.add(e.getKey());

@@ -299,10 +299,17 @@
 				<enum name="eBucketMigrating" value="8"/>
 				<enum name="eServerDraining" value="9"/>
 
+				<bean name="BCommitBucket">
+					<variable id="1" name="Database" type="string"/>
+					<variable id="2" name="Table" type="string"/>
+					<variable id="3" name="BucketId" type="long"/>
+				</bean>
 				<bean name="BTransactionState">
 					<variable id="1" name="State" type="int"/>
 					<variable id="2" name="Buckets" type="list[string]"/>
 					<variable id="3" name="FenceBuckets" type="list[string]"/>
+					<variable id="4" name="Master" type="string"/>
+					<variable id="5" name="BucketIdentities" type="list[BCommitBucket]"/>
 				</bean>
 
 				<bean name="BPrepareBatches">

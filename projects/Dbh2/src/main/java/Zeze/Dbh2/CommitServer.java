@@ -6,6 +6,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Config;
 import Zeze.Dbh2.Master.MasterAgent;
+import Zeze.Dbh2.Master.MasterTable;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
 import Zeze.Net.ServiceConf;
@@ -260,6 +261,11 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 	@Override
 	public long nextTransactionId(String masterName) {
 		return ensureMasterConnection(masterName).tids().next();
+	}
+
+	@Override
+	public MasterTable.Data getMasterBuckets(String masterName, String database, String table) {
+		return ensureMasterConnection(masterName).agent().getBuckets(database, table);
 	}
 
 	public KVNotNull<String, Integer> getAcceptorAddress() {

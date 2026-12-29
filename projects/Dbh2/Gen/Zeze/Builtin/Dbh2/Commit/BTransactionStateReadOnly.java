@@ -21,4 +21,6 @@ public interface BTransactionStateReadOnly {
     int getState();
     Zeze.Transaction.Collections.PList1ReadOnly<String> getBucketsReadOnly();
     Zeze.Transaction.Collections.PList1ReadOnly<String> getFenceBucketsReadOnly();
+    String getMaster();
+    Zeze.Transaction.Collections.PList2ReadOnly<Zeze.Builtin.Dbh2.Commit.BCommitBucket, Zeze.Builtin.Dbh2.Commit.BCommitBucketReadOnly> getBucketIdentitiesReadOnly();
 }
