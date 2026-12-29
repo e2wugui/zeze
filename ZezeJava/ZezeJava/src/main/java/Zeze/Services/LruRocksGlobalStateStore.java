@@ -620,8 +620,13 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		try (var it = rocksTable.iterator(sweepReadOptions)) {
 			for (it.seekToFirst(); !isClosed() && RocksDatabase.isValidOrThrow(it); it.next()) {
 				byte[] rawVal = it.value();
-				if (!isAllHoldersReleased(rawVal, epochLookup))
+				try {
+					if (!isAllHoldersReleased(rawVal, epochLookup))
+						continue;
+				} catch (IllegalStateException ex) {
+					logger.error("Invalid spill record during sweep for key={}", new Binary(it.key()), ex);
 					continue;
+				}
 				var key = new Binary(it.key());
 				if (lru.get(key) != null)
 					continue;
@@ -680,7 +685,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 					if (latest == null) {
 						alreadyGone.add(op);
 						handled.add(op.cs);
-					} else if (isAllHoldersReleased(latest, epochLookup)) {
+					} else if (canDeleteLatest(k, latest)) {
 						rocksTable.delete(batch, k.bytesUnsafe(), k.getOffset(), k.size());
 						toDelete.add(op);
 						handled.add(op.cs);
@@ -860,65 +865,71 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		return false;
 	}
 
-	static boolean decodeInto(CacheState cs, byte[] raw, LongFunction<@Nullable CacheHolder> epochLookup) {
+	// 先校验整条记录，再查询会话。清扫不能因首个活跃持有者而跳过尾部校验。
+	private static ByteBuffer checkedRecord(byte[] raw) {
 		var bb = ByteBuffer.Wrap(raw);
-		byte flags = bb.ReadByte();
+		byte flag = bb.ReadByte();
+		int count;
+		if (flag == FLAG_MODIFY)
+			count = 1;
+		else if (flag == FLAG_SHARE) {
+			count = bb.ReadUIntPositive();
+			if (count == 0 || bb.ReadIndex != 1 + ByteBuffer.WriteUIntSize(count))
+				throw new IllegalStateException("invalid spill share count: " + count);
+		} else
+			throw new IllegalStateException("unknown spill flag: " + flag);
+		if (bb.size() != (long)count * Long.BYTES)
+			throw new IllegalStateException("spill holder count " + count + " mismatches payload bytes " + bb.size());
+		int start = bb.ReadIndex;
+		while (!bb.isEmpty()) {
+			if (bb.ReadLong8() <= 0)
+				throw new IllegalStateException("non-positive spill epoch");
+		}
+		bb.ReadIndex = start;
+		return bb;
+	}
+
+	static boolean decodeInto(CacheState cs, byte[] raw, LongFunction<@Nullable CacheHolder> epochLookup) {
+		var bb = checkedRecord(raw);
 		boolean pruned = false;
-		if (flags == FLAG_MODIFY) {
-			long ep = bb.ReadLong8();
-			var h = epochLookup.apply(ep);
-			if (h != null && !h.isLogicallyReleased())
+		while (!bb.isEmpty()) {
+			var h = epochLookup.apply(bb.ReadLong8());
+			if (h == null || h.isLogicallyReleased())
+				pruned = true;
+			else if (raw[0] == FLAG_MODIFY)
 				cs.modify = h;
 			else
-				pruned = true;
-		} else {
-			int count = bb.ReadUInt();
-			for (int i = 0; i < count; i++) {
-				long ep = bb.ReadLong8();
-				var h = epochLookup.apply(ep);
-				if (h != null && !h.isLogicallyReleased())
-					cs.share.add(h);
-				else
-					pruned = true;
-			}
+				cs.share.add(h);
 		}
 		return pruned;
 	}
 
-	private static boolean isAllHoldersReleased(byte[] raw, LongFunction<@Nullable CacheHolder> epochLookup) {
-		var bb = ByteBuffer.Wrap(raw);
-		byte flags = bb.ReadByte();
-		if (flags == FLAG_MODIFY) {
-			long ep = bb.ReadLong8();
-			var h = epochLookup.apply(ep);
-			return h == null || h.isLogicallyReleased();
-		}
-		int count = bb.ReadUInt();
-		for (int i = 0; i < count; i++) {
-			long ep = bb.ReadLong8();
-			var h = epochLookup.apply(ep);
+	static boolean isAllHoldersReleased(byte[] raw, LongFunction<@Nullable CacheHolder> epochLookup) {
+		var bb = checkedRecord(raw);
+		while (!bb.isEmpty()) {
+			var h = epochLookup.apply(bb.ReadLong8());
 			if (h != null && !h.isLogicallyReleased())
 				return false;
 		}
 		return true;
 	}
 
-	private static int inspectEncodedState(byte[] raw, long targetEpoch, LongFunction<@Nullable CacheHolder> epochLookup) {
-		var bb = ByteBuffer.Wrap(raw);
-		byte flags = bb.ReadByte();
-		if (flags == FLAG_MODIFY) {
-			long ep = bb.ReadLong8();
-			if (ep != targetEpoch)
-				return StateInvalid;
-			var h = epochLookup.apply(ep);
-			return (h != null && !h.isLogicallyReleased()) ? StateModify : StateInvalid;
+	private boolean canDeleteLatest(Binary key, byte[] latest) {
+		try {
+			return isAllHoldersReleased(latest, epochLookup);
+		} catch (IllegalStateException ex) {
+			throw new IllegalStateException("Invalid spill record during sweep recheck for key=" + key, ex);
 		}
-		int count = bb.ReadUInt();
-		for (int i = 0; i < count; i++) {
-			long ep = bb.ReadLong8();
-			if (ep == targetEpoch) {
-				var h = epochLookup.apply(ep);
-				return (h != null && !h.isLogicallyReleased()) ? StateShare : StateInvalid;
+	}
+
+	private static int inspectEncodedState(byte[] raw, long targetEpoch, LongFunction<@Nullable CacheHolder> epochLookup) {
+		var bb = checkedRecord(raw);
+		while (!bb.isEmpty()) {
+			if (bb.ReadLong8() == targetEpoch) {
+				var h = epochLookup.apply(targetEpoch);
+				if (h != null && !h.isLogicallyReleased())
+					return raw[0] == FLAG_MODIFY ? StateModify : StateShare;
+				break;
 			}
 		}
 		return StateInvalid;

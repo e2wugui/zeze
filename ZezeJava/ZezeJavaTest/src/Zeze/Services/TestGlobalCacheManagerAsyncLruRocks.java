@@ -151,6 +151,27 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 	}
 
 	@Test
+	public void testMalformedSpillCannotLoadOrSweep() {
+		var cs = new GlobalCacheManagerAsyncServer.CacheState(keyOf("bad", 1), new Zeze.Util.AsyncLock(Runnable::run));
+		var bb = Zeze.Serialize.ByteBuffer.Allocate(16);
+		bb.WriteByte(1);
+		bb.WriteLong8(256L);
+		var valid = bb.Copy();
+		Assertions.assertTrue(LruRocksGlobalStateStore.isAllHoldersReleased(valid, ep -> null));
+		var wrongFlag = valid.clone();
+		wrongFlag[0] = 0;
+		var unknown = valid.clone();
+		unknown[0] = 2;
+		for (var raw : new byte[][]{wrongFlag, unknown, {}, {0, 0}, {0, 1}, {1, 1},
+				{1, 0, 0, 0, 0, 0, 0, 0, 0}, java.util.Arrays.copyOf(valid, valid.length + 1)}) {
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> LruRocksGlobalStateStore.decodeInto(cs, raw, ep -> null));
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> LruRocksGlobalStateStore.isAllHoldersReleased(raw, ep -> null));
+		}
+	}
+
+	@Test
 	@Timeout(30)
 	public void testDefaultEnablesRocksDbSpillAndCleansTempDirOnStop(@TempDir Path tempDir) throws Exception {
 		var gcm = new GlobalCacheManagerAsyncServer();
