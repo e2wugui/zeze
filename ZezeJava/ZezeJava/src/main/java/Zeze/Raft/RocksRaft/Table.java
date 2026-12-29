@@ -13,6 +13,7 @@ import Zeze.Util.Func2;
 import Zeze.Util.Reflect;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.Task;
+import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDBException;
 import org.jspecify.annotations.Nullable;
 
@@ -39,6 +40,11 @@ public final class Table<K, V extends Bean> {
 	}
 
 	public Table(Rocks rocks, String templateName, int templateId, Class<K> keyClass, Class<V> valueClass, @Nullable BiPredicate<K, Record<K>> callback) {
+		this(rocks, templateName, templateId, keyClass, valueClass, callback, 10000);
+	}
+
+	public Table(Rocks rocks, String templateName, int templateId, Class<K> keyClass, Class<V> valueClass,
+				 @Nullable BiPredicate<K, Record<K>> callback, int cacheCapacity) {
 		this.rocks = rocks;
 		this.templateName = templateName;
 		this.templateId = templateId;
@@ -47,6 +53,7 @@ public final class Table<K, V extends Bean> {
 		keyDecodeFunc = SerializeHelper.createDecodeFunc(keyClass);
 		valueFactory = Reflect.getDefaultConstructor(valueClass);
 		lruTryRemoveCallback = callback;
+		this.cacheCapacity = cacheCapacity;
 		open();
 	}
 
@@ -60,8 +67,12 @@ public final class Table<K, V extends Bean> {
 		var oldLru = lruCache;
 		if (oldLru != null)
 			oldLru.close();
+		// 小表（<=10000）沿用 1024 初值保持原有轮转行为；大表按容量适度放大初始桶数，避免高频轮转争用全局 lruGate。
+		int initCap = cacheCapacity > 10000
+				? Math.max(1024, Math.min(cacheCapacity / 16, 65536))
+				: 1024;
 		// 始终安装带在用保护的驱逐回调，使用方自定义回调在其后执行。
-		lruCache = new ConcurrentLruLike<>(name, cacheCapacity, this::tryRemoveRecord, 200, 2000, 1024);
+		lruCache = new ConcurrentLruLike<>(name, cacheCapacity, this::tryRemoveRecord, 200, 2000, initCap);
 	}
 
 	/** 关闭记录缓存的周期任务并置空缓存引用，由 {@link Rocks#close()} 级联调用。 */
@@ -126,6 +137,9 @@ public final class Table<K, V extends Bean> {
 
 	public void setCacheCapacity(int value) {
 		cacheCapacity = value;
+		var lru = lruCache;
+		if (lru != null)
+			lru.setCapacity(value);
 	}
 
 	public RocksDatabase.Table getRocksTable() {
@@ -328,7 +342,12 @@ public final class Table<K, V extends Bean> {
 	}
 
 	public boolean walk(Func2<K, V, Boolean> callback) throws Exception {
-		try (var it = rocksTable.iterator()) {
+		return walk(RocksDatabase.getDefaultReadOptions(), callback);
+	}
+
+	/** 支持传入自定义 ReadOptions（如 {@code fillCache=false}）低速扫描底层 RocksDB，避免冲刷 BlockCache。 */
+	public boolean walk(ReadOptions readOptions, Func2<K, V, Boolean> callback) throws Exception {
+		try (var it = rocksTable.iterator(readOptions)) {
 			for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
 				var key = keyDecodeFunc.apply(ByteBuffer.Wrap(it.key()));
 				var value = newValue();

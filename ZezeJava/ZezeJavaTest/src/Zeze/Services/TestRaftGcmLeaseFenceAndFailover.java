@@ -407,38 +407,40 @@ public class TestRaftGcmLeaseFenceAndFailover {
 						"Rebuilt session after leader re-election must preserve active epoch2");
 
 				// 还原活 socket 绑定（模拟 gsNew ReLogin 到重选后的 leader），确认 gsNew 的 Modify 锁完好且未触发 EpochMismatch
+				@SuppressWarnings("unchecked")
+				var sessionsByEpoch = (LongConcurrentHashMap<Object>)readField(leader, "sessionsByEpoch");
+				sessionsByEpoch.put(epoch2, liveHolder);
 				sessions.put(baseId, liveHolder);
 				gsNew.write(1L, 250);
 				gsNew.app.checkpointRun();
 				Assertions.assertEquals(250, gsNew.stored(1L));
 
-				// 2. P0-6 回归：serverSessionRwLock 串行化同 serverId 的 Acquire（读锁）与 NormalClose/revoke（写锁）
-				var rwLockMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("serverSessionRwLock", int.class);
-				rwLockMethod.setAccessible(true);
-				var rwLock = (java.util.concurrent.locks.ReentrantReadWriteLock)rwLockMethod.invoke(leader, baseId);
-				rwLock.writeLock().lock();
-				var acquireFinished = new java.util.concurrent.CountDownLatch(1);
-				var acquireError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
-				Thread t = new Thread(() -> {
-					try {
-						gsNew.write(2L, 42);
-					} catch (Throwable ex) {
-						acquireError.set(ex);
-					} finally {
-						acquireFinished.countDown();
-					}
-				}, "raft-acquire-vs-rwlock");
-				t.start();
+				// 2. 切主会话重建门禁：sessionsRebuiltTerm 未对齐本任期前，ProcessAcquireRequest 必须返回 RaftRetry 防误清活锁
+				long savedRebuiltTerm = (Long)readField(leader, "sessionsRebuiltTerm");
+				writeField(leader, "sessionsRebuiltTerm", 0L);
 				try {
-					// 持有写锁期间，同 serverId 的新 Acquire 必须阻塞等待，不能越过清理窗口制造孤儿锁
-					Assertions.assertFalse(acquireFinished.await(250, TimeUnit.MILLISECONDS),
-							"Acquire for serverId must block while NormalClose/revoke holds serverSessionRwLock write lock");
+					var gateAcq = new Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire() {
+						@Override
+						public void SendResult(Zeze.Net.Binary result) {
+						}
+					};
+					var sidFieldGate = liveHolder.getClass().getDeclaredField("sessionId");
+					sidFieldGate.setAccessible(true);
+					var liveSock = Objects.requireNonNull(leader.getRocks().requireRaft().getServer()
+							.GetSocket(sidFieldGate.getLong(liveHolder)));
+					gateAcq.Argument.setGlobalKey(new Zeze.Net.Binary("gate-check-key".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+					gateAcq.Argument.setState(GlobalCacheManagerConst.StateModify);
+					gateAcq.setSender(liveSock);
+					var procAcqGate = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+							"ProcessAcquireRequest", Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire.class);
+					procAcqGate.setAccessible(true);
+					procAcqGate.invoke(leader, gateAcq);
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, gateAcq.getResultCode(),
+							"ProcessAcquireRequest before sessionsRebuiltTerm ready must return RaftRetry");
 				} finally {
-					rwLock.writeLock().unlock();
+					writeField(leader, "sessionsRebuiltTerm", savedRebuiltTerm);
 				}
-				Assertions.assertTrue(acquireFinished.await(15, TimeUnit.SECONDS),
-						"Acquire must complete promptly once write lock is released");
-				Assertions.assertNull(acquireError.get(), () -> "Acquire failed: " + acquireError.get());
+				gsNew.write(2L, 42);
 				Assertions.assertEquals(42, gsNew.read(2L));
 
 				// 3. P0-1 回归：3 节点 Raft 集群 isLeaderQuorumFresh 必须真实统计多数派（>=2），绝非 halfCount<=1 恒为 true
@@ -1145,6 +1147,7 @@ public class TestRaftGcmLeaseFenceAndFailover {
 					var vrHolder = holderCtor5.newInstance(leader, vrSid, 87801L, vrEp, savedTerm);
 					fakeSocket.setUserState(null);
 					Assertions.assertTrue((Boolean)bindInitNc.invoke(vrHolder, fakeSocket, 0));
+					sessionsByEpoch.put(vrEp, vrHolder);
 					sessions.put(vrSid, vrHolder);
 					var vrKey = new Zeze.Net.Binary(("vr-fence-key-" + vrSid).getBytes(java.nio.charset.StandardCharsets.UTF_8));
 					var procAcquire = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
@@ -1179,12 +1182,13 @@ public class TestRaftGcmLeaseFenceAndFailover {
 								readField(leader, "globalStates");
 						var csAfter = gStates.selectDirty(vrKey);
 						Assertions.assertNotNull(csAfter);
-						Assertions.assertEquals(vrSid, csAfter.getModify(),
+						Assertions.assertEquals(vrEp, csAfter.getModify(),
 								"Rejected voluntary release must NOT clear cs.modify before DB fence completes");
 					} finally {
 						inFlight.remove(vrEp);
 						fakeSocket.setUserState(savedFakeUserState);
 						sessions.remove(vrSid, vrHolder);
+						sessionsByEpoch.remove(vrEp, vrHolder);
 						coord.markClosedCleanlySyncForRaft(savedTerm, vrEp);
 					}
 

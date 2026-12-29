@@ -338,25 +338,24 @@ public class TestRocksDynamicLogReplay {
 	}
 
 	@Test
-	public void cacheStateDecodesLegacyOmittedModifyAsServerZero() {
-		// The old writer omitted Modify=0 and an empty Share set.
-		byte[] legacyServerZero = {0};
+	public void cacheStateEncodesAndDecodesEpochModify() {
+		byte[] emptyEncoded = {0};
 		var restored = new BCacheState();
-		assertEquals(-1, restored.getModify());
-		restored.decode(ByteBuffer.Wrap(legacyServerZero));
-		assertEquals(0, restored.getModify());
-		restored.setModify(5);
-		restored.decode(ByteBuffer.Wrap(legacyServerZero));
-		assertEquals(0, restored.getModify());
+		assertEquals(0L, restored.getModify());
+		restored.decode(ByteBuffer.Wrap(emptyEncoded));
+		assertEquals(0L, restored.getModify());
+		restored.setModify(500L);
+		restored.decode(ByteBuffer.Wrap(emptyEncoded));
+		assertEquals(0L, restored.getModify());
 
 		var cacheState = new BCacheState();
-		cacheState.setModify(0);
 		var encodedZero = encode(cacheState);
-		assertArrayEquals(legacyServerZero, encodedZero.Copy());
-		restored.decode(encodedZero);
-		assertEquals(0, restored.getModify());
+		assertArrayEquals(emptyEncoded, encodedZero.Copy());
+		cacheState.setModify(1234567890123L);
+		restored.decode(encode(cacheState));
+		assertEquals(1234567890123L, restored.getModify());
 		restored.decode(encode(new BCacheState()));
-		assertEquals(-1, restored.getModify());
+		assertEquals(0L, restored.getModify());
 	}
 
 	@Test

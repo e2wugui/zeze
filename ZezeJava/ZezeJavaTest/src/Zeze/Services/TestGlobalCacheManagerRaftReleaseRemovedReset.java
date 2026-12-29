@@ -257,12 +257,12 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		return pending[0];
 	}
 
-	/** 记录持有者（-1表示无记录/无持有者），读取理由同pendingOf。 */
-	private static int modifyOf(Binary key) throws Exception {
-		var modify = new int[1];
+	/** 记录持有者 permissionEpoch（0表示无记录/无持有者），读取理由同pendingOf。 */
+	private static long modifyOf(Binary key) throws Exception {
+		var modify = new long[1];
 		Assertions.assertEquals(0, requireNonNull(gcm).getRocks().newProcedure(() -> {
 			var cs = requireNonNull(globalStates).get(key);
-			modify[0] = cs != null ? cs.getModify() : -1;
+			modify[0] = cs != null ? cs.getModify() : 0L;
 			return 0L;
 		}).call(), "读取 modify 事务失败");
 		return modify[0];
@@ -305,8 +305,13 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 		var socketA = clientA.connect(ports[leaderIndex]);
 		sendLogin(socketA, SERVER_ID_A);
 		sendAcquireModify(socketA);
+		var holderA = sessionOf(SERVER_ID_A);
+		var epochField = holderA.getClass().getDeclaredField("permissionEpoch");
+		epochField.setAccessible(true);
+		long epochA = epochField.getLong(holderA);
+		Assertions.assertTrue(epochA > 0L, "A必须分配正数 permissionEpoch");
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY), "A完成后申请位为Invalid");
-		Assertions.assertEquals(SERVER_ID_A, modifyOf(KEY), "A是Modify持有者");
+		Assertions.assertEquals(epochA, modifyOf(KEY), "A是Modify持有者");
 
 		// 2. 关闭两个follower：集群失去quorum。本实现无quorum主动退位，leader保持isLeader，
 		//    但appendLog永远等不到多数派确认，按 2*AppendEntriesTimeout+1000 超时抛RaftRetry。
@@ -319,7 +324,6 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 
 		// 3. release(A, KEY)：过程成功返回，_final_commit_的appendLog超时失败走_final_rollback_。
 		//    修复前：lastRollbackActions恒null（该路径不经rollback()），StateRemoved滞留。
-		var holderA = sessionOf(SERVER_ID_A);
 		final Method release = findReleaseMethod();
 		Assertions.assertNotNull(release, "release(CacheHolder,Binary)方法必须存在");
 		release.setAccessible(true);
@@ -357,7 +361,7 @@ public class TestGlobalCacheManagerRaftReleaseRemovedReset {
 			Assertions.assertEquals(startIndex + 1, leaderLastIndex(raft), "只有首次超时释放实际追加日志");
 			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY),
 					"回滚后占位必须复位，轮次=" + attempt);
-			Assertions.assertEquals(SERVER_ID_A, modifyOf(KEY), "回滚后持有者必须复原，轮次=" + attempt);
+			Assertions.assertEquals(epochA, modifyOf(KEY), "回滚后持有者必须复原，轮次=" + attempt);
 		}
 	}
 }

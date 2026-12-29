@@ -186,8 +186,8 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 		this(homePath, dbType, dbOptions, cfOptions, ownOptions, Thread::sleep, ownedResources);
 	}
 
-	private RocksDatabase(String homePath, DbType dbType, DBOptions dbOptions, ColumnFamilyOptions cfOptions,
-						  boolean ownOptions, Backoff backoff, AutoCloseable... ownedResources) throws RocksDBException {
+	public RocksDatabase(String homePath, DbType dbType, DBOptions dbOptions, ColumnFamilyOptions cfOptions,
+						 boolean ownOptions, Backoff backoff, AutoCloseable... ownedResources) throws RocksDBException {
 		this.homePath = homePath;
 		this.dbOptions = dbOptions;
 		this.cfOptions = cfOptions;

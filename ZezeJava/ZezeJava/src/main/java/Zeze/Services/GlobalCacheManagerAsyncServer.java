@@ -2373,11 +2373,11 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			logger.info("Start Raft=RunAllNodes");
 			//noinspection unused
 			try (var GlobalRaft1 = GlobalCacheManagerWithRaft.createWithOverrides(
-						"127.0.0.1:5556", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+						"127.0.0.1:5556", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount, cliCacheCapacity);
 				 var GlobalRaft2 = GlobalCacheManagerWithRaft.createWithOverrides(
-						"127.0.0.1:5557", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount);
+						"127.0.0.1:5557", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount, cliCacheCapacity);
 				 var GlobalRaft3 = GlobalCacheManagerWithRaft.createWithOverrides(
-						"127.0.0.1:5558", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
+						"127.0.0.1:5558", RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount, cliCacheCapacity)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}
@@ -2386,7 +2386,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			logger.info("Start Raft={},{}", raftName, raftConf);
 			//noinspection unused
 			try (var GlobalRaft = GlobalCacheManagerWithRaft.createWithOverrides(
-						raftName, RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount)) {
+						raftName, RaftConfig.load(raftConf), null, cliDeployId, cliShardIndex, cliShardCount, cliCacheCapacity)) {
 				synchronized (Thread.currentThread()) {
 					Thread.currentThread().wait();
 				}

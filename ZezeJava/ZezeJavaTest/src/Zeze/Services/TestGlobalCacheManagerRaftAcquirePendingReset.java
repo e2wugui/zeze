@@ -328,11 +328,18 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		return ctor.newInstance(target, serverId);
 	}
 
+	private static long epochOf(Object holder) throws Exception {
+		var f = holder.getClass().getDeclaredField("permissionEpoch");
+		f.setAccessible(true);
+		return f.getLong(holder);
+	}
+
 	private static void checkErrorReply(Peer owner, AsyncSocket ownerSocket, AsyncSocket requester,
 			int ownerState, int requestedState) throws Exception {
 		// 每个子用例独立测试一次完整 Reduce 往返：清除上一用例因 setError() 置位的防抖熔断时间
 		var ownerOnServer = serverSocketOf(9203);
 		var ownerHolder = requireNonNull(ownerOnServer.getUserState());
+		long ownerEpoch = epochOf(ownerHolder);
 		var lastErrField = ownerHolder.getClass().getDeclaredField("lastErrorTime");
 		lastErrField.setAccessible(true);
 		lastErrField.setLong(ownerHolder, 0L);
@@ -343,6 +350,7 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 		request.Argument.setState(requestedState);
 		request.setSender(requester);
 		var requesterHolder = requireNonNull(requester.getUserState());
+		long requesterEpoch = epochOf(requesterHolder);
 		var method = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
 				requestedState == GlobalCacheManagerConst.StateShare ? "acquireShare" : "acquireModify",
 				Acquire.class, requesterHolder.getClass());
@@ -365,13 +373,13 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 			Assertions.assertEquals(0, gcm.getRocks().newProcedure(() -> {
 				var state = requireNonNull(globalStates).get(key);
 				Assertions.assertNotNull(state);
-				Assertions.assertFalse(state.getShare().Contains(9204));
-				Assertions.assertNotEquals(9204, state.getModify());
+				Assertions.assertFalse(state.getShare().Contains(requesterEpoch));
+				Assertions.assertNotEquals(requesterEpoch, state.getModify());
 				Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, state.getAcquireStatePending());
 				if (ownerState == GlobalCacheManagerConst.StateModify)
-					Assertions.assertEquals(9203, state.getModify());
+					Assertions.assertEquals(ownerEpoch, state.getModify());
 				else
-					Assertions.assertTrue(state.getShare().Contains(9203));
+					Assertions.assertTrue(state.getShare().Contains(ownerEpoch));
 				return 0;
 			}).call());
 		} finally {
@@ -595,14 +603,16 @@ public class TestGlobalCacheManagerRaftAcquirePendingReset {
 				reduce.Result.setState(GlobalCacheManagerConst.StateShare);
 				reduce.SendResult();
 
+				long ownerEpoch = epochOf(sessionOf(9211));
+				long requesterEpoch = epochOf(holder);
 				long rc = result.get(15, TimeUnit.SECONDS);
 				Assertions.assertEquals(0L, rc, "acquireShare must complete with captured sender without NPE");
 				Assertions.assertEquals(0, gcm.getRocks().newProcedure(() -> {
 					var cs = requireNonNull(globalStates).get(key);
 					Assertions.assertNotNull(cs);
-					Assertions.assertEquals(-1, cs.getModify());
-					Assertions.assertTrue(cs.getShare().Contains(9211));
-					Assertions.assertTrue(cs.getShare().Contains(9212));
+					Assertions.assertEquals(0L, cs.getModify());
+					Assertions.assertTrue(cs.getShare().Contains(ownerEpoch));
+					Assertions.assertTrue(cs.getShare().Contains(requesterEpoch));
 					Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, cs.getAcquireStatePending());
 					return 0;
 				}).call());

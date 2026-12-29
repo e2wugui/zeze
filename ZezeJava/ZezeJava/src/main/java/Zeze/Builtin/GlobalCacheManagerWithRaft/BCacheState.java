@@ -11,8 +11,8 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
     public static final long TYPEID = 2494905368101749954L;
 
     private int _AcquireStatePending;
-    private int _Modify; // ServerId, default MUST BE -1.
-    private final Zeze.Raft.RocksRaft.CollSet1<Integer> _Share;
+    private long _Modify; // PermissionEpoch, 0 means none.
+    private final Zeze.Raft.RocksRaft.CollSet1<Long> _Share;
 
     public int getAcquireStatePending() {
         return _AcquireStatePending;
@@ -22,7 +22,7 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
         _AcquireStatePending = value;
     }
 
-    public int getModify() {
+    public long getModify() {
         if (!isManaged())
             return _Modify;
         var txn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
@@ -31,31 +31,30 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
         var log = txn.getLog(objectId() + 2);
         if (log == null)
             return _Modify;
-        return ((Zeze.Raft.RocksRaft.Log1.LogInt)log).value;
+        return ((Zeze.Raft.RocksRaft.Log1.LogLong)log).value;
     }
 
-    public void setModify(int value) {
+    public void setModify(long value) {
         if (!isManaged()) {
             _Modify = value;
             return;
         }
         var txn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
-        txn.putLog(new Zeze.Raft.RocksRaft.Log1.LogInt(this, 2, value));
+        txn.putLog(new Zeze.Raft.RocksRaft.Log1.LogLong(this, 2, value));
     }
 
-    public Zeze.Raft.RocksRaft.CollSet1<Integer> getShare() {
+    public Zeze.Raft.RocksRaft.CollSet1<Long> getShare() {
         return _Share;
     }
 
     public BCacheState() {
-        _Modify = -1;
-        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(3, Integer.class);
+        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(3, Long.class);
     }
 
-    public BCacheState(int _AcquireStatePending_, int _Modify_) {
+    public BCacheState(int _AcquireStatePending_, long _Modify_) {
         _AcquireStatePending = _AcquireStatePending_;
         _Modify = _Modify_;
-        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(3, Integer.class);
+        _Share = new Zeze.Raft.RocksRaft.CollSet1<>(3, Long.class);
     }
 
     public void assign(BCacheState other) {
@@ -126,10 +125,10 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
     public void encode(ByteBuffer _o_) {
         int _i_ = 0;
         {
-            int _x_ = getModify();
+            long _x_ = getModify();
             if (_x_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 2, ByteBuffer.INTEGER);
-                _o_.WriteInt(_x_);
+                _o_.WriteLong(_x_);
             }
         }
         {
@@ -155,7 +154,7 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         }
         if (_i_ == 2) {
-            _Modify = _o_.ReadInt(_t_);
+            _Modify = _o_.ReadLong(_t_);
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else {
             _Modify = 0;
@@ -165,7 +164,7 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
             _x_.clear();
             if ((_t_ & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
                 for (int _n_ = _o_.ReadTagSize(_t_ = _o_.ReadByte()); _n_ > 0; _n_--)
-                    _x_.add(_o_.ReadInt(_t_));
+                    _x_.add(_o_.ReadLong(_t_));
             } else
                 _o_.SkipUnknownFieldOrThrow(_t_, "Collection");
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -186,7 +185,7 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
     @Override
     public void leaderApplyNoRecursive(Zeze.Raft.RocksRaft.Log vlog) {
         switch (vlog.getVariableId()) {
-            case 2: _Modify = ((Zeze.Raft.RocksRaft.Log1.LogInt)vlog).value; break;
+            case 2: _Modify = ((Zeze.Raft.RocksRaft.Log1.LogLong)vlog).value; break;
             case 3: _Share.leaderApplyNoRecursive(vlog); break;
         }
     }
@@ -199,7 +198,7 @@ public final class BCacheState extends Zeze.Raft.RocksRaft.Bean {
         for (var it = vars.iterator(); it.moveToNext(); ) {
             var vlog = it.value();
             switch (vlog.getVariableId()) {
-                case 2: _Modify = ((Zeze.Raft.RocksRaft.Log1.LogInt)vlog).value; break;
+                case 2: _Modify = ((Zeze.Raft.RocksRaft.Log1.LogLong)vlog).value; break;
                 case 3: _Share.followerApply(vlog); break;
             }
         }

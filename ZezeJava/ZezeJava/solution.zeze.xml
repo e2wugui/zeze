@@ -26,8 +26,8 @@
 			<!-- table -->
 			<bean name="BCacheState" kind="rocks">
 				<variable id="1" name="AcquireStatePending" type="int" transient="true"/>
-				<variable id="2" name="Modify" type="int" default="-1"/> ServerId, default MUST BE -1.
-				<variable id="3" name="Share" type="set" value="int"/>
+				<variable id="2" name="Modify" type="long"/> PermissionEpoch, 0 means none.
+				<variable id="3" name="Share" type="set" value="long"/>
 			</bean>
 
 			<bean name="BAcquiredState" kind="rocks">
@@ -41,7 +41,6 @@
 			</bean>
 
 			<table name="Global" key="binary" value="BCacheState" kind="rocks" />
-			<table name="Session" key="binary" value="BAcquiredState" kind="rocks" />
 			<table name="SessionLease" key="int" value="BSessionLease" kind="rocks" />
 
 			<!-- rpc -->
