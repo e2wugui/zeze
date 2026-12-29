@@ -80,8 +80,10 @@ public class TestSchemasPublishPreservesReopenedTable {
 			if (conflictNextSave) {
 				conflictNextSave = false;
 				var concurrent = requireNonNull(metadata.getDataWithVersion(key));
-				// A competing publisher saves the same previous schema with a newer CAS version.
-				metadata.saveDataWithSameVersion(key, requireNonNull(concurrent.data), concurrent.version);
+				var updated = new Schemas();
+				updated.decode(requireNonNull(concurrent.data));
+				updated.addTable(new Schemas.Table("ConcurrentTable", "long", "PublishGenerationValue"));
+				metadata.saveDataWithSameVersion(key, ByteBuffer.encode(updated), concurrent.version);
 				return KV.create(0L, false);
 			}
 			return requireNonNull(metadata.saveDataWithSameVersion(key, data, version));
@@ -127,6 +129,7 @@ public class TestSchemasPublishPreservesReopenedTable {
 			var saved = new Schemas();
 			saved.decode(requireNonNull(requireNonNull(db.getDataWithVersion(key)).data));
 			assertEquals(1, requireNonNull(saved.tables.get(TABLE)).version);
+			assertEquals(conflict, saved.tables.containsKey("ConcurrentTable"));
 		} finally {
 			app.stop();
 			db.close();

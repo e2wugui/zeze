@@ -110,6 +110,27 @@ public class TestRenameTableAfterCompatCheck {
 						+ "重试不幂等，失败后重启永久失败）");
 	}
 
+	@Test
+	public void conflictingDeletedFieldsPreventBackup() {
+		var previous = schemas(0, "int");
+		var current = schemas(1, "int");
+		current.addBean(new Schemas.Bean("Merged", false));
+		for (var type : java.util.List.of("int", "string")) {
+			var old = new Schemas.Bean("Old_" + type, false);
+			var field = new Schemas.Variable();
+			field.id = 1;
+			field.name = "removed";
+			field.typeName = type;
+			old.addVariable(field);
+			previous.addBean(old);
+			previous.addTable(new Schemas.Table("History_" + type, "long", old.name));
+			current.addTable(new Schemas.Table("History_" + type, "long", "Merged"));
+		}
+		var ex = assertThrows(IllegalStateException.class, () -> checkUpgrade(previous, current));
+		assertTrue(ex.getMessage().contains("conflicting history for field 1"), ex::getMessage);
+		assertTrue(db.renames.isEmpty());
+	}
+
 	/** 全部兼容时：版本升级表统一rename，时序调整为检查全部通过之后（行为保留）。 */
 	@Test
 	public void testCompatibleRenamesAfterCheck() throws Exception {

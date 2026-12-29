@@ -29,6 +29,7 @@ public final class SchemaCompatibility {
 	private final Set<String> oldKeys;
 	private final Set<String> newKeys;
 	private final Set<Pair> visited = new HashSet<>();
+	private final Map<String, Map<Integer, Variable>> removed = new HashMap<>();
 
 	private SchemaCompatibility(Schemas previous, Schemas current, boolean allowReuse) {
 		this.previous = previous;
@@ -38,11 +39,18 @@ public final class SchemaCompatibility {
 		newKeys = usedKeys(current);
 	}
 
-	public static Result check(@Nullable Schemas previous, Schemas current, boolean allowReuse) {
-		return new SchemaCompatibility(previous != null ? previous : new Schemas(), current, allowReuse).check();
+	/** 开表前校验全部变更及历史冲突，只返回备份计划。 */
+	public static List<Backup> precheck(Schemas previous, Schemas current, boolean allowReuse) {
+		return new SchemaCompatibility(previous, current, allowReuse).validate();
 	}
 
-	private Result check() {
+	public static Result check(@Nullable Schemas previous, Schemas current, boolean allowReuse) {
+		var comparison = new SchemaCompatibility(previous != null ? previous : new Schemas(), current, allowReuse);
+		var backups = comparison.validate();
+		return new Result(comparison.mergeHistory(), backups);
+	}
+
+	private List<Backup> validate() {
 		var backups = new ArrayList<Backup>();
 		for (var table : current.tables.values()) {
 			var old = previous.tables.get(table.name);
@@ -61,7 +69,7 @@ public final class SchemaCompatibility {
 			if (old != null)
 				checkBean(old, bean);
 		}
-		return new Result(mergeHistory(), List.copyOf(backups));
+		return List.copyOf(backups);
 	}
 
 	private static IllegalStateException incompatible(String path, String reason) {
@@ -110,7 +118,8 @@ public final class SchemaCompatibility {
 				if (!allowReuse)
 					throw incompatible(now.name, "reuse of deleted field " + field.id);
 				checkField(now.name, field, restored);
-			}
+			} else
+				rememberRemoved(now, field);
 		}
 		for (var field : old.getVariables().values()) {
 			var next = now.getVariables().get(field.id);
@@ -118,7 +127,18 @@ public final class SchemaCompatibility {
 				checkField(now.name, field, next);
 			else if (key)
 				throw incompatible(now.name, "removed key field " + field.id);
+			else
+				rememberRemoved(now, field);
 		}
+	}
+
+	// 多个旧 Bean 可能合并到同一新类型。备份前就要发现同一字段的历史冲突。
+	private void rememberRemoved(Bean now, Variable field) {
+		var existing = now.getDeletedVars().get(field.id);
+		if (existing == null)
+			existing = removed.computeIfAbsent(now.name, ignored -> new HashMap<>()).putIfAbsent(field.id, field);
+		if (existing != null && !ByteBuffer.encode(existing).equals(ByteBuffer.encode(field)))
+			throw incompatible(now.name, "conflicting history for field " + field.id);
 	}
 
 	private void checkField(String owner, Variable old, Variable now) {
@@ -153,24 +173,10 @@ public final class SchemaCompatibility {
 				pending.add(table.valueName);
 			}
 		}
-		for (var pair : visited) {
-			var dest = result.beans.get(pair.now.name);
-			for (var fields : List.of(pair.old.getVariables(), pair.old.getDeletedVars())) {
-				for (var field : fields.values()) {
-					if (dest.getVariables().containsKey(field.id))
-						continue;
-					var existing = dest.getDeletedVars().get(field.id);
-					if (existing != null) {
-						if (!ByteBuffer.encode(existing).equals(ByteBuffer.encode(field)))
-							throw incompatible(dest.name, "conflicting history for field " + field.id);
-						continue;
-					}
-					var copy = new Variable();
-					copy.decode(ByteBuffer.encode(field));
-					dest.getDeletedVars().put(copy.id, copy);
-				}
-			}
-		}
+		removed.forEach((name, fields) -> {
+			var deleted = result.beans.get(name).getDeletedVars();
+			fields.forEach((id, field) -> deleted.put(id, field.copy()));
+		});
 		for (var bean : result.beans.values())
 			enqueueReferences(pending, bean);
 		while (!pending.isEmpty()) {

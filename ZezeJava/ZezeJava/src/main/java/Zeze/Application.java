@@ -684,33 +684,43 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
-	private void checkSchemas(Schemas schemas) throws Exception {
-		schemasPrevious = null;
-		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
-		schemas.setAppVersion(conf.getAppVersion());
-		var keyOfSchemas = ByteBuffer.Allocate(32);
-		var serverId = conf.getServerId();
-		keyOfSchemas.WriteString("zeze.Schemas.V4." + serverId);
-		var dataVersion = defaultDb.requireDirectOperates().getDataWithVersion(keyOfSchemas);
-		if (dataVersion != null && dataVersion.data != null) {
-			schemasPrevious = new Schemas();
-			try {
-				schemasPrevious.decode(dataVersion.data);
-				schemasPrevious.compile();
-			} catch (Exception ex) {
-				schemasPrevious = null;
-				throw new IllegalStateException("Schemas Implement Changed? serverId=" + serverId, ex);
-			}
-			if (Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0) {
-				logger.info("OldAppVersion Skip.");
-				return;
-			}
+	private record StoredSchemas(@Nullable Schemas snapshot, long version) {
+	}
 
-			var result = SchemaCompatibility.check(schemasPrevious, schemas,
-					conf.getAllowSchemasReuseVariableIdWithSameType());
-			backupTables(result.backups());
+	private ByteBuffer schemasKey() {
+		return ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
+	}
+
+	private StoredSchemas readSchemas(Database.Operates operations, ByteBuffer key) {
+		schemasPrevious = null;
+		var stored = operations.getDataWithVersion(key);
+		if (stored == null || stored.data == null)
+			return new StoredSchemas(null, 0);
+		var previous = new Schemas();
+		try {
+			previous.decode(stored.data);
+			previous.compile();
+		} catch (Exception ex) {
+			throw new IllegalStateException("Cannot decode V4 schemas for serverId=" + conf.getServerId(), ex);
 		}
-		// 元数据须在开表及 tryAlter 成功后发布，避免 DDL 失败重启时误认为升级已完成。
+		schemasPrevious = previous;
+		return new StoredSchemas(previous, stored.version);
+	}
+
+	private static boolean olderAppVersion(Schemas current, @Nullable Schemas previous) {
+		if (previous == null || Long.compareUnsigned(current.getAppVersion(), previous.getAppVersion()) >= 0)
+			return false;
+		logger.info("Skipping schema upgrade for older app version");
+		return true;
+	}
+
+	private void checkSchemas(Schemas schemas) throws Exception {
+		schemas.setAppVersion(conf.getAppVersion());
+		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
+		var previous = readSchemas(operations, schemasKey()).snapshot();
+		if (previous == null || olderAppVersion(schemas, previous))
+			return;
+		backupTables(SchemaCompatibility.precheck(previous, schemas, conf.getAllowSchemasReuseVariableIdWithSameType()));
 	}
 
 	/**
@@ -723,38 +733,22 @@ public final class Application extends ReentrantLock {
 	}
 
 	private void publishSchemas(Schemas schemas) throws Exception {
-		if (schemasPrevious != null && Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0)
+		if (olderAppVersion(schemas, schemasPrevious))
 			return;
-		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
-		var keyOfSchemas = ByteBuffer.Allocate(32);
-		var serverId = conf.getServerId();
-		keyOfSchemas.WriteString("zeze.Schemas.V4." + serverId);
+		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
+		var key = schemasKey();
 		while (true) {
-			var dataVersion = defaultDb.requireDirectOperates().getDataWithVersion(keyOfSchemas);
-			long version = 0;
-			if (dataVersion != null && dataVersion.data != null) {
-				schemasPrevious = new Schemas();
-				try {
-					schemasPrevious.decode(dataVersion.data);
-					schemasPrevious.compile();
-				} catch (Exception ex) {
-					schemasPrevious = null;
-					throw new IllegalStateException("Schemas Implement Changed? serverId=" + serverId, ex);
-				}
-				if (Long.compareUnsigned(schemas.getAppVersion(), schemasPrevious.getAppVersion()) < 0) {
-					logger.info("OldAppVersion Skip Publish.");
-					return;
-				}
-				version = dataVersion.version;
-			}
+			var stored = readSchemas(operations, key);
+			if (olderAppVersion(schemas, stored.snapshot()))
+				return;
+			// CAS 冲突后重新读取并合并历史，不重复备份已打开的表。
+			var result = SchemaCompatibility.check(stored.snapshot(), schemas,
+					conf.getAllowSchemasReuseVariableIdWithSameType());
 			var newData = ByteBuffer.Allocate(1024);
-			// 发布重试只计算新快照，不重复备份已打开的表。
-			var result = SchemaCompatibility.check(dataVersion != null && dataVersion.data != null
-					? schemasPrevious : null, schemas, conf.getAllowSchemasReuseVariableIdWithSameType());
 			result.snapshot().encode(newData);
-			var versionRc = defaultDb.requireDirectOperates().saveDataWithSameVersion(keyOfSchemas, newData, version);
+			var versionRc = operations.saveDataWithSameVersion(key, newData, stored.version());
 			if (versionRc == null || versionRc.getValue())
-				break;
+				return;
 		}
 	}
 
