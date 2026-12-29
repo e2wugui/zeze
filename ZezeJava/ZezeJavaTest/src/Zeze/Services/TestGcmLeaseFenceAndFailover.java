@@ -263,14 +263,14 @@ public class TestGcmLeaseFenceAndFailover {
 			daemonMethod.setAccessible(true);
 			daemonMethod.invoke(gcm);
 
-			// 等待异步 D-Direct 吊销与锁释放完成
+			// 等待异步 D-Direct 吊销与 O(1) 逻辑释放完成
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
 			while (sessions.get(baseId) != null && System.nanoTime() < deadline)
 				Thread.sleep(10);
-			var acquired = (java.util.Map<?, ?>)readField(holderA, "acquired");
-			while (!acquired.isEmpty() && System.nanoTime() < deadline)
+			while (!"REVOKED".equals(readField(holderA, "leaseState").toString()) && System.nanoTime() < deadline)
 				Thread.sleep(10);
-			Assertions.assertTrue(acquired.isEmpty(), "GCM must release expired A keys after D-Direct revoke");
+			Assertions.assertEquals("REVOKED", readField(holderA, "leaseState").toString(),
+					"GCM must logically release expired A keys after D-Direct revoke");
 
 			// B 安全接管并写入新值且落库（同时覆盖 update 与 delete 场景）
 			b.write(1L, 200);
@@ -1591,9 +1591,7 @@ public class TestGcmLeaseFenceAndFailover {
 
 			// 1. R4 P1-1: 当 GCM 侧 cs.acquireStatePending=StateModify（并发 Reduce 在途）时，
 			//    Acquire(StateInvalid) 返回 rc=0, resultState=StateModify，客户端绝不可重新写回 modifyKeys！
-			@SuppressWarnings("unchecked")
-			var globalMap = (java.util.concurrent.ConcurrentHashMap<Zeze.Net.Binary, Object>)readField(gcm, "global");
-			var cs = Objects.requireNonNull(globalMap.get(gkey));
+			var cs = Objects.requireNonNull(gcm.getGlobalStoreForTest().getIfPresent(gkey));
 			var pendingField = cs.getClass().getDeclaredField("acquireStatePending");
 			pendingField.setAccessible(true);
 			pendingField.setInt(cs, GlobalCacheManagerConst.StateModify);
@@ -3504,8 +3502,7 @@ public class TestGcmLeaseFenceAndFailover {
 						"Aborted freezeReclaimEpoch must NOT mark live epoch locally revoked");
 				Assertions.assertTrue(holderA.isActive());
 
-				// 空会话（everGranted=false 且无持键）故障冻结后必须为 REVOKED 且标记本地吊销
-				((java.util.Map<?, ?>)readField(holderA, "acquired")).clear();
+				// 空会话（everGranted=false）故障冻结后必须为 REVOKED 且标记本地吊销
 				holderA.setEverGranted(false);
 				Assertions.assertFalse(holderA.everGranted());
 				@SuppressWarnings({"unchecked", "rawtypes"})

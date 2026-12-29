@@ -47,6 +47,7 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 	private static final ReadOptions defaultReadOptions = new ReadOptions();
 	private static final WriteOptions defaultWriteOptions = new WriteOptions();
 	private static final WriteOptions syncWriteOptions = new WriteOptions().setSync(true);
+	private static final WriteOptions noWalWriteOptions = new WriteOptions().setDisableWAL(true);
 	private static final TransactionDBOptions transactionDbOptions = new TransactionDBOptions();
 	/** 关闭状态标记，供读写门控与停机排空协同（详见 {@link #close()}）。 */
 	private volatile boolean closing = false;
@@ -128,6 +129,10 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 		return syncWriteOptions;
 	}
 
+	public static WriteOptions getNoWalWriteOptions() {
+		return noWalWriteOptions;
+	}
+
 	/** 仅当迭代器失效且 status 正常时视作 EOF；若 status 异常则通过 Task.forceThrow 抛出。 */
 	public static boolean isValidOrThrow(RocksIteratorInterface iterator) {
 		if (iterator.isValid())
@@ -147,6 +152,10 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 	}
 
 	private final String homePath;
+	private final DBOptions dbOptions;
+	private final ColumnFamilyOptions cfOptions;
+	private final boolean ownOptions;
+	private final AutoCloseable[] ownedResources;
 	private final RocksDB rocksDb;
 	private final @Nullable OptimisticTransactionDB optimisticTransactionDb;
 	private final @Nullable TransactionDB transactionDb;
@@ -165,26 +174,77 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 
 	/** 自定义开库退避的等待方式。仍由本类决定重试次数、请求的等待时长和中断处理。 */
 	public RocksDatabase(String homePath, DbType dbType, Backoff backoff) throws RocksDBException {
+		this(homePath, dbType, commonDbOptions, commonCfOptions, false, backoff);
+	}
+
+	/**
+	 * 使用自定义 {@link DBOptions} 与 {@link ColumnFamilyOptions} 打开独立实例；
+	 * {@code ownOptions == true} 时，本实例在 {@link #close()}（或构造失败）时负责按序释放 options 及附带 native 资源。
+	 */
+	public RocksDatabase(String homePath, DbType dbType, DBOptions dbOptions, ColumnFamilyOptions cfOptions,
+						 boolean ownOptions, AutoCloseable... ownedResources) throws RocksDBException {
+		this(homePath, dbType, dbOptions, cfOptions, ownOptions, Thread::sleep, ownedResources);
+	}
+
+	private RocksDatabase(String homePath, DbType dbType, DBOptions dbOptions, ColumnFamilyOptions cfOptions,
+						  boolean ownOptions, Backoff backoff, AutoCloseable... ownedResources) throws RocksDBException {
 		this.homePath = homePath;
-		var cfds = getCfDescriptors(homePath);
-		int cfCount = cfds.size();
-		var cfhs = new ArrayList<ColumnFamilyHandle>(cfCount);
-		rocksDb = open(dbType, commonDbOptions, homePath, cfds, cfhs, backoff);
-		optimisticTransactionDb = dbType == DbType.eOptimisticTransactionDb ? (OptimisticTransactionDB)rocksDb : null;
-		transactionDb = dbType == DbType.eTransactionDb ? (TransactionDB)rocksDb : null;
-		for (int i = 0; i < cfCount; i++) {
-			var name = new String(cfds.get(i).getName(), StandardCharsets.UTF_8);
-			tableMap.put(name, new Table(name, cfhs.get(i)));
+		this.dbOptions = dbOptions;
+		this.cfOptions = cfOptions;
+		this.ownOptions = ownOptions;
+		this.ownedResources = ownedResources.length == 0 ? new AutoCloseable[0] : ownedResources.clone();
+		try {
+			var cfds = getCfDescriptors(homePath, cfOptions);
+			int cfCount = cfds.size();
+			var cfhs = new ArrayList<ColumnFamilyHandle>(cfCount);
+			rocksDb = open(dbType, dbOptions, homePath, cfds, cfhs, backoff);
+			optimisticTransactionDb = dbType == DbType.eOptimisticTransactionDb ? (OptimisticTransactionDB)rocksDb : null;
+			transactionDb = dbType == DbType.eTransactionDb ? (TransactionDB)rocksDb : null;
+			for (int i = 0; i < cfCount; i++) {
+				var name = new String(cfds.get(i).getName(), StandardCharsets.UTF_8);
+				tableMap.put(name, new Table(name, cfhs.get(i)));
+			}
+		} catch (Throwable ex) {
+			if (ownOptions)
+				closeOwnedOptions();
+			throw ex;
+		}
+	}
+
+	private void closeOwnedOptions() {
+		try {
+			cfOptions.close();
+		} catch (Throwable e) {
+			logger.error("close ColumnFamilyOptions failed for '{}'", homePath, e);
+		}
+		try {
+			dbOptions.close();
+		} catch (Throwable e) {
+			logger.error("close DBOptions failed for '{}'", homePath, e);
+		}
+		for (var res : ownedResources) {
+			if (res == null)
+				continue;
+			try {
+				res.close();
+			} catch (Throwable e) {
+				logger.error("close owned RocksDB resource failed for '{}'", homePath, e);
+			}
 		}
 	}
 
 	public static ArrayList<ColumnFamilyDescriptor> getCfDescriptors(String homePath)
 		throws RocksDBException {
+		return getCfDescriptors(homePath, commonCfOptions);
+	}
+
+	public static ArrayList<ColumnFamilyDescriptor> getCfDescriptors(String homePath, ColumnFamilyOptions cfOptions)
+		throws RocksDBException {
 		var cfds = new ArrayList<ColumnFamilyDescriptor>();
 		for (byte[] cfn : RocksDB.listColumnFamilies(commonOptions, homePath))
-			cfds.add(new ColumnFamilyDescriptor(cfn, commonCfOptions));
+			cfds.add(new ColumnFamilyDescriptor(cfn, cfOptions));
 		if (cfds.isEmpty())
-			cfds.add(new ColumnFamilyDescriptor("default".getBytes(StandardCharsets.UTF_8), commonCfOptions));
+			cfds.add(new ColumnFamilyDescriptor("default".getBytes(StandardCharsets.UTF_8), cfOptions));
 		return cfds;
 	}
 
@@ -363,7 +423,7 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 			if (isNew != null)
 				isNew.value = true;
 			table = new Table(name, rocksDb.createColumnFamily(
-				new ColumnFamilyDescriptor(name.getBytes(StandardCharsets.UTF_8), commonCfOptions)));
+				new ColumnFamilyDescriptor(name.getBytes(StandardCharsets.UTF_8), cfOptions)));
 			tableMap.put(name, table);
 			return table;
 		} finally {
@@ -398,7 +458,7 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 			}
 			n = newIndexes.size();
 			if (n > 0) {
-				var cfhs = rocksDb.createColumnFamilies(commonCfOptions, newNames);
+				var cfhs = rocksDb.createColumnFamilies(cfOptions, newNames);
 				if (cfhs.size() != newNames.size()) {
 					// 句柄数不匹配时先释放已创建的列族句柄再抛出，防止泄漏
 					int cfhCount = cfhs.size();
@@ -643,6 +703,8 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 			}
 			tableMap.clear();
 			rocksDb.close();
+			if (ownOptions)
+				closeOwnedOptions();
 		} finally {
 			unlock();
 		}
@@ -1010,9 +1072,13 @@ public class RocksDatabase extends ReentrantLock implements Closeable {
 
 		// RocksIterator用完时需确保调用close回收堆外内存,推荐使用try(var it = iterator()) {...}
 		public RocksIterator iterator() {
+			return iterator(defaultReadOptions);
+		}
+
+		public RocksIterator iterator(ReadOptions options) {
 			RocksDatabase.this.enterOp();
 			try {
-				var nativeIterator = rocksDb.newIterator(cfHandle, defaultReadOptions);
+				var nativeIterator = rocksDb.newIterator(cfHandle, options);
 				// 登记完成后才释放创建租约，close 的两种排空保护连续交接。
 				try {
 					var it = new RegisteredIterator(nativeIterator);

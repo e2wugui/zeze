@@ -296,7 +296,7 @@ public class TestFormalCacheCoherence {
 			// Delay the real cleanup entry with its original captured token until after real ReLogin.
 			release.invoke(cluster.gcm, holder, key, future, generation);
 			Assertions.assertTrue(completed.await(5, TimeUnit.SECONDS));
-			Assertions.assertTrue(((java.util.Map<?, ?>)field(holder, "acquired")).containsKey(key));
+			Assertions.assertEquals(StateModify, cluster.gcm.getKeyStateForTest(holder, key));
 			Assertions.assertEquals(AcquireModifyAlreadyIsModify, a2.acquire(key, StateModify).getResultCode());
 			var b = cluster.raw(cluster.id + 100_000);
 			var acquire = new Acquire(key, StateModify);
@@ -385,12 +385,11 @@ public class TestFormalCacheCoherence {
 			var daemon = GlobalCacheManagerAsyncServer.class.getDeclaredMethod("achillesHeelDaemon");
 			daemon.setAccessible(true);
 			daemon.invoke(cluster.gcm);
-			// Wait for D-Direct revoke and asynchronous release to finish, then obtain B's real Modify.
-			var acquired = (java.util.Map<?, ?>)field(holder, "acquired");
+			// Wait for D-Direct revoke and O(1) logical release to finish, then obtain B's real Modify.
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-			while (!acquired.isEmpty() && System.nanoTime() < deadline)
+			while (!"REVOKED".equals(field(holder, "leaseState").toString()) && System.nanoTime() < deadline)
 				Thread.sleep(5);
-			Assertions.assertTrue(acquired.isEmpty());
+			Assertions.assertEquals("REVOKED", field(holder, "leaseState").toString());
 			b.write(52);
 			b.app.checkpointRun();
 			// Wait until A's ReLogin is rejected with SessionRevoked and triggers halt.

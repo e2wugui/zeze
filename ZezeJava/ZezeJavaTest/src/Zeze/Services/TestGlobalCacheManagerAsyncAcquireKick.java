@@ -114,21 +114,9 @@ public class TestGlobalCacheManagerAsyncAcquireKick {
 		Assertions.assertEquals(0, login.getResultCode(), "login resultCode");
 	}
 
-	private static @Nullable Object cacheStateOf(Binary key) throws Exception {
-		var field = GlobalCacheManagerAsyncServer.class.getDeclaredField("global");
-		field.setAccessible(true);
-		@SuppressWarnings("unchecked")
-		var global = (ConcurrentHashMap<Binary, Object>)field.get(gcm);
-		return global.get(key);
-	}
-
-	private static int pendingOf(Binary key) throws Exception {
-		var cs = cacheStateOf(key);
-		if (cs == null)
-			return GlobalCacheManagerConst.StateInvalid;
-		var field = cs.getClass().getDeclaredField("acquireStatePending");
-		field.setAccessible(true);
-		return field.getInt(cs);
+	private static int pendingOf(Binary key) {
+		Assertions.assertNotNull(gcm);
+		return gcm.getPendingStateForTest(key);
 	}
 
 	/** 模拟achillesHeelDaemon对超时会话的kick：清空socket.userState并断开连接。 */
@@ -207,13 +195,12 @@ public class TestGlobalCacheManagerAsyncAcquireKick {
 		sessions.setAccessible(true);
 		var holderC = ((LongConcurrentHashMap<?>)sessions.get(gcm)).get(SERVER_ID_C);
 		Assertions.assertNotNull(holderC);
-		var acquired = holderC.getClass().getDeclaredField("acquired");
-		acquired.setAccessible(true);
-		var ownership = ((java.util.Map<?, ?>)acquired.get(holderC)).get(KEY);
+		Assertions.assertNotNull(gcm);
+		int ownership = gcm.getKeyStateForTest(holderC, KEY);
 		if (rc == 0)
 			Assertions.assertEquals(GlobalCacheManagerConst.StateModify, ownership);
 		else
-			Assertions.assertNull(ownership);
+			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, ownership);
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY));
 	}
 }

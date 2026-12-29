@@ -71,9 +71,8 @@ public class TestGcmRestartKeepsCurrentOwnership {
 		return ((InetSocketAddress)requireNonNull(((TcpSocket)field(gcm, "serverSocket")).getLocalAddress())).getPort();
 	}
 
-	@SuppressWarnings("unchecked")
-	private static ConcurrentHashMap<Binary, Object> global(GlobalCacheManagerAsyncServer gcm) throws Exception {
-		return (ConcurrentHashMap<Binary, Object>)field(gcm, "global");
+	private static GlobalStateStore global(GlobalCacheManagerAsyncServer gcm) {
+		return gcm.getGlobalStoreForTest();
 	}
 
 	private static Acquire acquire(AsyncSocket socket) {
@@ -100,7 +99,7 @@ public class TestGcmRestartKeepsCurrentOwnership {
 				config.initialCapacity = 31;
 				var oldSocket = oldClient.connect(start(gcm), 1);
 				assertEquals(0, acquire(oldSocket).getResultCode());
-				var oldState = requireNonNull(global(gcm).get(KEY));
+				var oldState = requireNonNull(global(gcm).getIfPresent(KEY));
 				var oldLock = (AbstractAsyncLock)field(oldState, "lock");
 				var holdingTask = executor.submit(() -> {
 					oldLock.enter(() -> {
@@ -126,14 +125,14 @@ public class TestGcmRestartKeepsCurrentOwnership {
 				var newPort = start(gcm);
 				var currentSocket = currentClient.connect(newPort, 2);
 				assertEquals(0, acquire(currentSocket).getResultCode());
-				var currentState = requireNonNull(global(gcm).get(KEY));
+				var currentState = requireNonNull(global(gcm).getIfPresent(KEY));
 				assertNotSame(oldState, currentState);
 
 				releaseLock.countDown();
 				holdingTask.get(5, TimeUnit.SECONDS);
 				assertTrue(finished.await(5, TimeUnit.SECONDS));
 				assertAll(
-						() -> assertSame(currentState, global(gcm).get(KEY),
+						() -> assertSame(currentState, global(gcm).getIfPresent(KEY),
 								"old release must keep the new generation key and its Modify owner"),
 						() -> {
 							var contenderSocket = contender.connect(newPort, 3);

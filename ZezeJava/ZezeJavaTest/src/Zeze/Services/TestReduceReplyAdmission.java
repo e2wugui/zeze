@@ -104,8 +104,7 @@ public class TestReduceReplyAdmission {
 				assertEquals(requestedState == GlobalCacheManagerConst.StateShare
 						? GlobalCacheManagerConst.AcquireShareFailed : GlobalCacheManagerConst.AcquireModifyFailed,
 						requested.getResultCode(), "error response cannot prove the holder released its lock");
-				var global = (ConcurrentHashMap<Binary, Object>)field(gcm, "global");
-				var state = global.get(key);
+				var state = gcm.getGlobalStoreForTest().getIfPresent(key);
 				assertNotNull(state);
 				var candidate = sessions.get(2);
 				assertNotNull(candidate);

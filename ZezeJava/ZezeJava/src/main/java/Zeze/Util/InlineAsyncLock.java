@@ -13,6 +13,14 @@ public final class InlineAsyncLock extends AbstractAsyncLock {
 	}
 
 	@Override
+	public boolean tryEnter(Action0 onEnter) {
+		if (!tryLock())
+			return false;
+		drainInline(onEnter);
+		return true;
+	}
+
+	@Override
 	public void leave() {
 		clearOwner();
 	}

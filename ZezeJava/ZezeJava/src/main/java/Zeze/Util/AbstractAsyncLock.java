@@ -35,8 +35,18 @@ public abstract class AbstractAsyncLock {
 	// 锁忙时仅入队，不阻塞等待回调完成；回调返回时自动释放。
 	public abstract void enter(Action0 onEnter);
 
+	// 非阻塞尝试独占进入临界区；锁忙时立即返回 false 且不入队。
+	public abstract boolean tryEnter(Action0 onEnter);
+
 	// 非持锁线程调用无效。释放后不得再依赖临界区保护。
 	public abstract void leave();
+
+	/** 检查是否存在排队或等待通知的回调（仅在持锁临界区内调用）。 */
+	public final boolean hasWaiters() {
+		assert ownerThread == Thread.currentThread();
+		var queue = waitQueue;
+		return !readyQueue.isEmpty() || (queue != null && !queue.isEmpty());
+	}
 
 	protected final boolean tryLock() {
 		return stateHandle.compareAndSet(this, 0, 1);

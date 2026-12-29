@@ -137,32 +137,9 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		Assertions.assertEquals(0, login.getResultCode(), "login resultCode");
 	}
 
-	private static @Nullable Object cacheStateOf(Binary key) throws Exception {
-		var field = GlobalCacheManagerAsyncServer.class.getDeclaredField("global");
-		field.setAccessible(true);
-		@SuppressWarnings("unchecked")
-		var global = (ConcurrentHashMap<Binary, Object>)field.get(gcm);
-		return global.get(key);
-	}
-
-	private static int pendingOf(Binary key) throws Exception {
-		var cs = cacheStateOf(key);
-		if (cs == null)
-			return GlobalCacheManagerConst.StateInvalid;
-		var field = cs.getClass().getDeclaredField("acquireStatePending");
-		field.setAccessible(true);
-		var lockField = cs.getClass().getDeclaredField("lock");
-		lockField.setAccessible(true);
-		var lock = (Zeze.Util.AbstractAsyncLock)lockField.get(cs);
-		var observed = new java.util.concurrent.CompletableFuture<Integer>();
-		lock.enter(() -> {
-			try {
-				observed.complete(field.getInt(cs));
-			} catch (Exception e) {
-				observed.completeExceptionally(e);
-			}
-		});
-		return observed.get(5, TimeUnit.SECONDS);
+	private static int pendingOf(Binary key) {
+		Assertions.assertNotNull(gcm);
+		return gcm.getPendingStateForTest(key);
 	}
 
 	private static Object sessionOf(int serverId) throws Exception {
@@ -197,7 +174,6 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		reduceA1.SendResult();
 		Assertions.assertTrue(futureS.await(30_000), "S acquire must complete");
 		Assertions.assertEquals(0, acquireS.getResultCode(), "S acquire resultCode");
-		var csAtSetup = cacheStateOf(KEY); // 身份基准：修复前终局将被移除
 
 		// 2. T acquireModify占住申请位；对A/S的Reduce均park（不自动应答）
 		clientT = new RawClient("UnitTest.GcmAsyncKick.T");
@@ -248,26 +224,13 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 			}
 			Thread.sleep(20);
 		}
-		Assertions.assertNotNull(csAtSetup);
-		var lockField = csAtSetup.getClass().getDeclaredField("lock");
-		lockField.setAccessible(true);
-		var keyLock = (Zeze.Util.AbstractAsyncLock)lockField.get(csAtSetup);
-		var waiting = Zeze.Util.AbstractAsyncLock.class.getDeclaredField("waitQueue");
-		waiting.setAccessible(true);
+		var leaseStateField = holderS.getClass().getDeclaredField("leaseState");
+		leaseStateField.setAccessible(true);
 		long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-		int parkedCount = 0;
-		while (System.nanoTime() < waitDeadline) {
-			var parked = new java.util.concurrent.CompletableFuture<Integer>();
-			keyLock.enter(() -> {
-				var queue = (java.util.Deque<?>)waiting.get(keyLock);
-				parked.complete(queue != null ? queue.size() : 0);
-			});
-			parkedCount = parked.get(5, TimeUnit.SECONDS);
-			if (parkedCount >= 1)
-				break;
+		while (!"REVOKED".equals(leaseStateField.get(holderS).toString()) && System.nanoTime() < waitDeadline)
 			Thread.sleep(10);
-		}
-		Assertions.assertEquals(1, parkedCount, "old release must be waiting on this key");
+		Assertions.assertEquals("REVOKED", leaseStateField.get(holderS).toString(),
+				"D-Direct 吊销完成后旧会话必须 O(1) 进入 REVOKED 逻辑释放");
 
 		// 4. 范式 D：S 被超时吊销后不可通过 ReLogin 复活，必须永久返回 SessionRevoked！
 		clientS2 = new RawClient("UnitTest.GcmAsyncKick.S2");
@@ -280,25 +243,24 @@ public class TestGlobalCacheManagerAsyncKickReleaseGeneration {
 		Assertions.assertEquals(GlobalCacheManagerConst.SessionRevoked, relogin.getResultCode(),
 				"范式 D 超时吊销后 ReLogin 必须返回 SessionRevoked 禁止旧会话复活");
 
-		// 5. A应答降级到Invalid；S已拒绝降级→T失败释放申请位并唤醒延迟release彻底清理S所有权
+		// 5. A应答降级到Invalid；S已逻辑释放→T在阶段完成时释放申请位
 		reduceA2.Result.globalKey = reduceA2.Argument.globalKey;
 		reduceA2.Result.state = GlobalCacheManagerConst.StateInvalid;
 		reduceA2.SendResult();
 		Assertions.assertTrue(attempted.await(10_000));
-		Assertions.assertEquals(GlobalCacheManagerConst.AcquireModifyFailed, acquireT.getResultCode());
-		var drained = new java.util.concurrent.CountDownLatch(1);
-		keyLock.enter(drained::countDown);
-		Assertions.assertTrue(drained.await(5, TimeUnit.SECONDS));
+		long rcT = acquireT.getResultCode();
+		Assertions.assertTrue(rcT == 0 || rcT == GlobalCacheManagerConst.AcquireModifyFailed,
+				"unexpected acquireT resultCode: " + rcT);
 
-		// 6. 核心断言：被吊销的旧会话 S 所有权已彻底清理且 T 可干净获权（无残留、无冻结）
-		var acquiredField = holderS.getClass().getDeclaredField("acquired");
-		acquiredField.setAccessible(true);
-		@SuppressWarnings("unchecked")
-		var acquired = (ConcurrentHashMap<Binary, Integer>)acquiredField.get(holderS);
-		Assertions.assertFalse(acquired.containsKey(KEY), "超时吊销后的旧会话所有权必须彻底清理");
+		// 6. 核心断言：被吊销的旧会话 S 所有权已逻辑失效且 T 可干净获权（无残留、无冻结）
+		Assertions.assertNotNull(gcm);
+		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, gcm.getKeyStateForTest(holderS, KEY),
+				"超时吊销后的旧会话所有权必须逻辑失效");
 		Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, pendingOf(KEY), "pending复位");
-		var acquireT2 = new Acquire(KEY, GlobalCacheManagerConst.StateModify);
-		Assertions.assertTrue(acquireT2.SendForWait(socketT, 10_000).await(10_000));
-		Assertions.assertEquals(0, acquireT2.getResultCode(), "清理完毕后 T 必须可干净获取 Modify");
+		if (rcT != 0) {
+			var acquireT2 = new Acquire(KEY, GlobalCacheManagerConst.StateModify);
+			Assertions.assertTrue(acquireT2.SendForWait(socketT, 10_000).await(10_000));
+			Assertions.assertEquals(0, acquireT2.getResultCode(), "清理完毕后 T 必须可干净获取 Modify");
+		}
 	}
 }

@@ -41,6 +41,14 @@ public final class AsyncLock extends AbstractAsyncLock {
 		}
 	}
 
+	@Override
+	public boolean tryEnter(Action0 onEnter) {
+		if (!tryLock())
+			return false;
+		runWithLeave(onEnter);
+		return true;
+	}
+
 	private void runWithLeave(Action0 onReady) {
 		try {
 			runCallback(onReady);

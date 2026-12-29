@@ -45,8 +45,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 	record FrozenLease<H>(
 			H holder,
-			List<Binary> releaseKeys,
-			long fireGeneration,
 			boolean everGranted,
 			boolean immediateReleaseAfterFence,
 			long safeReleaseBootNanos) {
@@ -79,7 +77,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		void markRevokedLocked();
 
-		void markClosingLocked();
+		void markClosedLocked();
 
 		boolean everGranted();
 
@@ -104,8 +102,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		boolean tryUnBindSocketLocked(AsyncSocket oldSocket);
 
 		void kickLocked();
-
-		ArrayList<Binary> snapshotAcquiredKeysLocked();
 	}
 
 	interface Host<H extends SessionHandle> {
@@ -129,11 +125,14 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		H newHolder(int serverId, long instanceId, long permissionEpoch, long gcmTerm, int hashIndex);
 
-		/** 在当前锁表快照上释放已吊销会话持有的所有键并最终置 REVOKED。 */
-		void finishRevokedLeaseRelease(H holder, List<Binary> releaseKeys, long fireGeneration);
+		/** 登录或重连未绑定成功时撤销临时注册的 holder。 */
+		void retireUnboundHolder(H holder);
 
-		/** NormalClose 释放当前锁表上持有的所有键，全部释放后置 CLOSED、同步注销控制面并应答 rpc(0)。 */
-		void releaseNormalClose(H holder, List<Binary> releaseKeys, long fireGeneration, NormalClose rpc) throws Exception;
+		/** 吊销墓碑落库且过安全窗后，O(1) 将会话置为 REVOKED 并从 epoch 索引注销。 */
+		void finishRevokedLeaseRelease(H holder);
+
+		/** NormalClose 逻辑释放完成后，卸载同步注销控制面并应答 rpc。 */
+		void finishNormalClose(H holder, NormalClose rpc);
 	}
 
 	private final Host<H> host;
@@ -218,8 +217,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				coord.markLocalRevoked(revokedEpoch);
 				return () -> {};
 			}
-			ArrayList<Binary> releaseKeys;
-			long fireGeneration;
 			target.lock();
 			try {
 				if (!target.isActive() || !target.reclaimPending())
@@ -227,13 +224,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				coord.markLocalRevoked(revokedEpoch);
 				target.markRevokingLocked();
 				target.kickLocked();
-				releaseKeys = target.snapshotAcquiredKeysLocked();
-				fireGeneration = target.generation();
 			} finally {
 				target.unlock();
 			}
 			activeSessions.remove(serverId, target);
-			return () -> host.finishRevokedLeaseRelease(target, releaseKeys, fireGeneration);
+			return () -> host.finishRevokedLeaseRelease(target);
 		} finally {
 			slotLock.unlock();
 		}
@@ -331,31 +326,28 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 	private FrozenLease<H> freezeLocked(H lease, GcmLeaseCoordinator coord,
 										boolean hasDeathProof, boolean alreadyExpired) {
 		boolean everGranted = lease.everGranted() || lease.reclaimPending();
-		var releaseKeys = lease.snapshotAcquiredKeysLocked();
-		if (!everGranted && releaseKeys.isEmpty())
+		if (!everGranted)
 			lease.markRevokedLocked();
 		else
 			lease.markRevokingLocked();
 		lease.kickLocked();
-		long fireGeneration = lease.generation();
 		long safeReleaseBootNanos = lease.activeBootNanos() + coord.getGcmReclaimTimeoutNanos();
-		return new FrozenLease<>(lease, releaseKeys, fireGeneration, everGranted,
-				hasDeathProof || alreadyExpired, safeReleaseBootNanos);
+		return new FrozenLease<>(lease, everGranted, hasDeathProof || alreadyExpired, safeReleaseBootNanos);
 	}
 
 	/** 必须在持有 {@code serverSlotLock} 时调用：纯内存登记到协调器单真源表，绝不阻塞 DB I/O。 */
 	private void enqueueFrozenLeaseLocked(FrozenLease<H> frozen, GcmLeaseCoordinator coord) {
 		var lease = frozen.holder();
-		if (!frozen.everGranted() && frozen.releaseKeys().isEmpty()) {
+		if (!frozen.everGranted()) {
 			coord.markLocalRevoked(lease.permissionEpoch());
 			coord.markClosedCleanlyAsync(lease.permissionEpoch());
 			return;
 		}
 		coord.revokeAndScheduleRelease(lease.permissionEpoch(), frozen.immediateReleaseAfterFence(),
 				frozen.safeReleaseBootNanos(), () -> {
-					host.finishRevokedLeaseRelease(lease, frozen.releaseKeys(), frozen.fireGeneration());
-					logger.info("Lease revoked & released: serverId={}, epoch={}, keys={}",
-							lease.serverId(), lease.permissionEpoch(), frozen.releaseKeys().size());
+					host.finishRevokedLeaseRelease(lease);
+					logger.info("Lease revoked & logically released: serverId={}, epoch={}",
+							lease.serverId(), lease.permissionEpoch());
 				});
 	}
 
@@ -526,6 +518,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					H newLease = host.newHolder(serverId, instanceId, newEpoch, coord.getGcmTerm(), hashIndex);
 					newLease.setDebugMode(rpc.Argument.debugMode);
 					if (!newLease.bindInitialSocket(socket)) {
+						host.retireUnboundHolder(newLease);
 						rpc.SendResultCode(LoginBindSocketFail);
 						return;
 					}
@@ -540,6 +533,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 							newLease.unlock();
 						}
 						host.getSessions().remove(serverId, newLease);
+						host.retireUnboundHolder(newLease);
 						rpc.SendResultCode(GcmNotLeader);
 						return;
 					}
@@ -630,10 +624,12 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 						reclaimed.setEverGranted(true);
 						reclaimed.setDebugMode(rpc.Argument.debugMode);
 						if (!coord.isLeaderAuthorityValid()) {
+							host.retireUnboundHolder(reclaimed);
 							rpc.SendResultCode(GcmNotLeader);
 							return 0;
 						}
 						if (!reclaimed.bindInitialSocket(socket)) {
+							host.retireUnboundHolder(reclaimed);
 							rpc.SendResultCode(BindConflict);
 							return 0;
 						}
@@ -647,6 +643,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 								reclaimed.unlock();
 							}
 							host.getSessions().remove(serverId, reclaimed);
+							host.retireUnboundHolder(reclaimed);
 							rpc.SendResultCode(GcmNotLeader);
 							return 0;
 						}
@@ -870,7 +867,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		rpc.SendResultCode(0);
 	}
 
-	long processNormalClose(NormalClose rpc, Class<H> holderClass) throws Exception {
+	long processNormalClose(NormalClose rpc, Class<H> holderClass) {
 		logger.info("ProcessNormalClose: {} RequestId={}", rpc.getSender(), rpc.getSessionId());
 		var socket = rpc.getSender();
 		if (socket == null)
@@ -886,8 +883,6 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			rpc.SendResultCode(GcmNotLeader);
 			return 0;
 		}
-		ArrayList<Binary> releaseKeys = null;
-		long fireGeneration = 0L;
 		boolean revokedOrExpired = false;
 		boolean alreadyExpired = false;
 		boolean requireExpired = false;
@@ -922,9 +917,8 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
 				} else {
-					session.markClosingLocked();
-					releaseKeys = session.snapshotAcquiredKeysLocked();
-					fireGeneration = session.generation();
+					// 解绑成功后 O(1) 置 CLOSED 并从 epoch 索引注销，所有锁权即刻逻辑释放。
+					session.markClosedLocked();
 				}
 			} finally {
 				session.unlock();
@@ -940,7 +934,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return 0;
 		}
 
-		host.releaseNormalClose(session, releaseKeys, fireGeneration, rpc);
+		host.finishNormalClose(session, rpc);
 		return 0;
 	}
 
