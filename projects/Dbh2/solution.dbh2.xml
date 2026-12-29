@@ -167,10 +167,15 @@
 				<rpc name="ClearInUse" argument="BClearInUse" UseData="true" handle="server"/>
 				<rpc name="SaveDataWithSameVersion" argument="BSaveDataWithSameVersion" result="BSaveDataWithSameVersionResult" UseData="true" handle="server"/>
 				<rpc name="GetDataWithVersion" argument="BGetDataWithVersion" result="BGetDataWithVersionResult" UseData="true" handle="server"/>
-				<rpc name="TryLock" UseData="true" handle="server">
+				<bean name="BLockId">
+					<variable id="1" name="LockId" type="long"/>
+				</bean>
+				<rpc name="TryLock" result="BLockId" UseData="true" handle="server">
 					<enum name="eLockNotExists" value="1"/>
 				</rpc>
-				<rpc name="UnLock" UseData="true" handle="server"/>
+				<rpc name="UnLock" argument="BLockId" UseData="true" handle="server">
+					<enum name="eLockIdMismatch" value="2"/>
+				</rpc>
 			</module>
 
 			<!-- 桶服务错误码 -->

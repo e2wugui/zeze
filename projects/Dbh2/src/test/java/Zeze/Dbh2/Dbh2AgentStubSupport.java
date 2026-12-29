@@ -55,7 +55,7 @@ final class Dbh2AgentStubSupport {
 	}
 
 	static final class LocalMaster implements AutoCloseable {
-		private final Master master;
+		final Master master;
 		private final Service service;
 		final String name;
 

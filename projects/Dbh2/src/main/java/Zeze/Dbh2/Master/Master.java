@@ -812,6 +812,30 @@ public class Master extends AbstractMaster {
 		}
 	}
 
+	// version 保存 Unix 到期秒数，data 保存锁代次。释放时只清除租期，避免迟到的解锁命中新租约。
+	private static long readLockId(Database.DataWithVersion record) {
+		var data = record.data;
+		if (data == null || data.size() == 0)
+			return 0L;
+		if (data.size() != Long.BYTES)
+			throw new IllegalStateException("Invalid persisted Dbh2 lockId length: " + data.size());
+		long id = ByteBuffer.Wrap(data).ReadLong8();
+		if (id <= 0)
+			throw new IllegalStateException("Invalid persisted Dbh2 lockId");
+		return id;
+	}
+
+	private void saveLock(long lockId, long expireSec) throws RocksDBException {
+		var record = new Database.DataWithVersion();
+		var data = ByteBuffer.Allocate(Long.BYTES);
+		data.WriteLong8(lockId);
+		record.data = data;
+		record.version = expireSec;
+		var bb = ByteBuffer.encode(record);
+		zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
+				DatabaseMySql.keyOfLock.length, bb.Bytes, bb.ReadIndex, bb.size());
+	}
+
 	@Override
 	protected long ProcessTryLockRequest(TryLock r) throws Exception {
 		lock();
@@ -820,35 +844,19 @@ public class Master extends AbstractMaster {
 			// 同时持久化 Unix 到期秒数供 Master 重启恢复（启动首次加载将剩余租期钳制到 [0, LOCK_LEASE_SECONDS]）
 			long nowSec = System.currentTimeMillis() / 1000L;
 			long nowNanos = System.nanoTime();
-			var exist = zezeDataTable.get(DatabaseMySql.keyOfLock);
+			var record = Database.DataWithVersion.decode(zezeDataTable.get(DatabaseMySql.keyOfLock));
 			if (!lockLeaseLoaded) {
+				long remainSec = Math.max(0L, Math.min(LOCK_LEASE_SECONDS, record.version - nowSec));
+				lockExpireNanos = nowNanos + TimeUnit.SECONDS.toNanos(remainSec);
 				lockLeaseLoaded = true;
-				if (exist != null) {
-					var dvInit = Database.DataWithVersion.decode(exist);
-					long remainSec = Math.max(0L, Math.min(LOCK_LEASE_SECONDS, dvInit.version - nowSec));
-					lockExpireNanos = nowNanos + TimeUnit.SECONDS.toNanos(remainSec);
-				} else {
-					lockExpireNanos = nowNanos;
-				}
 			}
 			if ((lockExpireNanos - nowNanos) > 0)
 				return errorCode(TryLock.eLockNotExists);
 
-			long expireSec = nowSec + LOCK_LEASE_SECONDS;
-			var bbData = ByteBuffer.Allocate();
-			if (exist != null) {
-				var dvExist = Database.DataWithVersion.decode(exist);
-				dvExist.version = expireSec;
-				dvExist.encode(bbData);
-			} else {
-				var dvInsert = new Database.DataWithVersion();
-				dvInsert.data = ByteBuffer.Allocate();
-				dvInsert.version = expireSec;
-				dvInsert.encode(bbData);
-			}
-			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
-					DatabaseMySql.keyOfLock.length, bbData.Bytes, bbData.ReadIndex, bbData.size());
+			long lockId = Math.incrementExact(readLockId(record));
+			saveLock(lockId, nowSec + LOCK_LEASE_SECONDS);
 			lockExpireNanos = nowNanos + TimeUnit.SECONDS.toNanos(LOCK_LEASE_SECONDS);
+			r.Result.setLockId(lockId);
 			r.SendResult();
 			return 0;
 		} finally {
@@ -863,12 +871,12 @@ public class Master extends AbstractMaster {
 			var exist = zezeDataTable.get(DatabaseMySql.keyOfLock);
 			if (exist == null)
 				return errorCode(TryLock.eLockNotExists);
-			var dv = Database.DataWithVersion.decode(exist);
-			dv.version = 0;
-			var bbData = ByteBuffer.Allocate();
-			dv.encode(bbData);
-			zezeDataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
-					DatabaseMySql.keyOfLock.length, bbData.Bytes, bbData.ReadIndex, bbData.size());
+			var record = Database.DataWithVersion.decode(exist);
+			long lockId = r.Argument.getLockId();
+			if (lockId <= 0 || lockId != readLockId(record))
+				return errorCode(UnLock.eLockIdMismatch);
+			if (record.version != 0)
+				saveLock(lockId, 0L);
 			lockLeaseLoaded = true;
 			lockExpireNanos = System.nanoTime();
 			r.SendResult();

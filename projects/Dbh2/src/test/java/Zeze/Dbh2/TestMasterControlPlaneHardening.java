@@ -6,6 +6,7 @@ import harness.Fast;
 import java.net.SocketAddress;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.Executors;
 import Zeze.Builtin.Dbh2.Master.CreateDatabase;
 import Zeze.Builtin.Dbh2.Master.CreateTable;
 import Zeze.Builtin.Dbh2.Master.GetBuckets;
@@ -21,9 +22,11 @@ import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseMySql;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.RocksDatabase;
+import Zeze.Util.Task;
 import Zeze.Util.TimeThrottle;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -64,54 +67,137 @@ public class TestMasterControlPlaneHardening {
 		};
 	}
 
-	@Test
-	void testTryLockLeaseExpiryAndUnlock(@TempDir Path tempDir) throws Exception {
-		var lockHome = tempDir.resolve("master-lock").toString();
-		var master = new Master(lockHome, new Config());
-		try {
-			var procTryLock = Master.class.getDeclaredMethod("ProcessTryLockRequest", TryLock.class);
-			procTryLock.setAccessible(true);
-			var procUnLock = Master.class.getDeclaredMethod("ProcessUnLockRequest", UnLock.class);
-			procUnLock.setAccessible(true);
-
-			// 1. 首次 TryLock 成功，二次立即 TryLock 被拒
-			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
-			assertEquals(master.errorCode(TryLock.eLockNotExists), procTryLock.invoke(master, new TryLock()));
-
-			// 2. 运行期单调时钟到期即可接管（即使墙钟不变）
-			var expireNanosField = Master.class.getDeclaredField("lockExpireNanos");
-			expireNanosField.setAccessible(true);
-			expireNanosField.setLong(master, System.nanoTime() - 1L);
-			assertEquals(0L, procTryLock.invoke(master, new TryLock()),
-					"单调租期到期后必须允许接管，避免永久死锁");
-
-			// 3. UnLock 释放后可立即再次 TryLock
-			assertEquals(0L, procUnLock.invoke(master, new UnLock()));
-			assertEquals(0L, procTryLock.invoke(master, new TryLock()));
-
-			// 4. 写入已过期持久化租期（模拟前任持锁节点崩溃后 Master 重启）：重启加载后必须可立即接管
-			var dataTableField = Master.class.getDeclaredField("zezeDataTable");
-			dataTableField.setAccessible(true);
-			var dataTable = (RocksDatabase.Table)dataTableField.get(master);
-			var expired = new Database.DataWithVersion();
-			expired.data = ByteBuffer.Allocate();
-			expired.version = (System.currentTimeMillis() / 1000L) - 5L;
-			var bb = ByteBuffer.Allocate();
-			expired.encode(bb);
-			dataTable.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
-					DatabaseMySql.keyOfLock.length, bb.Bytes, 0, bb.size());
-		} finally {
-			master.close();
+	private static final class LockMaster extends Master implements AutoCloseable {
+		LockMaster(Path home) throws Exception {
+			super(home.toString(), new Config());
 		}
 
-		var restarted = new Master(lockHome, new Config());
+		long acquire() throws Exception {
+			var rpc = new TryLock();
+			assertEquals(0L, ProcessTryLockRequest(rpc));
+			assertTrue(rpc.Result.getLockId() > 0);
+			return rpc.Result.getLockId();
+		}
+
+		void assertBusy() throws Exception {
+			assertEquals(errorCode(TryLock.eLockNotExists), ProcessTryLockRequest(new TryLock()));
+		}
+
+		long release(long id) throws Exception {
+			var rpc = new UnLock();
+			rpc.Argument.setLockId(id);
+			return ProcessUnLockRequest(rpc);
+		}
+
+		RocksDatabase.Table dataTable() throws Exception {
+			var field = Master.class.getDeclaredField("zezeDataTable");
+			field.setAccessible(true);
+			return (RocksDatabase.Table)field.get(this);
+		}
+	}
+
+	private static void expireLease(Master master) throws Exception {
+		var field = Master.class.getDeclaredField("lockExpireNanos");
+		field.setAccessible(true);
+		master.lock();
 		try {
-			var procTryLock = Master.class.getDeclaredMethod("ProcessTryLockRequest", TryLock.class);
-			procTryLock.setAccessible(true);
-			assertEquals(0L, procTryLock.invoke(restarted, new TryLock()),
-					"重启加载已过期租期后必须允许接管");
+			field.setLong(master, System.nanoTime() - 1L);
 		} finally {
-			restarted.close();
+			master.unlock();
+		}
+	}
+
+	@Test
+	void testTryLockLeaseExpiryAndUnlock(@TempDir Path home) throws Exception {
+		try (var master = new LockMaster(home)) {
+			long before = System.currentTimeMillis() / 1000L;
+			long first = master.acquire();
+			var record = Database.DataWithVersion.decode(master.dataTable().get(DatabaseMySql.keyOfLock));
+			assertTrue(record.version >= before + 600 && record.version <= System.currentTimeMillis() / 1000L + 600);
+			master.assertBusy();
+			expireLease(master);
+			long second = master.acquire();
+			assertEquals(first + 1, second);
+			var mismatch = master.errorCode(UnLock.eLockIdMismatch);
+			assertEquals(mismatch, master.release(0));
+			assertEquals(mismatch, master.release(first));
+			master.assertBusy();
+			assertEquals(0L, master.release(second));
+			assertEquals(0L, master.release(second));
+			assertEquals(second + 1, master.acquire());
+			assertEquals(mismatch, master.release(second));
+			master.assertBusy();
+		}
+	}
+
+	@Test
+	void activeLockAndReleasedGenerationSurviveRestart(@TempDir Path home) throws Exception {
+		long first;
+		try (var master = new LockMaster(home)) {
+			first = master.acquire();
+		}
+		try (var master = new LockMaster(home)) {
+			master.assertBusy();
+			assertEquals(0L, master.release(first));
+		}
+		try (var master = new LockMaster(home)) {
+			assertEquals(first + 1, master.acquire());
+			assertEquals(master.errorCode(UnLock.eLockIdMismatch), master.release(first));
+			master.assertBusy();
+		}
+	}
+
+	@Test
+	void expiredLeaseAfterRestartKeepsGeneration(@TempDir Path home) throws Exception {
+		long first;
+		try (var master = new LockMaster(home)) {
+			first = master.acquire();
+			var table = master.dataTable();
+			var record = Database.DataWithVersion.decode(table.get(DatabaseMySql.keyOfLock));
+			record.version = System.currentTimeMillis() / 1000L - 5;
+			var bb = ByteBuffer.encode(record);
+			table.put(RocksDatabase.getSyncWriteOptions(), DatabaseMySql.keyOfLock, 0,
+					DatabaseMySql.keyOfLock.length, bb.Bytes, bb.ReadIndex, bb.size());
+		}
+		try (var master = new LockMaster(home)) {
+			assertEquals(first + 1, master.acquire());
+			assertEquals(master.errorCode(UnLock.eLockIdMismatch), master.release(first));
+			master.assertBusy();
+		}
+	}
+
+	@Test
+	@Timeout(30)
+	void sharedDatabaseKeepsLockIdsPerThread(@TempDir Path home) throws Exception {
+		Task.tryInitThreadPool();
+		try (var local = new Dbh2AgentStubSupport.LocalMaster(home);
+			 var worker = Executors.newSingleThreadExecutor()) {
+			var manager = new Dbh2AgentManager(new Config());
+			try {
+				manager.start();
+				var conf = new Config.DatabaseConf();
+				conf.setDatabaseType(Config.DbType.Dbh2);
+				conf.setDatabaseUrl("dbh2://" + local.name.replace('_', ':') + "/lockTest");
+				var db = new Zeze.Dbh2.Database(null, manager, conf);
+				try {
+					var ops = db.requireDirectOperates();
+					assertTrue(ops.tryLock());
+					assertFalse(ops.tryLock());
+					worker.submit(ops::unlock).get();
+					assertFalse(worker.submit(ops::tryLock).get());
+					expireLease(local.master);
+					assertTrue(worker.submit(ops::tryLock).get());
+					ops.unlock(); // 前任迟到解锁，不能使用 worker 的新代次
+					assertFalse(ops.tryLock());
+					worker.submit(ops::unlock).get();
+					assertTrue(ops.tryLock());
+					ops.unlock();
+				} finally {
+					db.close();
+				}
+			} finally {
+				manager.stop();
+			}
 		}
 	}
 

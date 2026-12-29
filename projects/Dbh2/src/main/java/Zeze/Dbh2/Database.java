@@ -69,6 +69,9 @@ public class Database extends Zeze.Transaction.Database {
 	}
 
 	private final class OperatesDbh2 implements Operates {
+		// 应用启动锁不可重入，加锁和解锁由同一线程配对。
+		private final ThreadLocal<Long> heldLockId = new ThreadLocal<>();
+
 		@Override
 		public void setInUse(int localId, String global) {
 			var r = new SetInUse();
@@ -137,19 +140,35 @@ public class Database extends Zeze.Transaction.Database {
 
 		@Override
 		public boolean tryLock() {
+			if (heldLockId.get() != null)
+				return false;
 			var r = new TryLock();
 			r.SendForWait(masterAgent.getService().GetSocket()).await();
-			if (r.getResultCode() != 0)
+			if (r.getResultCode() != 0) {
 				logger.info("TryLock error={}", IModule.getErrorCode(r.getResultCode()));
-			return r.getResultCode() == 0;
+				return false;
+			}
+			long lockId = r.Result.getLockId();
+			if (lockId <= 0)
+				throw new IllegalStateException("Invalid Dbh2 TryLock result: " + lockId);
+			heldLockId.set(lockId);
+			return true;
 		}
 
 		@Override
 		public void unlock() {
-			var r = new UnLock();
-			r.SendForWait(masterAgent.getService().GetSocket()).await();
-			if (r.getResultCode() != 0)
-				logger.warn("UnLock error={}", IModule.getErrorCode(r.getResultCode()));
+			var lockId = heldLockId.get();
+			if (lockId == null)
+				return;
+			try {
+				var r = new UnLock();
+				r.Argument.setLockId(lockId);
+				r.SendForWait(masterAgent.getService().GetSocket()).await();
+				if (r.getResultCode() != 0)
+					logger.warn("UnLock rejected lockId={} error={}", lockId, IModule.getErrorCode(r.getResultCode()));
+			} finally {
+				heldLockId.remove();
+			}
 		}
 	}
 
