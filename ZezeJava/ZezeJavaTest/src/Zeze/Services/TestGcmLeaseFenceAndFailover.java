@@ -682,7 +682,9 @@ public class TestGcmLeaseFenceAndFailover {
 			gcm.setShardMeta(depId, 0, 1, "127.0.0.1");
 			gcm.setLeaseTimeouts(4_000, 5_000);
 			try {
-				gcm.start(InetAddress.getLoopbackAddress(), port, gcmConfigWithMemoryDb(dbUrl));
+				var config = gcmConfigWithMemoryDb(dbUrl);
+				config.getDefaultServiceConf().getSocketOptions().setInputBufferMaxProtocolSize(128);
+				gcm.start(InetAddress.getLoopbackAddress(), port, config);
 				return gcm;
 			} catch (Throwable ex) {
 				lastErr = ex;
@@ -726,6 +728,9 @@ public class TestGcmLeaseFenceAndFailover {
 			Assertions.assertEquals(222, a.read(2L));
 			// A 持 key=1 的 Modify（脏未刷盘）
 			a.write(1L, 111);
+			// 备机仅接收 128 字节，迫使真实 GlobalClient 发送多个批次。
+			for (long key = 10; key < 26; key++)
+				a.write(key, (int)key);
 			// C 持 key=3 的 Modify（脏未刷盘），随后模拟 C 彻底断网失联
 			c.write(3L, 333);
 			long oldTermA = a.agent().getGcmTerm();
@@ -761,6 +766,9 @@ public class TestGcmLeaseFenceAndFailover {
 
 			// 验证 1：A 重建的 Modify(key=1) 仍在 GCM2 锁表中，B 读 key=1 会触发 Reduce(A) 刷出 111
 			Assertions.assertEquals(111, b.read(1L));
+
+			for (long key = 10; key < 26; key++)
+				Assertions.assertEquals((int)key, b.read(key));
 
 			// 验证 2：A 旧的 StateShare(key=2) 已被 shareGen O(1) 作废；B 修改 key=2 为 223 后 A 必读到 223
 			b.write(2L, 223);
@@ -3194,6 +3202,8 @@ public class TestGcmLeaseFenceAndFailover {
 			bbOom.WriteLong8(1L);
 			bbOom.WriteLong(1L);
 			bbOom.WriteLong(1L);
+			bbOom.WriteUInt(0);
+			bbOom.WriteUInt(Integer.MAX_VALUE);
 			bbOom.WriteUInt(Integer.MAX_VALUE);
 			var reclaimParam = new Zeze.Services.GlobalCacheManager.BReclaimParam();
 			Assertions.assertThrows(IllegalStateException.class,
@@ -3205,6 +3215,8 @@ public class TestGcmLeaseFenceAndFailover {
 			bbNeg.WriteLong8(1L);
 			bbNeg.WriteLong(1L);
 			bbNeg.WriteLong(1L);
+			bbNeg.WriteUInt(0);
+			bbNeg.WriteUInt(Integer.MAX_VALUE);
 			bbNeg.WriteUInt(Integer.MIN_VALUE);
 			Assertions.assertThrows(IllegalStateException.class,
 					() -> reclaimParam.decode(Zeze.Serialize.ByteBuffer.Wrap(bbNeg.Bytes, 0, bbNeg.WriteIndex)),

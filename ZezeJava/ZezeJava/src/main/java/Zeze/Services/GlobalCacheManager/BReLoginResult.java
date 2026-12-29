@@ -12,6 +12,8 @@ public class BReLoginResult implements Serializable {
 	public int leaseDurationMs;
 	/** true 表示备 GCM 刚完成切主，要求客户端立即 shareGen++ 并上报在途 Modify 键。 */
 	public boolean needReclaim;
+	/** 当前 GCM 的接收上限。客户端还须按自身发送队列上限缩小批次。 */
+	public int reclaimMaxBytes;
 
 	@Override
 	public void encode(ByteBuffer bb) {
@@ -20,6 +22,7 @@ public class BReLoginResult implements Serializable {
 		bb.WriteLong(gcmTerm);
 		bb.WriteInt(leaseDurationMs);
 		bb.WriteBool(needReclaim);
+		bb.WriteInt(reclaimMaxBytes);
 	}
 
 	@Override
@@ -29,11 +32,12 @@ public class BReLoginResult implements Serializable {
 		gcmTerm = bb.ReadLong();
 		leaseDurationMs = bb.ReadInt();
 		needReclaim = bb.ReadBool();
+		reclaimMaxBytes = bb.ReadInt();
 	}
 
 	@Override
 	public int preAllocSize() {
-		return 1 + 9 + 9 + 5 + 1;
+		return 1 + 9 + 9 + 5 + 1 + 5;
 	}
 
 	@Override

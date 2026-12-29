@@ -50,6 +50,42 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			long safeReleaseBootNanos) {
 	}
 
+	// 仅在持有会话锁时读写。新连接从零重报，旧连接的完成回调不能推进新进度。
+	static final class ReclaimProgress {
+		private long sessionId;
+		private int installed;
+		private int total;
+		private @Nullable Reclaim inFlight;
+
+		boolean begin(long socketId, Reclaim rpc) {
+			var arg = rpc.Argument;
+			if (socketId != sessionId) {
+				if (arg.offset != 0)
+					return false;
+				sessionId = socketId;
+				installed = 0;
+				total = arg.totalKeys;
+				inFlight = null;
+			}
+			if (inFlight != null || arg.offset != installed || arg.totalKeys != total)
+				return false;
+			inFlight = rpc;
+			return true;
+		}
+
+		boolean finish(long socketId, Reclaim rpc) {
+			if (socketId != sessionId || rpc != inFlight)
+				return false;
+			inFlight = null;
+			installed += rpc.Argument.modifyKeys.size();
+			return true;
+		}
+
+		boolean complete() {
+			return installed == total;
+		}
+	}
+
 	interface SessionHandle {
 		void lock();
 
@@ -84,6 +120,8 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		void setEverGranted(boolean value);
 
 		boolean reclaimPending();
+
+		ReclaimProgress reclaimProgress();
 
 		void setReclaimPending(boolean value);
 
@@ -580,6 +618,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return 0;
 		int serverId = rpc.Argument.serverId;
 		long instanceId = rpc.Argument.instanceId;
+		rpc.Result.reclaimMaxBytes = host.getServer().getSocketOptions().getInputBufferMaxProtocolSize();
 		long reqEpoch = rpc.Argument.permissionEpoch;
 		var coord = host.getLeaseCoordinator();
 		if (!coord.isLeaderAuthorityValid() || rpc.Argument.gcmTerm > coord.getGcmTerm()) {
@@ -786,7 +825,9 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				rpc.SendResultCode(BindConflict);
 				return null;
 			}
-			if (sender.permissionEpoch() != rpc.Argument.permissionEpoch
+			if (sender.serverId() != rpc.Argument.serverId || sender.instanceId() != rpc.Argument.instanceId
+					|| sender.hashIndex() != rpc.Argument.globalCacheManagerHashIndex
+					|| sender.permissionEpoch() != rpc.Argument.permissionEpoch
 					|| sender.gcmTerm() != rpc.Argument.gcmTerm) {
 				rpc.SendResultCode(EpochMismatch);
 				return null;
@@ -798,6 +839,9 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				requireExpired = !revokedLocal;
 			} else if (!sender.reclaimPending()) {
 				alreadyReclaimed = true;
+			} else if (!sender.reclaimProgress().begin(socket.getSessionId(), rpc)) {
+				rpc.SendResultCode(BindConflict);
+				return null;
 			} else {
 				sender.refreshActiveLocked(nowBoot);
 			}
@@ -837,6 +881,12 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				} else if (conflict || !sender.isActive() || alreadyExpired || revokedLocal) {
 					revoked = true;
 				} else if (!sender.reclaimPending()) {
+					sender.refreshActiveLocked(nowBoot);
+				} else if (!sender.reclaimProgress().finish(sender.sessionId(), rpc)) {
+					rpc.SendResultCode(BindConflict);
+					return;
+				} else if (!sender.reclaimProgress().complete()) {
+					// 中间批仅确认已安装，保留会话和全局 RECLAIM 门禁。
 					sender.refreshActiveLocked(nowBoot);
 				} else if (coord.tryCompleteReclaim(sender.permissionEpoch())) {
 					sender.setReclaimPending(false);

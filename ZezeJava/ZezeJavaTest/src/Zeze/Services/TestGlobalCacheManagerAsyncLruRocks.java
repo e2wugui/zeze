@@ -22,6 +22,8 @@ import Zeze.Services.GlobalCacheManager.Acquire;
 import Zeze.Services.GlobalCacheManager.Login;
 import Zeze.Services.GlobalCacheManager.NormalClose;
 import Zeze.Services.GlobalCacheManager.Reduce;
+import Zeze.Services.GlobalCacheManager.Reclaim;
+import Zeze.Services.GlobalCacheManager.ReLogin;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.LongConcurrentHashMap;
@@ -93,6 +95,10 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			super(name, new Config());
 			this.port = port;
 			this.autoAnswerReduce = autoAnswerReduce;
+			AddFactoryHandle(ReLogin.TypeId_, new ProtocolFactoryHandle<>(
+					ReLogin::new, null, TransactionLevel.None, DispatchMode.Direct));
+			AddFactoryHandle(Reclaim.TypeId_, new ProtocolFactoryHandle<>(
+					Reclaim::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Login.TypeId_, new ProtocolFactoryHandle<>(
 					Login::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Acquire.TypeId_, new ProtocolFactoryHandle<>(
@@ -147,6 +153,124 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 		@Override
 		public void close() throws Exception {
 			stop();
+		}
+	}
+
+	@Test
+	public void testReclaimReconnectDiscardsOldBatchCompletion() {
+		var progress = new GcmSessionManager.ReclaimProgress();
+		var first = new Reclaim();
+		var keys = java.util.List.of(keyOf("first", 1), keyOf("second", 2));
+		int end = first.Argument.fillBatch(keys, 0, 106);
+		Assertions.assertEquals(1, end);
+		var last = new Reclaim();
+		last.Argument.fillBatch(keys, end, 106);
+		Assertions.assertTrue(progress.begin(1, first));
+		Assertions.assertFalse(progress.begin(1, last));
+		Assertions.assertFalse(progress.begin(2, last));
+		var retry = new Reclaim();
+		retry.Argument.fillBatch(keys, 0, 106);
+		Assertions.assertTrue(progress.begin(2, retry));
+		Assertions.assertFalse(progress.finish(2, first));
+		Assertions.assertTrue(progress.finish(2, retry));
+		Assertions.assertFalse(progress.complete());
+		Assertions.assertTrue(progress.begin(2, last));
+		Assertions.assertTrue(progress.finish(2, last));
+		Assertions.assertTrue(progress.complete());
+	}
+
+	@Test
+	public void testReclaimBatchesRespectEncodedPacketLimit() {
+		var keys = new ArrayList<Binary>();
+		for (int i = 0; i < 130_000; i++) {
+			var bytes = new byte[16];
+			java.nio.ByteBuffer.wrap(bytes).putInt(i);
+			keys.add(new Binary(bytes));
+		}
+		int limit = new Zeze.Net.SocketOptions().getInputBufferMaxProtocolSize();
+		int batches = 0;
+		for (int offset = 0; offset < keys.size(); batches++) {
+			var rpc = new Reclaim();
+			int end = rpc.Argument.fillBatch(keys, offset, limit);
+			rpc.setSessionId(Long.MAX_VALUE);
+			var bb = rpc.encode();
+			Assertions.assertTrue(bb.size() <= limit);
+			bb.ReadIndex += Zeze.Net.Protocol.HEADER_SIZE;
+			var received = new Reclaim();
+			received.decode(bb);
+			var decoded = received.Argument;
+			Assertions.assertEquals(offset, decoded.offset);
+			Assertions.assertEquals(keys.size(), decoded.totalKeys);
+			Assertions.assertEquals(keys.subList(offset, end), decoded.modifyKeys);
+			offset = end;
+		}
+		Assertions.assertTrue(batches > 1);
+		Assertions.assertThrows(IllegalArgumentException.class, () ->
+				new Reclaim().Argument.fillBatch(java.util.List.of(new Binary(new byte[256])), 0, 256));
+	}
+
+	@Test
+	@Timeout(45)
+	public void testReclaimKeepsGateClosedUntilContiguousFinalBatch() throws Exception {
+		var config = isolatedMemoryDbConfig("batches");
+		config.getDefaultServiceConf().getSocketOptions().setInputBufferMaxProtocolSize(128);
+		String dep = "reclaim_" + UUID.randomUUID();
+		var seed = GcmLeaseCoordinator.open(config, null, null, dep, 0, 1, "local", 30000, 35000, 4);
+		long epoch;
+		try {
+			epoch = seed.allocateEpochAndRegister(27201, 123L);
+		} finally {
+			seed.close();
+		}
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta(dep, 0, 1, "local");
+		gcm.setLeaseTimeouts(30000, 35000);
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, config);
+		try (var client = new TestClient("Reclaim.Batches", portOf(gcm), true)) {
+			var coord = java.util.Objects.requireNonNull(gcm.getLeaseCoordinatorOrNull());
+			var connector = new Connector("127.0.0.1", portOf(gcm), false);
+			client.getConfig().addConnector(connector);
+			client.start();
+			var so = connector.WaitReady();
+			client.socket = so;
+			var login = new ReLogin();
+			login.Argument.serverId = 27201;
+			login.Argument.instanceId = 123L;
+			login.Argument.permissionEpoch = epoch;
+			Assertions.assertTrue(login.SendForWait(so, 5000).await(5000));
+			Assertions.assertEquals(0, login.getResultCode());
+			Assertions.assertTrue(login.Result.needReclaim);
+			Assertions.assertEquals(128, login.Result.reclaimMaxBytes);
+			var keys = java.util.List.of(keyOf("one-long-batch-key", 1), keyOf("one-long-batch-key", 2),
+					keyOf("one-long-batch-key", 3));
+			int installed = 0;
+			for (int offset : new int[]{0, 2, 0, 1, 2}) {
+				var rpc = new Reclaim();
+				rpc.Argument.serverId = 27201;
+				rpc.Argument.instanceId = 123L;
+				rpc.Argument.permissionEpoch = epoch;
+				rpc.Argument.gcmTerm = login.Result.gcmTerm;
+				rpc.Argument.fillBatch(keys, offset, login.Result.reclaimMaxBytes);
+				Assertions.assertTrue(rpc.SendForWait(so, 5000).await(5000));
+				Assertions.assertFalse(rpc.isTimeout());
+				if (offset != installed) {
+					Assertions.assertEquals(BindConflict, rpc.getResultCode());
+					Assertions.assertTrue(coord.isReclaiming());
+					continue;
+				}
+				Assertions.assertEquals(0, rpc.getResultCode());
+				installed++;
+				if (offset < 2) {
+					Assertions.assertTrue(coord.isReclaiming());
+					Assertions.assertEquals(GcmReclaiming, client.acquire(keys.get(0), StateModify).getResultCode());
+				}
+			}
+			Assertions.assertFalse(coord.isReclaiming());
+			for (var key : keys)
+				Assertions.assertEquals(StateModify, gcm.getKeyStateForTest(holderOf(gcm, 27201), key));
+		} finally {
+			gcm.stop();
 		}
 	}
 

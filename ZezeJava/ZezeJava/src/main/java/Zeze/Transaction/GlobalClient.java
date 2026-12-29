@@ -1,9 +1,11 @@
 package Zeze.Transaction;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Net.AsyncSocket;
+import Zeze.Net.Binary;
 import Zeze.Net.Protocol;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Service;
@@ -174,7 +176,8 @@ public final class GlobalClient extends Service {
 					// 热备 GCM 切主：先 O(1) 递增 shareGen 失效全部本地 StateShare，再上报 Modify 键集合，
 					// 直到 Reclaim 成功才续期租约并调用 super.OnHandshakeDone(so) 放行新 Acquire！
 					agent.getGlobalAgent().invalidateAllShares();
-					sendReclaim(so, agent, reLogin.Result.gcmTerm);
+					sendReclaim(so, agent, reLogin.Result.gcmTerm, agent.snapshotModifyKeys(), 0,
+							(int)Math.min(reLogin.Result.reclaimMaxBytes, getSocketOptions().getOutputBufferMaxSize()));
 				} else {
 					super.OnHandshakeDone(so);
 				}
@@ -185,7 +188,8 @@ public final class GlobalClient extends Service {
 		});
 	}
 
-	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long gcmTerm) {
+	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long gcmTerm,
+							 List<Binary> snapshot, int offset, int maxBytes) {
 		try {
 			agent.assertLeaseValidOrHalt();
 		} catch (Application.LeaseHaltedError ignored) {
@@ -221,14 +225,22 @@ public final class GlobalClient extends Service {
 		reclaim.Argument.instanceId = zeze.getInstanceId();
 		reclaim.Argument.permissionEpoch = agent.getPermissionEpoch();
 		reclaim.Argument.gcmTerm = gcmTerm;
-		reclaim.Argument.modifyKeys.addAll(agent.snapshotModifyKeys());
+		reclaim.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
+		int end;
+		try {
+			end = reclaim.Argument.fillBatch(snapshot, offset, maxBytes);
+		} catch (IllegalArgumentException e) {
+			logger.error("Cannot send Reclaim batch at offset={}", offset, e);
+			so.close(reclaimFailedException);
+			return;
+		}
 		reclaim.setIgnoreDebugTimeout(true);
 		reclaim.setTimeout(reclaimTimeout);
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.info("GlobalClient Send Modify-Only RECLAIM: shard={} epoch={} term={} modifyKeys={}",
 				agent.getGlobalCacheManagerHashIndex(), agent.getPermissionEpoch(), gcmTerm,
 				reclaim.Argument.modifyKeys.size());
-		reclaim.Send(so, (ThisRpc) -> {
+		if (!reclaim.Send(so, (ThisRpc) -> {
 			if (agent.isActiveClose()) {
 				so.close(reclaimFailedException);
 				return 0;
@@ -254,6 +266,10 @@ public final class GlobalClient extends Service {
 				return 0;
 			}
 			try {
+				if (end < snapshot.size()) {
+					sendReclaim(so, agent, gcmTerm, snapshot, end, maxBytes);
+					return 0;
+				}
 				if (!agent.onReclaimSuccess(so, sendBoot, gcmTerm)) {
 					so.close(reclaimFailedException);
 					return 0;
@@ -263,7 +279,8 @@ public final class GlobalClient extends Service {
 				so.close(reclaimFailedException);
 			}
 			return 0;
-		});
+		}))
+			so.close(reclaimFailedException);
 	}
 
 	@Override

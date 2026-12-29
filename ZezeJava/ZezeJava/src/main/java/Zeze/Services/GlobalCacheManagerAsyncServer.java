@@ -1986,6 +1986,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		volatile LeaseState leaseState = LeaseState.ACTIVE;
 		volatile boolean everGranted;
 		volatile boolean reclaimPending;
+		private final GcmSessionManager.ReclaimProgress reclaimProgress = new GcmSessionManager.ReclaimProgress();
+
+		@Override
+		public GcmSessionManager.ReclaimProgress reclaimProgress() {
+			return reclaimProgress;
+		}
 		private volatile long activeBootNanos = BootClock.bootTimeNanos();
 		private volatile long lastErrorTime;
 		private volatile boolean debugMode;
