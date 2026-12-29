@@ -23,10 +23,8 @@ public final class BAoiLeaves extends Zeze.Transaction.Bean implements BAoiLeave
         return new Zeze.Transaction.Collections.PList1ReadOnly<>(_Keys);
     }
 
-    @SuppressWarnings("deprecation")
     public BAoiLeaves() {
-        _Keys = new Zeze.Transaction.Collections.PList1<>(meta1_Keys);
-        _Keys.variableId(1);
+        _Keys = new Zeze.Transaction.Collections.PList1<>(1, meta1_Keys);
     }
 
     @Override
@@ -48,12 +46,13 @@ public final class BAoiLeaves extends Zeze.Transaction.Bean implements BAoiLeave
     }
 
     public void assign(BAoiLeaves.Data _o_) {
-        _Keys.clear();
-        _Keys.addAll(_o_._Keys);
+        _Keys.assignData(_o_._Keys);
         _unknown_ = null;
     }
 
     public void assign(BAoiLeaves _o_) {
+        if (_o_ == this)
+            return;
         _Keys.assign(_o_._Keys);
         _unknown_ = _o_._unknown_;
     }
@@ -109,16 +108,16 @@ public final class BAoiLeaves extends Zeze.Transaction.Bean implements BAoiLeave
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -138,17 +137,12 @@ public final class BAoiLeaves extends Zeze.Transaction.Bean implements BAoiLeave
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
-            var _x_ = _Keys;
+            var _x_ = _Keys.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                for (var _v_ : _x_) {
-                    _o_.WriteLong(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteLong);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -207,29 +201,23 @@ public final class BAoiLeaves extends Zeze.Transaction.Bean implements BAoiLeave
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Keys.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Keys.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonList(_Keys, Long.class, _r_.getString(_pn_ + "Keys"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Keys", Zeze.Serialize.Helper.encodeJson(_Keys));
     }
 
@@ -257,12 +245,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Keys = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Keys = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable ArrayList<Long> _Keys_) {
         if (_Keys_ == null)
             _Keys_ = new java.util.ArrayList<>();
@@ -288,10 +274,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BAoiLeaves _o_) {
         _Keys.clear();
-        _Keys.addAll(_o_._Keys);
+        Zeze.Collections.Persistents.copyTo(_o_._Keys.getList(), _Keys);
     }
 
     public void assign(BAoiLeaves.Data _o_) {
+        if (_o_ == this)
+            return;
         _Keys.clear();
         _Keys.addAll(_o_._Keys);
     }
@@ -350,12 +338,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

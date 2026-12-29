@@ -99,12 +99,10 @@ public final class BCommand extends Zeze.Transaction.Bean implements BCommandRea
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 3, vh_Param, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BCommand() {
         _Param = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BCommand(long _MapInstanceId_, int _CommandId_, Zeze.Net.@Nullable Binary _Param_) {
         _MapInstanceId = _MapInstanceId_;
         _CommandId = _CommandId_;
@@ -141,6 +139,8 @@ public final class BCommand extends Zeze.Transaction.Bean implements BCommandRea
     }
 
     public void assign(BCommand _o_) {
+        if (_o_ == this)
+            return;
         setMapInstanceId(_o_.getMapInstanceId());
         setCommandId(_o_.getCommandId());
         setParam(_o_.getParam());
@@ -186,16 +186,16 @@ public final class BCommand extends Zeze.Transaction.Bean implements BCommandRea
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get(getParam().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_, getParam().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -289,33 +289,30 @@ public final class BCommand extends Zeze.Transaction.Bean implements BCommandRea
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _MapInstanceId = _v_.longValue(); break;
-                case 2: _CommandId = _v_.intValue(); break;
-                case 3: _Param = _v_.binaryValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _MapInstanceId = _o_.ReadLong(_t_); return true;
+        case 2: _CommandId = _o_.ReadInt(_t_); return true;
+        case 3: _Param = _o_.ReadBinary(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMapInstanceId(_r_.getLong(_pn_ + "MapInstanceId"));
         setCommandId(_r_.getInt(_pn_ + "CommandId"));
-        setParam(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "Param")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "Param");
+            setParam(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "MapInstanceId", getMapInstanceId());
         _s_.appendInt(_pn_ + "CommandId", getCommandId());
         _s_.appendBinary(_pn_ + "Param", getParam());
@@ -373,12 +370,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Param = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Param = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _MapInstanceId_, int _CommandId_, Zeze.Net.@Nullable Binary _Param_) {
         _MapInstanceId = _MapInstanceId_;
         _CommandId = _CommandId_;
@@ -413,6 +408,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BCommand.Data _o_) {
+        if (_o_ == this)
+            return;
         _MapInstanceId = _o_._MapInstanceId;
         _CommandId = _o_._CommandId;
         _Param = _o_._Param;
@@ -460,12 +457,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get(_Param.size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_, _Param.size());
     }
 
     @Override

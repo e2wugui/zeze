@@ -9,12 +9,17 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tRoleTasks extends TableX<Long, metagame.builtin.TaskModule.BRoleTasks>
         implements TableReadOnly<Long, metagame.builtin.TaskModule.BRoleTasks, metagame.builtin.TaskModule.BRoleTasksReadOnly> {
+    @Override
+    public Zeze.Schema.TableDef getSchema() {
+        return metagame.builtin.TaskModule.TaskModuleSchema.$tRoleTasks;
+    }
+
     public tRoleTasks() {
-        super(-698112376, "metagame_builtin_TaskModule_tRoleTasks");
+        super(-698112376, "metagame_builtin_TaskModule_tRoleTasks", null, fixedKeyCheckMode(9));
     }
 
     public tRoleTasks(String _s_) {
-        super(-698112376, "metagame_builtin_TaskModule_tRoleTasks", _s_);
+        super(-698112376, "metagame_builtin_TaskModule_tRoleTasks", _s_, fixedKeyCheckMode(9));
     }
 
     @Override
@@ -38,9 +43,7 @@ public final class tRoleTasks extends TableX<Long, metagame.builtin.TaskModule.B
 
     @Override
     public ByteBuffer encodeKey(Long _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(ByteBuffer.WriteLongSize(_v_));
-        _os_.WriteLong(_v_);
-        return _os_;
+        return ByteBuffer.encodeLong(_v_);
     }
 
     @Override

@@ -3,11 +3,7 @@
 <solution name="metagame" ModuleIdAllowRanges="10001-10050">
 	<module name="builtin" id="10001">
 		<module name="World" id="10002" UseData="true" DefaultTransactionLevel="None">
-			<dynamic name="ObjectData">
-				<GetSpecialTypeIdFromBean value="metagame.World.World::getSpecialTypeIdFromBean"/>
-				<CreateBeanFromSpecialTypeId value="metagame.World.World::createBeanFromSpecialTypeId"/>
-				<CreateDataFromSpecialTypeId value="metagame.World.World::createDataFromSpecialTypeId"/>
-			</dynamic>
+			<dynamic name="ObjectData" extensible="true"/>
 			<bean name="BObject">
 				<!-- 自定义数据。 -->
 				<variable id="1" name="Data"      type="ObjectData"/>
@@ -198,11 +194,7 @@
 			<protocol name="TaskRemoved" argument="BTaskId" handle="client"/>
 			<protocol name="TaskChanged" argument="BTaskDescription" handle="client"/> 这里分解成Accepted等明确操作更灵活，但这样应该足够了。
 			
-			<dynamic name="TaskExtension">
-				<GetSpecialTypeIdFromBean value="metagame.Task.TaskModule::getSpecialTypeIdFromBean"/>
-				<CreateBeanFromSpecialTypeId value="metagame.Task.TaskModule::createBeanFromSpecialTypeId"/>
-				<CreateDataFromSpecialTypeId value="metagame.Task.TaskModule::createDataFromSpecialTypeId"/>
-			</dynamic>
+			<dynamic name="TaskExtension" extensible="true"/>
 			<bean name="BTaskConfig" UseData="true">
 				<variable id="1" name="TaskId"  type="int"/>
 				<variable id="2" name="PreposeTasks"  type="set[int]"/> 前置任务

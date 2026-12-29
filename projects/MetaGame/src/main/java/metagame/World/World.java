@@ -14,7 +14,6 @@ import metagame.builtin.World.BCommand;
 import metagame.builtin.World.Command;
 import metagame.builtin.World.Query;
 import metagame.builtin.World.tLoad;
-import Zeze.Collections.BeanFactory;
 import Zeze.Serialize.Serializable;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
@@ -55,19 +54,6 @@ import org.jetbrains.annotations.NotNull;
  */
 public class World extends AbstractWorld {
 	private static final Logger logger = LogManager.getLogger(World.class);
-	private static final BeanFactory beanFactory = new BeanFactory();
-
-	public static long getSpecialTypeIdFromBean(Serializable bean) {
-		return bean.typeId();
-	}
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
-
-	public static Data createDataFromSpecialTypeId(long typeId) {
-		return beanFactory.createDataFromSpecialTypeId(typeId);
-	}
 
 	// framework
 	public final ProviderApp providerApp;

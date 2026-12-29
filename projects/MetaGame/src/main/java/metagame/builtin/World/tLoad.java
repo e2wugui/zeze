@@ -10,12 +10,17 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tLoad extends TableX<metagame.builtin.World.BServerMapKey, metagame.builtin.World.BLoadMap>
         implements TableReadOnly<metagame.builtin.World.BServerMapKey, metagame.builtin.World.BLoadMap, metagame.builtin.World.BLoadMapReadOnly> {
+    @Override
+    public Zeze.Schema.TableDef getSchema() {
+        return metagame.builtin.World.WorldSchema.$tLoad;
+    }
+
     public tLoad() {
-        super(-856501501, "metagame_builtin_World_tLoad");
+        super(-856501501, "metagame_builtin_World_tLoad", null, fixedKeyCheckMode(13));
     }
 
     public tLoad(String _s_) {
-        super(-856501501, "metagame_builtin_World_tLoad", _s_);
+        super(-856501501, "metagame_builtin_World_tLoad", _s_, fixedKeyCheckMode(13));
     }
 
     @Override
@@ -39,9 +44,7 @@ public final class tLoad extends TableX<metagame.builtin.World.BServerMapKey, me
 
     @Override
     public ByteBuffer encodeKey(metagame.builtin.World.BServerMapKey _v_) {
-        ByteBuffer _os_ = ByteBuffer.Allocate(16);
-        _v_.encode(_os_);
-        return _os_;
+        return ByteBuffer.encode(_v_);
     }
 
     @Override

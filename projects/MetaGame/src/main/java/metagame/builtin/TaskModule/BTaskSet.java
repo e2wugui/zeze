@@ -22,10 +22,8 @@ public final class BTaskSet extends Zeze.Transaction.Bean implements BTaskSetRea
         return new Zeze.Transaction.Collections.PSet1ReadOnly<>(_TaskIds);
     }
 
-    @SuppressWarnings("deprecation")
     public BTaskSet() {
-        _TaskIds = new Zeze.Transaction.Collections.PSet1<>(meta1_TaskIds);
-        _TaskIds.variableId(1);
+        _TaskIds = new Zeze.Transaction.Collections.PSet1<>(1, meta1_TaskIds);
     }
 
     @Override
@@ -47,12 +45,13 @@ public final class BTaskSet extends Zeze.Transaction.Bean implements BTaskSetRea
     }
 
     public void assign(BTaskSet.Data _o_) {
-        _TaskIds.clear();
-        _TaskIds.addAll(_o_._TaskIds);
+        _TaskIds.assignData(_o_._TaskIds);
         _unknown_ = null;
     }
 
     public void assign(BTaskSet _o_) {
+        if (_o_ == this)
+            return;
         _TaskIds.assign(_o_._TaskIds);
         _unknown_ = _o_._unknown_;
     }
@@ -108,16 +107,16 @@ public final class BTaskSet extends Zeze.Transaction.Bean implements BTaskSetRea
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -137,17 +136,14 @@ public final class BTaskSet extends Zeze.Transaction.Bean implements BTaskSetRea
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
-            var _x_ = _TaskIds;
+            var _x_ = _TaskIds.getSet();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.INTEGER);
-                for (var _v_ : _x_) {
+                _x_.forEach(_v_ -> {
                     _o_.WriteLong(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -206,29 +202,23 @@ public final class BTaskSet extends Zeze.Transaction.Bean implements BTaskSetRea
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _TaskIds.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _TaskIds.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonSet(_TaskIds, Integer.class, _r_.getString(_pn_ + "TaskIds"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "TaskIds", Zeze.Serialize.Helper.encodeJson(_TaskIds));
     }
 
@@ -255,12 +245,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _TaskIds = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _TaskIds = new java.util.HashSet<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable HashSet<Integer> _TaskIds_) {
         if (_TaskIds_ == null)
             _TaskIds_ = new java.util.HashSet<>();
@@ -286,10 +274,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BTaskSet _o_) {
         _TaskIds.clear();
-        _TaskIds.addAll(_o_._TaskIds);
+        _o_._TaskIds.forEach(_TaskIds::add);
     }
 
     public void assign(BTaskSet.Data _o_) {
+        if (_o_ == this)
+            return;
         _TaskIds.clear();
         _TaskIds.addAll(_o_._TaskIds);
     }
@@ -348,12 +338,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

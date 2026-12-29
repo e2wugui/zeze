@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 // 地图实例（线）的负载
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnnecessarilyQualifiedInnerClassAccess", "UnusedAssignment"})
-public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly {
+public final class BLoad extends Zeze.Transaction.Collections.MapValueBean implements BLoadReadOnly {
     public static final long TYPEID = -5243755928133160147L;
 
     private int _PlayerCount; // 玩家数量（可用于简单规则）
@@ -15,18 +15,6 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
     private long _ComputeCountPS;
     private long _ComputeCountLast;
     private long _ComputeCountTime;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_PlayerCount;
     private static final java.lang.invoke.VarHandle vh_ComputeCount;
@@ -147,11 +135,9 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_ComputeCountTime, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BLoad() {
     }
 
-    @SuppressWarnings("deprecation")
     public BLoad(int _PlayerCount_, long _ComputeCount_, long _ComputeCountPS_, long _ComputeCountLast_, long _ComputeCountTime_) {
         _PlayerCount = _PlayerCount_;
         _ComputeCount = _ComputeCount_;
@@ -192,6 +178,8 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
     }
 
     public void assign(BLoad _o_) {
+        if (_o_ == this)
+            return;
         setPlayerCount(_o_.getPlayerCount());
         setComputeCount(_o_.getComputeCount());
         setComputeCountPS(_o_.getComputeCountPS());
@@ -241,16 +229,16 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -378,27 +366,21 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _PlayerCount = _v_.intValue(); break;
-                case 2: _ComputeCount = _v_.longValue(); break;
-                case 3: _ComputeCountPS = _v_.longValue(); break;
-                case 4: _ComputeCountLast = _v_.longValue(); break;
-                case 5: _ComputeCountTime = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _PlayerCount = _o_.ReadInt(_t_); return true;
+        case 2: _ComputeCount = _o_.ReadLong(_t_); return true;
+        case 3: _ComputeCountPS = _o_.ReadLong(_t_); return true;
+        case 4: _ComputeCountLast = _o_.ReadLong(_t_); return true;
+        case 5: _ComputeCountTime = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setPlayerCount(_r_.getInt(_pn_ + "PlayerCount"));
         setComputeCount(_r_.getLong(_pn_ + "ComputeCount"));
         setComputeCountPS(_r_.getLong(_pn_ + "ComputeCountPS"));
@@ -408,7 +390,7 @@ public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly 
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "PlayerCount", getPlayerCount());
         _s_.appendLong(_pn_ + "ComputeCount", getComputeCount());
         _s_.appendLong(_pn_ + "ComputeCountPS", getComputeCountPS());
@@ -478,11 +460,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _ComputeCountTime = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _PlayerCount_, long _ComputeCount_, long _ComputeCountPS_, long _ComputeCountLast_, long _ComputeCountTime_) {
         _PlayerCount = _PlayerCount_;
         _ComputeCount = _ComputeCount_;
@@ -521,6 +501,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BLoad.Data _o_) {
+        if (_o_ == this)
+            return;
         _PlayerCount = _o_._PlayerCount;
         _ComputeCount = _o_._ComputeCount;
         _ComputeCountPS = _o_._ComputeCountPS;
@@ -572,12 +554,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

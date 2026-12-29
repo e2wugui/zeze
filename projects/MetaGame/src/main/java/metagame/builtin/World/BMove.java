@@ -156,13 +156,11 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_Timestamp, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BMove() {
         _Position = Zeze.Serialize.Vector3.ZERO;
         _Direct = Zeze.Serialize.Vector3.ZERO;
     }
 
-    @SuppressWarnings("deprecation")
     public BMove(Zeze.Serialize.@Nullable Vector3 _Position_, Zeze.Serialize.@Nullable Vector3 _Direct_, int _State_, int _Control_, long _Timestamp_) {
         if (_Position_ == null)
             _Position_ = Zeze.Serialize.Vector3.ZERO;
@@ -207,6 +205,8 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
     }
 
     public void assign(BMove _o_) {
+        if (_o_ == this)
+            return;
         setPosition(_o_.getPosition());
         setDirect(_o_.getDirect());
         setState(_o_.getState());
@@ -256,16 +256,16 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -389,21 +389,15 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Position = _v_.vector3Value(); break;
-                case 2: _Direct = _v_.vector3Value(); break;
-                case 3: _State = _v_.intValue(); break;
-                case 4: _Control = _v_.intValue(); break;
-                case 5: _Timestamp = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Position = _o_.ReadVector3(_t_); return true;
+        case 2: _Direct = _o_.ReadVector3(_t_); return true;
+        case 3: _State = _o_.ReadInt(_t_); return true;
+        case 4: _Control = _o_.ReadInt(_t_); return true;
+        case 5: _Timestamp = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
@@ -415,7 +409,7 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _p_.add("Direct");
         setDirect(Zeze.Serialize.Helper.decodeVector3(_p_, _r_));
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setState(_r_.getInt(_pn_ + "State"));
         setControl(_r_.getInt(_pn_ + "Control"));
         setTimestamp(_r_.getLong(_pn_ + "Timestamp"));
@@ -429,7 +423,7 @@ public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly 
         _p_.add("Direct");
         Zeze.Serialize.Helper.encodeVector3(getDirect(), _p_, _s_);
         _p_.removeLast();
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "State", getState());
         _s_.appendInt(_pn_ + "Control", getControl());
         _s_.appendLong(_pn_ + "Timestamp", getTimestamp());
@@ -518,13 +512,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Timestamp = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Position = Zeze.Serialize.Vector3.ZERO;
         _Direct = Zeze.Serialize.Vector3.ZERO;
     }
 
-    @SuppressWarnings("deprecation")
     public Data(Zeze.Serialize.@Nullable Vector3 _Position_, Zeze.Serialize.@Nullable Vector3 _Direct_, int _State_, int _Control_, long _Timestamp_) {
         if (_Position_ == null)
             _Position_ = Zeze.Serialize.Vector3.ZERO;
@@ -567,6 +559,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BMove.Data _o_) {
+        if (_o_ == this)
+            return;
         _Position = _o_._Position;
         _Direct = _o_._Direct;
         _State = _o_._State;
@@ -618,12 +612,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

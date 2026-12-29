@@ -6,7 +6,7 @@ import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"EqualsAndHashcode", "ConstantConditions", "ConstantValue", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "SwitchStatementWithTooFewBranches", "UnusedAssignment"})
-public final class BTaskDescription extends Zeze.Transaction.Bean implements BTaskDescriptionReadOnly {
+public final class BTaskDescription extends Zeze.Transaction.Collections.MapValueBean implements BTaskDescriptionReadOnly {
     public static final long TYPEID = -7573750133683986473L;
 
     private int _TaskId;
@@ -23,18 +23,6 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
     private int _RewardId; // 调试目的，客户端未用。
     private int _RewardType;
     private Zeze.Net.Binary _RewardParam;
-
-    private transient @Nullable Object __zeze_map_key__;
-
-    @Override
-    public @Nullable Object mapKey() {
-        return __zeze_map_key__;
-    }
-
-    @Override
-    public void mapKey(Object _v_) {
-        __zeze_map_key__ = _v_;
-    }
 
     private static final java.lang.invoke.VarHandle vh_TaskId;
     private static final java.lang.invoke.VarHandle vh_TaskState;
@@ -199,27 +187,21 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 8, vh_RewardParam, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BTaskDescription() {
         _PhaseDescription = "";
-        _PhaseConditions = new Zeze.Transaction.Collections.PList1<>(meta1_PhaseConditions);
-        _PhaseConditions.variableId(4);
-        _Conditions = new Zeze.Transaction.Collections.PList1<>(meta1_Conditions);
-        _Conditions.variableId(5);
+        _PhaseConditions = new Zeze.Transaction.Collections.PList1<>(4, meta1_PhaseConditions);
+        _Conditions = new Zeze.Transaction.Collections.PList1<>(5, meta1_Conditions);
         _RewardParam = Zeze.Net.Binary.Empty;
     }
 
-    @SuppressWarnings("deprecation")
     public BTaskDescription(int _TaskId_, int _TaskState_, @Nullable String _PhaseDescription_, int _RewardId_, int _RewardType_, Zeze.Net.@Nullable Binary _RewardParam_) {
         _TaskId = _TaskId_;
         _TaskState = _TaskState_;
         if (_PhaseDescription_ == null)
             _PhaseDescription_ = "";
         _PhaseDescription = _PhaseDescription_;
-        _PhaseConditions = new Zeze.Transaction.Collections.PList1<>(meta1_PhaseConditions);
-        _PhaseConditions.variableId(4);
-        _Conditions = new Zeze.Transaction.Collections.PList1<>(meta1_Conditions);
-        _Conditions.variableId(5);
+        _PhaseConditions = new Zeze.Transaction.Collections.PList1<>(4, meta1_PhaseConditions);
+        _Conditions = new Zeze.Transaction.Collections.PList1<>(5, meta1_Conditions);
         _RewardId = _RewardId_;
         _RewardType = _RewardType_;
         if (_RewardParam_ == null)
@@ -241,6 +223,8 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
     }
 
     public void assign(BTaskDescription _o_) {
+        if (_o_ == this)
+            return;
         setTaskId(_o_.getTaskId());
         setTaskState(_o_.getTaskState());
         setPhaseDescription(_o_.getPhaseDescription());
@@ -323,16 +307,16 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get(getRewardParam().size());
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_, getRewardParam().size());
     }
 
     private byte @Nullable [] _unknown_;
@@ -373,31 +357,21 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
             }
         }
         {
-            var _x_ = _PhaseConditions;
+            var _x_ = _PhaseConditions.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
-                for (var _v_ : _x_) {
-                    _o_.WriteString(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
             }
         }
         {
-            var _x_ = _Conditions;
+            var _x_ = _Conditions.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BYTES);
-                for (var _v_ : _x_) {
-                    _o_.WriteString(_v_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                Zeze.Collections.Persistents.forEach(_x_, _o_, ByteBuffer::WriteString);
             }
         }
         {
@@ -538,30 +512,24 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _TaskId = _v_.intValue(); break;
-                case 2: _TaskState = _v_.intValue(); break;
-                case 3: _PhaseDescription = _v_.stringValue(); break;
-                case 4: _PhaseConditions.followerApply(_v_); break;
-                case 5: _Conditions.followerApply(_v_); break;
-                case 6: _RewardId = _v_.intValue(); break;
-                case 7: _RewardType = _v_.intValue(); break;
-                case 8: _RewardParam = _v_.binaryValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _TaskId = _o_.ReadInt(_t_); return true;
+        case 2: _TaskState = _o_.ReadInt(_t_); return true;
+        case 3: _PhaseDescription = _o_.ReadString(_t_); return true;
+        case 4: _PhaseConditions.applyDelta(_t_, _o_); return true;
+        case 5: _Conditions.applyDelta(_t_, _o_); return true;
+        case 6: _RewardId = _o_.ReadInt(_t_); return true;
+        case 7: _RewardType = _o_.ReadInt(_t_); return true;
+        case 8: _RewardParam = _o_.ReadBinary(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setTaskId(_r_.getInt(_pn_ + "TaskId"));
         setTaskState(_r_.getInt(_pn_ + "TaskState"));
         setPhaseDescription(_r_.getString(_pn_ + "PhaseDescription"));
@@ -571,12 +539,15 @@ public final class BTaskDescription extends Zeze.Transaction.Bean implements BTa
         Zeze.Serialize.Helper.decodeJsonList(_Conditions, String.class, _r_.getString(_pn_ + "Conditions"));
         setRewardId(_r_.getInt(_pn_ + "RewardId"));
         setRewardType(_r_.getInt(_pn_ + "RewardType"));
-        setRewardParam(new Zeze.Net.Binary(_r_.getBytes(_pn_ + "RewardParam")));
+        {
+            var _bytes_ = _r_.getBytes(_pn_ + "RewardParam");
+            setRewardParam(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
+        }
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "TaskId", getTaskId());
         _s_.appendInt(_pn_ + "TaskState", getTaskState());
         _s_.appendString(_pn_ + "PhaseDescription", getPhaseDescription());

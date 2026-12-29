@@ -22,10 +22,8 @@ public final class BRoleTasks extends Zeze.Transaction.Bean implements BRoleTask
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Tasks);
     }
 
-    @SuppressWarnings("deprecation")
     public BRoleTasks() {
-        _Tasks = new Zeze.Transaction.Collections.PMap2<>(meta2_Tasks);
-        _Tasks.variableId(1);
+        _Tasks = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Tasks);
     }
 
     @Override
@@ -35,9 +33,9 @@ public final class BRoleTasks extends Zeze.Transaction.Bean implements BRoleTask
     }
 
     public void assign(BRoleTasks _o_) {
-        _Tasks.clear();
-        for (var _e_ : _o_._Tasks.entrySet())
-            _Tasks.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Tasks.assign(_o_._Tasks);
         _unknown_ = _o_._unknown_;
     }
 
@@ -95,16 +93,16 @@ public final class BRoleTasks extends Zeze.Transaction.Bean implements BRoleTask
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -124,18 +122,15 @@ public final class BRoleTasks extends Zeze.Transaction.Bean implements BRoleTask
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
-            var _x_ = _Tasks;
+            var _x_ = _Tasks.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -198,29 +193,23 @@ public final class BRoleTasks extends Zeze.Transaction.Bean implements BRoleTask
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Tasks.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Tasks.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "Tasks", _Tasks, _r_.getString(_pn_ + "Tasks"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Tasks", Zeze.Serialize.Helper.encodeJson(_Tasks));
     }
 

@@ -12,7 +12,6 @@ import metagame.builtin.TaskModule.BTaskConfig;
 import metagame.builtin.TaskModule.BTaskDescription;
 import metagame.builtin.TaskModule.Finish;
 import metagame.builtin.TaskModule.GetRoleTasks;
-import Zeze.Collections.BeanFactory;
 import Zeze.Collections.LinkedMap;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
@@ -138,21 +137,4 @@ public class TaskModule extends AbstractTaskModule {
 		return linkedMapModule.open("Zeze.Game.Task.Completed." + roleId, EmptyBean.class);
 	}
 
-	public static long getSpecialTypeIdFromBean(Bean bean) {
-		return bean.typeId();
-	}
-
-	public static long getSpecialTypeIdFromBean(Data bean) {
-		return bean.typeId();
-	}
-
-	private static final BeanFactory beanFactory = new BeanFactory();
-
-	public static Bean createBeanFromSpecialTypeId(long typeId) {
-		return beanFactory.createBeanFromSpecialTypeId(typeId);
-	}
-
-	public static Data createDataFromSpecialTypeId(long typeId) {
-		return beanFactory.createDataFromSpecialTypeId(typeId);
-	}
 }

@@ -25,7 +25,6 @@ public interface BEnterWorldReadOnly {
     BEnterWorld.Data toData();
     void buildString(StringBuilder _s_, int _l_);
     long objectId();
-    int variableId();
     @Nullable TableKey tableKey();
     boolean isManaged();
     java.util.ArrayList<Zeze.Transaction.VariableMeta> variables();

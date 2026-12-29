@@ -138,15 +138,12 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
         return new Zeze.Transaction.Collections.PList2ReadOnly<>(_PriorityData);
     }
 
-    @SuppressWarnings("deprecation")
     public BEnterWorld() {
         _Position = Zeze.Serialize.Vector3.ZERO;
         _Direct = Zeze.Serialize.Vector3.ZERO;
-        _PriorityData = new Zeze.Transaction.Collections.PList2<>(meta1_PriorityData);
-        _PriorityData.variableId(5);
+        _PriorityData = new Zeze.Transaction.Collections.PList2<>(5, meta1_PriorityData);
     }
 
-    @SuppressWarnings("deprecation")
     public BEnterWorld(int _MapId_, long _MapInstanceId_, Zeze.Serialize.@Nullable Vector3 _Position_, Zeze.Serialize.@Nullable Vector3 _Direct_) {
         _MapId = _MapId_;
         _MapInstanceId = _MapInstanceId_;
@@ -156,8 +153,7 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
         if (_Direct_ == null)
             _Direct_ = Zeze.Serialize.Vector3.ZERO;
         _Direct = _Direct_;
-        _PriorityData = new Zeze.Transaction.Collections.PList2<>(meta1_PriorityData);
-        _PriorityData.variableId(5);
+        _PriorityData = new Zeze.Transaction.Collections.PList2<>(5, meta1_PriorityData);
     }
 
     @Override
@@ -187,23 +183,18 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
         setMapInstanceId(_o_._MapInstanceId);
         setPosition(_o_._Position);
         setDirect(_o_._Direct);
-        _PriorityData.clear();
-        for (var _e_ : _o_._PriorityData) {
-            var _v_ = new metagame.builtin.World.BAoiOperates();
-            _v_.assign(_e_);
-            _PriorityData.add(_v_);
-        }
+        _PriorityData.assignData(_o_._PriorityData);
         _unknown_ = null;
     }
 
     public void assign(BEnterWorld _o_) {
+        if (_o_ == this)
+            return;
         setMapId(_o_.getMapId());
         setMapInstanceId(_o_.getMapInstanceId());
         setPosition(_o_.getPosition());
         setDirect(_o_.getDirect());
-        _PriorityData.clear();
-        for (var _e_ : _o_._PriorityData)
-            _PriorityData.add(_e_.copy());
+        _PriorityData.assign(_o_._PriorityData);
         _unknown_ = _o_._unknown_;
     }
 
@@ -264,16 +255,16 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -321,17 +312,12 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
             }
         }
         {
-            var _x_ = _PriorityData;
+            var _x_ = _PriorityData.getList();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.LIST);
                 _o_.WriteListType(_n_, ByteBuffer.BEAN);
-                for (var _v_ : _x_) {
-                    _v_.encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                Zeze.Collections.Persistents.encodeList(_x_, _o_);
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -422,27 +408,21 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _MapId = _v_.intValue(); break;
-                case 2: _MapInstanceId = _v_.longValue(); break;
-                case 3: _Position = _v_.vector3Value(); break;
-                case 4: _Direct = _v_.vector3Value(); break;
-                case 5: _PriorityData.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _MapId = _o_.ReadInt(_t_); return true;
+        case 2: _MapInstanceId = _o_.ReadLong(_t_); return true;
+        case 3: _Position = _o_.ReadVector3(_t_); return true;
+        case 4: _Direct = _o_.ReadVector3(_t_); return true;
+        case 5: _PriorityData.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMapId(_r_.getInt(_pn_ + "MapId"));
         setMapInstanceId(_r_.getLong(_pn_ + "MapInstanceId"));
         _p_.add("Position");
@@ -456,7 +436,7 @@ public final class BEnterWorld extends Zeze.Transaction.Bean implements BEnterWo
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "MapId", getMapId());
         _s_.appendLong(_pn_ + "MapInstanceId", getMapInstanceId());
         _p_.add("Position");
@@ -546,14 +526,12 @@ public static final class Data extends Zeze.Transaction.Data {
         _PriorityData = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Position = Zeze.Serialize.Vector3.ZERO;
         _Direct = Zeze.Serialize.Vector3.ZERO;
         _PriorityData = new java.util.ArrayList<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _MapId_, long _MapInstanceId_, Zeze.Serialize.@Nullable Vector3 _Position_, Zeze.Serialize.@Nullable Vector3 _Direct_, java.util.@Nullable ArrayList<metagame.builtin.World.BAoiOperates.Data> _PriorityData_) {
         _MapId = _MapId_;
         _MapInstanceId = _MapInstanceId_;
@@ -595,21 +573,20 @@ public static final class Data extends Zeze.Transaction.Data {
         _Position = _o_.getPosition();
         _Direct = _o_.getDirect();
         _PriorityData.clear();
-        for (var _e_ : _o_._PriorityData) {
-            var _v_ = new metagame.builtin.World.BAoiOperates.Data();
-            _v_.assign(_e_);
-            _PriorityData.add(_v_);
-        }
+        _o_._PriorityData.toDataList(_PriorityData);
     }
 
     public void assign(BEnterWorld.Data _o_) {
+        if (_o_ == this)
+            return;
         _MapId = _o_._MapId;
         _MapInstanceId = _o_._MapInstanceId;
         _Position = _o_._Position;
         _Direct = _o_._Direct;
         _PriorityData.clear();
-        for (var _e_ : _o_._PriorityData)
-            _PriorityData.add(_e_.copy());
+        _PriorityData.ensureCapacity(_o_._PriorityData.size());
+        for (int _i_ = 0, _n_ = _o_._PriorityData.size(); _i_ < _n_; _i_++)
+            _PriorityData.add(_o_._PriorityData.get(_i_).copy());
     }
 
     @Override
@@ -672,12 +649,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

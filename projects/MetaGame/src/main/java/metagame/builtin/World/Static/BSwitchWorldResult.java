@@ -42,11 +42,9 @@ public final class BSwitchWorldResult extends Zeze.Transaction.Bean implements B
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 1, vh_MapInstanceId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSwitchWorldResult() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSwitchWorldResult(long _MapInstanceId_) {
         _MapInstanceId = _MapInstanceId_;
     }
@@ -75,6 +73,8 @@ public final class BSwitchWorldResult extends Zeze.Transaction.Bean implements B
     }
 
     public void assign(BSwitchWorldResult _o_) {
+        if (_o_ == this)
+            return;
         setMapInstanceId(_o_.getMapInstanceId());
         _unknown_ = _o_._unknown_;
     }
@@ -116,16 +116,16 @@ public final class BSwitchWorldResult extends Zeze.Transaction.Bean implements B
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -189,29 +189,23 @@ public final class BSwitchWorldResult extends Zeze.Transaction.Bean implements B
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _MapInstanceId = _v_.longValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _MapInstanceId = _o_.ReadLong(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMapInstanceId(_r_.getLong(_pn_ + "MapInstanceId"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendLong(_pn_ + "MapInstanceId", getMapInstanceId());
     }
 
@@ -236,11 +230,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _MapInstanceId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(long _MapInstanceId_) {
         _MapInstanceId = _MapInstanceId_;
     }
@@ -267,6 +259,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSwitchWorldResult.Data _o_) {
+        if (_o_ == this)
+            return;
         _MapInstanceId = _o_._MapInstanceId;
     }
 
@@ -310,12 +304,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

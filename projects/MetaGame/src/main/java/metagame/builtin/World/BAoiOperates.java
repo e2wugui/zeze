@@ -23,10 +23,8 @@ public final class BAoiOperates extends Zeze.Transaction.Bean implements BAoiOpe
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Operates);
     }
 
-    @SuppressWarnings("deprecation")
     public BAoiOperates() {
-        _Operates = new Zeze.Transaction.Collections.PMap2<>(meta2_Operates);
-        _Operates.variableId(1);
+        _Operates = new Zeze.Transaction.Collections.PMap2<>(1, meta2_Operates);
     }
 
     @Override
@@ -48,19 +46,14 @@ public final class BAoiOperates extends Zeze.Transaction.Bean implements BAoiOpe
     }
 
     public void assign(BAoiOperates.Data _o_) {
-        _Operates.clear();
-        for (var _e_ : _o_._Operates.entrySet()) {
-            var _v_ = new metagame.builtin.World.BAoiOperate();
-            _v_.assign(_e_.getValue());
-            _Operates.put(_e_.getKey(), _v_);
-        }
+        _Operates.assignData(_o_._Operates);
         _unknown_ = null;
     }
 
     public void assign(BAoiOperates _o_) {
-        _Operates.clear();
-        for (var _e_ : _o_._Operates.entrySet())
-            _Operates.put(_e_.getKey(), _e_.getValue().copy());
+        if (_o_ == this)
+            return;
+        _Operates.assign(_o_._Operates);
         _unknown_ = _o_._unknown_;
     }
 
@@ -118,16 +111,16 @@ public final class BAoiOperates extends Zeze.Transaction.Bean implements BAoiOpe
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -147,18 +140,15 @@ public final class BAoiOperates extends Zeze.Transaction.Bean implements BAoiOpe
         var _ui_ = _ua_ != null ? (_u_ = ByteBuffer.Wrap(_ua_)).readUnknownIndex() : Long.MAX_VALUE;
         int _i_ = 0;
         {
-            var _x_ = _Operates;
+            var _x_ = _Operates.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 1, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -221,29 +211,23 @@ public final class BAoiOperates extends Zeze.Transaction.Bean implements BAoiOpe
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Operates.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Operates.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonMap(this, "Operates", _Operates, _r_.getString(_pn_ + "Operates"));
     }
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Operates", Zeze.Serialize.Helper.encodeJson(_Operates));
     }
 
@@ -271,12 +255,10 @@ public static final class Data extends Zeze.Transaction.Data {
         _Operates = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _Operates = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(java.util.@Nullable HashMap<Long, metagame.builtin.World.BAoiOperate.Data> _Operates_) {
         if (_Operates_ == null)
             _Operates_ = new java.util.HashMap<>();
@@ -302,17 +284,15 @@ public static final class Data extends Zeze.Transaction.Data {
 
     public void assign(BAoiOperates _o_) {
         _Operates.clear();
-        for (var _e_ : _o_._Operates.entrySet()) {
-            var _v_ = new metagame.builtin.World.BAoiOperate.Data();
-            _v_.assign(_e_.getValue());
-            _Operates.put(_e_.getKey(), _v_);
-        }
+        _o_._Operates.toDataMap(_Operates);
     }
 
     public void assign(BAoiOperates.Data _o_) {
+        if (_o_ == this)
+            return;
         _Operates.clear();
-        for (var _e_ : _o_._Operates.entrySet())
-            _Operates.put(_e_.getKey(), _e_.getValue().copy());
+        if (!_o_._Operates.isEmpty())
+            _o_._Operates.forEach((_k_, _v_) -> _Operates.put(_k_, _v_.copy()));
     }
 
     @Override
@@ -372,12 +352,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

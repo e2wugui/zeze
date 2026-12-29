@@ -11,9 +11,6 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
 
     private int _MapId; // 地图配置编号
     private final Zeze.Transaction.Collections.CollOne<metagame.builtin.World.BLoad> _LoadSum; // 所有地图实例的累计
-    private static final Zeze.Transaction.Collections.LogOneMeta<metagame.builtin.World.BLoad> meta1_LoadSum
-            = Zeze.Transaction.Collections.LogOneMeta.get(metagame.builtin.World.BLoad.class);
-
     private final Zeze.Transaction.Collections.PMap2<Long, metagame.builtin.World.BLoad> _Instances; // 地图实例（线）的负载
     private static final Zeze.Transaction.Collections.Map2Meta<Long, metagame.builtin.World.BLoad> meta2_Instances
             = Zeze.Transaction.Collections.Map2Meta.get(Long.class, metagame.builtin.World.BLoad.class);
@@ -71,21 +68,15 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
         return new Zeze.Transaction.Collections.PMap2ReadOnly<>(_Instances);
     }
 
-    @SuppressWarnings("deprecation")
     public BLoadMap() {
-        _LoadSum = new Zeze.Transaction.Collections.CollOne<>(new metagame.builtin.World.BLoad(), meta1_LoadSum);
-        _LoadSum.variableId(2);
-        _Instances = new Zeze.Transaction.Collections.PMap2<>(meta2_Instances);
-        _Instances.variableId(3);
+        _LoadSum = new Zeze.Transaction.Collections.CollOne<>(2, new metagame.builtin.World.BLoad(), metagame.builtin.World.BLoad::new);
+        _Instances = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Instances);
     }
 
-    @SuppressWarnings("deprecation")
     public BLoadMap(int _MapId_) {
         _MapId = _MapId_;
-        _LoadSum = new Zeze.Transaction.Collections.CollOne<>(new metagame.builtin.World.BLoad(), meta1_LoadSum);
-        _LoadSum.variableId(2);
-        _Instances = new Zeze.Transaction.Collections.PMap2<>(meta2_Instances);
-        _Instances.variableId(3);
+        _LoadSum = new Zeze.Transaction.Collections.CollOne<>(2, new metagame.builtin.World.BLoad(), metagame.builtin.World.BLoad::new);
+        _Instances = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Instances);
     }
 
     @Override
@@ -113,21 +104,24 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
         var _d__LoadSum = new metagame.builtin.World.BLoad();
         _d__LoadSum.assign(_o_._LoadSum);
         _LoadSum.setValue(_d__LoadSum);
-        _Instances.clear();
-        for (var _e_ : _o_._Instances.entrySet()) {
-            var _v_ = new metagame.builtin.World.BLoad();
-            _v_.assign(_e_.getValue());
-            _Instances.put(_e_.getKey(), _v_);
-        }
+        _Instances.assignData(_o_._Instances);
         _unknown_ = null;
     }
 
     public void assign(BLoadMap _o_) {
+        if (_o_ == this)
+            return;
         setMapId(_o_.getMapId());
         _LoadSum.assign(_o_._LoadSum);
-        _Instances.clear();
-        for (var _e_ : _o_._Instances.entrySet())
-            _Instances.put(_e_.getKey(), _e_.getValue().copy());
+        _Instances.assign(_o_._Instances);
+        _unknown_ = _o_._unknown_;
+    }
+
+    private BLoadMap(BLoadMap _o_) {
+        setMapId(_o_.getMapId());
+        _LoadSum = new Zeze.Transaction.Collections.CollOne<>(2, _o_._LoadSum.getValue().copy(), metagame.builtin.World.BLoad::new);
+        _Instances = new Zeze.Transaction.Collections.PMap2<>(3, meta2_Instances);
+        _Instances.assign(_o_._Instances);
         _unknown_ = _o_._unknown_;
     }
 
@@ -137,9 +131,7 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
 
     @Override
     public BLoadMap copy() {
-        var _c_ = new BLoadMap();
-        _c_.assign(this);
-        return _c_;
+        return new BLoadMap(this);
     }
 
     public static void swap(BLoadMap _a_, BLoadMap _b_) {
@@ -189,16 +181,16 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -235,18 +227,15 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
                 _i_ = _j_;
         }
         {
-            var _x_ = _Instances;
+            var _x_ = _Instances.getMap();
             int _n_ = _x_.size();
             if (_n_ != 0) {
                 _i_ = _o_.WriteTag(_i_, 3, ByteBuffer.MAP);
                 _o_.WriteMapType(_n_, ByteBuffer.INTEGER, ByteBuffer.BEAN);
-                for (var _e_ : _x_.entrySet()) {
-                    _o_.WriteLong(_e_.getKey());
-                    _e_.getValue().encode(_o_);
-                    _n_--;
-                }
-                if (_n_ != 0)
-                    throw new java.util.ConcurrentModificationException(String.valueOf(_n_));
+                _x_.forEach((_k_, _v_) -> {
+                    _o_.WriteLong(_k_);
+                    _v_.encode(_o_);
+                });
             }
         }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
@@ -329,25 +318,19 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _MapId = _v_.intValue(); break;
-                case 2: _LoadSum.followerApply(_v_); break;
-                case 3: _Instances.followerApply(_v_); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _MapId = _o_.ReadInt(_t_); return true;
+        case 2: _LoadSum.applyDelta(_t_, _o_); return true;
+        case 3: _Instances.applyDelta(_t_, _o_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMapId(_r_.getInt(_pn_ + "MapId"));
         _p_.add("LoadSum");
         _LoadSum.decodeResultSet(_p_, _r_);
@@ -357,7 +340,7 @@ public final class BLoadMap extends Zeze.Transaction.Bean implements BLoadMapRea
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "MapId", getMapId());
         _p_.add("LoadSum");
         _LoadSum.encodeSQLStatement(_p_, _s_);
@@ -410,13 +393,11 @@ public static final class Data extends Zeze.Transaction.Data {
         _Instances = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
         _LoadSum = new metagame.builtin.World.BLoad.Data();
         _Instances = new java.util.HashMap<>();
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _MapId_, metagame.builtin.World.BLoad.@Nullable Data _LoadSum_, java.util.@Nullable HashMap<Long, metagame.builtin.World.BLoad.Data> _Instances_) {
         _MapId = _MapId_;
         if (_LoadSum_ == null)
@@ -450,19 +431,17 @@ public static final class Data extends Zeze.Transaction.Data {
         _MapId = _o_.getMapId();
         _LoadSum.assign(_o_._LoadSum.getValue());
         _Instances.clear();
-        for (var _e_ : _o_._Instances.entrySet()) {
-            var _v_ = new metagame.builtin.World.BLoad.Data();
-            _v_.assign(_e_.getValue());
-            _Instances.put(_e_.getKey(), _v_);
-        }
+        _o_._Instances.toDataMap(_Instances);
     }
 
     public void assign(BLoadMap.Data _o_) {
+        if (_o_ == this)
+            return;
         _MapId = _o_._MapId;
         _LoadSum.assign(_o_._LoadSum);
         _Instances.clear();
-        for (var _e_ : _o_._Instances.entrySet())
-            _Instances.put(_e_.getKey(), _e_.getValue().copy());
+        if (!_o_._Instances.isEmpty())
+            _o_._Instances.forEach((_k_, _v_) -> _Instances.put(_k_, _v_.copy()));
     }
 
     @Override
@@ -526,12 +505,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

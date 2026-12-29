@@ -88,11 +88,9 @@ public final class BSwitchWorld extends Zeze.Transaction.Bean implements BSwitch
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_FromGateId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BSwitchWorld() {
     }
 
-    @SuppressWarnings("deprecation")
     public BSwitchWorld(int _MapId_, int _FromMapId_, int _FromGateId_) {
         _MapId = _MapId_;
         _FromMapId = _FromMapId_;
@@ -127,6 +125,8 @@ public final class BSwitchWorld extends Zeze.Transaction.Bean implements BSwitch
     }
 
     public void assign(BSwitchWorld _o_) {
+        if (_o_ == this)
+            return;
         setMapId(_o_.getMapId());
         setFromMapId(_o_.getFromMapId());
         setFromGateId(_o_.getFromGateId());
@@ -172,16 +172,16 @@ public final class BSwitchWorld extends Zeze.Transaction.Bean implements BSwitch
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -277,25 +277,19 @@ public final class BSwitchWorld extends Zeze.Transaction.Bean implements BSwitch
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _MapId = _v_.intValue(); break;
-                case 2: _FromMapId = _v_.intValue(); break;
-                case 3: _FromGateId = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _MapId = _o_.ReadInt(_t_); return true;
+        case 2: _FromMapId = _o_.ReadInt(_t_); return true;
+        case 3: _FromGateId = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         setMapId(_r_.getInt(_pn_ + "MapId"));
         setFromMapId(_r_.getInt(_pn_ + "FromMapId"));
         setFromGateId(_r_.getInt(_pn_ + "FromGateId"));
@@ -303,7 +297,7 @@ public final class BSwitchWorld extends Zeze.Transaction.Bean implements BSwitch
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendInt(_pn_ + "MapId", getMapId());
         _s_.appendInt(_pn_ + "FromMapId", getFromMapId());
         _s_.appendInt(_pn_ + "FromGateId", getFromGateId());
@@ -350,11 +344,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _FromGateId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
     }
 
-    @SuppressWarnings("deprecation")
     public Data(int _MapId_, int _FromMapId_, int _FromGateId_) {
         _MapId = _MapId_;
         _FromMapId = _FromMapId_;
@@ -387,6 +379,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BSwitchWorld.Data _o_) {
+        if (_o_ == this)
+            return;
         _MapId = _o_._MapId;
         _FromMapId = _o_._FromMapId;
         _FromGateId = _o_._FromGateId;
@@ -434,12 +428,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override

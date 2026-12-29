@@ -9,26 +9,8 @@ import org.jspecify.annotations.Nullable;
 public final class BObject extends Zeze.Transaction.Bean implements BObjectReadOnly {
     public static final long TYPEID = -37733307457054924L;
 
-    private final Zeze.Transaction.DynamicBean _Data;
-    private static final Zeze.Transaction.DynamicField dynamicField_Data
-            = Zeze.Transaction.DynamicField.declare(BObject.class, TYPEID, 1, metagame.World.World::getSpecialTypeIdFromBean, metagame.World.World::createBeanFromSpecialTypeId);
-
-    public static Zeze.Transaction.DynamicBean newDynamicBean_Data() {
-        return new Zeze.Transaction.DynamicBean(dynamicField_Data);
-    }
-
-    public static long getSpecialTypeIdFromBean_1(Zeze.Transaction.Bean _b_) {
-        return metagame.World.World.getSpecialTypeIdFromBean(_b_);
-    }
-
-    public static Zeze.Transaction.Bean createBeanFromSpecialTypeId_1(long _t_) {
-        return metagame.World.World.createBeanFromSpecialTypeId(_t_);
-    }
-
+    private final metagame.builtin.World.ObjectData _Data;
     private final Zeze.Transaction.Collections.CollOne<metagame.builtin.World.BMove> _Moving;
-    private static final Zeze.Transaction.Collections.LogOneMeta<metagame.builtin.World.BMove> meta1_Moving
-            = Zeze.Transaction.Collections.LogOneMeta.get(metagame.builtin.World.BMove.class);
-
     private String _PlayerId;
     private String _LinkName;
     private long _LinkSid;
@@ -54,7 +36,7 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
         }
     }
 
-    public Zeze.Transaction.DynamicBean getData() {
+    public metagame.builtin.World.ObjectData getData() {
         return _Data;
     }
 
@@ -180,20 +162,16 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 7, vh_ConfigId, _v_));
     }
 
-    @SuppressWarnings("deprecation")
     public BObject() {
-        _Data = newDynamicBean_Data();
-        _Moving = new Zeze.Transaction.Collections.CollOne<>(new metagame.builtin.World.BMove(), meta1_Moving);
-        _Moving.variableId(2);
+        _Data = new metagame.builtin.World.ObjectData(1);
+        _Moving = new Zeze.Transaction.Collections.CollOne<>(2, new metagame.builtin.World.BMove(), metagame.builtin.World.BMove::new);
         _PlayerId = "";
         _LinkName = "";
     }
 
-    @SuppressWarnings("deprecation")
     public BObject(@Nullable String _PlayerId_, @Nullable String _LinkName_, long _LinkSid_, int _Type_, int _ConfigId_) {
-        _Data = newDynamicBean_Data();
-        _Moving = new Zeze.Transaction.Collections.CollOne<>(new metagame.builtin.World.BMove(), meta1_Moving);
-        _Moving.variableId(2);
+        _Data = new metagame.builtin.World.ObjectData(1);
+        _Moving = new Zeze.Transaction.Collections.CollOne<>(2, new metagame.builtin.World.BMove(), metagame.builtin.World.BMove::new);
         if (_PlayerId_ == null)
             _PlayerId_ = "";
         _PlayerId = _PlayerId_;
@@ -243,8 +221,21 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
     }
 
     public void assign(BObject _o_) {
+        if (_o_ == this)
+            return;
         _Data.assign(_o_._Data);
         _Moving.assign(_o_._Moving);
+        setPlayerId(_o_.getPlayerId());
+        setLinkName(_o_.getLinkName());
+        setLinkSid(_o_.getLinkSid());
+        setType(_o_.getType());
+        setConfigId(_o_.getConfigId());
+        _unknown_ = _o_._unknown_;
+    }
+
+    private BObject(BObject _o_) {
+        _Data = _o_._Data.copy();
+        _Moving = new Zeze.Transaction.Collections.CollOne<>(2, _o_._Moving.getValue().copy(), metagame.builtin.World.BMove::new);
         setPlayerId(_o_.getPlayerId());
         setLinkName(_o_.getLinkName());
         setLinkSid(_o_.getLinkSid());
@@ -259,9 +250,7 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
 
     @Override
     public BObject copy() {
-        var _c_ = new BObject();
-        _c_.assign(this);
-        return _c_;
+        return new BObject(this);
     }
 
     public static void swap(BObject _a_, BObject _b_) {
@@ -287,7 +276,7 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("metagame.builtin.World.BObject: {\n");
         _s_.append(_i1_).append("Data=");
-        _Data.getBean().buildString(_s_, _l_ + 8);
+        _Data.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("Moving=");
         _Moving.buildString(_s_, _l_ + 8);
@@ -300,16 +289,16 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
-    private static int _PRE_ALLOC_SIZE_ = 16;
+    private static final ByteBuffer.PreAllocSize _PRE_ALLOC_SIZE_ = new ByteBuffer.PreAllocSize();
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     private byte @Nullable [] _unknown_;
@@ -467,6 +456,8 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
 
     @Override
     public boolean negativeCheck() {
+        if (_Data.negativeCheck())
+            return true;
         if (_Moving.negativeCheck())
             return true;
         if (getLinkSid() < 0)
@@ -478,29 +469,23 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     @Override
-    public void followerApply(Zeze.Transaction.Log _l_) {
-        var _vs_ = ((Zeze.Transaction.Collections.LogBean)_l_).getVariables();
-        if (_vs_ == null)
-            return;
-        for (var _i_ = _vs_.iterator(); _i_.moveToNext(); ) {
-            var _v_ = _i_.value();
-            switch (_v_.getVariableId()) {
-                case 1: _Data.followerApply(_v_); break;
-                case 2: _Moving.followerApply(_v_); break;
-                case 3: _PlayerId = _v_.stringValue(); break;
-                case 4: _LinkName = _v_.stringValue(); break;
-                case 5: _LinkSid = _v_.longValue(); break;
-                case 6: _Type = _v_.intValue(); break;
-                case 7: _ConfigId = _v_.intValue(); break;
-            }
+    protected boolean applyDeltaField(int _i_, int _t_, IByteBuffer _o_) {
+        switch (_i_) {
+        case 1: _Data.applyDelta(_t_, _o_); return true;
+        case 2: _Moving.applyDelta(_t_, _o_); return true;
+        case 3: _PlayerId = _o_.ReadString(_t_); return true;
+        case 4: _LinkName = _o_.ReadString(_t_); return true;
+        case 5: _LinkSid = _o_.ReadLong(_t_); return true;
+        case 6: _Type = _o_.ReadInt(_t_); return true;
+        case 7: _ConfigId = _o_.ReadInt(_t_); return true;
+        default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
 
     @Override
     public void decodeResultSet(java.util.ArrayList<String> _p_, java.sql.ResultSet _r_) throws java.sql.SQLException {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         Zeze.Serialize.Helper.decodeJsonDynamic(_Data, _r_.getString(_pn_ + "Data"));
         _p_.add("Moving");
         _Moving.decodeResultSet(_p_, _r_);
@@ -518,7 +503,7 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
 
     @Override
     public void encodeSQLStatement(java.util.ArrayList<String> _p_, Zeze.Serialize.SQLStatement _s_) {
-        var _pn_ = Zeze.Transaction.Bean.parentsToName(_p_);
+        var _pn_ = Zeze.Serialize.Helper.parentsToName(_p_);
         _s_.appendString(_pn_ + "Data", Zeze.Serialize.Helper.encodeJson(_Data));
         _p_.add("Moving");
         _Moving.encodeSQLStatement(_p_, _s_);
@@ -547,29 +532,7 @@ public final class BObject extends Zeze.Transaction.Bean implements BObjectReadO
 public static final class Data extends Zeze.Transaction.Data {
     public static final long TYPEID = -37733307457054924L;
 
-    private final DynamicData_Data _Data;
-
-    public static final class DynamicData_Data extends Zeze.Transaction.DynamicData {
-        static {
-            registerJsonParser(DynamicData_Data.class);
-        }
-
-        @Override
-        public long toTypeId(Zeze.Transaction.Data _d_) {
-            return metagame.World.World.getSpecialTypeIdFromBean(_d_);
-        }
-
-        @Override
-        public Zeze.Transaction.Data toData(long _t_) {
-            return metagame.World.World.createDataFromSpecialTypeId(_t_);
-        }
-
-        @Override
-        public DynamicData_Data copy() {
-            return (DynamicData_Data)super.copy();
-        }
-    }
-
+    private final metagame.builtin.World.ObjectData.Data _Data;
     private metagame.builtin.World.BMove.Data _Moving;
     private String _PlayerId;
     private String _LinkName;
@@ -577,7 +540,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private int _Type;
     private int _ConfigId;
 
-    public DynamicData_Data getData() {
+    public metagame.builtin.World.ObjectData.Data getData() {
         return _Data;
     }
 
@@ -635,18 +598,16 @@ public static final class Data extends Zeze.Transaction.Data {
         _ConfigId = _v_;
     }
 
-    @SuppressWarnings("deprecation")
     public Data() {
-        _Data = new DynamicData_Data();
+        _Data = new metagame.builtin.World.ObjectData.Data();
         _Moving = new metagame.builtin.World.BMove.Data();
         _PlayerId = "";
         _LinkName = "";
     }
 
-    @SuppressWarnings("deprecation")
-    public Data(@Nullable DynamicData_Data _Data_, metagame.builtin.World.BMove.@Nullable Data _Moving_, @Nullable String _PlayerId_, @Nullable String _LinkName_, long _LinkSid_, int _Type_, int _ConfigId_) {
+    public Data(metagame.builtin.World.ObjectData.@Nullable Data _Data_, metagame.builtin.World.BMove.@Nullable Data _Moving_, @Nullable String _PlayerId_, @Nullable String _LinkName_, long _LinkSid_, int _Type_, int _ConfigId_) {
         if (_Data_ == null)
-            _Data_ = new DynamicData_Data();
+            _Data_ = new metagame.builtin.World.ObjectData.Data();
         _Data = _Data_;
         if (_Moving_ == null)
             _Moving_ = new metagame.builtin.World.BMove.Data();
@@ -696,6 +657,8 @@ public static final class Data extends Zeze.Transaction.Data {
     }
 
     public void assign(BObject.Data _o_) {
+        if (_o_ == this)
+            return;
         _Data.assign(_o_._Data);
         _Moving.assign(_o_._Moving);
         _PlayerId = _o_._PlayerId;
@@ -740,7 +703,7 @@ public static final class Data extends Zeze.Transaction.Data {
         var _i1_ = Zeze.Util.Str.indent(_l_ + 4);
         _s_.append("metagame.builtin.World.BObject: {\n");
         _s_.append(_i1_).append("Data=");
-        _Data.getData().buildString(_s_, _l_ + 8);
+        _Data.buildString(_s_, _l_ + 8);
         _s_.append(",\n");
         _s_.append(_i1_).append("Moving=");
         _Moving.buildString(_s_, _l_ + 8);
@@ -755,12 +718,12 @@ public static final class Data extends Zeze.Transaction.Data {
 
     @Override
     public int preAllocSize() {
-        return _PRE_ALLOC_SIZE_;
+        return _PRE_ALLOC_SIZE_.get();
     }
 
     @Override
     public void preAllocSize(int _s_) {
-        _PRE_ALLOC_SIZE_ = _s_;
+        _PRE_ALLOC_SIZE_.record(_s_);
     }
 
     @Override
