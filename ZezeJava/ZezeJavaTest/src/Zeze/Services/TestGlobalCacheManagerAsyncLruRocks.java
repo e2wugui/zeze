@@ -790,4 +790,152 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	@Timeout(60)
+	public void testEncodeStateShareSinglePassImmuneToConcurrentRelease() throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("encode_share_single_pass"));
+		try {
+			int port = portOf(gcm);
+			int holderCount = 8;
+			var clients = new ArrayList<TestClient>(holderCount);
+			var holders = new ArrayList<GlobalCacheManagerAsyncServer.CacheHolder>(holderCount);
+			try {
+				for (int i = 0; i < holderCount; i++) {
+					var c = new TestClient("EncShare." + i, port, true);
+					c.connectAndLogin(27400 + i);
+					clients.add(c);
+					holders.add(holderOf(gcm, 27400 + i));
+				}
+
+				var state = new GlobalCacheManagerAsyncServer.CacheState(keyOf("enc", 1), new Zeze.Util.AsyncLock(Runnable::run));
+				for (var h : holders)
+					state.share.add(h);
+
+				var leaseStateField = GlobalCacheManagerAsyncServer.CacheHolder.class.getDeclaredField("leaseState");
+				leaseStateField.setAccessible(true);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				var activeEnum = Enum.valueOf((Class<Enum>)leaseStateField.getType(), "ACTIVE");
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				var closedEnum = Enum.valueOf((Class<Enum>)leaseStateField.getType(), "CLOSED");
+
+				var stop = new java.util.concurrent.atomic.AtomicBoolean(false);
+				var flipper = new Thread(() -> {
+					int step = 0;
+					while (!stop.get()) {
+						try {
+							var target = holders.get(step++ % holderCount);
+							leaseStateField.set(target, (step & 1) == 0 ? closedEnum : activeEnum);
+						} catch (IllegalAccessException e) {
+							throw new RuntimeException(e);
+						}
+					}
+				}, "share-lease-flipper");
+				flipper.start();
+				try {
+					var bb = Zeze.Serialize.ByteBuffer.Allocate(256);
+					for (int i = 0; i < 20_000; i++) {
+						bb.Reset();
+						if (LruRocksGlobalStateStore.encodeState(state, bb)) {
+							byte[] raw = bb.CopyIf();
+							var decoded = new GlobalCacheManagerAsyncServer.CacheState(keyOf("enc", 1), new Zeze.Util.AsyncLock(Runnable::run));
+							// 严禁因两遍 TOCTOU 产生截断记录抛出 IllegalStateException
+							LruRocksGlobalStateStore.decodeInto(decoded, raw, ep -> {
+								for (var h : holders) {
+									if (h.permissionEpoch == ep)
+										return h;
+								}
+								return null;
+							});
+						}
+					}
+				} finally {
+					stop.set(true);
+					flipper.join(5_000);
+					for (var h : holders)
+						leaseStateField.set(h, activeEnum);
+				}
+			} finally {
+				for (var c : clients)
+					c.close();
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void testTransientLoadFailureDetachesPoisonedEntryAndRecoversUnderHotRetries(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(4);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("transient_load_fail"));
+		try {
+			int port = portOf(gcm);
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			try (var clientA = new TestClient("LoadFail.A", port, true);
+				 var clientB = new TestClient("LoadFail.B", port, true)) {
+				clientA.connectAndLogin(27501);
+				clientB.connectAndLogin(27502);
+
+				var hotKey = keyOf("hot-load-fail", 0);
+				Assertions.assertEquals(0, clientA.acquire(hotKey, StateModify).getResultCode());
+				for (int i = 0; i < 32; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("pad-load", i), StateModify).getResultCode());
+				store.triggerEvictNowForTest();
+				Assertions.assertTrue(store.hasSpilledToDb());
+
+				// 确保 hotKey 已驱逐到磁盘，再次访问必定触发冷加载 doLoad
+				var table = store.getRocksTableForTest();
+				Assertions.assertNotNull(table.get(hotKey.bytesUnsafe(), hotKey.getOffset(), hotKey.size()));
+
+				// 注入一次性瞬态读盘异常，同时两个并发请求命中同一热键（保证 hasWaiters() == true）
+				var failGate = new java.util.concurrent.CountDownLatch(1);
+				var entered = new java.util.concurrent.CountDownLatch(1);
+				var failedOnce = new java.util.concurrent.atomic.AtomicBoolean(false);
+				store.loadReaderOverrideForTest = k -> {
+					if (k.equals(hotKey) && failedOnce.compareAndSet(false, true)) {
+						entered.countDown();
+						try {
+							failGate.await(5, TimeUnit.SECONDS);
+						} catch (InterruptedException ignored) {
+						}
+						throw new RuntimeException("injected transient rocksdb read error");
+					}
+					try {
+						return table.get(k.bytesUnsafe(), k.getOffset(), k.size());
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+				};
+				try {
+					var req1 = new Acquire(hotKey, StateShare);
+					var req2 = new Acquire(hotKey, StateShare);
+					req1.SendForWait(clientB.socket, 15_000);
+					Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS), "first request must enter doLoad");
+					req2.SendForWait(clientB.socket, 15_000);
+					Thread.sleep(50); // 让 req2 排队在同一个中毒 CacheState 上
+					failGate.countDown();
+
+					req1.getFuture().await(15_000);
+					req2.getFuture().await(15_000);
+					Assertions.assertEquals(AcquireException, req1.getResultCode());
+					Assertions.assertEquals(AcquireException, req2.getResultCode());
+
+					// 紧接着发起热键重试：中毒条目必须已从 LRU 摘除，重试立刻成功而非永久活锁
+					var retry = clientB.acquire(hotKey, StateShare);
+					Assertions.assertEquals(0, retry.getResultCode(),
+							"subsequent hot-key retry must succeed immediately after transient doLoad failure");
+					Assertions.assertEquals(StateShare, retry.Result.state);
+				} finally {
+					store.loadReaderOverrideForTest = null;
+				}
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
 }

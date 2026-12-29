@@ -1661,14 +1661,14 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				var reducePending = new ArrayList<KVNotNull<CacheHolder, Reduce>>();
 				var reduceSucceed = new IdentityHashSet<CacheHolder>();
 				var allReduceFuture = new CountDownFuture();
-				var senderIsShareTmp = false;
+				// 预先检查 sender 是否已在 share 中，避免遇到 REVOKING 或 reduce 失败提前 break 后漏判 senderIsShare
+				boolean senderIsShare = cs.share.contains(sender);
+				if (senderIsShare)
+					reduceSucceed.add(sender);
 				for (var it = cs.share.iterator(); it.moveToNext(); ) {
 					CacheHolder c = it.value();
-					if (c == sender) {
-						senderIsShareTmp = true;
-						reduceSucceed.add(sender);
+					if (c == sender)
 						continue;
-					}
 					if (c.leaseState != LeaseState.ACTIVE) {
 						// 存在已被冻结的旧 Share 持有者：严禁绕过冻结直接放权
 						break;
@@ -1686,7 +1686,6 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					}
 					reducePending.add(KVNotNull.create(c, reduce));
 				}
-				boolean senderIsShare = senderIsShareTmp;
 				var errorFreshAcquire = new OutObject<>(Boolean.FALSE);
 
 				Action0 lastStage = () -> {
@@ -1727,9 +1726,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								} else if (sender.isExpired(nowBoot)) {
 									expiredSender = sender;
 									resultCode = SessionRevoked;
-								} else if (cs.share.isEmpty() || (senderIsShare && cs.share.size() == 1 && cs.share.contains(sender))) {
-									if (senderIsShare)
-										cs.share.remove(sender);
+								} else if (cs.share.isEmpty() || (cs.share.size() == 1 && cs.share.contains(sender))) {
+									cs.share.remove(sender);
 									sender.everGranted = true;
 									sender.refreshActiveLocked(nowBoot);
 									cs.modify = sender;

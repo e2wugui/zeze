@@ -161,7 +161,7 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 			return connectAndLogin(serverId, serverId * 1000L + 1L, 0L);
 		}
 
-		long connectAndLogin(int serverId, long instanceId, long exitedInstanceId) throws Exception {
+		Login connectAndTryLogin(int serverId, long instanceId, long exitedInstanceId) throws Exception {
 			var connector = new Connector("127.0.0.1", port, false);
 			getConfig().addConnector(connector);
 			start();
@@ -177,27 +177,36 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 				login.setTimeout(15_000);
 				Assertions.assertTrue(login.SendForWait(socket, 15_000).await(15_000));
 				Assertions.assertFalse(login.isTimeout());
-				if (login.getResultCode() != Zeze.Transaction.Procedure.RaftRetry) {
-					Assertions.assertEquals(0L, login.getResultCode(), "raft login must succeed");
-					return login.Result.getPermissionEpoch();
-				}
+				if (login.getResultCode() != Zeze.Transaction.Procedure.RaftRetry)
+					return login;
 				Thread.sleep(200);
 			}
 			Assertions.fail("raft login kept returning RaftRetry");
-			return 0L;
+			return new Login();
+		}
+
+		long connectAndLogin(int serverId, long instanceId, long exitedInstanceId) throws Exception {
+			var login = connectAndTryLogin(serverId, instanceId, exitedInstanceId);
+			Assertions.assertEquals(0L, login.getResultCode(), "raft login must succeed");
+			return login.Result.getPermissionEpoch();
+		}
+
+		Acquire acquireOnce(Binary key, int state) throws Exception {
+			Assertions.assertNotNull(socket);
+			var rpc = new Acquire();
+			rpc.Argument.setGlobalKey(key);
+			rpc.Argument.setState(state);
+			rpc.getUnique().setRequestId(requestIds.incrementAndGet());
+			rpc.setCreateTime(System.currentTimeMillis());
+			rpc.setTimeout(15_000);
+			Assertions.assertTrue(rpc.SendForWait(socket, 15_000).await(15_000));
+			Assertions.assertFalse(rpc.isTimeout());
+			return rpc;
 		}
 
 		Acquire acquire(Binary key, int state) throws Exception {
-			Assertions.assertNotNull(socket);
 			for (int attempt = 1; attempt <= 12; attempt++) {
-				var rpc = new Acquire();
-				rpc.Argument.setGlobalKey(key);
-				rpc.Argument.setState(state);
-				rpc.getUnique().setRequestId(requestIds.incrementAndGet());
-				rpc.setCreateTime(System.currentTimeMillis());
-				rpc.setTimeout(15_000);
-				Assertions.assertTrue(rpc.SendForWait(socket, 15_000).await(15_000));
-				Assertions.assertFalse(rpc.isTimeout());
+				var rpc = acquireOnce(key, state);
 				if (rpc.getResultCode() != Zeze.Transaction.Procedure.RaftRetry)
 					return rpc;
 				Thread.sleep(200);
@@ -476,15 +485,133 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 					inFlightRevokes.remove(epochA1);
 				}
 
-				// 2. 正常获取 Modify 后，everGranted 置 true；随后同服新实例顶替登录必须向控制面落墓碑
+				// 2. 正常获取 Modify 后，everGranted 置 true；先验证无死亡证明的并发 Login 拒绝对健康 GS 零误伤
 				var grantedKey = new Binary("raft-inflight-granted".getBytes(StandardCharsets.UTF_8));
 				Assertions.assertEquals(0L, clientA.acquire(grantedKey, StateModify).getResultCode());
 				Assertions.assertTrue(everGrantedField.getBoolean(holderA1));
 
+				try (var intruder = new RawRaftClient("InFlight.Intruder", leaderPort)) {
+					// same instanceId 但 everGranted==true，无 deathProof
+					var rejected = intruder.connectAndTryLogin(34001, inst1, 0L);
+					Assertions.assertEquals(LoginBindSocketFail, rejected.getResultCode(),
+							"same-instance Login after everGranted without exitedInstanceId must fail with LoginBindSocketFail");
+					Assertions.assertFalse(inFlightRevokes.contains(epochA1),
+							"rejected Login must NOT leave epochA1 in inFlightRevokes");
+					// 健康 clientA 仍可正常继续 Acquire，不被误杀
+					Assertions.assertEquals(0L, clientA.acquire(
+							new Binary("raft-still-healthy".getBytes(StandardCharsets.UTF_8)), StateModify).getResultCode());
+				}
+
+				// 3. 带正确 exitedInstanceId 的同服新实例顶替登录必须向控制面落墓碑
 				long epochA2 = clientA2.connectAndLogin(34001, inst2, inst1);
 				Assertions.assertTrue(epochA2 > epochA1);
 				Assertions.assertTrue(gcm.getLeaseCoordinator().isEpochRevoked(epochA1),
 						"replaced granted epoch MUST be revoked in leaseCoordinator control plane");
+			}
+		}
+	}
+
+	@Test
+	@Timeout(90)
+	public void testRebuildDoesNotAdvanceWhileUnrepresentedInFlightRevokeAndZeroCapVoluntaryRelease(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("rebuild_inflight_zerocap", tempDir, 0)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leaderIdx);
+			int leaderPort = cluster.ports[leaderIdx];
+			var globalTable = gcm.getGlobalStatesForTest();
+			Assertions.assertEquals(0, globalTable.getCacheCapacity());
+
+			try (var clientA = new RawRaftClient("RebuildInf.A", leaderPort);
+				 var clientB = new RawRaftClient("RebuildInf.B", leaderPort)) {
+				long epochA = clientA.connectAndLogin(35001);
+				clientB.connectAndLogin(35002);
+
+				var key = new Binary("raft-inflight-rebuild-key".getBytes(StandardCharsets.UTF_8));
+				Assertions.assertEquals(0L, clientA.acquire(key, StateModify).getResultCode());
+
+				// 1. 验证 cacheCapacity == 0 时自愿释放（StateInvalid）立即清理空 Record 壳
+				var volKey = new Binary("raft-zerocap-voluntary-release".getBytes(StandardCharsets.UTF_8));
+				Assertions.assertEquals(0L, clientA.acquire(volKey, StateModify).getResultCode());
+				Assertions.assertEquals(0L, clientA.acquire(volKey, StateInvalid).getResultCode());
+				var lru = Objects.requireNonNull(globalTable.getLruCache());
+				Assertions.assertNull(lru.get(volKey, false),
+						"voluntaryRelease in zero-capacity mode must evict empty Record shell immediately");
+
+				// 2. 模拟切主后旧任期 revoke 仍在 inFlightRevokes 且 sessions/sessionsByEpoch 已清空：
+				//    rebuildSessionsFromStorage 绝不可返回 true 推进 sessionsRebuiltTerm！
+				var sessionsField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessions");
+				sessionsField.setAccessible(true);
+				var sessionsByEpochField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsByEpoch");
+				sessionsByEpochField.setAccessible(true);
+				var inFlightField = GlobalCacheManagerWithRaft.class.getDeclaredField("inFlightRevokes");
+				inFlightField.setAccessible(true);
+				var activeTermField = GlobalCacheManagerWithRaft.class.getDeclaredField("activeLeaderTerm");
+				activeTermField.setAccessible(true);
+				var rebuiltTermField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsRebuiltTerm");
+				rebuiltTermField.setAccessible(true);
+				var rebuildMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("rebuildSessionsFromStorage", long.class, boolean.class);
+				rebuildMethod.setAccessible(true);
+				var slotLockMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("serverSlotLock", int.class);
+				slotLockMethod.setAccessible(true);
+
+				@SuppressWarnings("unchecked")
+				var sessions = (LongConcurrentHashMap<Object>)sessionsField.get(gcm);
+				@SuppressWarnings("unchecked")
+				var sessionsByEpoch = (LongConcurrentHashMap<Object>)sessionsByEpochField.get(gcm);
+				@SuppressWarnings("unchecked")
+				var inFlightRevokes = (java.util.Set<Long>)inFlightField.get(gcm);
+				long liveTerm = activeTermField.getLong(gcm);
+				var savedHolderA = Objects.requireNonNull(sessions.get(35001));
+
+				// 2a. 验证非阻塞守护模式在 serverSlotLock 被占时不阻塞、且返回 false 不提前放行门禁
+				var slotLock = (java.util.concurrent.locks.ReentrantLock)slotLockMethod.invoke(gcm, 35001);
+				var lockHeld = new java.util.concurrent.CountDownLatch(1);
+				var releaseLock = new java.util.concurrent.CountDownLatch(1);
+				var locker = new Thread(() -> {
+					slotLock.lock();
+					try {
+						lockHeld.countDown();
+						releaseLock.await(5, TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+					} finally {
+						slotLock.unlock();
+					}
+				}, "hold-server-slot-lock");
+				locker.start();
+				try {
+					Assertions.assertTrue(lockHeld.await(5, TimeUnit.SECONDS));
+					long t0 = System.nanoTime();
+					Assertions.assertEquals(Boolean.FALSE, rebuildMethod.invoke(gcm, liveTerm, true),
+							"non-blocking daemon rebuild must return false when a serverSlotLock is contended");
+					Assertions.assertTrue(System.nanoTime() - t0 < TimeUnit.SECONDS.toNanos(1),
+							"non-blocking daemon rebuild must NOT block on contended serverSlotLock");
+				} finally {
+					releaseLock.countDown();
+					locker.join(5_000);
+				}
+
+				// 2b. 模拟旧任期 revoke 仍在 inFlightRevokes 而新任期 sessions/sessionsByEpoch 尚未恢复 epochA
+				sessions.remove(35001, savedHolderA);
+				sessionsByEpoch.remove(epochA, savedHolderA);
+				rebuiltTermField.setLong(gcm, 0L);
+				inFlightRevokes.add(epochA);
+				try {
+					Assertions.assertEquals(Boolean.FALSE, rebuildMethod.invoke(gcm, liveTerm, false),
+							"rebuild MUST return false when an active SessionLease epoch is in inFlightRevokes and absent from sessionsByEpoch");
+					Assertions.assertEquals(0L, rebuiltTermField.getLong(gcm));
+					// 门禁未就绪期间 B 请求 Modify 必须返回 RaftRetry，绝不可误判 epochA 已释放而脑裂放权！
+					var blockedB = clientB.acquireOnce(key, StateModify);
+					Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, blockedB.getResultCode(),
+							"B must receive RaftRetry while sessionsRebuiltTerm is gated by unrepresented inFlightRevoke");
+				} finally {
+					inFlightRevokes.remove(epochA);
+				}
+
+				// 2c. 旧任期 revoke 失败退出移除 inFlightRevokes 后，再次 rebuild 必须恢复 epochA 到 sessionsByEpoch
+				Assertions.assertEquals(Boolean.TRUE, rebuildMethod.invoke(gcm, liveTerm, false));
+				rebuiltTermField.setLong(gcm, liveTerm);
+				Assertions.assertNotNull(sessionsByEpoch.get(epochA),
+						"epochA must be restored into sessionsByEpoch once stale inFlightRevoke clears");
 			}
 		}
 	}

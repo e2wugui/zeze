@@ -110,18 +110,22 @@ final class StripedLruMap<K, V> {
 		var heap = new PriorityQueue<TickSnapshot<V>>(targetCount + 1,
 				Comparator.<TickSnapshot<V>>comparingLong(TickSnapshot::tick).reversed());
 		int scanned = 0;
+		int totalVisited = 0;
+		int maxTotalVisits = Math.max(maxScanEntries * 8, 2048);
 		int nextStripe = startStripe & STRIPE_MASK;
-		for (int i = 0; i < STRIPE_COUNT && scanned < maxScanEntries; i++) {
+		for (int i = 0; i < STRIPE_COUNT && scanned < maxScanEntries && totalVisited < maxTotalVisits; i++) {
 			int idx = (startStripe + i) & STRIPE_MASK;
 			nextStripe = (idx + 1) & STRIPE_MASK;
 			var map = stripes[idx];
 			if (map.isEmpty())
 				continue;
 			for (var v : map.values()) {
-				if (++scanned > maxScanEntries)
+				if (++totalVisited > maxTotalVisits)
 					break;
 				if (!filter.test(v))
 					continue;
+				if (++scanned > maxScanEntries)
+					break;
 				long tick = tickGetter.applyAsLong(v);
 				if (heap.size() < targetCount) {
 					heap.offer(new TickSnapshot<>(v, tick));

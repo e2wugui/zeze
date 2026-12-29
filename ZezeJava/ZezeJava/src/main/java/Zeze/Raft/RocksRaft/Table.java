@@ -89,12 +89,18 @@ public final class Table<K, V extends Bean> {
 	 * 配合 {@link #getOrLoad} 的重试环避免分裂缓存与丢失更新。
 	 */
 	private boolean tryRemoveRecord(K key, Record<K> r) {
+		return tryRemoveRecord(key, r, false);
+	}
+
+	private boolean tryRemoveRecord(K key, Record<K> r, boolean onlyIfEmpty) {
 		if (r.isAccessed())
 			return false;
 		if (!r.mutex.tryLock())
 			return false;
 		try {
 			if (r.isAccessed() || r.getRemoved()) // 在 r.mutex 内复查，与 beginAccess/evict 互斥
+				return false;
+			if (onlyIfEmpty && r.getValue() != null)
 				return false;
 			var callback = lruTryRemoveCallback;
 			if (callback != null) {
@@ -402,7 +408,7 @@ public final class Table<K, V extends Bean> {
 			return;
 		var r = lru.get(key, false);
 		if (r != null && r.getValue() == null)
-			tryRemoveRecord(key, r);
+			tryRemoveRecord(key, r, true);
 	}
 
 	public boolean walkKey(Func1<K, Boolean> callback) throws Exception {

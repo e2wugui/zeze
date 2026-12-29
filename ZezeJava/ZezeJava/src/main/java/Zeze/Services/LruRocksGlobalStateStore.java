@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
@@ -320,6 +321,9 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		}
 	}
 
+	/** 仅测试用：注入一次自定义读盘行为，用于确定性复现 doLoad 瞬态失败与热键重试。 */
+	volatile java.util.function.@Nullable Function<Binary, byte @Nullable []> loadReaderOverrideForTest;
+
 	private void doLoad(CacheState cs) {
 		if (isClosed()) {
 			completeLoadFailure(cs, new IllegalStateException("LruRocksGlobalStateStore is closed"));
@@ -328,7 +332,8 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		byte @Nullable [] raw;
 		try {
 			var k = cs.globalKey;
-			raw = rocksTable.get(k.bytesUnsafe(), k.getOffset(), k.size());
+			var reader = loadReaderOverrideForTest;
+			raw = reader != null ? reader.apply(k) : rocksTable.get(k.bytesUnsafe(), k.getOffset(), k.size());
 			coldLoadCount.increment();
 		} catch (Throwable ex) {
 			logger.error("LruRocksGlobalStateStore load failed for key={}", cs.globalKey, ex);
@@ -350,6 +355,8 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				cs.loadError = null;
 			} catch (Throwable decodeEx) {
 				logger.error("LruRocksGlobalStateStore decode failed for key={}", cs.globalKey, decodeEx);
+				// 立即从 LRU 摘除中毒条目，避免热点并发重试下 hasWaiters() 恒为 true 造成永久活锁
+				lru.remove(cs.globalKey, cs);
 				cs.modify = null;
 				cs.share.clear();
 				cs.persistedInDb = false;
@@ -363,10 +370,12 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		});
 	}
 
-	private static void completeLoadFailure(CacheState cs, Throwable error) {
+	private void completeLoadFailure(CacheState cs, Throwable error) {
 		cs.lock.enter(() -> {
 			if (cs.ioState != IO_LOADING)
 				return;
+			// 立即从 LRU 摘除中毒条目，使已排队等待者收到一次失败后，新到达请求立即新建条目重新读盘
+			lru.remove(cs.globalKey, cs);
 			cs.loadError = error;
 			cs.ioState = IO_READY;
 			cs.lock.notifyAllWait();
@@ -822,26 +831,30 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	}
 
 	static boolean encodeState(CacheState cs, ByteBuffer bb) {
-		if (cs.modify != null && !cs.modify.isLogicallyReleased()) {
+		var mod = cs.modify;
+		if (mod != null && !mod.isLogicallyReleased()) {
 			bb.WriteByte(FLAG_MODIFY);
-			bb.WriteLong8(cs.modify.permissionEpoch);
+			bb.WriteLong8(mod.permissionEpoch);
 			return true;
 		}
 		if (!cs.share.isEmpty()) {
+			// 单遍快照活跃 epoch，彻底杜绝并发 NormalClose/Revoke 在两遍扫描间修改 volatile leaseState 导致写入截断损坏记录
+			long[] liveEpochs = new long[cs.share.size()];
 			int validCount = 0;
 			for (var it = cs.share.iterator(); it.moveToNext(); ) {
-				if (!it.value().isLogicallyReleased())
-					validCount++;
+				var h = it.value();
+				if (!h.isLogicallyReleased()) {
+					if (validCount == liveEpochs.length)
+						liveEpochs = Arrays.copyOf(liveEpochs, liveEpochs.length * 2);
+					liveEpochs[validCount++] = h.permissionEpoch;
+				}
 			}
 			if (validCount == 0)
 				return false;
 			bb.WriteByte(FLAG_SHARE);
 			bb.WriteUInt(validCount);
-			for (var it = cs.share.iterator(); it.moveToNext(); ) {
-				var h = it.value();
-				if (!h.isLogicallyReleased())
-					bb.WriteLong8(h.permissionEpoch);
-			}
+			for (int i = 0; i < validCount; i++)
+				bb.WriteLong8(liveEpochs[i]);
 			return true;
 		}
 		return false;

@@ -299,8 +299,13 @@ public class GlobalCacheManagerWithRaft
 							if (closed || activeLeaderTerm != readyTerm)
 								return;
 							reconcileSessionsOnNewLeaderTerm(readyTerm);
-							if (rebuildSessionsFromStorage(readyTerm) && !closed && activeLeaderTerm == readyTerm)
-								sessionsRebuiltTerm = readyTerm;
+							if (rebuildSessionsFromStorage(readyTerm, false) && !closed && activeLeaderTerm == readyTerm) {
+								if (sessionsRebuiltTerm != readyTerm) {
+									sessionsRebuiltTerm = readyTerm;
+									// 新任期就绪后触发一次低优先级 60s 兜底清扫，清理切主/重启前遗留的死记录
+									retiredEpochCount.incrementAndGet();
+								}
+							}
 							// 预热切主后恢复会话的控制面吊销状态，使 collectExpiredSessionsLocked 的 alreadyFenced 快排立即生效
 							var restoredEpochs = new ArrayList<Long>();
 							sessions.forEach(h -> {
@@ -569,8 +574,13 @@ public class GlobalCacheManagerWithRaft
 		if (!isActiveFreshLeader(raft, fireTerm))
 			return null;
 		try {
-			if (rebuildSessionsFromStorage(fireTerm) && !closed && activeLeaderTerm == fireTerm)
-				sessionsRebuiltTerm = fireTerm;
+			// 守护线程采用非阻塞 tryLock 刷新会话视图，杜绝被慢 Login/DB 吊销持 serverSlotLock 队头阻塞
+			if (rebuildSessionsFromStorage(fireTerm, true) && !closed && activeLeaderTerm == fireTerm) {
+				if (sessionsRebuiltTerm != fireTerm) {
+					sessionsRebuiltTerm = fireTerm;
+					retiredEpochCount.incrementAndGet();
+				}
+			}
 		} catch (Throwable e) {
 			logger.error("RebuildSessionsFromStorage exception", e);
 		}
@@ -738,10 +748,15 @@ public class GlobalCacheManagerWithRaft
 
 	/**
 	 * 全量重建本任期会话视图：仅当 {@code storage != null}、{@code sessionLeases.walk} 完整无异常结束、
-	 * 且所有活跃候选处理完仍处于 {@code expectedTerm} 时返回 {@code true}；调用方仅在返回 {@code true} 时
-	 * 允许推进 {@code sessionsRebuiltTerm}，杜绝半重建状态下误清空活锁。
+	 * 且所有 {@code SessionLease==ACTIVE} 候选均在 {@code sessionsByEpoch} 中以 {@code expectedTerm} 完整就位时
+	 * 才返回 {@code true}；调用方仅在返回 {@code true} 时允许推进 {@code sessionsRebuiltTerm}，
+	 * 杜绝半重建或旧任期 {@code inFlightRevokes} 失败退出后误清未围栏活锁。
 	 */
 	private boolean rebuildSessionsFromStorage(long expectedTerm) {
+		return rebuildSessionsFromStorage(expectedTerm, false);
+	}
+
+	private boolean rebuildSessionsFromStorage(long expectedTerm, boolean nonBlocking) {
 		if (closed || expectedTerm <= 0 || activeLeaderTerm != expectedTerm)
 			return false;
 		var storage = rocks.getStorage();
@@ -767,11 +782,19 @@ public class GlobalCacheManagerWithRaft
 		}
 
 		int rebuilt = 0;
+		boolean allRepresented = true;
 		for (int serverId : leaseCandidates) {
 			if (closed || activeLeaderTerm != expectedTerm)
 				return false;
 			var slotLock = serverSlotLock(serverId);
-			slotLock.lock();
+			if (nonBlocking) {
+				if (!slotLock.tryLock()) {
+					allRepresented = false;
+					continue;
+				}
+			} else {
+				slotLock.lock();
+			}
 			try {
 				if (closed || activeLeaderTerm != expectedTerm)
 					return false;
@@ -781,9 +804,14 @@ public class GlobalCacheManagerWithRaft
 				long ep = liveLease.getPermissionEpoch();
 				// 绝不因 isEpochRevoked 跳过 SessionLease==ACTIVE：若上次吊销中途崩溃，
 				// 必须恢复进 sessions 以便守护线程继续将 SessionLease 置为 REVOKED；
-				// 且严禁在 raft.lock()/模块锁内执行同步 DB 读！
-				if (inFlightRevokes.contains(ep))
+				// 若 ep 仍在 inFlightRevokes 且尚未在本任期 sessionsByEpoch 中就位（例如旧任期吊销未退），
+				// 严禁标记 rebuild 完成，防止旧吊销因 TermPreempted 退出移除 inFlightRevokes 后引发脑裂！
+				if (inFlightRevokes.contains(ep)) {
+					var existingEp = sessionsByEpoch.get(ep);
+					if (existingEp == null || existingEp.leaderTerm != expectedTerm)
+						allRepresented = false;
 					continue;
+				}
 				var cur = sessions.get(serverId);
 				if (cur != null && (cur.permissionEpoch != ep || cur.leaderTerm != expectedTerm)) {
 					cur.lock();
@@ -816,7 +844,7 @@ public class GlobalCacheManagerWithRaft
 		}
 		if (rebuilt > 0)
 			logger.info("LeaderSessionsRebuilt count={}", rebuilt);
-		return !closed && activeLeaderTerm == expectedTerm;
+		return allRepresented && !closed && activeLeaderTerm == expectedTerm;
 	}
 
 	@Override
@@ -913,6 +941,10 @@ public class GlobalCacheManagerWithRaft
 					proc.setExpectedTerm(fireTerm);
 				proc.autoResponse = rpc;
 				result = proc.call();
+				// 无上限内存模式（cacheCapacity <= 0）下主动清理自愿释放或失败回滚留下的空 Record 壳
+				if (globalStates.getCacheCapacity() <= 0
+						&& (acquireState == StateInvalid || result != 0L || rpc.Result.getState() == StateInvalid))
+					globalStates.evictEmptyRecordIfUnused(rpc.Argument.getGlobalKey());
 			}
 		} finally {
 			if (ENABLE_PERF)
@@ -1591,8 +1623,7 @@ public class GlobalCacheManagerWithRaft
 					var curRaft = rocks.getRaft();
 					if (sender.leaderTerm != activeLeaderTerm
 							|| !isSessionsReadyForTerm(term)
-							|| curRaft == null || !curRaft.isLeader()
-							|| curRaft.getLogSequence().getTerm() != term) {
+							|| !isActiveFreshLeader(curRaft, term)) {
 						rejectRc = Zeze.Transaction.Procedure.RaftRetry;
 					} else if (ep > 0 && inFlightRevokes.contains(ep)) {
 						rejectRc = isActiveFreshLeader(curRaft, term)
@@ -1950,7 +1981,8 @@ public class GlobalCacheManagerWithRaft
 						} else if (existingHolder.leaseState == LeaseState.ACTIVE
 								&& !existingHolder.isExpired(nowBoot)
 								&& (existingHolder.permissionEpoch <= 0
-								|| !leaseCoordinator.isEpochRevokedLocal(existingHolder.permissionEpoch))) {
+								|| (!leaseCoordinator.isEpochRevokedLocal(existingHolder.permissionEpoch)
+								&& !inFlightRevokes.contains(existingHolder.permissionEpoch)))) {
 							existingHolder.refreshActiveLocked(nowBoot);
 							existingHolder.setDebugMode(rpc.Argument.isDebugMode());
 							resendValid = true;
@@ -2082,13 +2114,6 @@ public class GlobalCacheManagerWithRaft
 					old.lock();
 					try {
 						long ep = old.permissionEpoch;
-						if (ep > 0) {
-							if (!inFlightRevokes.add(ep)) {
-								rpc.SendResultCode(BindConflict);
-								return 0;
-							}
-							claimedOldEpoch = ep;
-						}
 						boolean alreadyExpired = old.isExpired(BootClock.bootTimeNanos());
 						boolean alreadyRevoked = ep > 0 && leaseCoordinator.isEpochRevokedLocal(ep);
 						boolean sameEmptyRetry = instanceId != 0 && old.instanceId == instanceId && !old.everGranted;
@@ -2097,11 +2122,20 @@ public class GlobalCacheManagerWithRaft
 							rpc.SendResultCode(LoginBindSocketFail);
 							return 0;
 						}
-						// 抗 GC 停顿（t2 >= t1）：在判定过期之后、执行吊销之前复核仍为新鲜主节点，
-						// 严禁失权旧 Leader 跨任期吊销健康 GS！
+						// 抗 GC 停顿（t2 >= t1）：在判定过期之后、登记 inFlightRevokes 与执行吊销之前复核仍为新鲜主节点，
+						// 既严禁失权旧 Leader 跨任期吊销健康 GS，又避免被拒 Login 污染 inFlightRevokes 误杀健康 GS！
 						if (!isActiveFreshLeader(raft, term)) {
 							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 							return 0;
+						}
+						// 仅在全部准入校验通过后仍在 old.lock() 内原子抢占 inFlightRevokes 再读 everGranted，
+						// 杜绝并发 Acquire 在释放 old.lock() 后获授 Modify 导致跳过 DB 墓碑
+						if (ep > 0) {
+							if (!inFlightRevokes.add(ep)) {
+								rpc.SendResultCode(BindConflict);
+								return 0;
+							}
+							claimedOldEpoch = ep;
 						}
 						oldEpochToRevoke = ep;
 						oldInstanceId = old.instanceId;
@@ -2387,6 +2421,10 @@ public class GlobalCacheManagerWithRaft
 				}
 				if (!isActiveFreshLeader(raft, active.leaderTerm)) {
 					rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+					return 0;
+				}
+				if (active.permissionEpoch > 0 && inFlightRevokes.contains(active.permissionEpoch)) {
+					rpc.SendResultCode(SessionRevoked);
 					return 0;
 				}
 				if (active.leaseState != LeaseState.ACTIVE) {
@@ -2708,21 +2746,16 @@ public class GlobalCacheManagerWithRaft
 					return SessionRevoked;
 				var raft = globalRaft.rocks.getRaft();
 				if (leaderTerm != globalRaft.activeLeaderTerm
-						|| raft == null || !raft.isLeader()
-						|| raft.getLogSequence().getTerm() != leaderTerm)
+						|| !globalRaft.isActiveFreshLeader(raft, leaderTerm))
 					return Zeze.Transaction.Procedure.RaftRetry;
 				if (permissionEpoch > 0 && globalRaft.inFlightRevokes.contains(permissionEpoch))
-					return globalRaft.isActiveFreshLeader(raft, leaderTerm)
-							? SessionRevoked
-							: Zeze.Transaction.Procedure.RaftRetry;
+					return SessionRevoked;
 				if (leaseState != LeaseState.ACTIVE)
 					return resolveInactiveErrorCode();
 				if (expectedSessionId >= 0L && sessionId != expectedSessionId)
 					return BindConflict;
 				if (isExpired(nowBootNanos))
-					return globalRaft.isActiveFreshLeader(raft, leaderTerm)
-							? SessionRevoked
-							: Zeze.Transaction.Procedure.RaftRetry;
+					return SessionRevoked;
 				everGranted = true;
 				var curTxn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
 				if (curTxn != null) {
