@@ -49,8 +49,24 @@ public final class Record<K> {
 		accessors.incrementAndGet();
 	}
 
+	// 删除落盘后若仍有其他引用，由最后一个访问者尝试回收。同键重建会取消标记。
+	private volatile boolean evictAfterFlush;
+
+	void endFollowerFlush() {
+		if (value == null && table != null && table.getCacheCapacity() <= 0)
+			evictAfterFlush = true;
+		endAccess();
+	}
+
 	void endAccess() {
-		accessors.updateAndGet(v -> v > 0 ? v - 1 : v);
+		if (accessors.updateAndGet(v -> v > 0 ? v - 1 : v) == 0 && evictAfterFlush) {
+			try {
+				requireTable().evictFlushedEmptyRecord(requireKey(), this);
+			} catch (RuntimeException ex) {
+				// 自定义驱逐回调失败不能使已落盘的日志重新 apply。
+				logger.warn("Failed to evict flushed empty record key={}", key, ex);
+			}
+		}
 	}
 
 	boolean isAccessed() {
@@ -154,6 +170,7 @@ public final class Record<K> {
 	}
 
 	public void setValue(@Nullable Bean value) {
+		evictAfterFlush = false;
 		this.value = value;
 	}
 

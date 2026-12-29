@@ -175,6 +175,43 @@ public class TestFlushRetryApply {
 	}
 
 	@Test
+	public void testUnboundedFollowerEvictsOnlyFlushedEmptyRecords() throws Exception {
+		try (var rocks = newRocks()) {
+			var table = requireNonNull(rocks.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);
+			table.setCacheCapacity(0);
+			var lru = requireNonNull(table.getLruCache());
+			for (int key = 1; key <= 3; key++)
+				seedStorage(table, key, 10);
+			var removes = captureChanges(rocks, () -> {
+				for (int key = 1; key <= 3; key++)
+					table.remove(key);
+				return 0L;
+			});
+			removes.encode(ByteBuffer.Allocate());
+			var held = requireNonNull(lru.get(2));
+			var rebuilt = requireNonNull(lru.get(3));
+			held.beginAccess();
+			rebuilt.beginAccess();
+			rocks.followerApply(removes, new RaftLog(1, 2, removes));
+			assertNull(lru.get(1));
+			assertEquals(held, lru.get(2));
+			held.endAccess();
+			assertNull(lru.get(2));
+			rebuilt.setValue(table.newValue());
+			rebuilt.endAccess();
+			assertEquals(rebuilt, lru.get(3));
+
+			// 模拟删除已应用但首次落盘失败，补偿引用必须保护记录直到重试完成。
+			rebuilt.setValue(null);
+			rocks.putPendingFlush(3, 1, List.of(rebuilt));
+			table.evictEmptyRecordIfUnused(3);
+			assertEquals(rebuilt, lru.get(3));
+			rocks.followerApply(removes, new RaftLog(1, 3, removes));
+			assertNull(lru.get(3));
+		}
+	}
+
+	@Test
 	public void testFlushFailRetryIsIdempotent() throws Exception {
 		try (var rocks = newRocks()) {
 			var table = requireNonNull(rocks.<Integer, BListBean>getTableTemplate(templateName)).openTable(0);

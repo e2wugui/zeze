@@ -590,7 +590,7 @@ public final class Rocks extends StateMachine implements Closeable {
 					throw e;
 				}
 				for (var r : pending)
-					r.endAccess();
+					r.endFollowerFlush();
 				return;
 			}
 			var rs = new ArrayList<Record<?>>();
@@ -605,7 +605,7 @@ public final class Rocks extends StateMachine implements Closeable {
 			}
 			// 释放 Table.followerApply 装载时登记的在用保护。
 			for (var r : rs)
-				r.endAccess();
+				r.endFollowerFlush();
 		} catch (FlushException e) {
 			// flush 失败由 pendingFlush 补偿重试，放行给 apply 重试。
 			throw e;

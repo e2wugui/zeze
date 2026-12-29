@@ -576,6 +576,15 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 				Assertions.assertNull(lru.get(volKey, false),
 						"voluntaryRelease in zero-capacity mode must evict empty Record shell immediately");
 
+				var nodes = cluster.nodes.stream().map(GlobalCacheManagerWithRaft::getRocks).toList();
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (!RaftClusterWait.converged(nodes, leaderIdx)) {
+					Assertions.assertTrue(System.nanoTime() < deadline, "followers must apply the release");
+					Thread.sleep(20);
+				}
+				for (var node : cluster.nodes)
+					Assertions.assertNull(Objects.requireNonNull(node.getGlobalStatesForTest().getLruCache()).get(volKey, false));
+
 				// 2. 模拟切主后旧任期 revoke 仍在 inFlightRevokes 且 sessions/sessionsByEpoch 已清空：
 				//    rebuildSessionsFromStorage 绝不可返回 true 推进 sessionsRebuiltTerm！
 				var sessionsField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessions");

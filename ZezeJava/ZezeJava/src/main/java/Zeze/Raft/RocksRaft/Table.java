@@ -411,6 +411,12 @@ public final class Table<K, V extends Bean> {
 			tryRemoveRecord(key, r, true);
 	}
 
+	void evictFlushedEmptyRecord(K key, Record<K> record) {
+		var lru = lruCache;
+		if (getCacheCapacity() <= 0 && lru != null && lru.get(key, false) == record)
+			tryRemoveRecord(key, record, true);
+	}
+
 	public boolean walkKey(Func1<K, Boolean> callback) throws Exception {
 		try (var it = rocksTable.iterator()) {
 			for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
