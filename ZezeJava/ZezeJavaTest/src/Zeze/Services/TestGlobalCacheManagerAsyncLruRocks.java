@@ -570,4 +570,224 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	@Timeout(60)
+	public void testSweepPartialExceptionPreservesRevivedKeyAndNeverHangsPlaceholders(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(8);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("sweep_fault_p0"));
+		try {
+			int port = portOf(gcm);
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			try (var clientA = new TestClient("LruRocks.P0A", port, false);
+				 var clientB = new TestClient("LruRocks.P0B", port, false);
+				 var clientC = new TestClient("LruRocks.P0C", port, true)) {
+				clientA.connectAndLogin(27001);
+				clientB.connectAndLogin(27002);
+				clientC.connectAndLogin(27003);
+
+				for (int i = 0; i < 60; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("swp", i), StateModify).getResultCode());
+				store.triggerEvictNowForTest();
+				Assertions.assertTrue(store.hasSpilledToDb());
+
+				var evictedKeys = new ArrayList<Binary>();
+				for (int i = 0; i < 60 && evictedKeys.size() < 3; i++) {
+					var k = keyOf("swp", i);
+					if (store.getIfPresent(k) == null)
+						evictedKeys.add(k);
+				}
+				Assertions.assertEquals(3, evictedKeys.size(), "must have at least 3 evicted keys");
+				var kRevived = evictedKeys.get(0);
+				var kThrow = evictedKeys.get(1);
+				var kUnprocessed = evictedKeys.get(2);
+
+				// A 正常关闭，使盘上这批键均成为死记录
+				Assertions.assertEquals(0, clientA.normalClose());
+
+				// 构造属于活跃会话 B 的 Modify 编码字节，并在盘上写入 kRevived -> Modify(B) 模拟快照后复活并溢写回盘
+				var holderB = holderOf(gcm, 27002);
+				var bb = Zeze.Serialize.ByteBuffer.Allocate(16);
+				bb.WriteByte((byte)1);
+				bb.WriteLong8(holderB.permissionEpoch);
+				byte[] revivedBytes = bb.CopyIf();
+
+				var seenCount = new AtomicInteger();
+				var injectedRevived = new AtomicReference<Binary>();
+				var injectedThrow = new AtomicReference<Binary>();
+				store.sweepLatestReaderOverrideForTest = k -> {
+					int idx = seenCount.getAndIncrement();
+					if (idx == 0) {
+						// 第 1 条检出复活，同时将真值写入 RocksDB 模拟快照后并发复活并驱逐
+						store.getRocksTableForTest().put(k.bytesUnsafe(), k.getOffset(), k.size(),
+								revivedBytes, 0, revivedBytes.length);
+						injectedRevived.set(k);
+						return revivedBytes;
+					}
+					if (idx == 1) {
+						injectedThrow.set(k);
+						throw new org.rocksdb.RocksDBException("injected sweep read failure");
+					}
+					return store.getRocksTableForTest().get(k.bytesUnsafe(), k.getOffset(), k.size());
+				};
+				try {
+					store.triggerSweepNowForTest();
+				} finally {
+					store.sweepLatestReaderOverrideForTest = null;
+				}
+				var actualRevived = injectedRevived.get();
+				var actualThrow = injectedThrow.get();
+				Assertions.assertNotNull(actualRevived, "must have triggered revived branch");
+				Assertions.assertNotNull(actualThrow, "must have triggered mid-loop exception branch");
+
+				// 断言 1（防 A-P0-1 双 Modify 脑裂）：C 申请 actualRevived 的 Modify 时，必须向活跃持有者 B 发 Reduce！
+				var acqRevived = new Acquire(actualRevived, StateModify);
+				var futRevived = acqRevived.SendForWait(clientC.socket, 10_000);
+				var reduceToB = clientB.reduces.poll(10, TimeUnit.SECONDS);
+				Assertions.assertNotNull(reduceToB, "revived key must NOT be overwritten by empty IO_READY placeholder");
+				Assertions.assertEquals(actualRevived, reduceToB.Argument.globalKey);
+				reduceToB.Result.globalKey = reduceToB.Argument.globalKey;
+				reduceToB.Result.state = StateInvalid;
+				reduceToB.SendResult();
+				Assertions.assertTrue(futRevived.await(10_000));
+				Assertions.assertEquals(0, acqRevived.getResultCode());
+
+				// 断言 2（防 A-P0-2 永久 IO_EVICTING 挂死）：抛异常键与未处理到的剩余键均必须被摘除占位、可立即获权！
+				var acqThrow = clientC.acquire(actualThrow, StateModify);
+				Assertions.assertEquals(0, acqThrow.getResultCode(), "key that threw during sweep must not hang");
+				for (var k : new Binary[]{kRevived, kThrow, kUnprocessed}) {
+					if (k.equals(actualRevived) || k.equals(actualThrow))
+						continue;
+					var acqRest = clientC.acquire(k, StateModify);
+					Assertions.assertEquals(0, acqRest.getResultCode(), "unprocessed sweep key must not hang in IO_EVICTING");
+				}
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void testCorruptedRocksDbRecordDecodeFailureDoesNotHangKey(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(8);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("decode_corrupt_p1"));
+		try {
+			int port = portOf(gcm);
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			try (var clientA = new TestClient("LruRocks.CorruptA", port, true)) {
+				clientA.connectAndLogin(27101);
+				for (int i = 0; i < 40; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("seed", i), StateModify).getResultCode());
+				store.triggerEvictNowForTest();
+				Assertions.assertTrue(store.hasSpilledToDb());
+
+				// 直接往 RocksDB 注入一条截断损坏的记录（FLAG_MODIFY=1 但缺少 8 字节 epoch）
+				var corruptKey = new Binary("corrupted-record-key".getBytes(StandardCharsets.UTF_8));
+				byte[] truncated = new byte[]{1};
+				store.getRocksTableForTest().put(corruptKey.bytesUnsafe(), corruptKey.getOffset(), corruptKey.size(),
+						truncated, 0, truncated.length);
+
+				// 冷加载解码异常后必须唤醒并返回 AcquireException，绝不可永久挂死在 IO_LOADING
+				var res = clientA.acquire(corruptKey, StateModify);
+				Assertions.assertEquals(AcquireException, res.getResultCode(),
+						"corrupted record decode failure must return AcquireException instead of hanging");
+				Assertions.assertNull(store.getIfPresent(corruptKey),
+						"failed decode placeholder must be cleaned up from LRU");
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void testMemoryModeSlowDeadKeySweepReclaimsClosedSessionKeys() throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("mem_sweep_p1"));
+		try {
+			int port = portOf(gcm);
+			var store = gcm.getGlobalStoreForTest();
+			Assertions.assertFalse(store.isSpillEnabled());
+			try (var clientA = new TestClient("MemSweep.A", port, true);
+				 var clientB = new TestClient("MemSweep.B", port, true)) {
+				clientA.connectAndLogin(27201);
+				clientB.connectAndLogin(27202);
+				for (int i = 0; i < 100; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("mk", i), StateModify).getResultCode());
+				Assertions.assertEquals(100, store.memorySize());
+
+				Assertions.assertEquals(0, clientA.normalClose());
+				var keepKey = keyOf("mk", 0);
+				Assertions.assertEquals(0, clientB.acquire(keepKey, StateModify).getResultCode());
+
+				store.triggerSweepNowForTest();
+				Assertions.assertEquals(1, store.memorySize(), "memory mode sweep must reclaim all 99 dead keys");
+				Assertions.assertEquals(99L, store.getSweptDeadDbKeysCount());
+				Assertions.assertEquals(StateModify, gcm.getKeyStateForTest(holderOf(gcm, 27202), keepKey));
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void testEvictionSkipsBusyPendingKeysAndDoesNotStarve(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(8);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("evict_starve_p1"));
+		try {
+			int port = portOf(gcm);
+			var store = gcm.getGlobalStoreForTest();
+			try (var clientA = new TestClient("EvictStarve.A", port, false);
+				 var clientB = new TestClient("EvictStarve.B", port, true)) {
+				clientA.connectAndLogin(27301);
+				clientB.connectAndLogin(27302);
+
+				// 1. 先创建 8 个最老的 key，并用 B 发起 Modify 让它们处于 pending 等待 A 的 Reduce（不立即回包）
+				var pendingRpcs = new ArrayList<Acquire>();
+				for (int i = 0; i < 8; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("busy", i), StateModify).getResultCode());
+				for (int i = 0; i < 8; i++) {
+					var req = new Acquire(keyOf("busy", i), StateModify);
+					req.SendForWait(clientB.socket, 30_000);
+					pendingRpcs.add(req);
+				}
+				var parkedReduces = new ArrayList<Reduce>();
+				for (int i = 0; i < 8; i++) {
+					var r = clientA.reduces.poll(10, TimeUnit.SECONDS);
+					Assertions.assertNotNull(r);
+					parkedReduces.add(r);
+				}
+
+				// 2. 再创建 48 个可驱逐的冷 key，触发驱逐：不能被 8 个最老的 busy key 霸占堆而饿死！
+				for (int i = 0; i < 48; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("cold", i), StateModify).getResultCode());
+				store.triggerEvictNowForTest();
+				Assertions.assertTrue(store.hasSpilledToDb(), "eviction must bypass busy pending keys and spill cold keys");
+				Assertions.assertTrue(store.memorySize() < 40, "memorySize must drop below total keys, got " + store.memorySize());
+
+				// 收尾应答 Reduce，避免停机等待
+				for (var r : parkedReduces) {
+					r.Result.globalKey = r.Argument.globalKey;
+					r.Result.state = StateInvalid;
+					r.SendResult();
+				}
+				for (var req : pendingRpcs) {
+					var fut = req.getFuture();
+					if (fut != null)
+						fut.await(10_000);
+				}
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
 }

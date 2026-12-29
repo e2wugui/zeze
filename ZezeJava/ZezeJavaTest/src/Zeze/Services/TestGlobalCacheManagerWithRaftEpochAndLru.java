@@ -158,6 +158,10 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 		}
 
 		long connectAndLogin(int serverId) throws Exception {
+			return connectAndLogin(serverId, serverId * 1000L + 1L, 0L);
+		}
+
+		long connectAndLogin(int serverId, long instanceId, long exitedInstanceId) throws Exception {
 			var connector = new Connector("127.0.0.1", port, false);
 			getConfig().addConnector(connector);
 			start();
@@ -165,7 +169,8 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 			for (int attempt = 1; attempt <= 12; attempt++) {
 				var login = new Login();
 				login.Argument.setServerId(serverId);
-				login.Argument.setInstanceId(serverId * 1000L + 1L);
+				login.Argument.setInstanceId(instanceId);
+				login.Argument.setExitedInstanceId(exitedInstanceId);
 				login.Argument.setGlobalCacheManagerHashIndex(0);
 				login.getUnique().setRequestId(requestIds.incrementAndGet());
 				login.setCreateTime(System.currentTimeMillis());
@@ -232,7 +237,7 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 			var gcm = cluster.nodes.get(leaderIdx);
 			int leaderPort = cluster.ports[leaderIdx];
 
-			// 1. 验证 Global 表 LRU 容量默认从 GCMConfig.cacheCapacity 读取，且 setCacheCapacity 实时同步到底层 lruCache
+			// 1. 验证 Global 表 LRU 容量默认从 GCMConfig.cacheCapacity 读取，且 setCacheCapacity 实时同步并在 Raft 提交后不被覆写
 			var globalTable = gcm.getGlobalStatesForTest();
 			var lru = Objects.requireNonNull(globalTable.getLruCache());
 			Assertions.assertEquals(new GCMConfig().cacheCapacity, globalTable.getCacheCapacity());
@@ -241,7 +246,7 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 			Assertions.assertEquals(512, globalTable.getCacheCapacity());
 			Assertions.assertEquals(512, lru.getCapacity());
 
-			// 2. A 获取 50 个 key 的 Modify；确认不创建任何 Session# 倒排表
+			// 2. A 获取 50 个 key 的 Modify；确认不创建任何 Session# 倒排表，且提交后容量仍保持 512（防 R-P1-2 覆写）
 			try (var clientA = new RawRaftClient("RaftEpoch.A", leaderPort);
 				 var clientB = new RawRaftClient("RaftEpoch.B", leaderPort)) {
 				long epochA = clientA.connectAndLogin(31001);
@@ -253,6 +258,9 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 					var k = new Binary(("raft-k-" + i).getBytes(StandardCharsets.UTF_8));
 					Assertions.assertEquals(0L, clientA.acquire(k, StateModify).getResultCode());
 				}
+				Assertions.assertEquals(512, globalTable.getCacheCapacity(),
+						"Raft commit (Changes.encode/openTable) must NOT overwrite setCacheCapacity");
+				Assertions.assertEquals(512, lru.getCapacity());
 				var storage = Objects.requireNonNull(gcm.getRocks().getStorage());
 				for (String tblName : storage.getTableMap().keySet()) {
 					Assertions.assertFalse(tblName.startsWith("Session#"),
@@ -324,6 +332,159 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 				Assertions.assertEquals(0L, granted.getResultCode(),
 						"Once REVOKED and unregistered from sessionsByEpoch, B must acquire in O(1)");
 				Assertions.assertEquals(StateModify, granted.Result.getState());
+			}
+		}
+	}
+
+	@Test
+	@Timeout(90)
+	public void testAdversarialRebuildFailureZombieReplacementZeroCapSweepAndMissingRelease(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("adversarial_raft", tempDir, 0)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leaderIdx);
+			int leaderPort = cluster.ports[leaderIdx];
+			var globalTable = gcm.getGlobalStatesForTest();
+			Assertions.assertEquals(0, globalTable.getCacheCapacity());
+
+			// 1. 防 R-P0-2：rebuildSessionsFromStorage 在 storage==null 失败时必须返回 false 且不得推进 sessionsRebuiltTerm
+			var rebuiltTermField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsRebuiltTerm");
+			rebuiltTermField.setAccessible(true);
+			var activeTermField = GlobalCacheManagerWithRaft.class.getDeclaredField("activeLeaderTerm");
+			activeTermField.setAccessible(true);
+			var rebuildMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod("rebuildSessionsFromStorage", long.class);
+			rebuildMethod.setAccessible(true);
+			var storageField = Zeze.Raft.RocksRaft.Rocks.class.getDeclaredField("storage");
+			storageField.setAccessible(true);
+
+			long liveTerm = activeTermField.getLong(gcm);
+			long savedRebuilt = rebuiltTermField.getLong(gcm);
+			Object savedStorage = storageField.get(gcm.getRocks());
+			try {
+				rebuiltTermField.setLong(gcm, 0L);
+				storageField.set(gcm.getRocks(), null);
+				Assertions.assertEquals(Boolean.FALSE, rebuildMethod.invoke(gcm, liveTerm),
+						"rebuildSessionsFromStorage must return false when storage is null");
+				Assertions.assertEquals(0L, rebuiltTermField.getLong(gcm),
+						"failed rebuild must NOT advance sessionsRebuiltTerm");
+			} finally {
+				storageField.set(gcm.getRocks(), savedStorage);
+				rebuiltTermField.setLong(gcm, savedRebuilt);
+			}
+			Assertions.assertEquals(Boolean.TRUE, rebuildMethod.invoke(gcm, liveTerm),
+					"healthy rebuild must return true");
+
+			// 2. 防 R-P0-3：僵尸 REVOKING 句柄（已从 sessions 移除、仍在 sessionsByEpoch、SessionLease 仍 ACTIVE）
+			//    被新 Login 经 storedLease 分支顶替后，必须被彻底注销，绝不可永久死锁其锁键！
+			try (var clientA = new RawRaftClient("AdvZombie.A1", leaderPort);
+				 var clientA2 = new RawRaftClient("AdvZombie.A2", leaderPort);
+				 var clientB = new RawRaftClient("AdvZombie.B", leaderPort)) {
+				long inst1 = 33001001L;
+				long inst2 = 33001002L;
+				long epochA1 = clientA.connectAndLogin(33001, inst1, 0L);
+				var zombieKey = new Binary("raft-zombie-revoking-key".getBytes(StandardCharsets.UTF_8));
+				Assertions.assertEquals(0L, clientA.acquire(zombieKey, StateModify).getResultCode());
+
+				var sessionsField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessions");
+				sessionsField.setAccessible(true);
+				var sessionsByEpochField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsByEpoch");
+				sessionsByEpochField.setAccessible(true);
+				@SuppressWarnings("unchecked")
+				var sessions = (LongConcurrentHashMap<Object>)sessionsField.get(gcm);
+				@SuppressWarnings("unchecked")
+				var sessionsByEpoch = (LongConcurrentHashMap<Object>)sessionsByEpochField.get(gcm);
+				var holderA1 = Objects.requireNonNull(sessions.get(33001));
+				var leaseStateField = holderA1.getClass().getDeclaredField("leaseState");
+				leaseStateField.setAccessible(true);
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				var revokingEnum = Enum.valueOf((Class<Enum>)leaseStateField.getType(), "REVOKING");
+				leaseStateField.set(holderA1, revokingEnum);
+				sessions.remove(33001, holderA1);
+				// 此时 sessions.get(33001)==null，但 sessionsByEpoch.get(epochA1)==holderA1(REVOKING)
+
+				// 同服新实例带 exitedInstanceId 顶替登录，走 storedLease 分支
+				long epochA2 = clientA2.connectAndLogin(33001, inst2, inst1);
+				Assertions.assertTrue(epochA2 > epochA1);
+				Assertions.assertNull(sessionsByEpoch.get(epochA1),
+						"zombie REVOKING holder in sessionsByEpoch must be unregistered upon storedLease replacement");
+
+				// 第三方 B 立刻可获取 zombieKey（绝不永久死锁）
+				clientB.connectAndLogin(33002);
+				var acqB = clientB.acquire(zombieKey, StateModify);
+				Assertions.assertEquals(0L, acqB.getResultCode(),
+						"replaced zombie epoch's key must be immediately acquirable by B");
+				Assertions.assertEquals(StateModify, acqB.Result.getState());
+
+				// 3. 防 R-P1-1 分页清扫 + 无上限模式空 Record 壳回收 + R-P2-2 不存在 key 自愿释放免 Raft 写
+				int pagedKeys = 280; // 超过单页 256，验证分页游标续扫
+				for (int i = 0; i < pagedKeys; i++) {
+					var k = new Binary(("raft-paged-" + i).getBytes(StandardCharsets.UTF_8));
+					Assertions.assertEquals(0L, clientA2.acquire(k, StateModify).getResultCode());
+				}
+				Assertions.assertEquals(0L, clientA2.normalClose());
+				long swept = gcm.triggerDeadKeySweepNowForTest();
+				Assertions.assertTrue(swept >= pagedKeys,
+						"paged sweep must reclaim all " + pagedKeys + " dead keys across pages, got " + swept);
+				var lru = Objects.requireNonNull(globalTable.getLruCache());
+				Assertions.assertNull(lru.get(new Binary("raft-paged-0".getBytes(StandardCharsets.UTF_8)), false),
+						"zero-capacity mode sweep must also evict empty Record shells from lruCache");
+
+				// 对不存在 key 发起自愿释放（StateInvalid）必须直接成功且不写入空记录
+				var missingKey = new Binary("raft-never-existed-key".getBytes(StandardCharsets.UTF_8));
+				var relMissing = clientB.acquire(missingKey, StateInvalid);
+				Assertions.assertEquals(0L, relMissing.getResultCode());
+				Assertions.assertNull(globalTable.selectDirty(missingKey));
+			}
+		}
+	}
+
+	@Test
+	@Timeout(90)
+	public void testInFlightRevokeBlocksGrantAndReplacedGrantedEpochIsRevoked(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("inflight_revoke", tempDir, 512)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leaderIdx);
+			int leaderPort = cluster.ports[leaderIdx];
+
+			try (var clientA = new RawRaftClient("InFlight.A1", leaderPort);
+				 var clientA2 = new RawRaftClient("InFlight.A2", leaderPort)) {
+				long inst1 = 34001001L;
+				long inst2 = 34001002L;
+				long epochA1 = clientA.connectAndLogin(34001, inst1, 0L);
+
+				var sessionsByEpochField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsByEpoch");
+				sessionsByEpochField.setAccessible(true);
+				var inFlightField = GlobalCacheManagerWithRaft.class.getDeclaredField("inFlightRevokes");
+				inFlightField.setAccessible(true);
+				@SuppressWarnings("unchecked")
+				var sessionsByEpoch = (LongConcurrentHashMap<Object>)sessionsByEpochField.get(gcm);
+				@SuppressWarnings("unchecked")
+				var inFlightRevokes = (java.util.Set<Long>)inFlightField.get(gcm);
+				var holderA1 = Objects.requireNonNull(sessionsByEpoch.get(epochA1));
+				var everGrantedField = holderA1.getClass().getDeclaredField("everGranted");
+				everGrantedField.setAccessible(true);
+				Assertions.assertFalse(everGrantedField.getBoolean(holderA1), "fresh session must have everGranted=false");
+
+				// 1. 模拟 Login 在 old.lock() 内原子登记 inFlightRevokes 后，并发 Acquire 必须被拒且不得置位 everGranted
+				inFlightRevokes.add(epochA1);
+				try {
+					var blocked = clientA.acquire(new Binary("raft-inflight-blocked".getBytes(StandardCharsets.UTF_8)), StateModify);
+					Assertions.assertEquals(SessionRevoked, blocked.getResultCode(),
+							"inFlightRevokes must block concurrent Acquire with SessionRevoked");
+					Assertions.assertFalse(everGrantedField.getBoolean(holderA1),
+							"rejected Acquire while inFlightRevokes is set must NOT set everGranted");
+				} finally {
+					inFlightRevokes.remove(epochA1);
+				}
+
+				// 2. 正常获取 Modify 后，everGranted 置 true；随后同服新实例顶替登录必须向控制面落墓碑
+				var grantedKey = new Binary("raft-inflight-granted".getBytes(StandardCharsets.UTF_8));
+				Assertions.assertEquals(0L, clientA.acquire(grantedKey, StateModify).getResultCode());
+				Assertions.assertTrue(everGrantedField.getBoolean(holderA1));
+
+				long epochA2 = clientA2.connectAndLogin(34001, inst2, inst1);
+				Assertions.assertTrue(epochA2 > epochA1);
+				Assertions.assertTrue(gcm.getLeaseCoordinator().isEpochRevoked(epochA1),
+						"replaced granted epoch MUST be revoked in leaseCoordinator control plane");
 			}
 		}
 	}

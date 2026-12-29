@@ -30,10 +30,10 @@ public final class Table<K, V extends Bean> {
 	private final BiConsumer<ByteBuffer, K> keyEncodeFunc;
 	private final Function<IByteBuffer, K> keyDecodeFunc;
 	private final MethodHandle valueFactory;
-	private int cacheCapacity = 10000;
-	private RocksDatabase.Table rocksTable;
-	private @Nullable ConcurrentLruLike<K, Record<K>> lruCache;
-	private @Nullable BiPredicate<K, Record<K>> lruTryRemoveCallback;
+	private volatile int cacheCapacity = 10000;
+	private volatile RocksDatabase.Table rocksTable;
+	private volatile @Nullable ConcurrentLruLike<K, Record<K>> lruCache;
+	private volatile @Nullable BiPredicate<K, Record<K>> lruTryRemoveCallback;
 
 	public @Nullable ConcurrentLruLike<K, Record<K>> getLruCache() {
 		return lruCache;
@@ -357,6 +357,52 @@ public final class Table<K, V extends Bean> {
 			}
 			return true;
 		}
+	}
+
+	/**
+	 * 分页游标扫描：每次最多扫描 {@code maxScanCount} 条记录并在返回前立即关闭 {@link org.rocksdb.RocksIterator}，
+	 * 供调用方在迭代器外安全执行 Raft 写事务，杜绝持迭代器等待 {@code raft.lock()} 与 {@code Rocks.restore()} 构成 AB-BA 死锁。
+	 *
+	 * @param startAfterKey 上一页最后一条原始 key（null 表示从头开始）
+	 * @return 本页最后一条原始 key；若已扫描到表尾或回调提前中止返回 null
+	 */
+	public byte @Nullable [] walkPage(ReadOptions readOptions, byte @Nullable [] startAfterKey, int maxScanCount,
+									  Func2<K, V, Boolean> callback) throws Exception {
+		if (maxScanCount <= 0)
+			return null;
+		try (var it = rocksTable.iterator(readOptions)) {
+			if (startAfterKey == null) {
+				it.seekToFirst();
+			} else {
+				it.seek(startAfterKey);
+				if (RocksDatabase.isValidOrThrow(it) && java.util.Arrays.equals(it.key(), startAfterKey))
+					it.next();
+			}
+			int scanned = 0;
+			byte @Nullable [] lastRawKey = null;
+			while (scanned < maxScanCount && RocksDatabase.isValidOrThrow(it)) {
+				byte[] rawKey = it.key();
+				var key = keyDecodeFunc.apply(ByteBuffer.Wrap(rawKey));
+				var value = newValue();
+				value.decode(ByteBuffer.Wrap(it.value()));
+				lastRawKey = rawKey;
+				scanned++;
+				if (!callback.call(key, value))
+					return null;
+				it.next();
+			}
+			return scanned >= maxScanCount && RocksDatabase.isValidOrThrow(it) ? lastRawKey : null;
+		}
+	}
+
+	/** 供无上限内存模式（cacheCapacity <= 0）在删空记录后主动回收空闲的空 Record 壳，防内存滞留。 */
+	public void evictEmptyRecordIfUnused(K key) {
+		var lru = lruCache;
+		if (lru == null)
+			return;
+		var r = lru.get(key, false);
+		if (r != null && r.getValue() == null)
+			tryRemoveRecord(key, r);
 	}
 
 	public boolean walkKey(Func1<K, Boolean> callback) throws Exception {

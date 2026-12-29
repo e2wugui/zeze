@@ -83,8 +83,8 @@ public final class AsyncLock extends AbstractAsyncLock {
 		var dispatch = new Dispatch(onReady);
 		try {
 			executor.execute(dispatch);
-		} catch (RuntimeException e) {
-			// 执行器拒绝或抛未检异常时保持派发权，在当前线程内联推进队列避免锁毒化。
+		} catch (Throwable e) {
+			// 执行器拒绝或抛 Error（如无法创建 native 线程 OOM）时保持派发权，在当前线程内联推进队列避免锁毒化。
 			logger.warn("AsyncLock: dispatch exception, fallback inline run", e);
 			driveInline(onReady);
 		} finally {

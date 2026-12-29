@@ -12,8 +12,8 @@ public final class TableTemplate<K, V extends Bean> {
 	private final Rocks rocks;
 	private final Class<K> keyClass;
 	private final Class<V> valueClass;
-	private int cacheCapacity = 10000;
-	private @Nullable BiPredicate<K, Record<K>> lruTryRemoveCallback;
+	private volatile int cacheCapacity = 10000;
+	private volatile @Nullable BiPredicate<K, Record<K>> lruTryRemoveCallback;
 
 	public String getName() {
 		return name;
@@ -29,6 +29,12 @@ public final class TableTemplate<K, V extends Bean> {
 
 	public void setCacheCapacity(int value) {
 		cacheCapacity = value;
+		// 同步下推到已打开的同模板表，避免仅靠 openTable 覆写破坏动态调整。
+		String prefix = name + "#";
+		for (var entry : rocks.getTables().entrySet()) {
+			if (entry.getKey().startsWith(prefix))
+				entry.getValue().setCacheCapacity(value);
+		}
 	}
 
 	public void setLruTryRemoveCallback(@Nullable BiPredicate<K, Record<K>> callback) {
@@ -48,11 +54,8 @@ public final class TableTemplate<K, V extends Bean> {
 
 	@SuppressWarnings("unchecked")
 	public Table<K, V> openTable(int templateId) {
-		var t = (Table<K, V>)rocks.getTables().computeIfAbsent(name + "#" + templateId,
+		return (Table<K, V>)rocks.getTables().computeIfAbsent(name + "#" + templateId,
 				__ -> new Table<>(rocks, name, templateId, keyClass, valueClass, lruTryRemoveCallback, cacheCapacity));
-		if (t.getCacheCapacity() != cacheCapacity)
-			t.setCacheCapacity(cacheCapacity);
-		return t;
 	}
 
 	public Table<K, V> openTable(@Nullable BiPredicate<K, Record<K>> callback) {
@@ -63,8 +66,6 @@ public final class TableTemplate<K, V extends Bean> {
 	public Table<K, V> openTable(int templateId, @Nullable BiPredicate<K, Record<K>> callback) {
 		var t = (Table<K, V>)rocks.getTables().computeIfAbsent(name + "#" + templateId,
 				__ -> new Table<>(rocks, name, templateId, keyClass, valueClass, callback, cacheCapacity));
-		if (t.getCacheCapacity() != cacheCapacity)
-			t.setCacheCapacity(cacheCapacity);
 		// 命中已存在表时仍更新回调，以最后一次调用为准。
 		if (callback != null)
 			t.setLruTryRemoveCallback(callback);

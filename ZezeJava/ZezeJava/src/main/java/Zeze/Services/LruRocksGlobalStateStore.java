@@ -7,6 +7,9 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -20,6 +23,7 @@ import java.util.function.Function;
 import java.util.function.LongFunction;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.BootClock;
 import Zeze.Util.DaemonTimer;
 import Zeze.Util.RocksDatabase;
 import Zeze.Util.ThreadFactoryWithName;
@@ -65,6 +69,12 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private static final AtomicLong instanceSeq = new AtomicLong();
 	private static final byte FLAG_SHARE = 0;
 	private static final byte FLAG_MODIFY = 1;
+	private static final long SWEEP_TIME_FALLBACK_NANOS = TimeUnit.SECONDS.toNanos(60);
+
+	@FunctionalInterface
+	interface SweepLatestReader {
+		byte @Nullable [] readLatest(Binary key) throws RocksDBException;
+	}
 
 	private final StripedLruMap<Binary, CacheState> lru;
 	private final Function<Binary, CacheState> stateFactory;
@@ -80,16 +90,20 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private final DaemonTimer maintenanceTimer;
 
 	private volatile boolean hasSpilledToDb;
-	private volatile boolean closed;
+	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicInteger inFlightEvictBatches = new AtomicInteger();
 	private final AtomicBoolean evictScheduling = new AtomicBoolean();
 	private final AtomicBoolean sweeping = new AtomicBoolean();
 	private final AtomicInteger evictStripeCursor = new AtomicInteger();
 	private final AtomicLong retiredSinceLastSweep = new AtomicLong();
+	private final AtomicLong lastSweepOrRetireNanos = new AtomicLong();
 	private final LongAdder coldLoadCount = new LongAdder();
 	private final LongAdder evictedToDbCount = new LongAdder();
 	private final LongAdder evictedNoIoCount = new LongAdder();
 	private final LongAdder sweptDeadDbKeysCount = new LongAdder();
+
+	// 仅用于对抗单测精确注入 flushSweepDeleteBatch 二次点查异常/复活时序
+	volatile @Nullable SweepLatestReader sweepLatestReaderOverrideForTest;
 
 	private record EvictOp(CacheState cs, byte @Nullable [] payload) {
 	}
@@ -116,26 +130,35 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		this.instanceDir = rootDir.resolve(dirName);
 		Files.createDirectories(this.instanceDir);
 
-		long blockCacheBytes = Math.max(8L, config.rocksDbBlockCacheMb) << 20;
-		long writeBufferBytes = Math.max(8L, config.rocksDbWriteBufferMb) << 20;
-		var blockCache = new LRUCache(blockCacheBytes);
-		var bloomFilter = new BloomFilter(10, false);
-		var tableConfig = new BlockBasedTableConfig()
-				.setBlockCache(blockCache)
-				.setFilterPolicy(bloomFilter)
-				.setCacheIndexAndFilterBlocks(true)
-				.setPinL0FilterAndIndexBlocksInCache(true);
-		var dbOptions = new DBOptions()
-				.setCreateIfMissing(true)
-				.setDbWriteBufferSize(writeBufferBytes)
-				.setKeepLogFileNum(2)
-				.setMaxBackgroundJobs(Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors() / 2)));
-		var cfOptions = new ColumnFamilyOptions()
-				.setTableFormatConfig(tableConfig)
-				.setCompressionType(CompressionType.LZ4_COMPRESSION);
-
-		RocksDatabase openedDb;
+		LRUCache blockCache = null;
+		BloomFilter bloomFilter = null;
+		DBOptions dbOptions = null;
+		ColumnFamilyOptions cfOptions = null;
+		RocksDatabase openedDb = null;
+		ReadOptions readOpts = null;
+		ExecutorService ioPool = null;
+		DaemonTimer timer = null;
+		boolean ownershipTransferredToDb = false;
 		try {
+			long blockCacheBytes = Math.max(8L, config.rocksDbBlockCacheMb) << 20;
+			long writeBufferBytes = Math.max(8L, config.rocksDbWriteBufferMb) << 20;
+			blockCache = new LRUCache(blockCacheBytes);
+			bloomFilter = new BloomFilter(10, false);
+			var tableConfig = new BlockBasedTableConfig()
+					.setBlockCache(blockCache)
+					.setFilterPolicy(bloomFilter)
+					.setCacheIndexAndFilterBlocks(true)
+					.setPinL0FilterAndIndexBlocksInCache(true);
+			dbOptions = new DBOptions()
+					.setCreateIfMissing(true)
+					.setDbWriteBufferSize(writeBufferBytes)
+					.setKeepLogFileNum(2)
+					.setMaxBackgroundJobs(Math.min(4, Math.max(2, Runtime.getRuntime().availableProcessors() / 2)));
+			cfOptions = new ColumnFamilyOptions()
+					.setTableFormatConfig(tableConfig)
+					.setCompressionType(CompressionType.LZ4_COMPRESSION);
+
+			ownershipTransferredToDb = true;
 			openedDb = new RocksDatabase(
 					this.instanceDir.toString(),
 					RocksDatabase.DbType.eRocksDb,
@@ -144,23 +167,66 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 					true,
 					bloomFilter,
 					blockCache);
+			var defaultTable = openedDb.getOrAddTable("default");
+			readOpts = new ReadOptions().setFillCache(false);
+
+			int ioThreads = config.storeIoThreads > 0
+					? config.storeIoThreads
+					: Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
+			ioPool = Executors.newFixedThreadPool(ioThreads,
+					new ThreadFactoryWithName("GcmStoreIo-s" + shardIndex));
+			timer = new DaemonTimer("GcmLruRocksMaintenance-s" + shardIndex, 100, this::maintenanceTick);
+			timer.start();
+
+			this.rocksDb = openedDb;
+			this.rocksTable = defaultTable;
+			this.sweepReadOptions = readOpts;
+			this.storeIoPool = ioPool;
+			this.maintenanceTimer = timer;
+			logger.info("LruRocksGlobalStateStore opened: dir={}, capacity={}, ioThreads={}, blockCacheMb={}, writeBufferMb={}",
+					this.instanceDir, this.cacheCapacity, ioThreads, config.rocksDbBlockCacheMb, config.rocksDbWriteBufferMb);
 		} catch (Throwable ex) {
+			if (timer != null) {
+				try {
+					timer.stop();
+				} catch (Throwable sup) {
+					ex.addSuppressed(sup);
+				}
+			}
+			if (ioPool != null) {
+				try {
+					ioPool.shutdownNow();
+				} catch (Throwable sup) {
+					ex.addSuppressed(sup);
+				}
+			}
+			if (openedDb != null) {
+				try {
+					openedDb.close();
+				} catch (Throwable sup) {
+					ex.addSuppressed(sup);
+				}
+			} else if (!ownershipTransferredToDb) {
+				// RocksDatabase 构造失败时会自行关闭已移交的 options；仅在移交前失败时手动逆序释放。
+				closeQuietly(cfOptions, ex);
+				closeQuietly(dbOptions, ex);
+				closeQuietly(bloomFilter, ex);
+				closeQuietly(blockCache, ex);
+			}
+			closeQuietly(readOpts, ex);
 			deleteDirectoryQuietly(this.instanceDir);
 			throw ex;
 		}
-		this.rocksDb = openedDb;
-		this.rocksTable = openedDb.getOrAddTable("default");
-		this.sweepReadOptions = new ReadOptions().setFillCache(false);
+	}
 
-		int ioThreads = config.storeIoThreads > 0
-				? config.storeIoThreads
-				: Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
-		this.storeIoPool = Executors.newFixedThreadPool(ioThreads,
-				new ThreadFactoryWithName("GcmStoreIo-s" + shardIndex));
-		this.maintenanceTimer = new DaemonTimer("GcmLruRocksMaintenance-s" + shardIndex, 100, this::maintenanceTick);
-		this.maintenanceTimer.start();
-		logger.info("LruRocksGlobalStateStore opened: dir={}, capacity={}, ioThreads={}, blockCacheMb={}, writeBufferMb={}",
-				this.instanceDir, this.cacheCapacity, ioThreads, config.rocksDbBlockCacheMb, config.rocksDbWriteBufferMb);
+	private static void closeQuietly(@Nullable AutoCloseable resource, Throwable primary) {
+		if (resource == null)
+			return;
+		try {
+			resource.close();
+		} catch (Throwable sup) {
+			primary.addSuppressed(sup);
+		}
 	}
 
 	private static Path resolveRootDir(String configuredPath) {
@@ -171,6 +237,14 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	Path getInstanceDir() {
 		return instanceDir;
+	}
+
+	RocksDatabase.Table getRocksTableForTest() {
+		return rocksTable;
+	}
+
+	private boolean isClosed() {
+		return closed.get();
 	}
 
 	@Override
@@ -235,7 +309,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	@Override
 	public void loadAsync(CacheState cs) {
-		if (closed) {
+		if (isClosed()) {
 			completeLoadFailure(cs, new IllegalStateException("LruRocksGlobalStateStore is closed"));
 			return;
 		}
@@ -247,7 +321,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	}
 
 	private void doLoad(CacheState cs) {
-		if (closed) {
+		if (isClosed()) {
 			completeLoadFailure(cs, new IllegalStateException("LruRocksGlobalStateStore is closed"));
 			return;
 		}
@@ -264,18 +338,28 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		cs.lock.enter(() -> {
 			if (cs.ioState != IO_LOADING)
 				return;
-			if (raw != null) {
-				boolean pruned = decodeInto(cs, raw, epochLookup);
-				cs.persistedInDb = true;
-				cs.dirty = pruned;
-			} else {
+			try {
+				if (raw != null) {
+					boolean pruned = decodeInto(cs, raw, epochLookup);
+					cs.persistedInDb = true;
+					cs.dirty = pruned;
+				} else {
+					cs.persistedInDb = false;
+					cs.dirty = false;
+				}
+				cs.loadError = null;
+			} catch (Throwable decodeEx) {
+				logger.error("LruRocksGlobalStateStore decode failed for key={}", cs.globalKey, decodeEx);
+				cs.modify = null;
+				cs.share.clear();
 				cs.persistedInDb = false;
 				cs.dirty = false;
+				cs.loadError = decodeEx;
+			} finally {
+				cs.ioState = IO_READY;
+				cs.lastAccessTick = lru.currentTick();
+				cs.lock.notifyAllWait();
 			}
-			cs.loadError = null;
-			cs.ioState = IO_READY;
-			cs.lastAccessTick = lru.currentTick();
-			cs.lock.notifyAllWait();
 		});
 	}
 
@@ -291,7 +375,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	@Override
 	public void notifyPossibleOverflow() {
-		if (closed || lru.size() <= cacheCapacity || inFlightEvictBatches.get() >= maxInFlightEvictBatches)
+		if (isClosed() || lru.size() <= cacheCapacity || inFlightEvictBatches.get() >= maxInFlightEvictBatches)
 			return;
 		if (!evictScheduling.compareAndSet(false, true))
 			return;
@@ -310,24 +394,31 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	@Override
 	public void onSessionRetired() {
-		retiredSinceLastSweep.incrementAndGet();
+		if (retiredSinceLastSweep.getAndIncrement() == 0L)
+			lastSweepOrRetireNanos.set(BootClock.bootTimeNanos());
 	}
 
 	private void maintenanceTick() {
-		if (closed)
+		if (isClosed())
 			return;
 		lru.advanceTick();
 		if (lru.size() > cacheCapacity)
 			evictStep();
-		if (hasSpilledToDb && retiredSinceLastSweep.get() >= 16)
-			triggerSweepAsync();
+		if (hasSpilledToDb) {
+			long retired = retiredSinceLastSweep.get();
+			boolean byCount = retired >= 16L;
+			boolean byTime = retired > 0L
+					&& BootClock.bootTimeNanos() - lastSweepOrRetireNanos.get() >= SWEEP_TIME_FALLBACK_NANOS;
+			if (byCount || byTime)
+				triggerSweepAsync();
+		}
 	}
 
 	private void evictStep() {
-		if (closed)
+		if (isClosed())
 			return;
 		int maxRounds = 4;
-		for (int round = 0; round < maxRounds && !closed; round++) {
+		for (int round = 0; round < maxRounds && !isClosed(); round++) {
 			int excess = lru.size() - cacheCapacity;
 			if (excess <= 0 || inFlightEvictBatches.get() >= maxInFlightEvictBatches)
 				return;
@@ -335,19 +426,33 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 			int scanLimit = Math.max(target * 4, 256);
 			var candidates = new ArrayList<CacheState>(target);
 			int start = evictStripeCursor.get();
-			int next = lru.collectColdestCandidates(start, target, scanLimit, cs -> cs.lastAccessTick, candidates);
+			// 无锁预过滤掉正在 I/O 或正在 Reduce 的条目，防止不可驱逐的旧条目霸占冷堆造成饿死。
+			int next = lru.collectColdestCandidates(
+					start, target, scanLimit,
+					cs -> cs.ioState == IO_READY && cs.acquireStatePending == StateInvalid,
+					cs -> cs.lastAccessTick,
+					candidates);
 			evictStripeCursor.set(next);
 			if (candidates.isEmpty())
 				return;
 
 			var ops = new ArrayList<EvictOp>(candidates.size());
+			var noIoEvicted = new int[1];
 			var encodeBuf = ByteBuffer.Allocate(64);
 			for (var cs : candidates) {
-				if (closed)
+				if (isClosed())
 					break;
 				cs.lock.tryEnter(() -> {
 					if (cs.ioState != IO_READY || cs.acquireStatePending != StateInvalid || cs.lock.hasWaiters())
 						return;
+					if (cs.loadError != null) {
+						cs.ioState = IO_REMOVED;
+						cs.acquireStatePending = StateRemoved;
+						lru.remove(cs.globalKey, cs);
+						evictedNoIoCount.increment();
+						noIoEvicted[0]++;
+						return;
+					}
 					if (GlobalCacheManagerAsyncServer.pruneReleasedHolders(cs) && cs.persistedInDb)
 						cs.dirty = true;
 					boolean empty = cs.modify == null && cs.share.isEmpty();
@@ -356,6 +461,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 						cs.acquireStatePending = StateRemoved;
 						lru.remove(cs.globalKey, cs);
 						evictedNoIoCount.increment();
+						noIoEvicted[0]++;
 						return;
 					}
 					if (!empty && !cs.dirty && cs.persistedInDb) {
@@ -363,6 +469,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 						cs.acquireStatePending = StateRemoved;
 						lru.remove(cs.globalKey, cs);
 						evictedNoIoCount.increment();
+						noIoEvicted[0]++;
 						return;
 					}
 					byte @Nullable [] payload = null;
@@ -376,9 +483,10 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				});
 			}
 
-			if (ops.isEmpty())
+			if (!ops.isEmpty())
+				submitEvictBatch(ops);
+			else if (noIoEvicted[0] == 0)
 				return;
-			submitEvictBatch(ops);
 		}
 	}
 
@@ -396,26 +504,24 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private void commitEvictBatch(ArrayList<EvictOp> ops) {
 		boolean ok = false;
 		try {
-			if (closed) {
-				completeEvictBatch(ops, false);
-				return;
-			}
-			var batch = rocksDb.newBatch2(Math.max(4096, ops.size() * 48));
-			boolean hasPut = false;
-			for (var op : ops) {
-				var k = op.cs.globalKey;
-				if (op.payload == null) {
-					rocksTable.delete(batch, k.bytesUnsafe(), k.getOffset(), k.size());
-				} else {
-					rocksTable.put(batch, k.bytesUnsafe(), k.getOffset(), k.size(), op.payload, 0, op.payload.length);
-					hasPut = true;
+			if (!isClosed()) {
+				var batch = rocksDb.newBatch2(Math.max(4096, ops.size() * 48));
+				boolean hasPut = false;
+				for (var op : ops) {
+					var k = op.cs.globalKey;
+					if (op.payload == null) {
+						rocksTable.delete(batch, k.bytesUnsafe(), k.getOffset(), k.size());
+					} else {
+						rocksTable.put(batch, k.bytesUnsafe(), k.getOffset(), k.size(), op.payload, 0, op.payload.length);
+						hasPut = true;
+					}
 				}
+				batch.commit(RocksDatabase.getNoWalWriteOptions());
+				if (hasPut)
+					hasSpilledToDb = true;
+				evictedToDbCount.add(ops.size());
+				ok = true;
 			}
-			batch.commit(RocksDatabase.getNoWalWriteOptions());
-			if (hasPut)
-				hasSpilledToDb = true;
-			evictedToDbCount.add(ops.size());
-			ok = true;
 		} catch (Throwable ex) {
 			logger.error("LruRocksGlobalStateStore commitEvictBatch failed, ops={}", ops.size(), ex);
 		} finally {
@@ -448,7 +554,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 						cs.lock.notifyAllWait();
 					}
 				} else {
-					// 写盘失败宁可暂超容也不丢锁态，保留原 dirty/persistedInDb。
+					// 普通 Write-Back 驱逐写盘失败宁可暂超容也不丢内存锁态，保留原 dirty/persistedInDb。
 					cs.ioState = IO_READY;
 					cs.lock.notifyAllWait();
 				}
@@ -456,8 +562,27 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		}
 	}
 
+	/**
+	 * 终止并摘除未完成删除的 Sweep 空占位：
+	 * Sweep 占位从未承载有效内存锁态，绝不可回退为 IO_READY（否则会覆盖已复活键造成双 Modify 脑裂），
+	 * 必须一律置 IO_REMOVED 并移出 LRU，迫使并发等待请求重试 getOrCreate 走正常 IO_LOADING 从盘加载真值。
+	 */
+	private void abortSweepPlaceholders(ArrayList<EvictOp> ops) {
+		for (var op : ops) {
+			var cs = op.cs;
+			cs.lock.enter(() -> {
+				if (cs.ioState != IO_EVICTING)
+					return;
+				cs.ioState = IO_REMOVED;
+				cs.acquireStatePending = StateRemoved;
+				lru.remove(cs.globalKey, cs);
+				cs.lock.notifyAllWait();
+			});
+		}
+	}
+
 	private void triggerSweepAsync() {
-		if (closed || !hasSpilledToDb || !sweeping.compareAndSet(false, true))
+		if (isClosed() || !hasSpilledToDb || !sweeping.compareAndSet(false, true))
 			return;
 		try {
 			storeIoPool.execute(() -> {
@@ -474,16 +599,17 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	/**
 	 * 无竞态清扫 RocksDB 中全部持有者已逻辑释放（CLOSED/REVOKED）的死条目：
-	 * 仅对当前未驻留内存的 key 原子插入 IO_EVICTING 占位后再批量 delete，并发新请求会自动在 cs.lock 排队，
-	 * 彻底杜绝 Delete-vs-Load 竞态。
+	 * 仅对当前未驻留内存的 key 原子插入 IO_EVICTING 占位并二次点查复核后再批量 delete，
+	 * 彻底杜绝 Delete-vs-Load 与快照后并发复活的 Delete-vs-Evict 竞态。
 	 */
 	private void sweepDeadDbKeys() {
-		if (closed || !hasSpilledToDb)
+		if (isClosed() || !hasSpilledToDb)
 			return;
-		retiredSinceLastSweep.set(0L);
+		long retiredBefore = retiredSinceLastSweep.get();
+		boolean completedAll = true;
 		var deadOps = new ArrayList<EvictOp>(128);
 		try (var it = rocksTable.iterator(sweepReadOptions)) {
-			for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next()) {
+			for (it.seekToFirst(); !isClosed() && RocksDatabase.isValidOrThrow(it); it.next()) {
 				byte[] rawVal = it.value();
 				if (!isAllHoldersReleased(rawVal, epochLookup))
 					continue;
@@ -499,81 +625,141 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 					continue;
 				deadOps.add(new EvictOp(placeholder, null));
 				if (deadOps.size() >= 128) {
-					flushSweepDeleteBatch(deadOps);
+					if (!flushSweepDeleteBatch(deadOps))
+						completedAll = false;
 					deadOps.clear();
 				}
 			}
+			if (isClosed())
+				completedAll = false;
 		} catch (Throwable ex) {
-			if (!closed)
+			completedAll = false;
+			if (!isClosed())
 				logger.warn("LruRocksGlobalStateStore sweepDeadDbKeys failed", ex);
 		}
-		if (!deadOps.isEmpty())
-			flushSweepDeleteBatch(deadOps);
+		if (!deadOps.isEmpty() && !flushSweepDeleteBatch(deadOps))
+			completedAll = false;
+		if (completedAll && !isClosed()) {
+			long remain = retiredSinceLastSweep.addAndGet(-retiredBefore);
+			if (remain < 0L)
+				retiredSinceLastSweep.set(0L);
+			lastSweepOrRetireNanos.set(BootClock.bootTimeNanos());
+		}
 	}
 
-	private void flushSweepDeleteBatch(ArrayList<EvictOp> deadOps) {
+	private byte @Nullable [] readLatestForSweep(Binary key) throws RocksDBException {
+		var override = sweepLatestReaderOverrideForTest;
+		if (override != null)
+			return override.readLatest(key);
+		return rocksTable.get(key.bytesUnsafe(), key.getOffset(), key.size());
+	}
+
+	private boolean flushSweepDeleteBatch(ArrayList<EvictOp> deadOps) {
 		var opsCopy = new ArrayList<>(deadOps);
 		var toDelete = new ArrayList<EvictOp>(opsCopy.size());
+		var alreadyGone = new ArrayList<EvictOp>();
 		var revived = new ArrayList<EvictOp>();
-		boolean ok = false;
+		Set<CacheState> handled = Collections.newSetFromMap(new IdentityHashMap<>(opsCopy.size() * 2));
+		boolean commitOk = false;
 		try {
-			if (!closed) {
+			if (!isClosed()) {
 				var batch = rocksDb.newBatch2(Math.max(1024, opsCopy.size() * 32));
 				for (var op : opsCopy) {
 					var k = op.cs.globalKey;
 					// 占位已阻断并发加载/驱逐，复查当前最新盘值，彻底消除快照后并发新写+驱逐的 Delete-vs-Evict 竞态。
-					byte[] latest = rocksTable.get(k.bytesUnsafe(), k.getOffset(), k.size());
-					if (latest == null || isAllHoldersReleased(latest, epochLookup)) {
-						if (latest != null)
-							rocksTable.delete(batch, k.bytesUnsafe(), k.getOffset(), k.size());
+					byte[] latest = readLatestForSweep(k);
+					if (latest == null) {
+						alreadyGone.add(op);
+						handled.add(op.cs);
+					} else if (isAllHoldersReleased(latest, epochLookup)) {
+						rocksTable.delete(batch, k.bytesUnsafe(), k.getOffset(), k.size());
 						toDelete.add(op);
+						handled.add(op.cs);
 					} else {
 						revived.add(new EvictOp(op.cs, latest));
+						handled.add(op.cs);
 					}
 				}
 				if (!toDelete.isEmpty()) {
 					batch.commit(RocksDatabase.getNoWalWriteOptions());
 					sweptDeadDbKeysCount.add(toDelete.size());
 				}
-				ok = true;
+				commitOk = true;
 			}
 		} catch (Throwable ex) {
-			if (!closed)
+			if (!isClosed())
 				logger.warn("LruRocksGlobalStateStore flushSweepDeleteBatch failed", ex);
 		} finally {
-			if (!toDelete.isEmpty())
-				completeEvictBatch(toDelete, ok);
-			else if (!ok)
-				completeEvictBatch(opsCopy, false);
+			// 1. 盘上已不存在的条目：安全按 delete 成功收口（无等待者即摘除，有等待者以干净空态唤醒）
+			if (!alreadyGone.isEmpty())
+				completeEvictBatch(alreadyGone, true);
+
+			// 2. 已提交删除的条目：仅 commitOk==true 时按成功收口；失败则一律摘除占位，绝不回退为 IO_READY！
+			if (!toDelete.isEmpty()) {
+				if (commitOk)
+					completeEvictBatch(toDelete, true);
+				else
+					abortSweepPlaceholders(toDelete);
+			}
+
+			// 3. 检出复活的条目：解码最新盘值恢复（关停或解码异常则直接摘除占位）
 			for (var op : revived) {
 				var cs = op.cs;
 				byte[] latest = op.payload;
 				cs.lock.enter(() -> {
 					if (cs.ioState != IO_EVICTING)
 						return;
-					if (latest != null) {
-						boolean pruned = decodeInto(cs, latest, epochLookup);
-						cs.persistedInDb = true;
-						cs.dirty = pruned;
-					}
-					if (!cs.lock.hasWaiters() && cs.acquireStatePending == StateInvalid && !cs.dirty) {
+					if (isClosed() || latest == null) {
 						cs.ioState = IO_REMOVED;
 						cs.acquireStatePending = StateRemoved;
 						lru.remove(cs.globalKey, cs);
 						cs.lock.notifyAllWait();
-					} else {
-						cs.ioState = IO_READY;
-						cs.lastAccessTick = lru.currentTick();
+						return;
+					}
+					try {
+						boolean pruned = decodeInto(cs, latest, epochLookup);
+						cs.persistedInDb = true;
+						cs.dirty = pruned;
+						if (!cs.lock.hasWaiters() && cs.acquireStatePending == StateInvalid && !cs.dirty) {
+							cs.ioState = IO_REMOVED;
+							cs.acquireStatePending = StateRemoved;
+							lru.remove(cs.globalKey, cs);
+							cs.lock.notifyAllWait();
+						} else {
+							cs.ioState = IO_READY;
+							cs.lastAccessTick = lru.currentTick();
+							cs.lock.notifyAllWait();
+						}
+					} catch (Throwable decodeEx) {
+						logger.error("LruRocksGlobalStateStore sweep revived decode failed for key={}", cs.globalKey, decodeEx);
+						cs.modify = null;
+						cs.share.clear();
+						cs.ioState = IO_REMOVED;
+						cs.acquireStatePending = StateRemoved;
+						lru.remove(cs.globalKey, cs);
 						cs.lock.notifyAllWait();
 					}
 				});
 			}
+
+			// 4. 循环中途异常或 closed==true 未被检查到的所有剩余占位：一律强制摘除唤醒，杜绝永久 IO_EVICTING 挂死与空占位脑裂！
+			ArrayList<EvictOp> unhandled = null;
+			for (var op : opsCopy) {
+				if (!handled.contains(op.cs)) {
+					if (unhandled == null)
+						unhandled = new ArrayList<>();
+					unhandled.add(op);
+				}
+			}
+			if (unhandled != null)
+				abortSweepPlaceholders(unhandled);
 		}
+		return commitOk;
 	}
 
 	@Override
 	public void triggerEvictNowForTest() {
-		if (closed)
+		if (isClosed())
 			return;
 		lru.advanceTick();
 		evictStep();
@@ -582,7 +768,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	@Override
 	public void triggerSweepNowForTest() {
-		if (closed || !hasSpilledToDb)
+		if (isClosed() || !hasSpilledToDb)
 			return;
 		awaitInFlightEvicts();
 		try {
@@ -612,18 +798,18 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		if (cs != null) {
 			var observed = new CompletableFuture<Integer>();
 			cs.lock.enter(() -> {
-				if (cs.ioState == IO_REMOVED) {
+				// 保持测试观测严格只读无副作用；处于加载/驱逐/已摘除态时回退查 RocksDB。
+				if (cs.ioState != IO_READY) {
 					observed.complete(-1);
 					return;
 				}
-				GlobalCacheManagerAsyncServer.pruneReleasedHolders(cs);
 				observed.complete(cs.getSenderCacheState(holder));
 			});
 			int res = observed.join();
 			if (res >= 0)
 				return res;
 		}
-		if (!hasSpilledToDb || closed)
+		if (!hasSpilledToDb || isClosed())
 			return StateInvalid;
 		try {
 			byte[] raw = rocksTable.get(key.bytesUnsafe(), key.getOffset(), key.size());
@@ -727,9 +913,8 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 	@Override
 	public void close() {
-		if (closed)
+		if (!closed.compareAndSet(false, true))
 			return;
-		closed = true;
 		maintenanceTimer.stop();
 		storeIoPool.shutdown();
 		try {
@@ -742,14 +927,15 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 			Thread.currentThread().interrupt();
 			storeIoPool.shutdownNow();
 		}
-		try {
-			sweepReadOptions.close();
-		} catch (Throwable e) {
-			logger.warn("close sweepReadOptions failed", e);
-		}
+		// 必须先 close rocksDb（内部排空所有 openIterators），再关闭 sweepReadOptions，防排空超时/中断下 native UAF。
 		try {
 			rocksDb.close();
 		} finally {
+			try {
+				sweepReadOptions.close();
+			} catch (Throwable e) {
+				logger.warn("close sweepReadOptions failed", e);
+			}
 			deleteDirectoryQuietly(instanceDir);
 		}
 	}

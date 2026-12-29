@@ -399,7 +399,12 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return 0;
 		}
 		// 严禁在 NIO Selector 线程中做 DB 控制面发号写盘：异步卸载到 dbIoPool 执行。
-		Task.executeInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
+		try {
+			Task.executeInDbIoPool(() -> completeLoginAsync(rpc, socket, coord));
+		} catch (Throwable ex) {
+			logger.warn("ProcessLogin submit to dbIoPool failed", ex);
+			rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : LoginBindSocketFail);
+		}
 		return 0;
 	}
 
@@ -718,20 +723,25 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 		if (needAsyncRevokeCheck) {
 			long fallback = asyncFallbackCode;
-			Task.executeInDbIoPool(() -> {
-				try {
-					if (coord.isEpochRevoked(reqEpoch)) {
-						rpc.SendResultCode(SessionRevoked);
-					} else if (!coord.isLeaderAuthorityValid()) {
-						rpc.SendResultCode(GcmNotLeader);
-					} else {
-						rpc.SendResultCode(fallback);
+			try {
+				Task.executeInDbIoPool(() -> {
+					try {
+						if (coord.isEpochRevoked(reqEpoch)) {
+							rpc.SendResultCode(SessionRevoked);
+						} else if (!coord.isLeaderAuthorityValid()) {
+							rpc.SendResultCode(GcmNotLeader);
+						} else {
+							rpc.SendResultCode(fallback);
+						}
+					} catch (Throwable ex) {
+						logger.warn("ProcessReLogin async revoke check failed for epoch={}", reqEpoch, ex);
+						rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : fallback);
 					}
-				} catch (Throwable ex) {
-					logger.warn("ProcessReLogin async revoke check failed for epoch={}", reqEpoch, ex);
-					rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : fallback);
-				}
-			});
+				});
+			} catch (Throwable submitEx) {
+				logger.warn("ProcessReLogin submit async revoke check failed for epoch={}", reqEpoch, submitEx);
+				rpc.SendResultCode(!coord.isLeaderAuthorityValid() ? GcmNotLeader : fallback);
+			}
 			return 0;
 		}
 		if (expiredToFreeze != null) {

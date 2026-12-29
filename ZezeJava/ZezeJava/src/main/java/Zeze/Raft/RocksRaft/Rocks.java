@@ -294,10 +294,10 @@ public final class Rocks extends StateMachine implements Closeable {
 	private final RocksMode rocksMode;
 	private final RocksDatabase.Backoff openBackoff;
 	private final @Nullable StorageOptions storageOptions;
-	private @Nullable RocksDatabase storage;
-	private RocksDatabase.@Nullable Table atomicLongsTable;
+	private volatile @Nullable RocksDatabase storage;
+	private volatile RocksDatabase.@Nullable Table atomicLongsTable;
 	// 单行应用完成水位表，与业务数据及 unique 终态存根同批提交，供快照 fence 与重启增量恢复校验。
-	private RocksDatabase.@Nullable Table appliedWatermarkTable;
+	private volatile RocksDatabase.@Nullable Table appliedWatermarkTable;
 	private final Lock mutex = new ReentrantLock();
 
 	public Rocks() throws Exception {
@@ -403,42 +403,79 @@ public final class Rocks extends StateMachine implements Closeable {
 		var dbName = Paths.get(requireDbHome(), "statemachine").toString();
 
 		// DirectOperates 依赖 Db，所以只能在这里打开。
-		var opts = storageOptions;
-		if (opts != null) {
-			RocksDB.loadLibrary();
-			long blockCacheBytes = Math.max(8L, opts.blockCacheMb()) << 20;
-			long writeBufferBytes = Math.max(8L, opts.writeBufferMb()) << 20;
-			var blockCache = new LRUCache(blockCacheBytes);
-			var bloomFilter = opts.enableBloomFilter() ? new BloomFilter(10, false) : null;
-			var tableConfig = new BlockBasedTableConfig()
-					.setBlockCache(blockCache)
-					.setCacheIndexAndFilterBlocks(true)
-					.setPinL0FilterAndIndexBlocksInCache(true);
-			if (bloomFilter != null)
-				tableConfig.setFilterPolicy(bloomFilter);
-			var dbOptions = new DBOptions()
-					.setCreateIfMissing(true)
-					.setDbWriteBufferSize(writeBufferBytes)
-					.setKeepLogFileNum(5)
-					.setMaxWriteBatchGroupSizeBytes(100 * 1024 * 1024);
-			var cfOptions = new ColumnFamilyOptions()
-					.setTableFormatConfig(tableConfig);
-			storage = bloomFilter != null
-					? new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, dbOptions, cfOptions, true, openBackoff, bloomFilter, blockCache)
-					: new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, dbOptions, cfOptions, true, openBackoff, blockCache);
-		} else {
-			storage = new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, openBackoff);
+		RocksDatabase openedDb = null;
+		LRUCache blockCache = null;
+		BloomFilter bloomFilter = null;
+		DBOptions dbOptions = null;
+		ColumnFamilyOptions cfOptions = null;
+		boolean ownershipTransferred = false;
+		try {
+			var opts = storageOptions;
+			if (opts != null) {
+				RocksDB.loadLibrary();
+				long blockCacheBytes = Math.max(8L, opts.blockCacheMb()) << 20;
+				long writeBufferBytes = Math.max(8L, opts.writeBufferMb()) << 20;
+				blockCache = new LRUCache(blockCacheBytes);
+				bloomFilter = opts.enableBloomFilter() ? new BloomFilter(10, false) : null;
+				var tableConfig = new BlockBasedTableConfig()
+						.setBlockCache(blockCache)
+						.setCacheIndexAndFilterBlocks(true)
+						.setPinL0FilterAndIndexBlocksInCache(true);
+				if (bloomFilter != null)
+					tableConfig.setFilterPolicy(bloomFilter);
+				dbOptions = new DBOptions()
+						.setCreateIfMissing(true)
+						.setDbWriteBufferSize(writeBufferBytes)
+						.setKeepLogFileNum(5)
+						.setMaxWriteBatchGroupSizeBytes(100 * 1024 * 1024);
+				cfOptions = new ColumnFamilyOptions()
+						.setTableFormatConfig(tableConfig);
+				ownershipTransferred = true;
+				openedDb = bloomFilter != null
+						? new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, dbOptions, cfOptions, true, openBackoff, bloomFilter, blockCache)
+						: new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, dbOptions, cfOptions, true, openBackoff, blockCache);
+			} else {
+				openedDb = new RocksDatabase(dbName, RocksDatabase.DbType.eRocksDb, openBackoff);
+			}
+			storage = openedDb;
+
+			// 两个元数据列族始终一起使用，新库合并创建，避免重复更新 RocksDB 的 OPTIONS 文件。
+			var metadata = openedDb.getOrAddTables(new String[]{
+					"Zeze.Raft.RocksRaft.AtomicLongs", "Zeze.Raft.RocksRaft.AppliedWatermark"});
+			atomicLongsTable = metadata[0];
+			appliedWatermarkTable = metadata[1];
+			migrateUniqueAppliedTables();
+
+			for (var table : tables.values())
+				table.open();
+		} catch (Throwable ex) {
+			if (openedDb != null) {
+				storage = null;
+				atomicLongsTable = null;
+				appliedWatermarkTable = null;
+				try {
+					openedDb.close();
+				} catch (Throwable sup) {
+					ex.addSuppressed(sup);
+				}
+			} else if (!ownershipTransferred) {
+				closeOptionQuietly(cfOptions, ex);
+				closeOptionQuietly(dbOptions, ex);
+				closeOptionQuietly(bloomFilter, ex);
+				closeOptionQuietly(blockCache, ex);
+			}
+			throw ex;
 		}
+	}
 
-		// 两个元数据列族始终一起使用，新库合并创建，避免重复更新 RocksDB 的 OPTIONS 文件。
-		var metadata = storage.getOrAddTables(new String[]{
-				"Zeze.Raft.RocksRaft.AtomicLongs", "Zeze.Raft.RocksRaft.AppliedWatermark"});
-		atomicLongsTable = metadata[0];
-		appliedWatermarkTable = metadata[1];
-		migrateUniqueAppliedTables();
-
-		for (var table : tables.values())
-			table.open();
+	private static void closeOptionQuietly(@Nullable AutoCloseable res, Throwable primary) {
+		if (res == null)
+			return;
+		try {
+			res.close();
+		} catch (Throwable sup) {
+			primary.addSuppressed(sup);
+		}
 	}
 
 	public RocksDatabase.Table openTable(String name) throws RocksDBException {

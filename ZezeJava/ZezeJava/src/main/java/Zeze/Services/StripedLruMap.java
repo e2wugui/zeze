@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 import org.jspecify.annotations.Nullable;
 
@@ -91,19 +92,23 @@ final class StripedLruMap<K, V> {
 		return false;
 	}
 
+	private record TickSnapshot<V>(V value, long tick) {
+	}
+
 	/**
-	 * 从 {@code startStripe} 起轮询分片，最多检查 {@code maxScanEntries} 个条目，
-	 * 挑出按 {@code tickGetter} 最小（最久未访问）的不超过 {@code targetCount} 个候选写入 {@code out}。
+	 * 从 {@code startStripe} 起轮询分片，最多检查 {@code maxScanEntries} 个满足 {@code filter} 的候选条目，
+	 * 使用快照 tick 比较挑出最久未访问（tick 最小）的不超过 {@code targetCount} 个条目，
+	 * 按最冷在前顺序写入 {@code out}。
 	 *
 	 * @return 下次轮询建议起始分片号
 	 */
 	int collectColdestCandidates(int startStripe, int targetCount, int maxScanEntries,
-								 ToLongFunction<V> tickGetter, ArrayList<V> out) {
+								 Predicate<V> filter, ToLongFunction<V> tickGetter, ArrayList<V> out) {
 		if (targetCount <= 0 || maxScanEntries <= 0)
 			return startStripe;
-		// 大顶堆：堆顶是当前保留集合中 tick 最大（最新）的条目；遇到更冷的条目时替换堆顶。
-		var heap = new PriorityQueue<V>(targetCount + 1,
-				Comparator.comparingLong(tickGetter).reversed());
+		// 大顶堆：堆顶是当前保留集合中快照 tick 最大（最新）的条目；不可变快照避免并发更新破坏堆序。
+		var heap = new PriorityQueue<TickSnapshot<V>>(targetCount + 1,
+				Comparator.<TickSnapshot<V>>comparingLong(TickSnapshot::tick).reversed());
 		int scanned = 0;
 		int nextStripe = startStripe & STRIPE_MASK;
 		for (int i = 0; i < STRIPE_COUNT && scanned < maxScanEntries; i++) {
@@ -113,23 +118,32 @@ final class StripedLruMap<K, V> {
 			if (map.isEmpty())
 				continue;
 			for (var v : map.values()) {
+				if (++scanned > maxScanEntries)
+					break;
+				if (!filter.test(v))
+					continue;
 				long tick = tickGetter.applyAsLong(v);
 				if (heap.size() < targetCount) {
-					heap.offer(v);
+					heap.offer(new TickSnapshot<>(v, tick));
 				} else {
 					var newestInHeap = heap.peek();
-					if (newestInHeap != null && tick < tickGetter.applyAsLong(newestInHeap)) {
+					if (newestInHeap != null && tick < newestInHeap.tick()) {
 						heap.poll();
-						heap.offer(v);
+						heap.offer(new TickSnapshot<>(v, tick));
 					}
 				}
-				if (++scanned >= maxScanEntries)
-					break;
 			}
 		}
-		out.ensureCapacity(out.size() + heap.size());
+		int n = heap.size();
+		if (n == 0)
+			return nextStripe;
+		var sorted = new ArrayList<TickSnapshot<V>>(n);
 		while (!heap.isEmpty())
-			out.add(heap.poll());
+			sorted.add(heap.poll());
+		out.ensureCapacity(out.size() + n);
+		// 逆序输出，使最冷（tick 最小）的条目排在前面优先被驱逐。
+		for (int i = n - 1; i >= 0; i--)
+			out.add(sorted.get(i).value());
 		return nextStripe;
 	}
 }
