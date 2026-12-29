@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BEnterWorldDone extends Zeze.Transaction.Bean implements BEnterWorldDoneReadOnly {
     public static final long TYPEID = 3901261098602822919L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BEnterWorldDone.class, TYPEID, BEnterWorldDone::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BEnterWorldDone.class, TYPEID, BEnterWorldDone::new)
             .field(1, "MapInstanceId", "int")
             .build();
 

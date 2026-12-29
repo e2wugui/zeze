@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BReliableNotify extends Zeze.Transaction.Bean implements BReliableNotifyReadOnly {
     public static final long TYPEID = -8784206618120085556L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BReliableNotify.class, TYPEID, BReliableNotify::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BReliableNotify.class, TYPEID, BReliableNotify::new)
             .list(1, "Notifies", "binary")
             .field(2, "ReliableNotifyIndex", "long")
             .build();

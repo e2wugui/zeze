@@ -11,7 +11,7 @@ import Zeze.Builtin.Timer.BOfflineTimersReadOnly;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tRoleOfflineTimers extends TableX<Long, Zeze.Builtin.Timer.BOfflineTimers>
         implements TableReadOnly<Long, Zeze.Builtin.Timer.BOfflineTimers, Zeze.Builtin.Timer.BOfflineTimersReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", Zeze.Builtin.Timer.BOfflineTimers.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", Zeze.Builtin.Timer.BOfflineTimers.class);
 
     public tRoleOfflineTimers() {
         super(689434588, "Zeze_Builtin_Game_Online_tRoleOfflineTimers", null, fixedKeyCheckMode(9));

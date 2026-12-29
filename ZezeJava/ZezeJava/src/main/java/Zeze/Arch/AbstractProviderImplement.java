@@ -5,7 +5,7 @@ public abstract class AbstractProviderImplement implements Zeze.IModule {
     public static final int ModuleId = 11008;
     public static final String ModuleName = "ProviderImplement";
     public static final String ModuleFullName = "Zeze.Arch.ProviderImplement";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

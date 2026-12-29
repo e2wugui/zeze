@@ -8,7 +8,7 @@ import Zeze.Transaction.Bean;
 import Zeze.Util.TaskCompletionSource;
 
 public class TestBean extends Bean {
-	public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(TestBean.class, new TestBean().typeId(), TestBean::new)
+	public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(TestBean.class, new TestBean().typeId(), TestBean::new)
 			.field(1, "testValue", "int").build();
 
 

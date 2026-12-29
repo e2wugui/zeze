@@ -5,7 +5,7 @@ public abstract class AbstractGlobalCacheManagerWithRaftAgent implements Zeze.IM
     public static final int ModuleId = 11001;
     public static final String ModuleName = "GlobalCacheManagerWithRaftAgent";
     public static final String ModuleFullName = "Zeze.Services.GlobalCacheManagerWithRaftAgent";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

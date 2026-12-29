@@ -2,11 +2,11 @@
 package Zeze.Builtin.Game.Rank;
 
 public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPayload> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Game.Rank.RankPayload").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Game.Rank.RankPayload").extensible().bean()
             .candidate(4031590576404079301L, BValueLong.class)
             .build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public RankPayload() {
         this(0);
@@ -26,7 +26,7 @@ public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPa
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

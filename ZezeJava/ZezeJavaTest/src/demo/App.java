@@ -1,7 +1,7 @@
 package demo;
 
 import Zeze.DynamicFixtures;
-import Zeze.Schema;
+import Zeze.Metadata.Schema;
 import Zeze.Builtin.Timer.OnlineTimerData;
 import Zeze.Builtin.Timer.TimerCustomData;
 

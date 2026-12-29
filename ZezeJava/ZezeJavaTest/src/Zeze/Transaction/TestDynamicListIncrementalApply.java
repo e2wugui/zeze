@@ -142,7 +142,7 @@ public class TestDynamicListIncrementalApply {
 			var writing = args[1].equals("write");
 			var app = newApp(args[0]);
 			try {
-				app.registerExtensions(java.util.List.of(new Zeze.Schema.Extension(
+				app.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
 						Zeze.Builtin.Online.AnyValue.class, Order.class)));
 				app.start();
 				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_incremental",

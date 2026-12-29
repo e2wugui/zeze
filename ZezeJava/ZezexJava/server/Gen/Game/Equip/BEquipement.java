@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BEquipement extends Zeze.Transaction.Bean implements BEquipementReadOnly {
     public static final long TYPEID = 6617691447491079020L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BEquipement.class, TYPEID, BEquipement::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BEquipement.class, TYPEID, BEquipement::new)
             .field(1, "BagPos", "int")
             .build();
 

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BAny extends Zeze.Transaction.Collections.MapValueBean implements BAnyReadOnly {
     public static final long TYPEID = 5085416693215220301L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAny.class, TYPEID, BAny::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAny.class, TYPEID, BAny::new)
             .field(1, "Any", OnlineUserData.class)
             .build();
 

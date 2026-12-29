@@ -1,4 +1,4 @@
-package Zeze;
+package Zeze.Metadata;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -7,8 +7,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import Zeze.Schemas.Bean;
-import Zeze.Schemas.Variable;
+import Zeze.Metadata.Schemas.Bean;
+import Zeze.Metadata.Schemas.Variable;
 import Zeze.Serialize.ByteBuffer;
 import org.jspecify.annotations.Nullable;
 

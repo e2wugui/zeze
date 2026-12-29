@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BMigrationStatus extends Zeze.Transaction.Bean implements BMigrationStatusReadOnly {
     public static final long TYPEID = 3399860243943570338L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMigrationStatus.class, TYPEID, BMigrationStatus::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BMigrationStatus.class, TYPEID, BMigrationStatus::new).data(Data.class, Data::new)
             .field(1, "Status", "int")
             .field(2, "Plan", BMigrationPlan.class)
             .build();

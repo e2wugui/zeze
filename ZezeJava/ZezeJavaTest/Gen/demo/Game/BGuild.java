@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BGuild extends Zeze.Transaction.Bean implements BGuildReadOnly {
     public static final long TYPEID = -3150818194112447803L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGuild.class, TYPEID, BGuild::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BGuild.class, TYPEID, BGuild::new)
             .field(1, "GuildId", "long")
             .field(2, "Name", "string")
             .field(3, "Level", "int")

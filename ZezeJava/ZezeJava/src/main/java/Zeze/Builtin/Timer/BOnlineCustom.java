@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineCustom extends Zeze.Transaction.Collections.MapValueBean implements BOnlineCustomReadOnly {
     public static final long TYPEID = 4804037996721232525L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnlineCustom.class, TYPEID, BOnlineCustom::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOnlineCustom.class, TYPEID, BOnlineCustom::new)
             .field(1, "CustomData", OnlineTimerData.class)
             .build();
 

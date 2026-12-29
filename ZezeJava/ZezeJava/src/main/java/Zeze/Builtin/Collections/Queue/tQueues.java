@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tQueues extends TableX<String, Zeze.Builtin.Collections.Queue.BQueue>
         implements TableReadOnly<String, Zeze.Builtin.Collections.Queue.BQueue, Zeze.Builtin.Collections.Queue.BQueueReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BQueue.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("string", BQueue.class);
 
     public tQueues() {
         super(1005923355, "Zeze_Builtin_Collections_Queue_tQueues", null, KEY_CHECK_STRING);

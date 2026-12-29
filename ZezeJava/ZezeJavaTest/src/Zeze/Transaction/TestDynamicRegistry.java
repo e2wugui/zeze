@@ -47,9 +47,9 @@ public class TestDynamicRegistry {
 		var field = current.beans.get(name).getVariables().get(4);
 		current.compile();
 		previous.compile();
-		Zeze.SchemaCompatibility.check(previous, current, true);
+		Zeze.Metadata.SchemaCompatibility.check(previous, current, true);
 		field.dynamicBeans.remove(BTimerPayload.TYPEID);
-		assertThrows(IllegalStateException.class, () -> Zeze.SchemaCompatibility.check(previous, current, true));
+		assertThrows(IllegalStateException.class, () -> Zeze.Metadata.SchemaCompatibility.check(previous, current, true));
 	}
 
 	@Test
@@ -73,23 +73,23 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void rejectsConflictingCandidatesAndUnknownIds() {
-		var conflicting = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
+		var conflicting = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
 				.candidate(BValue.TYPEID, BValue.class)
 				.candidate(BValue.TYPEID, BSimple.class)
 				.build());
 		assertThrows(IllegalStateException.class, () -> conflicting.require(BValue.TYPEID));
 
-		var reservedZero = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
+		var reservedZero = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
 				.candidate(0L, BSimple.class)
 				.build());
 		assertThrows(IllegalArgumentException.class, () -> reservedZero.require(0L));
 
-		var missingSchema = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean()
+		var missingSchema = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean()
 				.candidate(1L, EmptyBean.class)
 				.build());
 		assertThrows(IllegalStateException.class, () -> missingSchema.require(1L));
 
-		var valid = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test").bean().data()
+		var valid = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
 				.candidate(BValue.TYPEID, BValue.class)
 				.build());
 		assertThrows(IllegalArgumentException.class, () -> valid.require(BSimple.TYPEID));
@@ -143,30 +143,30 @@ public class TestDynamicRegistry {
 	}
 
 	public static final class Open {
-		public static final Zeze.DynamicRegistry REGISTRY =
-				new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test.open").extensible().bean().build());
+		public static final Zeze.Metadata.DynamicRegistry REGISTRY =
+				new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test.open").extensible().bean().build());
 	}
 
 	public static final class Another {
-		public static final Zeze.DynamicRegistry REGISTRY =
-				new Zeze.DynamicRegistry(Zeze.Schema.dynamic("test.another").extensible().bean().build());
+		public static final Zeze.Metadata.DynamicRegistry REGISTRY =
+				new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test.another").extensible().bean().build());
 	}
 
 	public static final class Conflict extends EmptyBean {
-		public static final Zeze.Schema.BeanDef SCHEMA =
-				Zeze.Schema.bean(Conflict.class, BTimerPayload.TYPEID, Conflict::new).build();
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA =
+				Zeze.Metadata.Schema.bean(Conflict.class, BTimerPayload.TYPEID, Conflict::new).build();
 	}
 
 	@Test
 	public void repeatedRegistrationAndFailedBatches() {
-		var project = new Zeze.Schemas();
-		var extension = new Zeze.Schema.Extension(Open.class, BTimerPayload.class);
+		var project = new Zeze.Metadata.Schemas();
+		var extension = new Zeze.Metadata.Schema.Extension(Open.class, BTimerPayload.class);
 		assertThrows(IllegalArgumentException.class, () -> project.registerExtensions(List.of(
-				extension, new Zeze.Schema.Extension(demo.Module1.ValuePayload.class, BTimerPayload.class))));
+				extension, new Zeze.Metadata.Schema.Extension(demo.Module1.ValuePayload.class, BTimerPayload.class))));
 		assertNull(Open.REGISTRY.create(BTimerPayload.TYPEID));
 		project.registerExtensions(List.of(extension, extension));
 		project.registerExtensions(List.of(extension));
-		assertThrows(IllegalStateException.class, () -> project.registerExtensions(Zeze.Schema.module()
+		assertThrows(IllegalStateException.class, () -> project.registerExtensions(Zeze.Metadata.Schema.module()
 				.extend(Another.class, BSimple.class)
 				.extend(Open.class, Conflict.class)
 				.build().extensions()));
@@ -177,8 +177,8 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void factoryCanRegisterAnotherCandidateWithoutLosingIt() {
-		var registry = new Zeze.DynamicRegistry(Zeze.Schema.dynamic("nested").extensible().bean().build());
-		var outer = Zeze.Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
+		var registry = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("nested").extensible().bean().build());
+		var outer = Zeze.Metadata.Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
 			registry.register(BTimerPayload.SCHEMA);
 			return new BSimple();
 		}).build();

@@ -1,4 +1,4 @@
-package Zeze;
+package Zeze.Metadata;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -6,9 +6,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.stream.Collectors;
-import Zeze.Schemas.Column;
-import Zeze.Schemas.ColumnComparator;
-import Zeze.Schemas.Variable;
+import Zeze.Metadata.Schemas.Column;
+import Zeze.Metadata.Schemas.ColumnComparator;
+import Zeze.Metadata.Schemas.Variable;
 import Zeze.Transaction.DatabaseRelationalMapping;
 import Zeze.Util.KVNotNull;
 

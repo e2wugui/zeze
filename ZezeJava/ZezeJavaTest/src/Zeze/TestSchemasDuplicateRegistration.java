@@ -1,5 +1,6 @@
 package Zeze;
 
+import Zeze.Metadata.Schemas;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 

@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BCronTimer extends Zeze.Transaction.Bean implements BCronTimerReadOnly {
     public static final long TYPEID = -6995089347718168392L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCronTimer.class, TYPEID, BCronTimer::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCronTimer.class, TYPEID, BCronTimer::new)
             .field(1, "CronExpression", "string")
             .field(2, "NextExpectedTime", "long")
             .field(3, "ExpectedTime", "long")

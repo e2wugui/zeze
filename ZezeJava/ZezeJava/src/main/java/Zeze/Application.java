@@ -31,6 +31,9 @@ import Zeze.Component.DelayRemove;
 import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
+import Zeze.Metadata.Schema;
+import Zeze.Metadata.SchemaCompatibility;
+import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCacheManagerWithRaftAgent;
@@ -470,13 +473,13 @@ public final class Application extends ReentrantLock {
 				Thread.sleep(1000);
 			try {
 				var current = java.util.Objects.requireNonNull(schemas);
-				var pending = current.forTable(table.getName(), definition);
-				checkSchemas(pending);
-				database.openDynamicTable(this, table, pending);
-				if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
-					table.tryAlter();
-				publishSchemas(pending);
-				current.install(pending);
+				current.openTable(table.getName(), definition, pending -> {
+					checkSchemas(pending);
+					database.openDynamicTable(this, table, pending);
+					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
+						table.tryAlter();
+					publishSchemas(pending);
+				});
 			} finally {
 				operations.unlock();
 			}
@@ -659,7 +662,7 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
-	void backupTables(java.util.List<SchemaCompatibility.Backup> backups) throws Exception {
+	private void backupTables(java.util.List<SchemaCompatibility.Backup> backups) throws Exception {
 		for (var backup : backups) {
 			var name = backup.tableName();
 			var table = getTable(name);
@@ -693,7 +696,9 @@ public final class Application extends ReentrantLock {
 				return;
 			}
 
-			schemas.checkCompatible(schemasPrevious, this);
+			var result = SchemaCompatibility.check(schemasPrevious, schemas,
+					conf.getAllowSchemasReuseVariableIdWithSameType());
+			backupTables(result.backups());
 		}
 		// 元数据须在开表及 tryAlter 成功后发布，避免 DDL 失败重启时误认为升级已完成。
 	}

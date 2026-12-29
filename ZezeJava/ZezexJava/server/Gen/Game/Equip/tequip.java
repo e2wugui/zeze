@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tequip extends TableX<Long, Game.Equip.BEquips>
         implements TableReadOnly<Long, Game.Equip.BEquips, Game.Equip.BEquipsReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BEquips.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", BEquips.class);
 
     public tequip() {
         super(264042677, "Game_Equip_tequip", null, fixedKeyCheckMode(9));

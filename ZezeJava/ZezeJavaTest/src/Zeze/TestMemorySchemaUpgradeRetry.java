@@ -1,5 +1,6 @@
 package Zeze;
 
+import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DatabaseMemory;
 import harness.Fast;

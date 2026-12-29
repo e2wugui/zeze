@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSkillAttackExtra extends Zeze.Transaction.Bean implements BSkillAttackExtraReadOnly {
     public static final long TYPEID = 5301582953788202231L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSkillAttackExtra.class, TYPEID, BSkillAttackExtra::new).build();
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSkillAttackExtra.class, TYPEID, BSkillAttackExtra::new).build();
 
     public BSkillAttackExtra() {
     }

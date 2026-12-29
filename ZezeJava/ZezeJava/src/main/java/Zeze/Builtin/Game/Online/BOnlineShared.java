@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineShared extends Zeze.Transaction.Bean implements BOnlineSharedReadOnly {
     public static final long TYPEID = -281067677727319713L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnlineShared.class, TYPEID, BOnlineShared::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOnlineShared.class, TYPEID, BOnlineShared::new)
             .field(1, "Account", "string")
             .field(2, "Link", BLink.class)
             .field(3, "LoginVersion", "long")

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BMail extends Zeze.Transaction.Bean implements BMailReadOnly {
     public static final long TYPEID = -3327136206549511679L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMail.class, TYPEID, BMail::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BMail.class, TYPEID, BMail::new)
             .field(1, "From", "long")
             .field(2, "Money", "long")
             .map(3, "Items", "int", BItem.class)

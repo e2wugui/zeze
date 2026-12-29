@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BRoleQuest extends Zeze.Transaction.Bean implements BRoleQuestReadOnly {
     public static final long TYPEID = -6497535183623744436L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRoleQuest.class, TYPEID, BRoleQuest::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRoleQuest.class, TYPEID, BRoleQuest::new)
             .map(1, "ActiveQuests", "int", BQuestState.class)
             .set(2, "CompletedQuests", "int")
             .list(3, "Tracks", "long")

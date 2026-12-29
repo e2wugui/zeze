@@ -1,5 +1,6 @@
 package Zeze;
 
+import Zeze.Metadata.Schemas;
 import java.util.HashMap;
 import java.util.UUID;
 import Zeze.Serialize.ByteBuffer;

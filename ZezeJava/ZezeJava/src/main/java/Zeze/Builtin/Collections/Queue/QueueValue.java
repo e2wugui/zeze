@@ -2,13 +2,13 @@
 package Zeze.Builtin.Collections.Queue;
 
 public final class QueueValue extends Zeze.Transaction.DynamicBean.Typed<QueueValue> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Collections.Queue.QueueValue").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Collections.Queue.QueueValue").extensible().bean()
             .candidate(-1042898139461326074L, Zeze.Builtin.Online.BNotify.class)
             .candidate(663625160021568926L, Zeze.Builtin.Game.Online.BNotify.class)
             .candidate(6060766480176216446L, Zeze.Builtin.DelayRemove.BTableKey.class)
             .build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public QueueValue() {
         this(0);
@@ -28,7 +28,7 @@ public final class QueueValue extends Zeze.Transaction.DynamicBean.Typed<QueueVa
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

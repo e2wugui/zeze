@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tbag extends TableX<Zeze.Builtin.Game.Bag.BBagKey, Zeze.Builtin.Game.Bag.BBag>
         implements TableReadOnly<Zeze.Builtin.Game.Bag.BBagKey, Zeze.Builtin.Game.Bag.BBag, Zeze.Builtin.Game.Bag.BBagReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(BBagKey.class, BBag.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table(BBagKey.class, BBag.class);
 
     public tbag() {
         super(863603985, "Zeze_Builtin_Game_Bag_tbag");

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BBufChanged extends Zeze.Transaction.Bean implements BBufChangedReadOnly {
     public static final long TYPEID = 8288333028989651451L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BBufChanged.class, TYPEID, BBufChanged::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBufChanged.class, TYPEID, BBufChanged::new)
             .map(1, "Replace", "int", BBuf.class)
             .set(2, "Remove", "int")
             .field(3, "ChangeTag", "int")

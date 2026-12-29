@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BOfflineAccountCustom extends Zeze.Transaction.Bean implements BOfflineAccountCustomReadOnly {
     public static final long TYPEID = -8019295337231502138L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOfflineAccountCustom.class, TYPEID, BOfflineAccountCustom::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOfflineAccountCustom.class, TYPEID, BOfflineAccountCustom::new)
             .field(1, "TimerName", "string")
             .field(2, "Account", "string")
             .field(3, "ClientId", "string")

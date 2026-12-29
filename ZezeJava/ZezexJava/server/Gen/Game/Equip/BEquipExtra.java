@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BEquipExtra extends Zeze.Transaction.Bean implements BEquipExtraReadOnly {
     public static final long TYPEID = 1076067654005167423L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BEquipExtra.class, TYPEID, BEquipExtra::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BEquipExtra.class, TYPEID, BEquipExtra::new)
             .field(1, "Attack", "int")
             .field(2, "Defence", "int")
             .build();

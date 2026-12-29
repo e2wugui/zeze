@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTransmitCancelAccountTimer extends Zeze.Transaction.Bean implements BTransmitCancelAccountTimerReadOnly {
     public static final long TYPEID = -4957261049626394033L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTransmitCancelAccountTimer.class, TYPEID, BTransmitCancelAccountTimer::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTransmitCancelAccountTimer.class, TYPEID, BTransmitCancelAccountTimer::new)
             .field(1, "TimerId", "string")
             .field(2, "Account", "string")
             .field(3, "ClientId", "string")

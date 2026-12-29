@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BRoles extends Zeze.Transaction.Bean implements BRolesReadOnly {
     public static final long TYPEID = -7562249081436134307L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRoles.class, TYPEID, BRoles::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRoles.class, TYPEID, BRoles::new)
             .list(1, "RoleList", BRole.class)
             .field(2, "LastLoginRoleId", "long")
             .build();

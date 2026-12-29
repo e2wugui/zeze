@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlineTimers extends Zeze.Transaction.Bean implements BOnlineTimersReadOnly {
     public static final long TYPEID = 5020093653412966560L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnlineTimers.class, TYPEID, BOnlineTimers::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOnlineTimers.class, TYPEID, BOnlineTimers::new)
             .map(1, "TimerIds", "string", BOnlineCustom.class)
             .build();
 

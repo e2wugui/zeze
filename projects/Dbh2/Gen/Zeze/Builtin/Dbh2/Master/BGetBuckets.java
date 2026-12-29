@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BGetBuckets extends Zeze.Transaction.Bean implements BGetBucketsReadOnly {
     public static final long TYPEID = 2441476428484688763L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGetBuckets.class, TYPEID, BGetBuckets::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BGetBuckets.class, TYPEID, BGetBuckets::new).data(Data.class, Data::new)
             .field(1, "Database", "string")
             .field(2, "Table", "string")
             .build();

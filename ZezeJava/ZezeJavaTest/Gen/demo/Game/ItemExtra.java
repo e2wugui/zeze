@@ -2,12 +2,12 @@
 package demo.Game;
 
 public final class ItemExtra extends Zeze.Transaction.DynamicBean.Typed<ItemExtra> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("demo.Game.ItemExtra").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("demo.Game.ItemExtra").bean()
             .candidate(1L, BItemExtraEquip.class)
             .candidate(2L, BItemExtraConsumable.class)
             .build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public static final long TYPEID_demo_Game_BItemExtraEquip = 1L;
     public static final long TYPEID_demo_Game_BItemExtraConsumable = 2L;
@@ -30,7 +30,7 @@ public final class ItemExtra extends Zeze.Transaction.DynamicBean.Typed<ItemExtr
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

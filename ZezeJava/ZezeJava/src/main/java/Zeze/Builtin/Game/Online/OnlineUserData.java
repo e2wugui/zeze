@@ -2,11 +2,11 @@
 package Zeze.Builtin.Game.Online;
 
 public final class OnlineUserData extends Zeze.Transaction.DynamicBean.Typed<OnlineUserData> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Game.Online.OnlineUserData").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Game.Online.OnlineUserData").extensible().bean()
             .candidate(5020093653412966560L, Zeze.Builtin.Timer.BOnlineTimers.class)
             .build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public OnlineUserData() {
         this(0);
@@ -26,7 +26,7 @@ public final class OnlineUserData extends Zeze.Transaction.DynamicBean.Typed<Onl
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

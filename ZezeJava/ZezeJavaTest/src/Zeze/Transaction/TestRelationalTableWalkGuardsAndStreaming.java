@@ -21,7 +21,7 @@ import java.util.logging.Logger;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.Binary;
-import Zeze.Schemas;
+import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;

@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tSession extends TableX<String, Zeze.Builtin.HttpSession.BSessionValue>
         implements TableReadOnly<String, Zeze.Builtin.HttpSession.BSessionValue, Zeze.Builtin.HttpSession.BSessionValueReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BSessionValue.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("string", BSessionValue.class);
 
     public tSession() {
         super(223888315, "Zeze_Builtin_HttpSession_tSession", null, KEY_CHECK_STRING);

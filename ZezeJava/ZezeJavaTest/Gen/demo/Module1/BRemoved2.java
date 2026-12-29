@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 public final class BRemoved2 extends Zeze.Transaction.Bean implements BRemoved2ReadOnly {
     public static final long TYPEID = -3773667973386893417L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRemoved2.class, TYPEID, BRemoved2::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRemoved2.class, TYPEID, BRemoved2::new).data(Data.class, Data::new)
             .field(1, "int_1", "int")
             .build();
 

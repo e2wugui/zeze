@@ -1,8 +1,8 @@
 // auto-generated @formatter:off
 package demo;
 
-public final class Schemas extends Zeze.Schemas {
+public final class Schemas extends Zeze.Metadata.Schemas {
     public Schemas() {
-        super(Zeze.Schema.extensionsOf(demo.Game.AbstractModule.class));
+        super(Zeze.Metadata.Schema.extensionsOf(demo.Game.AbstractModule.class));
     }
 }

@@ -1,5 +1,8 @@
 package Zeze;
 
+import Zeze.Metadata.Schema;
+import Zeze.Metadata.SchemaCompatibility;
+import Zeze.Metadata.Schemas;
 import java.util.List;
 import Zeze.Builtin.Timer.BOfflineRoleCustom;
 import Zeze.Builtin.Timer.tNodes;
@@ -123,7 +126,25 @@ public class TestComponentSchemas {
 	@Test
 	public void assemblyRejectsTwoWireIdsForOneCandidate() {
 		assertThrows(IllegalStateException.class, () ->
-				new Schemas().forTable("duplicates", Schema.table("long", DuplicateOwner.class)));
+				new Schemas().openTable("duplicates", Schema.table("long", DuplicateOwner.class),
+						pending -> fail("invalid table reached open")));
+	}
+
+	@Test
+	public void pendingTableIsInstalledOnlyAfterSuccessfulPublication() throws Exception {
+		var schemas = new Schemas();
+		var name = "pending";
+		var definition = Schema.table("long", BTimerPayload.class);
+		assertThrows(IllegalStateException.class, () -> schemas.openTable(name, definition, pending -> {
+			assertTrue(pending.tables.containsKey(name));
+			assertFalse(schemas.tables.containsKey(name));
+			throw new IllegalStateException("publish failed");
+		}));
+		assertTrue(schemas.tables.isEmpty());
+		assertTrue(schemas.beans.isEmpty());
+		schemas.openTable(name, definition, pending -> assertTrue(pending.beans.containsKey(PAYLOAD)));
+		assertTrue(schemas.tables.containsKey(name));
+		assertTrue(schemas.beans.containsKey(PAYLOAD));
 	}
 
 	@Test
@@ -234,24 +255,19 @@ public class TestComponentSchemas {
 			schema.assemble(List.of(new tNodes()));
 			schema.compile();
 		}
-		var conf = new Config();
-		conf.setNoDatabase(true);
-		conf.setServiceManager("disable");
-		conf.setServerId(FastServerIds.takeoverPoolNext());
-		var app = new Application("UpgradeMappings", conf);
-		extended.checkCompatible(base, app);
+		SchemaCompatibility.check(base, extended, false);
 		var snapshot = Zeze.Serialize.ByteBuffer.encode(extended);
 		var stored = new Schemas();
 		stored.decode(snapshot);
 		stored.compile();
-		extended.checkCompatible(stored, app);
+		SchemaCompatibility.check(stored, extended, false);
 		var candidates = stored.beans.get(TIMER).getVariables().get(4).dynamicBeans;
 		candidates.put(BTimerPayload.TYPEID, "old.Payload");
-		assertThrows(IllegalStateException.class, () -> extended.checkCompatible(stored, app));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(stored, extended, false));
 		candidates.put(BTimerPayload.TYPEID, PAYLOAD);
 		var field = stored.beans.get(PAYLOAD).getVariables().get(1);
 		field.typeName = "string";
-		assertThrows(IllegalStateException.class, () -> extended.checkCompatible(stored, app));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(stored, extended, false));
 	}
 
 	@Test

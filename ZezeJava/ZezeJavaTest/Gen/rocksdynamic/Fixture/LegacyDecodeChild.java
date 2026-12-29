@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class LegacyDecodeChild extends Zeze.Transaction.Bean implements LegacyDecodeChildReadOnly {
     public static final long TYPEID = 2148062530864543988L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(LegacyDecodeChild.class, TYPEID, LegacyDecodeChild::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(LegacyDecodeChild.class, TYPEID, LegacyDecodeChild::new).data(Data.class, Data::new)
             .field(1, "Number", "int")
             .field(2, "Scratch", "int")
             .list(3, "Entries", "int")

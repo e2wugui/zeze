@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTransactionState extends Zeze.Transaction.Bean implements BTransactionStateReadOnly {
     public static final long TYPEID = 7092279656883376454L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTransactionState.class, TYPEID, BTransactionState::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTransactionState.class, TYPEID, BTransactionState::new).data(Data.class, Data::new)
             .field(1, "State", "int")
             .list(2, "Buckets", "string")
             .list(3, "FenceBuckets", "string")

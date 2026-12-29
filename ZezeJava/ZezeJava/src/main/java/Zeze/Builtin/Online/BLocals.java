@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLocals extends Zeze.Transaction.Bean implements BLocalsReadOnly {
     public static final long TYPEID = -3801167864121993305L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLocals.class, TYPEID, BLocals::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLocals.class, TYPEID, BLocals::new)
             .map(1, "Logins", "string", BLocal.class)
             .map(2, "LogoutDeadlines", "string", "long")
             .build();

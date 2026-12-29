@@ -1,7 +1,5 @@
 // auto-generated @formatter:off
 package codecbench;
 
-public class Schemas extends Zeze.Schemas {
-    public Schemas() {
-    }
+public final class Schemas extends Zeze.Metadata.Schemas {
 }

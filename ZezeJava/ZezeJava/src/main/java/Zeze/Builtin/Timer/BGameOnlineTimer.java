@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BGameOnlineTimer extends Zeze.Transaction.Bean implements BGameOnlineTimerReadOnly {
     public static final long TYPEID = -3455653027701280193L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BGameOnlineTimer.class, TYPEID, BGameOnlineTimer::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BGameOnlineTimer.class, TYPEID, BGameOnlineTimer::new)
             .field(1, "RoleId", "long")
             .field(2, "TimerObj", TimerObj.class)
             .field(3, "LoginVersion", "long")

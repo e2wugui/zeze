@@ -1,5 +1,6 @@
 package Zeze;
 
+import Zeze.Metadata.Schema;
 import java.util.function.Supplier;
 import Zeze.Transaction.Bean;
 

@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BPlayerData extends Zeze.Transaction.Bean implements BPlayerDataReadOnly {
     public static final long TYPEID = 7410366972303016048L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BPlayerData.class, TYPEID, BPlayerData::new).data(Data.class, Data::new)
+            .field(1, "roleId", "long")
+            .field(2, "name", "string")
+            .list(3, "items", BItem.class)
+            .list(4, "skills", BSkill.class)
+            .list(5, "equips", BEquipment.class)
+            .build();
+
     private long _roleId;
     private String _name;
     private final Zeze.Transaction.Collections.PList2<codecbench.zeze.BItem> _items;

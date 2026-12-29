@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class taccount extends TableX<String, Game.Login.BAccount>
         implements TableReadOnly<String, Game.Login.BAccount, Game.Login.BAccountReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BAccount.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("string", BAccount.class);
 
     public taccount() {
         super(-177404977, "Game_Login_taccount", null, KEY_CHECK_STRING);

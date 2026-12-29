@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BValueLong extends Zeze.Transaction.Bean implements BValueLongReadOnly {
     public static final long TYPEID = 4031590576404079301L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BValueLong.class, TYPEID, BValueLong::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BValueLong.class, TYPEID, BValueLong::new)
             .field(1, "Value", "long")
             .build();
 

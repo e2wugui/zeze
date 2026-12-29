@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BNewTokenArg extends Zeze.Transaction.Bean implements BNewTokenArgReadOnly {
     public static final long TYPEID = 2668590583481037382L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BNewTokenArg.class, TYPEID, BNewTokenArg::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BNewTokenArg.class, TYPEID, BNewTokenArg::new).data(Data.class, Data::new)
             .field(1, "context", "binary")
             .field(2, "ttl", "long")
             .build();

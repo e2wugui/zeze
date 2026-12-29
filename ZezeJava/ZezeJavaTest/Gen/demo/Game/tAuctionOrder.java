@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tAuctionOrder extends TableX<Long, demo.Game.BAuctionOrder>
         implements TableReadOnly<Long, demo.Game.BAuctionOrder, demo.Game.BAuctionOrderReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BAuctionOrder.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", BAuctionOrder.class);
 
     public tAuctionOrder() {
         super(461824818, "demo_Game_tAuctionOrder", null, fixedKeyCheckMode(9));

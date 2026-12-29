@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTokenStatus extends Zeze.Transaction.Bean implements BTokenStatusReadOnly {
     public static final long TYPEID = 3897751576670303080L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTokenStatus.class, TYPEID, BTokenStatus::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTokenStatus.class, TYPEID, BTokenStatus::new).data(Data.class, Data::new)
             .field(1, "newCount", "long")
             .field(2, "curCount", "long")
             .field(3, "connectCount", "int")

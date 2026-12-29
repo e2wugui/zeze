@@ -8,7 +8,7 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 11;
     public static final String ModuleName = "Timer";
     public static final String ModuleFullName = "Game.Timer";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module()
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
             .extend(Zeze.Builtin.Timer.TimerCustomData.class, Zeze.Builtin.Provider.BKick.class)
             .build();
 

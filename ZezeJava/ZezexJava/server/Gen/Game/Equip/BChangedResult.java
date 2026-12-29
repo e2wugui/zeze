@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BChangedResult extends Zeze.Transaction.Bean implements BChangedResultReadOnly {
     public static final long TYPEID = -4276476463499273616L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BChangedResult.class, TYPEID, BChangedResult::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BChangedResult.class, TYPEID, BChangedResult::new)
             .map(1, "ItemsReplace", "int", BItem.class)
             .set(2, "ItemsRemove", "int")
             .field(3, "ChangeTag", "int")

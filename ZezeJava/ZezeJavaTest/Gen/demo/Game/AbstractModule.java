@@ -12,7 +12,7 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 5;
     public static final String ModuleName = "Game";
     public static final String ModuleFullName = "demo.Game";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module()
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
             .extend(Zeze.Builtin.Timer.TimerCustomData.class, demo.Game.BTimerPayload.class)
             .extend(Zeze.Builtin.Collections.Queue.QueueValue.class, demo.Game.BLogEntry.class)
             .extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.class, demo.Game.BMail.class)

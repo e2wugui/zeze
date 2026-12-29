@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BWalk extends Zeze.Transaction.Bean implements BWalkReadOnly {
     public static final long TYPEID = 2689376469133093665L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BWalk.class, TYPEID, BWalk::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BWalk.class, TYPEID, BWalk::new).data(Data.class, Data::new)
             .field(1, "ExclusiveStartKey", "binary")
             .field(2, "ProposeLimit", "int")
             .field(3, "Desc", "bool")

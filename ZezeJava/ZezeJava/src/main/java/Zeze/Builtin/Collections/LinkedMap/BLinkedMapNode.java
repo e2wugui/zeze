@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLinkedMapNode extends Zeze.Transaction.Bean implements BLinkedMapNodeReadOnly {
     public static final long TYPEID = 3432187612551867839L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLinkedMapNode.class, TYPEID, BLinkedMapNode::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLinkedMapNode.class, TYPEID, BLinkedMapNode::new)
             .field(1, "PrevNodeId", "long")
             .field(2, "NextNodeId", "long")
             .list(3, "Values", BLinkedMapNodeValue.class)

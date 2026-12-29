@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BClientReq extends Zeze.Transaction.Bean implements BClientReqReadOnly {
     public static final long TYPEID = 6960924239027098293L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BClientReq.class, TYPEID, BClientReq::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BClientReq.class, TYPEID, BClientReq::new)
             .field(1, "RoleId", "long")
             .field(2, "OpCode", "int")
             .field(3, "WindowId", "int")

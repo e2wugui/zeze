@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class Table2 extends TableX<demo.Module1.Key, demo.Module1.BValue>
         implements TableReadOnly<demo.Module1.Key, demo.Module1.BValue, demo.Module1.BValueReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(Key.class, BValue.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table(Key.class, BValue.class);
 
     public Table2() {
         super(991943441, "demo_Module1_Table2");

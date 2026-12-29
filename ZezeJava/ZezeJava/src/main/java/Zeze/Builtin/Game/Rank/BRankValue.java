@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BRankValue extends Zeze.Transaction.Bean implements BRankValueReadOnly {
     public static final long TYPEID = 2276228832088785165L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRankValue.class, TYPEID, BRankValue::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRankValue.class, TYPEID, BRankValue::new)
             .field(1, "RoleId", "long")
             .field(2, "Dynamic", RankPayload.class)
             .build();

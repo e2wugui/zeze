@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BItemExtraConsumable extends Zeze.Transaction.Bean implements BItemExtraConsumableReadOnly {
     public static final long TYPEID = 2950450135948092824L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BItemExtraConsumable.class, TYPEID, BItemExtraConsumable::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BItemExtraConsumable.class, TYPEID, BItemExtraConsumable::new)
             .field(1, "ExpireMs", "long")
             .field(2, "StackLimit", "int")
             .field(3, "BatchTag", "string")

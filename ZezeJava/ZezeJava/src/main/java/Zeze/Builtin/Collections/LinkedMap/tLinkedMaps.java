@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tLinkedMaps extends TableX<String, Zeze.Builtin.Collections.LinkedMap.BLinkedMap>
         implements TableReadOnly<String, Zeze.Builtin.Collections.LinkedMap.BLinkedMap, Zeze.Builtin.Collections.LinkedMap.BLinkedMapReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BLinkedMap.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("string", BLinkedMap.class);
 
     public tLinkedMaps() {
         super(-72689413, "Zeze_Builtin_Collections_LinkedMap_tLinkedMaps", null, KEY_CHECK_STRING);

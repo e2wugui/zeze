@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BRankList extends Zeze.Transaction.Bean implements BRankListReadOnly {
     public static final long TYPEID = -1625874326687776700L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRankList.class, TYPEID, BRankList::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRankList.class, TYPEID, BRankList::new)
             .list(1, "RankList", BRankValue.class)
             .build();
 

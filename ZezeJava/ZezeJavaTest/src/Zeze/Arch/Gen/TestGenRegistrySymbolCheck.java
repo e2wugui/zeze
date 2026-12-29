@@ -31,7 +31,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	public static final int ModuleId = 8856;
 	public static final String ModuleFullName = "TestGenRegistrySymbolCheck";
 
-	protected static final Zeze.DynamicRegistry dataRegistry = demo.Module1.ValuePayload.REGISTRY;
+	protected static final Zeze.Metadata.DynamicRegistry dataRegistry = demo.Module1.ValuePayload.REGISTRY;
 
 	@Override public String getFullName() { return ModuleFullName; }
 	@Override public String getName() { return ModuleFullName; }
@@ -57,7 +57,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 		public static final String ModuleFullName = "TestGenRegistrySymbolCheck.PrivateFactoryModule";
 
 		@SuppressWarnings("unused")
-		private static final Zeze.DynamicRegistry beanRegistry = demo.Module1.ValuePayload.REGISTRY;
+		private static final Zeze.Metadata.DynamicRegistry beanRegistry = demo.Module1.ValuePayload.REGISTRY;
 
 		@RedirectToServer
 		public void update(int hash, Bean value) {
@@ -69,7 +69,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 		public static final int ModuleId = 8853;
 		public static final String ModuleFullName = "TestGenRegistrySymbolCheck.ProtectedFactoryModule";
 
-		protected static final Zeze.DynamicRegistry beanRegistry = demo.Module1.ValuePayload.REGISTRY;
+		protected static final Zeze.Metadata.DynamicRegistry beanRegistry = demo.Module1.ValuePayload.REGISTRY;
 
 		@RedirectToServer
 		public void update(int hash, Bean value) {

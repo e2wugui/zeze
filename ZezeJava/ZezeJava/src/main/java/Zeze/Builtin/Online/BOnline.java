@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BOnline extends Zeze.Transaction.Collections.MapValueBean implements BOnlineReadOnly {
     public static final long TYPEID = -7786403987996508020L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BOnline.class, TYPEID, BOnline::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOnline.class, TYPEID, BOnline::new)
             .field(1, "Link", BLink.class)
             .field(2, "LoginVersion", "long")
             .set(3, "ReliableNotifyMark", "string")

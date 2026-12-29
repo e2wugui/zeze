@@ -2,11 +2,11 @@
 package dynamicred.Demo;
 
 public final class LineValue extends Zeze.Transaction.DynamicBean.Typed<LineValue> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("dynamicred.Demo.LineValue").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("dynamicred.Demo.LineValue").bean()
             .candidate(11L, Line.class)
             .build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public static final long TYPEID_dynamicred_Demo_Line = 11L;
 
@@ -28,7 +28,7 @@ public final class LineValue extends Zeze.Transaction.DynamicBean.Typed<LineValu
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

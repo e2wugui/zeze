@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTConditionExploreWorldEvent extends Zeze.Transaction.Bean implements BTConditionExploreWorldEventReadOnly {
     public static final long TYPEID = 9166177412975401838L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTConditionExploreWorldEvent.class, TYPEID, BTConditionExploreWorldEvent::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTConditionExploreWorldEvent.class, TYPEID, BTConditionExploreWorldEvent::new)
             .field(1, "exploreRate", "double")
             .build();
 

@@ -1,4 +1,4 @@
-package Zeze;
+package Zeze.Metadata;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -6,11 +6,12 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
-import Zeze.Schema.Extension;
+import Zeze.Metadata.Schema.Extension;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Transaction.DatabaseRelationalMapping;
+import Zeze.Util.Action1;
 import Zeze.Util.LongHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -186,12 +187,6 @@ public class Schemas implements Serializable {
 		appVersion = version;
 	}
 
-	/** 兼容已有开表调用。只在检查通过后执行备份，历史快照由发布阶段重新计算。 */
-	public void checkCompatible(@Nullable Schemas other, Application app) throws Exception {
-		app.backupTables(SchemaCompatibility.check(other, this,
-				app.getConfig().getAllowSchemasReuseVariableIdWithSameType()).backups());
-	}
-
 	@Override
 	public void decode(IByteBuffer bb) {
 		for (int count = readCount(bb); count > 0; --count) {
@@ -270,13 +265,18 @@ public class Schemas implements Serializable {
 		assembledTables.putAll(fresh.tables);
 	}
 
-	final synchronized Schemas forTable(String name, Schema.TableDef definition) {
+	/** Application 在开表锁内调用。检查、开表及发布全部成功后才合入当前实例。 */
+	public final void openTable(String name, Schema.TableDef definition, Action1<Schemas> openAndPublish)
+			throws Exception {
 		var pending = new Schemas();
-		new SchemaBuilder(pending, declarations).add(name, definition);
-		return pending;
+		synchronized (this) {
+			new SchemaBuilder(pending, declarations).add(name, definition);
+		}
+		openAndPublish.run(pending);
+		install(pending);
 	}
 
-	final synchronized void install(Schemas pending) {
+	private synchronized void install(Schemas pending) {
 		pending.tables.values().forEach(table -> table.owner = this);
 		assembledTables.putAll(pending.tables);
 		tables.putAll(pending.tables);
@@ -402,12 +402,11 @@ public class Schemas implements Serializable {
 		return relational;
 	}
 
-	public @Nullable RelationalTable newRelationalTable(Application zeze , Zeze.Transaction.Table table) {
+	public @Nullable RelationalTable newRelationalTable(@Nullable Schemas previous, Zeze.Transaction.Table table) {
 		if (table.getDatabase() instanceof DatabaseRelationalMapping mapping) {
 			var cur = tables.get(table.getName());
 			if (cur == null)
 				throw new IllegalStateException("schema table not found: " + table.getName());
-			var previous = zeze.getSchemasPrevious();
 			var other = previous != null ? previous.tables.get(table.getName()) : null;
 			return newRelationalTable(mapping, cur, other);
 		}

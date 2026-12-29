@@ -1,4 +1,4 @@
-package Zeze;
+package Zeze.Metadata;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;

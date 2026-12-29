@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tIndexs extends TableX<String, Game.LongSet.BNodeId>
         implements TableReadOnly<String, Game.LongSet.BNodeId, Game.LongSet.BNodeIdReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BNodeId.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("string", BNodeId.class);
 
     public tIndexs() {
         super(-262442665, "Game_LongSet_tIndexs", null, KEY_CHECK_STRING);

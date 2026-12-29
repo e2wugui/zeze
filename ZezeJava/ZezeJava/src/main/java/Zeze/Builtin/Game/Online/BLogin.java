@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLogin extends Zeze.Transaction.Bean implements BLoginReadOnly {
     public static final long TYPEID = 4454573042979027680L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLogin.class, TYPEID, BLogin::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLogin.class, TYPEID, BLogin::new)
             .field(1, "RoleId", "long")
             .field(2, "OnlineSetName", "string")
             .build();

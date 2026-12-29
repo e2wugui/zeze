@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BArchOnlineTimer extends Zeze.Transaction.Bean implements BArchOnlineTimerReadOnly {
     public static final long TYPEID = -1410268970794351805L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BArchOnlineTimer.class, TYPEID, BArchOnlineTimer::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BArchOnlineTimer.class, TYPEID, BArchOnlineTimer::new)
             .field(1, "Account", "string")
             .field(2, "ClientId", "string")
             .field(3, "TimerObj", TimerObj.class)

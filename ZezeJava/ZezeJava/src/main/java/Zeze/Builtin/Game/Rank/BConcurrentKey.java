@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BConcurrentKey implements Zeze.Transaction.BeanKey, Comparable<BConcurrentKey> {
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BConcurrentKey.class)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.key(BConcurrentKey.class)
             .field(1, "RankType", "int")
             .field(2, "ConcurrentId", "int")
             .field(3, "TimeType", "int")

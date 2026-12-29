@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BDepartmentRoot extends Zeze.Transaction.Bean implements BDepartmentRootReadOnly {
     public static final long TYPEID = 50884757418508709L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDepartmentRoot.class, TYPEID, BDepartmentRoot::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BDepartmentRoot.class, TYPEID, BDepartmentRoot::new)
             .field(1, "Root", "string")
             .map(2, "Managers", "string", DepartmentValue.class)
             .field(3, "NextDepartmentId", "long")

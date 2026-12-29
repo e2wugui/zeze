@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSession extends Zeze.Transaction.Bean implements BSessionReadOnly {
     public static final long TYPEID = -2175683550594248654L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSession.class, TYPEID, BSession::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSession.class, TYPEID, BSession::new)
             .field(1, "LastActive", "long")
             .field(2, "RoomId", "int")
             .field(3, "ConnId", "int")

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BCreateRole extends Zeze.Transaction.Bean implements BCreateRoleReadOnly {
     public static final long TYPEID = 3176723201322783332L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCreateRole.class, TYPEID, BCreateRole::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCreateRole.class, TYPEID, BCreateRole::new)
             .field(1, "Name", "string")
             .build();
 

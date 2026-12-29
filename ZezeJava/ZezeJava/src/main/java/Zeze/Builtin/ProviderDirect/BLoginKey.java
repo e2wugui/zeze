@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BLoginKey implements Zeze.Transaction.BeanKey, Comparable<BLoginKey> {
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BLoginKey.class)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.key(BLoginKey.class)
             .field(1, "Account", "string")
             .field(2, "ClientId", "string")
             .build();

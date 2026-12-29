@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tRelationalTest extends TableX<Long, Game.Equip.BRelational>
         implements TableReadOnly<Long, Game.Equip.BRelational, Game.Equip.BRelationalReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BRelational.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", BRelational.class);
 
     public tRelationalTest() {
         super(1462248996, "Game_Equip_tRelationalTest", null, fixedKeyCheckMode(9));

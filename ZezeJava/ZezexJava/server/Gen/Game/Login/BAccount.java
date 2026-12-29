@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BAccount extends Zeze.Transaction.Bean implements BAccountReadOnly {
     public static final long TYPEID = -3313986381974074771L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAccount.class, TYPEID, BAccount::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAccount.class, TYPEID, BAccount::new)
             .set(1, "Roles", "long")
             .field(2, "LastLoginRoleId", "long")
             .build();

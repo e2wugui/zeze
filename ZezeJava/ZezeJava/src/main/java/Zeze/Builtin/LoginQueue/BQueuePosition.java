@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BQueuePosition extends Zeze.Transaction.Bean implements BQueuePositionReadOnly {
     public static final long TYPEID = 7306227661961276364L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueuePosition.class, TYPEID, BQueuePosition::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BQueuePosition.class, TYPEID, BQueuePosition::new).data(Data.class, Data::new)
             .field(1, "QueuePosition", "int")
             .build();
 

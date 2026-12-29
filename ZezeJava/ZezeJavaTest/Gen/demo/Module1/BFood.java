@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BFood extends Zeze.Transaction.Bean implements BFoodReadOnly {
     public static final long TYPEID = -3820308016141122965L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BFood.class, TYPEID, BFood::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BFood.class, TYPEID, BFood::new).data(Data.class, Data::new)
             .field(14, "Subclass", FoodSubclass.class)
             .build();
 

@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 // beankey的注释
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class Key implements Zeze.Transaction.BeanKey, Comparable<Key> {
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(Key.class)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.key(Key.class)
             .field(1, "s", "short")
             .field(2, "str", "string")
             .build();

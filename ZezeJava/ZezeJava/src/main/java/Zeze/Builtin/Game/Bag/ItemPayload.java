@@ -2,9 +2,9 @@
 package Zeze.Builtin.Game.Bag;
 
 public final class ItemPayload extends Zeze.Transaction.DynamicBean.Typed<ItemPayload> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Game.Bag.ItemPayload").extensible().bean().build();
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Game.Bag.ItemPayload").extensible().bean().build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public ItemPayload() {
         this(0);
@@ -24,7 +24,7 @@ public final class ItemPayload extends Zeze.Transaction.DynamicBean.Typed<ItemPa
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

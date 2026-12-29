@@ -5,7 +5,7 @@ public abstract class AbstractTestRocks implements Zeze.IModule {
     public static final int ModuleId = 11002;
     public static final String ModuleName = "TestRocks";
     public static final String ModuleFullName = "Zeze.Services.TestRocks";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

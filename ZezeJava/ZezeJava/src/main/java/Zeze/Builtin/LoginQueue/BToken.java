@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BToken extends Zeze.Transaction.Bean implements BTokenReadOnly {
     public static final long TYPEID = -3906186370562466947L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BToken.class, TYPEID, BToken::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BToken.class, TYPEID, BToken::new).data(Data.class, Data::new)
             .field(1, "SerialId", "long")
             .field(2, "ServerId", "int")
             .field(3, "ExpireTime", "long")

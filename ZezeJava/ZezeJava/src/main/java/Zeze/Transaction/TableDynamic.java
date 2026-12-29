@@ -3,7 +3,7 @@ package Zeze.Transaction;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import Zeze.Application;
-import Zeze.Schema;
+import Zeze.Metadata.Schema;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.StableHash;

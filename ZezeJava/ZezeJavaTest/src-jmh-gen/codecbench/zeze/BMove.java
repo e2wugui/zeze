@@ -9,6 +9,16 @@ import org.jspecify.annotations.Nullable;
 public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly {
     public static final long TYPEID = 8938842985743725466L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BMove.class, TYPEID, BMove::new).data(Data.class, Data::new)
+            .field(1, "roleId", "long")
+            .field(2, "x", "int")
+            .field(3, "y", "int")
+            .field(4, "z", "int")
+            .field(5, "direction", "int")
+            .field(6, "speed", "int")
+            .field(7, "timestamp", "long")
+            .build();
+
     private long _roleId;
     private int _x;
     private int _y;

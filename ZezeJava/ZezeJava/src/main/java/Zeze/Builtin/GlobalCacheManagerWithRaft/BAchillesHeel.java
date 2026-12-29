@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BAchillesHeel extends Zeze.Transaction.Bean implements BAchillesHeelReadOnly {
     public static final long TYPEID = -1597142225818031748L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAchillesHeel.class, TYPEID, BAchillesHeel::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAchillesHeel.class, TYPEID, BAchillesHeel::new)
             .field(1, "ServerId", "int")
             .field(2, "SecureKey", "string")
             .field(3, "GlobalCacheManagerHashIndex", "int")

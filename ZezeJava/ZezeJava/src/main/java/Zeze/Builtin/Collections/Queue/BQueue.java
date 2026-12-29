@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
 public final class BQueue extends Zeze.Transaction.Bean implements BQueueReadOnly {
     public static final long TYPEID = -4684745065046332255L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueue.class, TYPEID, BQueue::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BQueue.class, TYPEID, BQueue::new)
             .field(1, "HeadNodeId", "long")
             .field(2, "TailNodeId", "long")
             .field(3, "Count", "long")

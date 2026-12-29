@@ -1,22 +1,22 @@
-package Zeze;
+package Zeze.Metadata;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import Zeze.DynamicRegistry.Binding;
-import Zeze.Schema.BeanDef;
-import Zeze.Schema.CollectionRef;
-import Zeze.Schema.Definition;
-import Zeze.Schema.DynamicDef;
-import Zeze.Schema.Extension;
-import Zeze.Schema.GridRef;
-import Zeze.Schema.MapRef;
-import Zeze.Schema.Ref;
-import Zeze.Schema.Scalar;
-import Zeze.Schema.TableDef;
-import Zeze.Schema.TypeRef;
+import Zeze.Metadata.DynamicRegistry.Binding;
+import Zeze.Metadata.Schema.BeanDef;
+import Zeze.Metadata.Schema.CollectionRef;
+import Zeze.Metadata.Schema.Definition;
+import Zeze.Metadata.Schema.DynamicDef;
+import Zeze.Metadata.Schema.Extension;
+import Zeze.Metadata.Schema.GridRef;
+import Zeze.Metadata.Schema.MapRef;
+import Zeze.Metadata.Schema.Ref;
+import Zeze.Metadata.Schema.Scalar;
+import Zeze.Metadata.Schema.TableDef;
+import Zeze.Metadata.Schema.TypeRef;
 import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 

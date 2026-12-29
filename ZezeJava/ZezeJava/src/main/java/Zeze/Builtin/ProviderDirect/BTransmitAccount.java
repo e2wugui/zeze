@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTransmitAccount extends Zeze.Transaction.Bean implements BTransmitAccountReadOnly {
     public static final long TYPEID = 2637210793748287339L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTransmitAccount.class, TYPEID, BTransmitAccount::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTransmitAccount.class, TYPEID, BTransmitAccount::new).data(Data.class, Data::new)
             .field(1, "ActionName", "string")
             .field(2, "Parameter", "binary")
             .set(3, "Targets", BLoginKey.class)

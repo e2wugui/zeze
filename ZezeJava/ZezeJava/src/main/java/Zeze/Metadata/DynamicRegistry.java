@@ -1,9 +1,9 @@
-package Zeze;
+package Zeze.Metadata;
 
 import java.util.IdentityHashMap;
 import java.util.List;
-import Zeze.Schema.BeanDef;
-import Zeze.Schema.DynamicDef;
+import Zeze.Metadata.Schema.BeanDef;
+import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.TypedSerializable;

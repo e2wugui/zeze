@@ -5,7 +5,7 @@ import java.util.ArrayList;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Schemas;
+import Zeze.Metadata.Schemas;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableDynamic;
@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Z2-F1回归：checkCompatible的renameTable副作用原先在首个循环内逐表执行，
+ * Z2-F1回归：兼容检查的renameTable副作用原先在首个循环内逐表执行，
  * 先于失败的兼容检查提交——兼容失败抛异常后rename已生效且重试不幂等
  * （原表已被改名），失败后重启永久失败。修复：先全量判定兼容，全部通过后
  * 再统一执行renameTable。用记录型Database观测rename调用时序。
@@ -33,12 +33,13 @@ public class TestRenameTableAfterCompatCheck {
 	private Application app;
 	private RecordingDb db;
 
-	/** 仅记录renameTable调用的最小Database实现（checkCompatible只触达renameTable）。 */
+	/** 仅记录renameTable调用的最小Database实现。 */
 	static class RecordingDb extends Database {
 		final ArrayList<String> renames = new ArrayList<>();
 
 		RecordingDb(Application zeze, Config.DatabaseConf conf) {
 			super(zeze, conf);
+			setDirectOperates(zeze.getDatabase("").requireDirectOperates());
 		}
 
 		@Override
@@ -69,7 +70,7 @@ public class TestRenameTableAfterCompatCheck {
 		conf.getDatabaseConfMap().put("", dbConf);
 		app = new Application("TestRenameTableAfterCompatCheck", conf);
 		app.start();
-		// 替换默认库为记录型：checkCompatible按TableConf的databaseName("")取库。
+		// 替换默认库为记录型：应用按TableConf的databaseName("")取库。
 		db = new RecordingDb(app, dbConf);
 		app.getDatabases().put("", db);
 	}
@@ -88,13 +89,21 @@ public class TestRenameTableAfterCompatCheck {
 		return s;
 	}
 
+	private void checkUpgrade(Schemas previous, Schemas current) throws Exception {
+		app.setSchemas(previous);
+		app.schemasCompatible();
+		app.publishSchemas();
+		app.setSchemas(current);
+		app.schemasCompatible();
+	}
+
 	/** 兼容检查失败时：异常抛出且renameTable一次都不能执行（副作用不得先于失败的检查提交）。 */
 	@Test
 	public void testIncompatibleThrowsBeforeAnyRename() {
 		var previous = schemas(0, "int");
 		var current = schemas(1, "string"); // T_BREAK不兼容 + T_UPGRADE版本升级
 
-		var ex = assertThrows(IllegalStateException.class, () -> current.checkCompatible(previous, app));
+		var ex = assertThrows(IllegalStateException.class, () -> checkUpgrade(previous, current));
 		assertTrue(ex.getMessage().contains("Incompatible"), "必须因不兼容而失败: " + ex.getMessage());
 		assertEquals(0, db.renames.size(),
 				"兼容检查失败时renameTable不得执行（修复前T_UPGRADE的rename已在首个循环内先提交，"
@@ -107,7 +116,7 @@ public class TestRenameTableAfterCompatCheck {
 		var previous = schemas(0, "int");
 		var current = schemas(1, "int"); // 全兼容 + T_UPGRADE版本升级
 
-		current.checkCompatible(previous, app);
+		checkUpgrade(previous, current);
 		assertEquals(1, db.renames.size(), "版本升级表必须恰rename一次");
 		assertTrue(db.renames.get(0).equals(T_UPGRADE + "->zeze_backup_" + T_UPGRADE + "_0"),
 				"rename目标名保持既有格式: " + db.renames.get(0));
@@ -122,7 +131,7 @@ public class TestRenameTableAfterCompatCheck {
 		}, "memory-schema.seed").call());
 		app.checkpointRun();
 
-		schemas(1, "int").checkCompatible(schemas(0, "int"), app);
+		checkUpgrade(schemas(0, "int"), schemas(1, "int"));
 		assertTrue(db.renames.isEmpty());
 		assertEquals(42, table.selectFromDatabase(1L).getV1());
 	}

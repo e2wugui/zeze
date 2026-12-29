@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSubscribe extends Zeze.Transaction.Bean implements BSubscribeReadOnly {
     public static final long TYPEID = 1112180088628051173L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSubscribe.class, TYPEID, BSubscribe::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSubscribe.class, TYPEID, BSubscribe::new).data(Data.class, Data::new)
             .map(1, "modules", "int", BModule.class)
             .build();
 

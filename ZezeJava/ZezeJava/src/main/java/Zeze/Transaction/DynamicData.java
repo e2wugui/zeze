@@ -1,6 +1,6 @@
 package Zeze.Transaction;
 
-import Zeze.DynamicRegistry;
+import Zeze.Metadata.DynamicRegistry;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;

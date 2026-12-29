@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BAutoKey extends Zeze.Transaction.Bean implements BAutoKeyReadOnly {
     public static final long TYPEID = 3694349315876280858L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAutoKey.class, TYPEID, BAutoKey::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAutoKey.class, TYPEID, BAutoKey::new)
             .field(1, "NextId", "long")
             .build();
 

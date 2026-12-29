@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class PageChange extends Zeze.Transaction.Bean implements PageChangeReadOnly {
     public static final long TYPEID = 5090486456405422431L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(PageChange.class, TYPEID, PageChange::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(PageChange.class, TYPEID, PageChange::new)
             .field(1, "cursor", PageKey.class)
             .map(2, "positions", PagePosition.class, PagePosition.class)
             .list(3, "history", PagePosition.class)

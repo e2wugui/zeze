@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tAccountOfflineTimers extends TableX<Zeze.Builtin.Timer.BAccountClientId, Zeze.Builtin.Timer.BOfflineTimers>
         implements TableReadOnly<Zeze.Builtin.Timer.BAccountClientId, Zeze.Builtin.Timer.BOfflineTimers, Zeze.Builtin.Timer.BOfflineTimersReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(BAccountClientId.class, BOfflineTimers.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table(BAccountClientId.class, BOfflineTimers.class);
 
     public tAccountOfflineTimers() {
         super(-865861330, "Zeze_Builtin_Timer_tAccountOfflineTimers");

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BRelational extends Zeze.Transaction.Bean implements BRelationalReadOnly {
     public static final long TYPEID = -797240973525338424L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BRelational.class, TYPEID, BRelational::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRelational.class, TYPEID, BRelational::new)
             .field(1, "Id", "long")
             .build();
 

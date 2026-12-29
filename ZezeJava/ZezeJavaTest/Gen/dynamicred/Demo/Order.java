@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public class Order extends Zeze.Transaction.Bean implements OrderReadOnly {
     public static final long TYPEID = 7473753921427161578L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(Order.class, TYPEID, Order::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(Order.class, TYPEID, Order::new)
             .list(1, "Amounts", AmountValue.class)
             .list(2, "Quantities", QuantityValue.class)
             .list(3, "Lines", LineValue.class)

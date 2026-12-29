@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tfighters extends TableX<Game.Fight.BFighterId, Game.Fight.BFighter>
         implements TableReadOnly<Game.Fight.BFighterId, Game.Fight.BFighter, Game.Fight.BFighterReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table(BFighterId.class, BFighter.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table(BFighterId.class, BFighter.class);
 
     public tfighters() {
         super(-2068280414, "Game_Fight_tfighters", null, fixedKeyCheckMode(17));

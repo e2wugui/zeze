@@ -12,7 +12,7 @@ import Zeze.Util.Task;
 import org.junit.jupiter.api.Assertions;
 
 public class BMyBean extends Bean {
-	public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMyBean.class, new BMyBean().typeId(), BMyBean::new)
+	public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BMyBean.class, new BMyBean().typeId(), BMyBean::new)
 			.field(1, "i", "int").build();
 
 

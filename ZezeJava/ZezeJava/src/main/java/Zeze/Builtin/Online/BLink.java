@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 // tables
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class BLink implements Zeze.Transaction.BeanKey, Comparable<BLink> {
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(BLink.class)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.key(BLink.class)
             .field(1, "LinkName", "string")
             .field(2, "LinkSid", "long")
             .field(3, "State", "int")

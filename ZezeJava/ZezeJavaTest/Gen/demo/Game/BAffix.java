@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BAffix extends Zeze.Transaction.Bean implements BAffixReadOnly {
     public static final long TYPEID = -6453014893534344136L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BAffix.class, TYPEID, BAffix::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAffix.class, TYPEID, BAffix::new)
             .field(1, "AttrId", "int")
             .field(2, "Value", "int")
             .field(3, "Tier", "int")

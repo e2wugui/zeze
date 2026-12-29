@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLoginParam extends Zeze.Transaction.Bean implements BLoginParamReadOnly {
     public static final long TYPEID = 9076855952725286109L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLoginParam.class, TYPEID, BLoginParam::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLoginParam.class, TYPEID, BLoginParam::new)
             .field(1, "ServerId", "int")
             .field(2, "GlobalCacheManagerHashIndex", "int")
             .field(3, "DebugMode", "bool")

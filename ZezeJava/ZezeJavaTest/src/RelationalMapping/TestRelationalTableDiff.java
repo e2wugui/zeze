@@ -4,7 +4,7 @@ import harness.Fast;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
-import Zeze.Schemas;
+import Zeze.Metadata.Schemas;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 

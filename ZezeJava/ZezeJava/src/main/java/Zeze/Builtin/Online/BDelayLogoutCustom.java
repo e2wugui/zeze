@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BDelayLogoutCustom extends Zeze.Transaction.Bean implements BDelayLogoutCustomReadOnly {
     public static final long TYPEID = 8209690781023670883L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDelayLogoutCustom.class, TYPEID, BDelayLogoutCustom::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BDelayLogoutCustom.class, TYPEID, BDelayLogoutCustom::new)
             .field(1, "Account", "string")
             .field(2, "ClientId", "string")
             .field(3, "LoginVersion", "long")

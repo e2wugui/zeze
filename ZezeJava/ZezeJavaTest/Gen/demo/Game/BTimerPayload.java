@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTimerPayload extends Zeze.Transaction.Bean implements BTimerPayloadReadOnly {
     public static final long TYPEID = -657849324362804513L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTimerPayload.class, TYPEID, BTimerPayload::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTimerPayload.class, TYPEID, BTimerPayload::new)
             .field(1, "Kind", "int")
             .field(2, "TargetId", "long")
             .field(3, "SubId", "int")

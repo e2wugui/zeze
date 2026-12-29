@@ -77,7 +77,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Schemas;
+import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
 
 public class Upgrade {

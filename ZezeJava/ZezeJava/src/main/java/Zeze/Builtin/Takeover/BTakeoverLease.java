@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTakeoverLease extends Zeze.Transaction.Bean implements BTakeoverLeaseReadOnly {
     public static final long TYPEID = -7205020741574480182L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTakeoverLease.class, TYPEID, BTakeoverLease::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTakeoverLease.class, TYPEID, BTakeoverLease::new)
             .field(1, "Epoch", "long")
             .field(2, "ExpireAt", "long")
             .build();

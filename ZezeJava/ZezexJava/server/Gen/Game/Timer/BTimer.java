@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTimer extends Zeze.Transaction.Collections.MapValueBean implements BTimerReadOnly {
     public static final long TYPEID = 3400360918189463633L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTimer.class, TYPEID, BTimer::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTimer.class, TYPEID, BTimer::new)
             .field(1, "TimerId", "long")
             .field(2, "Name", "string")
             .field(3, "Delay", "long")

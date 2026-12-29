@@ -29,10 +29,10 @@ namespace Zeze.Gen.java
                 return;
             string head;
             if (bean.OnlyData)
-                head = $"Zeze.Schema.dataBean({bean.Name}.class, TYPEID, {bean.Name}::new)";
+                head = $"Zeze.Metadata.Schema.dataBean({bean.Name}.class, TYPEID, {bean.Name}::new)";
             else
             {
-                head = $"Zeze.Schema.bean({bean.Name}.class, TYPEID, {bean.Name}::new)";
+                head = $"Zeze.Metadata.Schema.bean({bean.Name}.class, TYPEID, {bean.Name}::new)";
                 if (Program.isData(bean))
                     head += ".data(Data.class, Data::new)";
             }
@@ -41,18 +41,18 @@ namespace Zeze.Gen.java
 
         internal static void WriteBeanKeySchema(StreamWriter sw, BeanKey beanKey)
         {
-            WriteBuilderFields(sw, $"Zeze.Schema.key({beanKey.Name}.class)", beanKey.Space, beanKey.Variables);
+            WriteBuilderFields(sw, $"Zeze.Metadata.Schema.key({beanKey.Name}.class)", beanKey.Space, beanKey.Variables);
         }
 
         static void WriteBuilderFields(StreamWriter sw, string head, ModuleSpace space, List<Variable> vars)
         {
             if (vars.Count == 0)
             {
-                sw.WriteLine($"    public static final Zeze.Schema.BeanDef SCHEMA = {head}.build();");
+                sw.WriteLine($"    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = {head}.build();");
                 sw.WriteLine();
                 return;
             }
-            sw.WriteLine($"    public static final Zeze.Schema.BeanDef SCHEMA = {head}");
+            sw.WriteLine($"    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = {head}");
             foreach (var v in vars)
                 sw.WriteLine($"            {FormatFieldCall(v, space)}");
             sw.WriteLine("            .build();");
@@ -62,7 +62,7 @@ namespace Zeze.Gen.java
         internal static void WriteDynamicSchema(StreamWriter sw, DynamicDefinition d)
         {
             d.CollectKinds();
-            var head = $"Zeze.Schema.dynamic(\"{d.FullName}\")";
+            var head = $"Zeze.Metadata.Schema.dynamic(\"{d.FullName}\")";
             if (d.Extensible)
                 head += ".extensible()";
             if (d.HasBean)
@@ -71,11 +71,11 @@ namespace Zeze.Gen.java
                 head += ".data()";
             if (d.RealBeans.Count == 0)
             {
-                sw.WriteLine($"    public static final Zeze.Schema.DynamicDef SCHEMA = {head}.build();");
+                sw.WriteLine($"    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = {head}.build();");
                 sw.WriteLine();
                 return;
             }
-            sw.WriteLine($"    public static final Zeze.Schema.DynamicDef SCHEMA = {head}");
+            sw.WriteLine($"    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = {head}");
             foreach (var pair in d.RealBeans)
                 sw.WriteLine($"            .candidate({pair.Key}L, {ClassRef(d.Space, pair.Value.Space, pair.Value.Name)})");
             sw.WriteLine("            .build();");
@@ -86,7 +86,7 @@ namespace Zeze.Gen.java
         {
             var version = table.Version == 0 ? "" : $", {table.Version}";
             var b = (Bean)table.ValueType;
-            sw.WriteLine($"    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table({Arg(table.KeyType, table.Space)}, {ClassRef(table.Space, b.Space, b.Name)}{version});");
+            sw.WriteLine($"    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table({Arg(table.KeyType, table.Space)}, {ClassRef(table.Space, b.Space, b.Name)}{version});");
             sw.WriteLine();
         }
 
@@ -129,7 +129,7 @@ namespace Zeze.Gen.java
 
         static void WriteExtensions(StreamWriter sw, IEnumerable<ModuleSpace> spaces)
         {
-            const string head = "    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module()";
+            const string head = "    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()";
             var extensions = spaces.SelectMany(space => space.Extensions).ToList();
             if (extensions.Count == 0)
             {
@@ -154,7 +154,7 @@ namespace Zeze.Gen.java
             sw.WriteLine("// auto-generated @formatter:off");
             sw.WriteLine("package " + project.Solution.Path() + ";");
             sw.WriteLine();
-            sw.WriteLine("public final class Schemas extends Zeze.Schemas {");
+            sw.WriteLine("public final class Schemas extends Zeze.Metadata.Schemas {");
             if (project.Extensions.Count != 0)
             {
                 var sources = project.AllOrderDefineModules.Where(m => m.Extensions.Count != 0)
@@ -165,7 +165,7 @@ namespace Zeze.Gen.java
                     sources.Insert(0, "Schemas.class");
                 }
                 sw.WriteLine("    public Schemas() {");
-                sw.WriteLine($"        super(Zeze.Schema.extensionsOf({string.Join(", ", sources)}));");
+                sw.WriteLine($"        super(Zeze.Metadata.Schema.extensionsOf({string.Join(", ", sources)}));");
                 sw.WriteLine("    }");
             }
             sw.WriteLine("}");

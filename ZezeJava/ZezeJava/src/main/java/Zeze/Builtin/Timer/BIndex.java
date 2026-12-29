@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BIndex extends Zeze.Transaction.Bean implements BIndexReadOnly {
     public static final long TYPEID = 8921847554177605341L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BIndex.class, TYPEID, BIndex::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BIndex.class, TYPEID, BIndex::new)
             .field(1, "ServerId", "int")
             .field(2, "NodeId", "long")
             .field(3, "SerialId", "long")

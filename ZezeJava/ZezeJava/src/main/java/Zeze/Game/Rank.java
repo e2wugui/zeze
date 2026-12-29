@@ -29,7 +29,7 @@ import Zeze.Util.OutObject;
  * 分布式排行榜：按并发分段存储、RedirectHash 路由更新，合并分段生成全量快照并缓存。
  */
 public class Rank extends AbstractRank {
-	protected static final Zeze.DynamicRegistry beanRegistry = Zeze.Builtin.Game.Rank.RankPayload.REGISTRY;
+	protected static final Zeze.Metadata.DynamicRegistry beanRegistry = Zeze.Builtin.Game.Rank.RankPayload.REGISTRY;
 	private final AppBase app;
 
 	private volatile @Nullable IntUnaryOperator funcRankSize;

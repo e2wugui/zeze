@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class Line extends Zeze.Transaction.Bean implements LineReadOnly {
     public static final long TYPEID = 5260758296393585156L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(Line.class, TYPEID, Line::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(Line.class, TYPEID, Line::new)
             .list(2, "Amounts", AmountValue.class)
             .build();
 

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BPrepareBatches extends Zeze.Transaction.Bean implements BPrepareBatchesReadOnly {
     public static final long TYPEID = -2881093366329974312L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BPrepareBatches.class, TYPEID, BPrepareBatches::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BPrepareBatches.class, TYPEID, BPrepareBatches::new).data(Data.class, Data::new)
             .map(1, "Datas", "string", Zeze.Builtin.Dbh2.BPrepareBatch.class)
             .build();
 

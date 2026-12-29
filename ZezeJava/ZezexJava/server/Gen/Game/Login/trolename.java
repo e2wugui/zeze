@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class trolename extends TableX<String, Game.Login.BRoleId>
         implements TableReadOnly<String, Game.Login.BRoleId, Game.Login.BRoleIdReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("string", BRoleId.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("string", BRoleId.class);
 
     public trolename() {
         super(1359458819, "Game_Login_trolename", null, KEY_CHECK_STRING);

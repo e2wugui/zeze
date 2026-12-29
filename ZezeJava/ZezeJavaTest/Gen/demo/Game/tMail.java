@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tMail extends TableX<Long, demo.Game.BMail>
         implements TableReadOnly<Long, demo.Game.BMail, demo.Game.BMailReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BMail.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", BMail.class);
 
     public tMail() {
         super(232302076, "demo_Game_tMail", null, fixedKeyCheckMode(9));

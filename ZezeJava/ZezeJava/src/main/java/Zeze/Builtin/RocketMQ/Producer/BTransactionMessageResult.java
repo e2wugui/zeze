@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTransactionMessageResult extends Zeze.Transaction.Bean implements BTransactionMessageResultReadOnly {
     public static final long TYPEID = 9172956284242602104L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BTransactionMessageResult.class, TYPEID, BTransactionMessageResult::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTransactionMessageResult.class, TYPEID, BTransactionMessageResult::new)
             .field(1, "Result", "bool")
             .field(2, "Timestamp", "long")
             .build();

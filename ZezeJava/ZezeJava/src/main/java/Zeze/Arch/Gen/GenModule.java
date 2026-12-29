@@ -504,7 +504,7 @@ public final class GenModule extends ReentrantLock {
 				var field = cls.getDeclaredField(name);
 				int flags = field.getModifiers();
 				if (Modifier.isStatic(flags) && (Modifier.isPublic(flags) || Modifier.isProtected(flags))
-						&& field.getType() == Zeze.DynamicRegistry.class)
+						&& field.getType() == Zeze.Metadata.DynamicRegistry.class)
 					return;
 				break;
 			} catch (NoSuchFieldException ignored) {
@@ -512,7 +512,7 @@ public final class GenModule extends ReentrantLock {
 			}
 		}
 		throw new UnsupportedOperationException("redirect " + module.getName() + " " + methods
-				+ " requires protected static Zeze.DynamicRegistry " + name);
+				+ " requires protected static Zeze.Metadata.DynamicRegistry " + name);
 	}
 
 	// 根据转发类型选择目标服务器，如果目标服务器是自己，直接调用基类方法完成工作。

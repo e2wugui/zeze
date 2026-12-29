@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BQueueTask extends Zeze.Transaction.Bean implements BQueueTaskReadOnly {
     public static final long TYPEID = 3220291684741669511L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueueTask.class, TYPEID, BQueueTask::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BQueueTask.class, TYPEID, BQueueTask::new)
             .field(1, "QueueName", "string")
             .field(2, "TaskType", "int")
             .field(3, "TaskId", "long")

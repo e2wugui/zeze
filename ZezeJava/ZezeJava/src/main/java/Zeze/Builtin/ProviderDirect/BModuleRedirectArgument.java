@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectArgument extends Zeze.Transaction.Data {
     public static final long TYPEID = -5561456902586805165L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.dataBean(BModuleRedirectArgument.class, TYPEID, BModuleRedirectArgument::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.dataBean(BModuleRedirectArgument.class, TYPEID, BModuleRedirectArgument::new)
             .field(1, "ModuleId", "int")
             .field(2, "HashCode", "int")
             .field(3, "RedirectType", "int")

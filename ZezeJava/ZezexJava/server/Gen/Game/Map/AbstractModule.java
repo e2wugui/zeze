@@ -6,7 +6,7 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 8;
     public static final String ModuleName = "Map";
     public static final String ModuleFullName = "Game.Map";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

@@ -164,6 +164,8 @@ Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头
 
 可扩展字段只生成通用访问接口。以 Timer 为例，用 `timer.getCustomData().setBean(data)` 写入，用 `timer.getCustomData().getBean()` 读取。只读接口提供 `getCustomDataReadOnly()`。只有封闭类型生成逐候选的访问器和编号常量。
 
+Java 元数据类型已迁入 `Zeze.Metadata` 包。手写代码请更新 `Schema`、`Schemas`、`DynamicRegistry` 和 `SchemaCompatibility` 的导入，并重新生成和编译所有依赖模块。离线检查使用 `SchemaCompatibility.check(previous, current, allowReuse)`，应用启动时由 `Application` 执行表备份。V4 存储键和二进制格式保持不变。
+
 Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`TimerCustomData.SCHEMA` 保存内置候选声明，`TimerCustomData.REGISTRY` 提供编号查找、构造和按历史类名查找的能力。模块和组件使用 `Schema.module().extend(TimerCustomData.class, BTimerPayload.class).build()` 构建不可变的 `ModuleDef`。一次 `extend` 可传入多个候选类，注册时才解析目标的 `REGISTRY` 和候选的 `SCHEMA`。项目的 `Schemas` 按模块类汇总扩展，数据库兼容检查从实际注册的表实例出发。请重新生成并编译框架、组件与应用。手动启动时先执行 `zeze.setSchemas(new demo.Schemas())`，再注册组件和启动应用。
 
 手写候选类也需要声明 `public static final Schema.BeanDef SCHEMA`。手动注册时使用 `zeze.registerExtensions(Schema.module().extend(TimerCustomData.class, MyPayload.class).build().extensions())`，并在应用启动前完成注册。
@@ -185,7 +187,7 @@ Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未�
 
 缺席表的历史结构及其可达依赖保留在 V4 发布快照内，不参与当前运行时注册。恢复表时仍会检查旧候选。已经丢失的映射无法自动恢复。动态打开有描述的表（包括 HTTP 会话表及通过生成模板创建的 `TableDynamic`）会按实际表名先检查，再开表、执行 DDL 并发布。手写模板未提供静态 `SCHEMA` 时，由调用方保证兼容。
 
-Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.DynamicRegistry beanRegistry` / `dataRegistry`，指向具名动态包装类的 `REGISTRY`。
+Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.Metadata.DynamicRegistry beanRegistry` / `dataRegistry`，指向具名动态包装类的 `REGISTRY`。
 
 #### 迁移已有字段
 

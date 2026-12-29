@@ -2,7 +2,7 @@ package Zeze.Transaction;
 
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Net.Binary;
-import Zeze.DynamicRegistry;
+import Zeze.Metadata.DynamicRegistry;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.RawBean;
 import org.apache.logging.log4j.LogManager;

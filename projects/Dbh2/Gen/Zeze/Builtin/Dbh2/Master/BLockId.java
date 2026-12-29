@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLockId extends Zeze.Transaction.Bean implements BLockIdReadOnly {
     public static final long TYPEID = -4700617732253302744L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLockId.class, TYPEID, BLockId::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLockId.class, TYPEID, BLockId::new).data(Data.class, Data::new)
             .field(1, "LockId", "long")
             .build();
 

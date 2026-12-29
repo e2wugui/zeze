@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BSkill extends Zeze.Transaction.Bean implements BSkillReadOnly {
     public static final long TYPEID = 1982810323346352788L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSkill.class, TYPEID, BSkill::new).data(Data.class, Data::new)
+            .field(1, "id", "int")
+            .field(2, "level", "int")
+            .field(3, "cooldownEnd", "long")
+            .build();
+
     private int _id;
     private int _level;
     private long _cooldownEnd;

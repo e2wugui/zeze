@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BQueueNodeValue extends Zeze.Transaction.Bean implements BQueueNodeValueReadOnly {
     public static final long TYPEID = 486912310764000976L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BQueueNodeValue.class, TYPEID, BQueueNodeValue::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BQueueNodeValue.class, TYPEID, BQueueNodeValue::new)
             .field(1, "Timestamp", "long")
             .field(2, "Value", QueueValue.class)
             .build();

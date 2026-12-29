@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tMap2Bean1 extends TableX<Long, demo.web.BMap2Bean1>
         implements TableReadOnly<Long, demo.web.BMap2Bean1, demo.web.BMap2Bean1ReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BMap2Bean1.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", BMap2Bean1.class);
 
     public tMap2Bean1() {
         super(-855147520, "demo_web_tMap2Bean1", null, fixedKeyCheckMode(9));

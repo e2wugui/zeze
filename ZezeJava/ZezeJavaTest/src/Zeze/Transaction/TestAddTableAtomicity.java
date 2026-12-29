@@ -73,7 +73,7 @@ public class TestAddTableAtomicity {
 		}
 
 		@Override
-		public Zeze.Schemas.@Nullable RelationalTable getRelationalTable() {
+		public Zeze.Metadata.Schemas.@Nullable RelationalTable getRelationalTable() {
 			return null;
 		}
 

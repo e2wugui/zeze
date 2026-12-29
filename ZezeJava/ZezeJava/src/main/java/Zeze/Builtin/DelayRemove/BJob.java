@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BJob extends Zeze.Transaction.Collections.MapValueBean implements BJobReadOnly {
     public static final long TYPEID = -489344497836886892L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BJob.class, TYPEID, BJob::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BJob.class, TYPEID, BJob::new)
             .field(1, "JobHandleName", "string")
             .field(2, "JobState", "binary")
             .build();

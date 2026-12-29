@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class TestToServerResult extends Zeze.Transaction.Bean implements TestToServerResultReadOnly {
     public static final long TYPEID = 1369012121316432420L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(TestToServerResult.class, TYPEID, TestToServerResult::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(TestToServerResult.class, TYPEID, TestToServerResult::new)
             .field(1, "resultCode", "long")
             .field(2, "out", "int")
             .field(3, "serverId", "int")

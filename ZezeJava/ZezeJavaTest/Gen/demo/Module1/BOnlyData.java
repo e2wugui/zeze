@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BOnlyData extends Zeze.Transaction.Data {
     public static final long TYPEID = -8136515036661024621L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.dataBean(BOnlyData.class, TYPEID, BOnlyData::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.dataBean(BOnlyData.class, TYPEID, BOnlyData::new)
             .field(1, "s", "int")
             .build();
 

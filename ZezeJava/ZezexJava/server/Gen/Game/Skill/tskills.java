@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"ConstantConditions", "ConstantValue", "DuplicateBranchesInSwitch", "RedundantSuppression"})
 public final class tskills extends TableX<Long, Game.Skill.BSkills>
         implements TableReadOnly<Long, Game.Skill.BSkills, Game.Skill.BSkillsReadOnly> {
-    public static final Zeze.Schema.TableDef SCHEMA = Zeze.Schema.table("long", BSkills.class);
+    public static final Zeze.Metadata.Schema.TableDef SCHEMA = Zeze.Metadata.Schema.table("long", BSkills.class);
 
     public tskills() {
         super(-1442053111, "Game_Skill_tskills", null, fixedKeyCheckMode(9));

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BMove extends Zeze.Transaction.Bean implements BMoveReadOnly {
     public static final long TYPEID = -7346236832819011963L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BMove.class, TYPEID, BMove::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BMove.class, TYPEID, BMove::new)
             .field(1, "BagName", "string")
             .field(2, "PositionFrom", "int")
             .field(3, "PositionTo", "int")

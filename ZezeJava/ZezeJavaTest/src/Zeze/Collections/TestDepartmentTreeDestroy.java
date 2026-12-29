@@ -33,7 +33,7 @@ public class TestDepartmentTreeDestroy {
 	private static final AtomicInteger NextServerId = new AtomicInteger(FastServerIds.TEST_DEPARTMENT_TREE_DESTROY);
 
 	public static class Manager extends Bean {
-		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(Manager.class, Manager::new);
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(Manager.class, Manager::new);
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -45,7 +45,7 @@ public class TestDepartmentTreeDestroy {
 	}
 
 	public static class Member extends Bean {
-		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(Member.class, Member::new);
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(Member.class, Member::new);
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -57,7 +57,7 @@ public class TestDepartmentTreeDestroy {
 	}
 
 	public static class DepartmentMember extends Bean {
-		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(DepartmentMember.class, DepartmentMember::new);
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(DepartmentMember.class, DepartmentMember::new);
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -69,7 +69,7 @@ public class TestDepartmentTreeDestroy {
 	}
 
 	public static class GroupData extends Bean {
-		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(GroupData.class, GroupData::new);
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(GroupData.class, GroupData::new);
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -81,7 +81,7 @@ public class TestDepartmentTreeDestroy {
 	}
 
 	public static class DepartmentData extends Bean {
-		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(DepartmentData.class, DepartmentData::new);
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(DepartmentData.class, DepartmentData::new);
 
 		@Override
 		public void encode(ByteBuffer bb) {
@@ -103,7 +103,7 @@ public class TestDepartmentTreeDestroy {
 		dbConf.setDatabaseUrl("dept_tree_destroy_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeDestroy" + conf.getServerId(), conf);
-		app.registerExtensions(Zeze.Schema.module()
+		app.registerExtensions(Zeze.Metadata.Schema.module()
 				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.class,
 						Manager.class, GroupData.class, DepartmentData.class)
 				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.class,
@@ -148,7 +148,7 @@ public class TestDepartmentTreeDestroy {
 	}
 
 	public static class CustomMember extends Member {
-		public static final Zeze.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(CustomMember.class, CustomMember::new);
+		public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.DynamicFixtures.bean(CustomMember.class, CustomMember::new);
 
 		@Override
 		public long typeId() {

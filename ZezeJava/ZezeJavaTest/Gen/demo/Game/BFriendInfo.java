@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BFriendInfo extends Zeze.Transaction.Collections.MapValueBean implements BFriendInfoReadOnly {
     public static final long TYPEID = 9041822842771478332L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BFriendInfo.class, TYPEID, BFriendInfo::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BFriendInfo.class, TYPEID, BFriendInfo::new)
             .field(1, "FriendId", "long")
             .field(2, "Intimacy", "int")
             .field(3, "GroupId", "int")

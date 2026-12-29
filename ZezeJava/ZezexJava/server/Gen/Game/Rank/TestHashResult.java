@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class TestHashResult extends Zeze.Transaction.Bean implements TestHashResultReadOnly {
     public static final long TYPEID = -5617696701337138972L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(TestHashResult.class, TYPEID, TestHashResult::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(TestHashResult.class, TYPEID, TestHashResult::new)
             .field(1, "hash", "int")
             .field(2, "out", "int")
             .field(3, "serverId", "int")

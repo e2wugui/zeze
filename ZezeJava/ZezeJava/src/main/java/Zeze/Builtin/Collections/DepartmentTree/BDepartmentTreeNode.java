@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BDepartmentTreeNode extends Zeze.Transaction.Bean implements BDepartmentTreeNodeReadOnly {
     public static final long TYPEID = 2712461973987809351L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BDepartmentTreeNode.class, TYPEID, BDepartmentTreeNode::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BDepartmentTreeNode.class, TYPEID, BDepartmentTreeNode::new)
             .field(1, "ParentDepartment", "long")
             .map(2, "Children", "string", "long")
             .field(3, "Name", "string")

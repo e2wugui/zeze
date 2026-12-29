@@ -2,14 +2,14 @@
 package Zeze.Builtin.Timer;
 
 public final class TimerCustomData extends Zeze.Transaction.DynamicBean.Typed<TimerCustomData> {
-    public static final Zeze.Schema.DynamicDef SCHEMA = Zeze.Schema.dynamic("Zeze.Builtin.Timer.TimerCustomData").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Timer.TimerCustomData").extensible().bean()
             .candidate(-8019295337231502138L, BOfflineAccountCustom.class)
             .candidate(-2195913431542088885L, Zeze.Builtin.Game.Online.BDelayLogoutCustom.class)
             .candidate(-124522910617189691L, BOfflineRoleCustom.class)
             .candidate(8209690781023670883L, Zeze.Builtin.Online.BDelayLogoutCustom.class)
             .build();
 
-    public static final Zeze.DynamicRegistry REGISTRY = new Zeze.DynamicRegistry(SCHEMA);
+    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 
     public TimerCustomData() {
         this(0);
@@ -29,7 +29,7 @@ public final class TimerCustomData extends Zeze.Transaction.DynamicBean.Typed<Ti
     }
 
     @Override
-    protected Zeze.DynamicRegistry registry() {
+    protected Zeze.Metadata.DynamicRegistry registry() {
         return REGISTRY;
     }
 }

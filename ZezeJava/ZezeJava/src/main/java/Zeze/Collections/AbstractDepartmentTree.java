@@ -5,7 +5,7 @@ public abstract class AbstractDepartmentTree implements Zeze.IModule {
     public static final int ModuleId = 11101;
     public static final String ModuleName = "DepartmentTree";
     public static final String ModuleFullName = "Zeze.Collections.DepartmentTree";
-    public static final Zeze.Schema.ModuleDef SCHEMA = Zeze.Schema.module().build();
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }

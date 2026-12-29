@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTokenReadOnly {
     public static final long TYPEID = 4624437118588347002L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BLoginToken.class, TYPEID, BLoginToken::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLoginToken.class, TYPEID, BLoginToken::new).data(Data.class, Data::new)
             .field(1, "Token", "binary")
             .field(2, "LinkIp", "string")
             .field(3, "LinkPort", "int")

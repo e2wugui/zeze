@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSimpleTimer extends Zeze.Transaction.Bean implements BSimpleTimerReadOnly {
     public static final long TYPEID = 1832177636612857692L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BSimpleTimer.class, TYPEID, BSimpleTimer::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSimpleTimer.class, TYPEID, BSimpleTimer::new)
             .field(1, "Delay", "long")
             .field(2, "Period", "long")
             .field(3, "RemainTimes", "long")

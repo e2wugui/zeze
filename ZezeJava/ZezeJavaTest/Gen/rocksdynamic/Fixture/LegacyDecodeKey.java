@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class LegacyDecodeKey implements Zeze.Transaction.BeanKey, Comparable<LegacyDecodeKey> {
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(LegacyDecodeKey.class)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.key(LegacyDecodeKey.class)
             .field(1, "Number", "int")
             .build();
 

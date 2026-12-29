@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BCommitBucket extends Zeze.Transaction.Bean implements BCommitBucketReadOnly {
     public static final long TYPEID = 8557193439362104488L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BCommitBucket.class, TYPEID, BCommitBucket::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCommitBucket.class, TYPEID, BCommitBucket::new).data(Data.class, Data::new)
             .field(1, "Database", "string")
             .field(2, "Table", "string")
             .field(3, "BucketId", "long")

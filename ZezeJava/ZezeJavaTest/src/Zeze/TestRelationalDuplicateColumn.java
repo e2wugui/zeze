@@ -3,7 +3,7 @@ package Zeze;
 import java.util.ArrayList;
 import java.util.Map;
 
-import Zeze.Schemas;
+import Zeze.Metadata.Schemas;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseRelationalMapping;
 import harness.Fast;

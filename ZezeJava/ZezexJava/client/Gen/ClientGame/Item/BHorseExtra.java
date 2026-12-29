@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BHorseExtra extends Zeze.Transaction.Bean implements BHorseExtraReadOnly {
     public static final long TYPEID = -6414823809446200925L;
 
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.bean(BHorseExtra.class, TYPEID, BHorseExtra::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BHorseExtra.class, TYPEID, BHorseExtra::new)
             .field(1, "Speed", "int")
             .build();
 

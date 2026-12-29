@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 @SuppressWarnings({"MethodMayBeStatic", "ConstantConditions", "ConstantValue", "PatternVariableCanBeUsed", "RedundantIfStatement", "RedundantSuppression", "SuspiciousNameCombination", "UnusedAssignment"})
 public final class PageKey implements Zeze.Transaction.BeanKey, Comparable<PageKey> {
-    public static final Zeze.Schema.BeanDef SCHEMA = Zeze.Schema.key(PageKey.class)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.key(PageKey.class)
             .field(3, "suffix", "string")
             .field(2, "position", PagePosition.class)
             .field(1, "tenant", "string")
