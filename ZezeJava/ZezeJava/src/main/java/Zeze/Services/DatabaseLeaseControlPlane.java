@@ -141,6 +141,14 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs) {
+		updateControl(deploymentId, state -> {
+			state.bindLeaseTimeouts(leaseDurationMs, reclaimTimeoutMs);
+			return null;
+		});
+	}
+
+	@Override
 	public LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
 												 String topologyHash, int shardCount, int maxSlots) {
 		var outcome = updateControl(deploymentId,

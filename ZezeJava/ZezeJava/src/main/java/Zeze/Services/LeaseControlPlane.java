@@ -79,6 +79,9 @@ public interface LeaseControlPlane {
 			long revokedWatermark) {
 	}
 
+	/** 首次启动原子绑定部署的租约参数。后续节点必须在选主或启动 Raft 之前验证一致。 */
+	void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs);
+
 	/**
 	 * 非 Raft 分片 GCM 启动/切主时推进 {@code gcmTerm} 并单调记录 {@code maxSlots}；
 	 * 若检测到分片拓扑变更（扩缩容），自动吊销全部旧租约并在新拓扑全分片置位读租约隔离标记。

@@ -177,6 +177,8 @@ public final class GcmLeaseCoordinator {
 			LeaseControlPlane controlPlane, List<Database> ownedDatabases, List<DatabaseProvider> ownedProviders) {
 		validateShardMeta(shardIndex, shardCount);
 		validateLeaseTimeouts(leaseDurationMs, gcmReclaimTimeoutMs);
+		// 在 Async 推进任期、Raft 节点启动之前拒绝不一致的租约窗口，避免提前回收旧主发出的读租约。
+		controlPlane.bindLeaseTimeouts(deploymentId, leaseDurationMs, gcmReclaimTimeoutMs);
 		this.deploymentId = deploymentId;
 		this.shardIndex = shardIndex;
 		this.shardCount = shardCount;

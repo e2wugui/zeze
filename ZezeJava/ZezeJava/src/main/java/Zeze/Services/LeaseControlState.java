@@ -51,6 +51,19 @@ final class LeaseControlState implements Serializable {
 	ControlMode mode = ControlMode.UNSET;
 	long nextEpoch;
 	String topologyHash = "";
+	private int leaseDurationMs;
+	private int reclaimTimeoutMs;
+
+	void bindLeaseTimeouts(int lease, int reclaim) {
+		if (lease <= 0 || reclaim <= 0)
+			throw new IllegalArgumentException("Invalid lease timeouts");
+		if (leaseDurationMs != 0 && (leaseDurationMs != lease || reclaimTimeoutMs != reclaim))
+			throw new IllegalStateException("GCM lease configuration mismatch: deployment lease/reclaim="
+					+ leaseDurationMs + "/" + reclaimTimeoutMs + " ms, requested=" + lease + "/" + reclaim + " ms");
+		leaseDurationMs = lease;
+		reclaimTimeoutMs = reclaim;
+	}
+
 	int shardCount;
 	long revokedWatermark;
 	int maxFenceSlotCount;
@@ -375,6 +388,8 @@ final class LeaseControlState implements Serializable {
 		bb.WriteUInt(quarantinedShards.size());
 		for (var sid : quarantinedShards)
 			bb.WriteInt(sid);
+		bb.WriteInt(leaseDurationMs);
+		bb.WriteInt(reclaimTimeoutMs);
 	}
 
 	@Override
@@ -410,6 +425,8 @@ final class LeaseControlState implements Serializable {
 		int qCount = bb.ReadUInt();
 		for (int i = 0; i < qCount; i++)
 			quarantinedShards.add(bb.ReadInt());
+		leaseDurationMs = bb.ReadInt();
+		reclaimTimeoutMs = bb.ReadInt();
 	}
 
 	/** 局部解码：仅读取头部与 shardTerms 跳过后续全部集合，降低周期性任期检查的分配与 CPU 开销。 */

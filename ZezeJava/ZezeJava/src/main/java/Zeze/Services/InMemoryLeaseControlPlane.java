@@ -38,6 +38,16 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
+	public void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs) {
+		lock.lock();
+		try {
+			getOrCreate(deploymentId).bindLeaseTimeouts(leaseDurationMs, reclaimTimeoutMs);
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	@Override
 	public LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
 												 String topologyHash, int shardCount, int maxSlots) {
 		LeaseControlState.ElectOutcome outcome;

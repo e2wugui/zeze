@@ -157,6 +157,46 @@ public class TestGcmLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void testLeaseWindowBoundBeforeAsyncAndRaftTakeover() {
+		for (boolean raft : new boolean[]{false, true}) {
+			String dep = "window-" + java.util.UUID.randomUUID();
+			String url = "mem_" + dep;
+			var original = openWindow(raft, url, dep, 3000, 4000);
+			try {
+				long epoch = raft ? original.allocateEpochForRaft(1, 123, 456)
+						: original.allocateEpochAndRegister(123, 456);
+				var cp = original.getControlPlane();
+				long term = cp.getCurrentTerm(dep, 0);
+				for (int[] window : new int[][]{{500, 700}, {3000, 3500}, {2000, 4000}}) {
+					var ex = Assertions.assertThrows(IllegalStateException.class,
+							() -> openWindow(raft, url, dep, window[0], window[1]));
+					Assertions.assertTrue(ex.getMessage().contains("lease configuration mismatch"));
+					Assertions.assertEquals(term, cp.getCurrentTerm(dep, 0));
+					Assertions.assertEquals(epoch, cp.listShardActiveLeases(dep, 0).get(0).permissionEpoch());
+				}
+				var replacement = openWindow(raft, url, dep, 3000, 4000);
+				try {
+					if (raft)
+						Assertions.assertTrue(replacement.allocateEpochForRaft(2, 124, 457) > epoch);
+					else
+						Assertions.assertTrue(replacement.isReclaiming());
+					Assertions.assertTrue(cp.getCurrentTerm(dep, 0) > term);
+				} finally {
+					replacement.close();
+				}
+			} finally {
+				original.close();
+			}
+		}
+	}
+
+	private static GcmLeaseCoordinator openWindow(boolean raft, String url, String dep, int lease, int reclaim) {
+		var cfg = gcmConfigWithMemoryDb(url);
+		return raft ? GcmLeaseCoordinator.openForRaft(cfg, null, null, dep, 0, 1, lease, reclaim, 4)
+				: GcmLeaseCoordinator.open(cfg, null, null, dep, 0, 1, "", lease, reclaim, 4);
+	}
+
+	@Test
 	public void testDatabaseFenceContractAndRevokeBeforeActivate() throws Exception {
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
@@ -1040,6 +1080,7 @@ public class TestGcmLeaseFenceAndFailover {
 
 		var gcm1 = new GlobalCacheManagerAsyncServer();
 		gcm1.setShardMeta(depId, 0, 1, "127.0.0.1");
+		gcm1.setLeaseTimeouts(500, 700);
 		gcm1.start(InetAddress.getLoopbackAddress(), 0, gcmConfigWithMemoryDb(dbUrl));
 		long epochA;
 		try (var a = new Node(baseId, portOf(gcm1), dbUrl)) {
@@ -1418,6 +1459,7 @@ public class TestGcmLeaseFenceAndFailover {
 
 			// 3. P0-2 & P0-3 & P2-7: revokeAndScheduleRelease 在 safeReleaseBootNanos 到期前不得提前退出 RECLAIM；
 			//    退位/空 entry 时 tryCompleteReclaim 必返回 false；小裕度 (<200ms) 下 leaderLeaseWindowNanos < marginNanos
+			dep = "dep-cp-r3-small-margin";
 			var coordPre = GcmLeaseCoordinator.open(
 					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 1000, 1080, 8);
 			long ep3;
@@ -3177,10 +3219,16 @@ public class TestGcmLeaseFenceAndFailover {
 						"LeaseDurationMs=0 + 30500ms reclaim must derive normalized daemon period <= 83ms, got "
 								+ coordLow.recommendedDaemonPeriodMs());
 				long epInst = coordLow.allocateEpochAndRegister(301, 3001L);
-				var coordNext = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLow, 0, 1, "low", 30_000, 30_050, 16);
+				Assertions.assertThrows(IllegalStateException.class, () ->
+						GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLow, 0, 1, "low", 30_000, 30_050, 16));
+				var tight = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLow + "-tight", 0, 1, "low", 30_000, 30_050, 16);
 				try {
-					Assertions.assertTrue(coordNext.recommendedDaemonPeriodMs() <= 10L,
-							"50ms margin must derive daemon period <= 10ms, got " + coordNext.recommendedDaemonPeriodMs());
+					Assertions.assertTrue(tight.recommendedDaemonPeriodMs() <= 10L);
+				} finally {
+					tight.close();
+				}
+				var coordNext = GcmLeaseCoordinator.open(null, cpMem, List.of(db), depLow, 0, 1, "low", 30_000, 30_500, 16);
+				try {
 					Assertions.assertNull(
 							coordNext.lookupPendingReclaim(301, 0L, epInst),
 							"lookupPendingReclaim must not bypass instanceId verification when client passes instanceId=0");
