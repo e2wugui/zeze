@@ -2,7 +2,7 @@
 package demo.Module1;
 
 public final class SimpleFamily extends Zeze.Transaction.DynamicBean.Typed<SimpleFamily> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("demo.Module1.SimpleFamily").bean().data()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanData("demo.Module1.SimpleFamily")
             .candidate(4513771153805810055L, BSimple.class)
             .build();
 

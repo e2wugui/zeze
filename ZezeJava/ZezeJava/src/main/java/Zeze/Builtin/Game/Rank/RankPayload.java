@@ -2,7 +2,7 @@
 package Zeze.Builtin.Game.Rank;
 
 public final class RankPayload extends Zeze.Transaction.DynamicBean.Typed<RankPayload> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Game.Rank.RankPayload").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Game.Rank.RankPayload").extensible()
             .candidate(4031590576404079301L, BValueLong.class)
             .build();
 

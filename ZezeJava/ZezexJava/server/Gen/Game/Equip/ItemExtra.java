@@ -2,7 +2,7 @@
 package Game.Equip;
 
 public final class ItemExtra extends Zeze.Transaction.DynamicBean.Typed<ItemExtra> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Game.Equip.ItemExtra").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Game.Equip.ItemExtra")
             .candidate(-6414823809446200925L, Game.Item.BHorseExtra.class)
             .candidate(-5635260117858385112L, Game.Item.BFoodExtra.class)
             .candidate(1076067654005167423L, BEquipExtra.class)

@@ -2,7 +2,7 @@
 package demo.Module1;
 
 public final class ValuePayload extends Zeze.Transaction.DynamicBean.Typed<ValuePayload> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("demo.Module1.ValuePayload").bean().data()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanData("demo.Module1.ValuePayload")
             .candidate(1L, demo.Bean1.class)
             .candidate(2L, BSimple.class)
             .candidate(3L, BItem.class)

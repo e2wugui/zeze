@@ -2,7 +2,7 @@
 package demo.Module1;
 
 public final class FoodSubclass extends Zeze.Transaction.DynamicBean.Typed<FoodSubclass> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("demo.Module1.FoodSubclass").bean().data()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanData("demo.Module1.FoodSubclass")
             .candidate(1L, demo.Bean1.class)
             .candidate(2L, BSimple.class)
             .build();

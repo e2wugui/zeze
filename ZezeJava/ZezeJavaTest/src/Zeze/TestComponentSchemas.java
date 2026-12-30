@@ -136,7 +136,7 @@ public class TestComponentSchemas {
 	}
 
 	public static final class DuplicateWireIds {
-		public static final Schema.DynamicDef SCHEMA = Schema.dynamic("DuplicateWireIds").bean()
+		public static final Schema.DynamicDef SCHEMA = Schema.dynamicBeanOnly("DuplicateWireIds")
 				.candidate(1, BTimerPayload.class).candidate(2, BTimerPayload.class).build();
 	}
 

@@ -30,8 +30,16 @@ public final class Schema {
 		return new BeanBuilder(type.getName(), true, 0L, null, null);
 	}
 
-	public static DynamicBuilder dynamic(String name) {
-		return new DynamicBuilder(name);
+	public static DynamicBuilder dynamicBeanOnly(String name) {
+		return new DynamicBuilder(name, DynamicKind.BEAN);
+	}
+
+	public static DynamicBuilder dynamicDataOnly(String name) {
+		return new DynamicBuilder(name, DynamicKind.DATA);
+	}
+
+	public static DynamicBuilder dynamicBeanData(String name) {
+		return new DynamicBuilder(name, DynamicKind.BEAN_DATA);
 	}
 
 	public static TableDef table(String key, Class<? extends Bean> value) {
@@ -215,29 +223,31 @@ public final class Schema {
 		}
 	}
 
+	private enum DynamicKind {
+		BEAN, DATA, BEAN_DATA;
+
+		boolean accepts(BeanDef candidate) {
+			return switch (this) {
+				case BEAN -> candidate.bean != null;
+				case DATA -> candidate.data != null;
+				case BEAN_DATA -> candidate.bean != null && candidate.data != null;
+			};
+		}
+	}
+
 	public static final class DynamicBuilder {
 		private final String name;
+		private final DynamicKind kind;
 		private boolean open;
-		private boolean hasBean;
-		private boolean hasData;
 		private final ArrayList<Candidate> candidates = new ArrayList<>();
 
-		private DynamicBuilder(String name) {
+		private DynamicBuilder(String name, DynamicKind kind) {
 			this.name = name;
+			this.kind = kind;
 		}
 
 		public DynamicBuilder extensible() {
 			open = true;
-			return this;
-		}
-
-		public DynamicBuilder bean() {
-			hasBean = true;
-			return this;
-		}
-
-		public DynamicBuilder data() {
-			hasData = true;
 			return this;
 		}
 
@@ -247,7 +257,7 @@ public final class Schema {
 		}
 
 		public DynamicDef build() {
-			return new DynamicDef(name, open, hasBean, hasData, candidates);
+			return new DynamicDef(name, open, kind, candidates);
 		}
 	}
 
@@ -277,10 +287,34 @@ public final class Schema {
 		}
 	}
 
-	public record DynamicDef(String name, boolean extensible, boolean hasBean, boolean hasData,
-							 List<Candidate> candidates) implements Definition {
-		public DynamicDef {
-			candidates = List.copyOf(candidates);
+	public static final class DynamicDef implements Definition {
+		private final String name;
+		private final boolean extensible;
+		private final DynamicKind kind;
+		private final List<Candidate> candidates;
+
+		private DynamicDef(String name, boolean extensible, DynamicKind kind, List<Candidate> candidates) {
+			this.name = name;
+			this.extensible = extensible;
+			this.kind = kind;
+			this.candidates = List.copyOf(candidates);
+		}
+
+		@Override
+		public String name() {
+			return name;
+		}
+
+		public boolean extensible() {
+			return extensible;
+		}
+
+		public List<Candidate> candidates() {
+			return candidates;
+		}
+
+		boolean accepts(BeanDef candidate) {
+			return kind.accepts(candidate);
 		}
 	}
 

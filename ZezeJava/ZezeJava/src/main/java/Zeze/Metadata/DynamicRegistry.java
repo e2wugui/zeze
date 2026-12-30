@@ -122,8 +122,7 @@ public final class DynamicRegistry {
 
 	static void validate(DynamicDef target, long id, BeanDef b) {
 		if (id == 0 || b.typeId == 0 || target.extensible() && id != b.typeId
-				|| target.hasBean() && b.bean == null || target.hasData() && b.data == null
-				|| b.bean == null && b.data == null)
+				|| !target.accepts(b))
 			throw new IllegalArgumentException("Invalid candidate " + b.name + " in " + target.name());
 	}
 

@@ -2,7 +2,7 @@
 package Game.Skill;
 
 public final class SkillExtra extends Zeze.Transaction.DynamicBean.Typed<SkillExtra> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Game.Skill.SkillExtra").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Game.Skill.SkillExtra")
             .candidate(5301582953788202231L, BSkillAttackExtra.class)
             .build();
 

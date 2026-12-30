@@ -2,7 +2,7 @@
 package demo.Module1;
 
 public final class CustomPayload extends Zeze.Transaction.DynamicBean.Typed<CustomPayload> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("demo.Module1.CustomPayload").extensible().bean().data()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanData("demo.Module1.CustomPayload").extensible()
             .candidate(-1770669781233931946L, BItem.class)
             .candidate(-410057899348847631L, demo.Bean1.class)
             .candidate(4513771153805810055L, BSimple.class)

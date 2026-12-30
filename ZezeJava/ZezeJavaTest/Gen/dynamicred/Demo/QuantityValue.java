@@ -2,7 +2,7 @@
 package dynamicred.Demo;
 
 public final class QuantityValue extends Zeze.Transaction.DynamicBean.Typed<QuantityValue> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("dynamicred.Demo.QuantityValue").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("dynamicred.Demo.QuantityValue")
             .candidate(7L, Quantity.class)
             .build();
 

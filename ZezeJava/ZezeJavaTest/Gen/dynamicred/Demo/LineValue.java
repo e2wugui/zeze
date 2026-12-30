@@ -2,7 +2,7 @@
 package dynamicred.Demo;
 
 public final class LineValue extends Zeze.Transaction.DynamicBean.Typed<LineValue> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("dynamicred.Demo.LineValue").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("dynamicred.Demo.LineValue")
             .candidate(11L, Line.class)
             .build();
 

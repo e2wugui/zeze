@@ -2,7 +2,7 @@
 package Zeze.Builtin.Timer;
 
 public final class TimerObj extends Zeze.Transaction.DynamicBean.Typed<TimerObj> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Timer.TimerObj").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Timer.TimerObj")
             .candidate(-6995089347718168392L, BCronTimer.class)
             .candidate(1832177636612857692L, BSimpleTimer.class)
             .build();

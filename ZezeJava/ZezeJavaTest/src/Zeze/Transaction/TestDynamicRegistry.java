@@ -4,9 +4,12 @@ import java.util.List;
 import Zeze.Builtin.Timer.BTimer;
 import Zeze.Builtin.Timer.tNodes;
 import Zeze.Builtin.Timer.TimerCustomData;
+import Zeze.Metadata.DynamicRegistry;
+import Zeze.Metadata.Schema;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.RawBean;
 import demo.Game.BTimerPayload;
+import demo.Module1.BOnlyData;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -16,6 +19,20 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
 public class TestDynamicRegistry {
+	@Test
+	public void dataOnlyCandidateRequiresDataOnlyDynamic() {
+		var registry = new DynamicRegistry(Schema.dynamicDataOnly("onlyData")
+				.candidate(1L, BOnlyData.class).build());
+		assertInstanceOf(BOnlyData.class, registry.requireData(1L));
+		assertNull(registry.create(1L));
+
+		for (var builder : List.of(Schema.dynamicBeanOnly("requiresBean"), Schema.dynamicBeanData("requiresBean"))) {
+			var invalid = new DynamicRegistry(builder
+					.candidate(1L, BOnlyData.class).build());
+			assertThrows(IllegalArgumentException.class, () -> invalid.create(1L));
+		}
+	}
+
 	@Test
 	public void extensionMatchesPersistedSchemaAndWireType() {
 		var schemas = new demo.Schemas().assemble(List.of(new tNodes()));
@@ -67,23 +84,23 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void rejectsConflictingCandidatesAndUnknownIds() {
-		var conflicting = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
+		var conflicting = new DynamicRegistry(Schema.dynamicBeanData("test")
 				.candidate(BValue.TYPEID, BValue.class)
 				.candidate(BValue.TYPEID, BSimple.class)
 				.build());
 		assertThrows(IllegalStateException.class, () -> conflicting.require(BValue.TYPEID));
 
-		var reservedZero = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
+		var reservedZero = new DynamicRegistry(Schema.dynamicBeanData("test")
 				.candidate(0L, BSimple.class)
 				.build());
 		assertThrows(IllegalArgumentException.class, () -> reservedZero.require(0L));
 
-		var missingSchema = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean()
+		var missingSchema = new DynamicRegistry(Schema.dynamicBeanOnly("test")
 				.candidate(1L, EmptyBean.class)
 				.build());
 		assertThrows(IllegalStateException.class, () -> missingSchema.require(1L));
 
-		var valid = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
+		var valid = new DynamicRegistry(Schema.dynamicBeanData("test")
 				.candidate(BValue.TYPEID, BValue.class)
 				.build());
 		assertThrows(IllegalArgumentException.class, () -> valid.require(BSimple.TYPEID));
@@ -138,12 +155,12 @@ public class TestDynamicRegistry {
 
 	public static final class Open {
 		public static final Zeze.Metadata.DynamicRegistry REGISTRY =
-				new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test.open").extensible().bean().build());
+				new DynamicRegistry(Schema.dynamicBeanOnly("test.open").extensible().build());
 	}
 
 	public static final class Another {
 		public static final Zeze.Metadata.DynamicRegistry REGISTRY =
-				new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test.another").extensible().bean().build());
+				new DynamicRegistry(Schema.dynamicBeanOnly("test.another").extensible().build());
 	}
 
 	public static final class Conflict extends EmptyBean {
@@ -171,7 +188,7 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void factoryCanRegisterAnotherCandidateWithoutLosingIt() {
-		var registry = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("nested").extensible().bean().build());
+		var registry = new DynamicRegistry(Schema.dynamicBeanOnly("nested").extensible().build());
 		var outer = Zeze.Metadata.Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
 			registry.register(BTimerPayload.SCHEMA);
 			return new BSimple();

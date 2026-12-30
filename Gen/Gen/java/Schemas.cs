@@ -62,13 +62,16 @@ namespace Zeze.Gen.java
         internal static void WriteDynamicSchema(StreamWriter sw, DynamicDefinition d)
         {
             d.CollectKinds();
-            var head = $"Zeze.Metadata.Schema.dynamic(\"{d.FullName}\")";
+            var factory = (d.HasBean, d.HasData) switch
+            {
+                (true, false) => "dynamicBeanOnly",
+                (false, true) => "dynamicDataOnly",
+                (true, true) => "dynamicBeanData",
+                _ => throw new System.InvalidOperationException($"No dynamic owner for {d.FullName}")
+            };
+            var head = $"Zeze.Metadata.Schema.{factory}(\"{d.FullName}\")";
             if (d.Extensible)
                 head += ".extensible()";
-            if (d.HasBean)
-                head += ".bean()";
-            if (d.HasData)
-                head += ".data()";
             if (d.RealBeans.Count == 0)
             {
                 sw.WriteLine($"    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = {head}.build();");

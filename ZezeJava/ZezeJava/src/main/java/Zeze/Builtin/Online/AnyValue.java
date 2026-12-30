@@ -2,7 +2,7 @@
 package Zeze.Builtin.Online;
 
 public final class AnyValue extends Zeze.Transaction.DynamicBean.Typed<AnyValue> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Online.AnyValue").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Online.AnyValue").extensible()
             .candidate(5020093653412966560L, Zeze.Builtin.Timer.BOnlineTimers.class)
             .build();
 

@@ -2,7 +2,7 @@
 package Game.Buf;
 
 public final class BuffPayload extends Zeze.Transaction.DynamicBean.Typed<BuffPayload> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Game.Buf.BuffPayload").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Game.Buf.BuffPayload")
             .candidate(7506982410669108623L, BBufExtra.class)
             .build();
 

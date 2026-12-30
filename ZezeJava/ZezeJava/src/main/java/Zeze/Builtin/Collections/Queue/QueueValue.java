@@ -2,7 +2,7 @@
 package Zeze.Builtin.Collections.Queue;
 
 public final class QueueValue extends Zeze.Transaction.DynamicBean.Typed<QueueValue> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Collections.Queue.QueueValue").extensible().bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Collections.Queue.QueueValue").extensible()
             .candidate(-1042898139461326074L, Zeze.Builtin.Online.BNotify.class)
             .candidate(663625160021568926L, Zeze.Builtin.Game.Online.BNotify.class)
             .candidate(6060766480176216446L, Zeze.Builtin.DelayRemove.BTableKey.class)

@@ -2,7 +2,7 @@
 package demo.ModuleGTable;
 
 public final class Bean1Family extends Zeze.Transaction.DynamicBean.Typed<Bean1Family> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("demo.ModuleGTable.Bean1Family").bean()
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("demo.ModuleGTable.Bean1Family")
             .candidate(-7194090735740848088L, Bean1.class)
             .build();
 

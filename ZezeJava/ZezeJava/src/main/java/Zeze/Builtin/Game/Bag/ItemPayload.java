@@ -2,7 +2,7 @@
 package Zeze.Builtin.Game.Bag;
 
 public final class ItemPayload extends Zeze.Transaction.DynamicBean.Typed<ItemPayload> {
-    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamic("Zeze.Builtin.Game.Bag.ItemPayload").extensible().bean().build();
+    public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Game.Bag.ItemPayload").extensible().build();
 
     public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
 

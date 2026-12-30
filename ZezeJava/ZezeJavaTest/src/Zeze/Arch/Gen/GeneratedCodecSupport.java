@@ -7,11 +7,12 @@ import java.util.StringJoiner;
 import org.jspecify.annotations.NullMarked;
 
 import Zeze.Metadata.DynamicRegistry;
+import Zeze.Metadata.Schema;
 import Zeze.Util.InMemoryJavaCompiler;
 import demo.Module1.BValue;
 
 public final class GeneratedCodecSupport {
-	private static final DynamicRegistry VALUES = new Zeze.Metadata.DynamicRegistry(Zeze.Metadata.Schema.dynamic("test").bean().data()
+	private static final DynamicRegistry VALUES = new DynamicRegistry(Schema.dynamicBeanData("test")
 			.candidate(BValue.TYPEID, BValue.class)
 			.build());
 
