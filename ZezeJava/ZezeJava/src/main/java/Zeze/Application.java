@@ -341,12 +341,6 @@ public final class Application extends ReentrantLock {
 		return assembler != null ? assembler.manual() : null;
 	}
 
-	/** @deprecated 使用 {@link #getStoredSchema()}。 */
-	@Deprecated
-	public @Nullable SchemaSnapshot getSchemasPrevious() {
-		return getStoredSchema();
-	}
-
 	/** 最近一次预检或发布读到的数据库快照，可能包含本次未装配的表。 */
 	public @Nullable SchemaSnapshot getStoredSchema() {
 		return storedSchema;

@@ -170,7 +170,8 @@ public class TestComponentSchemas {
 
 	public static final class SharedOwner extends Zeze.Transaction.EmptyBean {
 		public static final Schema.BeanDef SCHEMA = Schema.bean(SharedOwner.class, 1, SharedOwner::new)
-				.field(1, "payload", SharedPayload.class).list(2, "items", SharedPayload.class).build();
+				.field(1, "payload", SharedPayload.class).list(2, "items", SharedPayload.class)
+				.gtable(3, "grid", "long", "string", SharedPayload.class).build();
 	}
 
 	@Test
@@ -192,6 +193,8 @@ public class TestComponentSchemas {
 		var items = fields.get(2).dynamicBeans();
 		assertEquals(1, payload.size());
 		assertEquals(payload, items);
+		assertEquals(new SchemaSnapshot.Field(3, "grid", "gtable", "long,string", "dynamic", payload),
+				fields.get(3));
 		assertThrows(UnsupportedOperationException.class, payload::clear);
 		assertEquals(PAYLOAD, items.get(BTimerPayload.TYPEID));
 		assertInstanceOf(BTimerPayload.class, first.create(BTimerPayload.TYPEID));

@@ -15,13 +15,6 @@ public final class SchemaCodecV4 {
 	private SchemaCodecV4() {
 	}
 
-	private static int readCount(IByteBuffer bb) {
-		int count = bb.ReadInt();
-		if (count < 0)
-			throw new IllegalArgumentException("negative schema collection count: " + count);
-		return count;
-	}
-
 	public static SchemaSnapshot decode(IByteBuffer bb) {
 		var builder = new SchemaSnapshot.Builder();
 		for (int n = readCount(bb); n > 0; --n)
@@ -52,6 +45,13 @@ public final class SchemaCodecV4 {
 			fields.add(new Field(id, name, type, key, value, dynamic));
 		}
 		return fields;
+	}
+
+	private static int readCount(IByteBuffer bb) {
+		int count = bb.ReadInt();
+		if (count < 0)
+			throw new IllegalArgumentException("negative schema collection count: " + count);
+		return count;
 	}
 
 	public static ByteBuffer encode(SchemaSnapshot snapshot) {

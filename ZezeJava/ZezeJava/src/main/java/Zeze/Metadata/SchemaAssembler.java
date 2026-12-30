@@ -10,6 +10,7 @@ import Zeze.Metadata.Schema.CollectionRef;
 import Zeze.Metadata.Schema.Definition;
 import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Metadata.Schema.Extension;
+import Zeze.Metadata.Schema.FieldDef;
 import Zeze.Metadata.Schema.GridRef;
 import Zeze.Metadata.Schema.MapRef;
 import Zeze.Metadata.Schema.Ref;
@@ -23,8 +24,53 @@ import org.jspecify.annotations.Nullable;
 /** 项目声明与装配入口。每次装配独立遍历，不从上一次的结果推断手写定义。 */
 public final class SchemaAssembler {
 	private static final class Definitions {
-		final HashMap<String, Definition> byName = new HashMap<>();
-		final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
+		private final HashMap<String, Definition> byName = new HashMap<>();
+		private final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
+
+		static boolean registerName(Map<String, Definition> names, Definition def) {
+			var old = names.putIfAbsent(def.name(), def);
+			if (old != null && old != def)
+				throw new IllegalStateException("Conflicting schema definition " + def.name());
+			return old == null;
+		}
+
+		boolean register(Definition def, Bindings bindings) {
+			if (bindings.names().getOrDefault(def.name(), def) != def)
+				throw new IllegalStateException("Conflicting schema definition " + def.name());
+			if (!registerName(byName, def))
+				return false;
+			if (def instanceof BeanDef bean && hasTypeId(bean))
+				checkTypeId(bean, beansByTypeId.putIfAbsent(bean.typeId, bean));
+			return true;
+		}
+
+		private static boolean hasTypeId(BeanDef bean) {
+			return !(bean.factories instanceof Schema.Key);
+		}
+
+		private static void checkTypeId(BeanDef bean, @Nullable BeanDef other) {
+			if (other != null)
+				throw new IllegalStateException("Conflicting typeId " + bean.typeId
+						+ " for " + bean.name + " and " + other.name);
+		}
+
+		void checkAgainst(Definitions installed, SchemaSnapshot.Builder current) {
+			for (var def : byName.values()) {
+				var old = installed.byName.get(def.name());
+				if (old == def)
+					continue;
+				// 手写 Bean 没有静态定义，和完整装配一样拒绝同名覆盖。
+				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
+					throw new IllegalStateException("Conflicting schema definition " + def.name());
+				if (def instanceof BeanDef bean && hasTypeId(bean))
+					checkTypeId(bean, installed.beansByTypeId.get(bean.typeId));
+			}
+		}
+
+		void install(Definitions additions) {
+			byName.putAll(additions.byName);
+			beansByTypeId.putAll(additions.beansByTypeId);
+		}
 	}
 
 	// 配置按注册批次替换，已经装配的表和后续增量始终使用同一份扩展定义。
@@ -59,10 +105,8 @@ public final class SchemaAssembler {
 		var extensions = new IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>>();
 		bindings.extensions().forEach((type, beans) -> extensions.put(type, new LinkedHashSet<>(beans)));
 		for (var extension : registrations) {
-			for (Definition def : List.of(extension.target().schema, extension.candidate())) {
-				if (names.computeIfAbsent(def.name(), ignored -> def) != def)
-					throw new IllegalStateException("Conflicting schema definition " + def.name());
-			}
+			Definitions.registerName(names, extension.target().schema);
+			Definitions.registerName(names, extension.candidate());
 			extensions.computeIfAbsent(extension.target().schema, ignored -> new LinkedHashSet<>())
 					.add(extension.candidate());
 		}
@@ -126,8 +170,7 @@ public final class SchemaAssembler {
 				var pending = graph.schemas.appVersion(current.appVersion).build();
 				openAndPublish.run(pending);
 				synchronized (this) {
-					installed.byName.putAll(graph.definitions.byName);
-					installed.beansByTypeId.putAll(graph.definitions.beansByTypeId);
+					installed.install(graph.definitions);
 					pending.beans().forEach(current.beans::putIfAbsent);
 					current.tables.putAll(pending.tables());
 					cached = null;
@@ -164,68 +207,70 @@ public final class SchemaAssembler {
 				if (!table.equals(next))
 					throw new IllegalStateException("Conflicting schema table " + name);
 			}
-			for (var def : definitions.byName.values()) {
-				var old = installed.byName.get(def.name());
-				if (old == def)
-					continue;
-				// 手写 Bean 没有静态定义，和完整装配一样拒绝同名覆盖。
-				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
-					throw new IllegalStateException("Conflicting schema definition " + def.name());
-				if (def instanceof BeanDef b && !(b.factories instanceof Schema.Key)) {
-					var other = installed.beansByTypeId.get(b.typeId);
-					if (other != null)
-						throw new IllegalStateException("Conflicting typeId " + b.typeId
-								+ " for " + b.name + " and " + other.name);
-				}
-			}
+			definitions.checkAgainst(installed, current);
 		}
 
 		void add(String name, TableDef table) {
-			var key = visit(table.key(), null);
+			var key = resolveKey(table.key());
 			var value = Schema.requireStatic(table.value(), "SCHEMA", BeanDef.class);
 			visitBean(value);
 			schemas.addTable(new SchemaSnapshot.Table(name, key, value.name, table.version()));
 		}
 
-		private String visit(TypeRef type, @Nullable FieldBuilder field) {
-			return switch (type) {
-			case Scalar(var name) -> name;
-			case Ref(var target) -> switch (Schema.requireStatic(target, "SCHEMA", Definition.class)) {
-			case BeanDef b -> {
-				visitBean(b);
-				yield b.name;
+		private String resolveKey(TypeRef type) {
+			if (type instanceof Scalar scalar)
+				return scalar.name();
+			if (type instanceof Ref ref) {
+				var bean = Schema.requireStatic(ref.target(), "SCHEMA", BeanDef.class);
+				visitBean(bean);
+				return bean.name;
 			}
-			case DynamicDef d -> {
-				if (field == null)
-					throw new IllegalStateException("Invalid dynamic field " + d.name());
-				visitDynamic(d, field);
+			throw new IllegalStateException("Invalid schema key " + type);
+		}
+
+		private String resolveValue(TypeRef type, FieldBuilder field) {
+			if (type instanceof Scalar scalar)
+				return scalar.name();
+			if (!(type instanceof Ref ref))
+				throw new IllegalStateException("Invalid schema value " + type);
+			return switch (Schema.requireStatic(ref.target(), "SCHEMA", Definition.class)) {
+			case BeanDef bean -> {
+				visitBean(bean);
+				yield bean.name;
+			}
+			case DynamicDef dynamic -> {
+				visitDynamic(dynamic, field);
 				yield BuiltinType.DYNAMIC.wireName;
-			}
-			};
-			case CollectionRef(var name, var value) -> {
-				if (field != null)
-					field.valueName = visit(value, field);
-				yield name;
-			}
-			case MapRef(var name, var key, var value) -> {
-				if (field != null) {
-					field.keyName = visit(key, null);
-					field.valueName = visit(value, field);
-				}
-				yield name;
-			}
-			case GridRef(var rowKey, var colKey, var value) -> {
-				if (field != null) {
-					field.keyName = visit(rowKey, null) + "," + visit(colKey, null);
-					field.valueName = visit(value, field);
-				}
-				yield BuiltinType.GTABLE.wireName;
 			}
 			};
 		}
 
+		private SchemaSnapshot.Field buildField(FieldDef def) {
+			var field = new FieldBuilder();
+			var typeName = switch (def.type()) {
+			case Scalar scalar -> scalar.name();
+			case Ref ref -> resolveValue(ref, field);
+			case CollectionRef(var name, var value) -> {
+				field.valueName = resolveValue(value, field);
+				yield name;
+			}
+			case MapRef(var name, var key, var value) -> {
+				field.keyName = resolveKey(key);
+				field.valueName = resolveValue(value, field);
+				yield name;
+			}
+			case GridRef(var rowKey, var colKey, var value) -> {
+				field.keyName = resolveKey(rowKey) + "," + resolveKey(colKey);
+				field.valueName = resolveValue(value, field);
+				yield BuiltinType.GTABLE.wireName;
+			}
+			};
+			return new SchemaSnapshot.Field(def.id(), def.name(), typeName, field.keyName, field.valueName,
+					field.dynamicBeans);
+		}
+
 		private void visitDynamic(DynamicDef d, FieldBuilder field) {
-			boolean first = mark(d);
+			boolean first = definitions.register(d, bindings);
 			field.dynamicBeans = new HashMap<>();
 			d.staticIndex().forEach((wireId, bean) -> {
 				field.dynamicBeans.put(wireId, bean.name);
@@ -244,25 +289,13 @@ public final class SchemaAssembler {
 			}
 		}
 
-		private boolean mark(Definition d) {
-			var old = definitions.byName.putIfAbsent(d.name(), d);
-			if (old != null && old != d || bindings.names().getOrDefault(d.name(), d) != d)
-				throw new IllegalStateException("Conflicting schema definition " + d.name());
-			return old == null;
-		}
-
 		private void visitBean(BeanDef b) {
-			if (!mark(b))
+			if (!definitions.register(b, bindings))
 				return;
 			boolean key = b.factories instanceof Schema.Key;
-			if (!key && definitions.beansByTypeId.putIfAbsent(b.typeId, b) != null)
-				throw new IllegalStateException("Conflicting typeId " + b.typeId + " for " + b.name);
 			var fields = new java.util.ArrayList<SchemaSnapshot.Field>();
-			for (var f : b.fields) {
-				var v = new FieldBuilder();
-				var typeName = visit(f.type(), v);
-				fields.add(new SchemaSnapshot.Field(f.id(), f.name(), typeName, v.keyName, v.valueName, v.dynamicBeans));
-			}
+			for (var f : b.fields)
+				fields.add(buildField(f));
 			schemas.addBean(new SchemaSnapshot.Bean(b.name, key, fields, List.of()));
 		}
 	}

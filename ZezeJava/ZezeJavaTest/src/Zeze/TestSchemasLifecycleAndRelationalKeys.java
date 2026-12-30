@@ -116,6 +116,21 @@ public class TestSchemasLifecycleAndRelationalKeys {
 	}
 
 	@Test
+	public void retainedGridProtectsBothKeys() {
+		for (var keys : new String[]{"Inner,long", "long,Inner"}) {
+			var previous = new SchemaSnapshot.Builder().addBean(nestedTable(false, 2).beans().get("Inner"))
+					.addBean(new SchemaSnapshot.Bean("Outer", false,
+							new SchemaSnapshot.Field(1, "grid", "gtable", keys, "long", Map.of())))
+					.addTable(new SchemaSnapshot.Table("nested", "long", "Outer")).build();
+			var current = innerOnly();
+			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
+			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, false));
+			var empty = new SchemaSnapshot.Builder().build();
+			assertEquals(previous, SchemaCompatibility.check(previous, empty, false).snapshot());
+		}
+	}
+
+	@Test
 	public void retainedValueProtectsItsMapKey() {
 		var previous = new SchemaSnapshot.Builder().addBean(nestedTable(false, 2).beans().get("Inner"))
 				.addBean(new SchemaSnapshot.Bean("Outer", false,
