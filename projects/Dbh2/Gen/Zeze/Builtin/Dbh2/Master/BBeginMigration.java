@@ -24,6 +24,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
     private long _SourceEpoch;
     private boolean _IsMove;
     private Zeze.Net.Binary _SplitKey;
+    private double _BalanceMoveLoad;
 
     private static final java.lang.invoke.VarHandle vh_DatabaseName;
     private static final java.lang.invoke.VarHandle vh_TableName;
@@ -31,6 +32,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
     private static final java.lang.invoke.VarHandle vh_SourceEpoch;
     private static final java.lang.invoke.VarHandle vh_IsMove;
     private static final java.lang.invoke.VarHandle vh_SplitKey;
+    private static final java.lang.invoke.VarHandle vh_BalanceMoveLoad;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -41,6 +43,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
             vh_SourceEpoch = _l_.findVarHandle(BBeginMigration.class, "_SourceEpoch", long.class);
             vh_IsMove = _l_.findVarHandle(BBeginMigration.class, "_IsMove", boolean.class);
             vh_SplitKey = _l_.findVarHandle(BBeginMigration.class, "_SplitKey", Zeze.Net.Binary.class);
+            vh_BalanceMoveLoad = _l_.findVarHandle(BBeginMigration.class, "_BalanceMoveLoad", double.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -172,13 +175,33 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         _t_.putLog(new Zeze.Transaction.Logs.LogBinary(this, 6, vh_SplitKey, _v_));
     }
 
+    @Override
+    public double getBalanceMoveLoad() {
+        if (!isManaged())
+            return _BalanceMoveLoad;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _BalanceMoveLoad;
+        var log = (Zeze.Transaction.Logs.LogDouble)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _BalanceMoveLoad;
+    }
+
+    public void setBalanceMoveLoad(double _v_) {
+        if (!isManaged()) {
+            _BalanceMoveLoad = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogDouble(this, 7, vh_BalanceMoveLoad, _v_));
+    }
+
     public BBeginMigration() {
         _DatabaseName = "";
         _TableName = "";
         _SplitKey = Zeze.Net.Binary.Empty;
     }
 
-    public BBeginMigration(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_) {
+    public BBeginMigration(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_, double _BalanceMoveLoad_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -191,6 +214,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         if (_SplitKey_ == null)
             _SplitKey_ = Zeze.Net.Binary.Empty;
         _SplitKey = _SplitKey_;
+        _BalanceMoveLoad = _BalanceMoveLoad_;
     }
 
     @Override
@@ -201,6 +225,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         setSourceEpoch(0);
         setIsMove(false);
         setSplitKey(Zeze.Net.Binary.Empty);
+        setBalanceMoveLoad(0);
         _unknown_ = null;
     }
 
@@ -223,6 +248,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         setSourceEpoch(_o_._SourceEpoch);
         setIsMove(_o_._IsMove);
         setSplitKey(_o_._SplitKey);
+        setBalanceMoveLoad(_o_._BalanceMoveLoad);
         _unknown_ = null;
     }
 
@@ -235,6 +261,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         setSourceEpoch(_o_.getSourceEpoch());
         setIsMove(_o_.isIsMove());
         setSplitKey(_o_.getSplitKey());
+        setBalanceMoveLoad(_o_.getBalanceMoveLoad());
         _unknown_ = _o_._unknown_;
     }
 
@@ -276,7 +303,8 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         _s_.append(_i1_).append("SourceBucketId=").append(getSourceBucketId()).append(",\n");
         _s_.append(_i1_).append("SourceEpoch=").append(getSourceEpoch()).append(",\n");
         _s_.append(_i1_).append("IsMove=").append(isIsMove()).append(",\n");
-        _s_.append(_i1_).append("SplitKey=").append(getSplitKey()).append('\n');
+        _s_.append(_i1_).append("SplitKey=").append(getSplitKey()).append(",\n");
+        _s_.append(_i1_).append("BalanceMoveLoad=").append(getBalanceMoveLoad()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -350,6 +378,13 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
                 _o_.WriteBinary(_x_);
             }
         }
+        {
+            double _x_ = getBalanceMoveLoad();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.DOUBLE);
+                _o_.WriteDouble(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -389,6 +424,11 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setSplitKey(Zeze.Net.Binary.Empty);
+        if (_i_ == 7) {
+            setBalanceMoveLoad(_o_.ReadDouble(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setBalanceMoveLoad(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -413,6 +453,8 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
             return false;
         if (!getSplitKey().equals(_b_.getSplitKey()))
             return false;
+        if (getBalanceMoveLoad() != _b_.getBalanceMoveLoad())
+            return false;
         return true;
     }
 
@@ -434,6 +476,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         case 4: _SourceEpoch = _o_.ReadLong(_t_); return true;
         case 5: _IsMove = _o_.ReadBool(_t_); return true;
         case 6: _SplitKey = _o_.ReadBinary(_t_); return true;
+        case 7: _BalanceMoveLoad = _o_.ReadDouble(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -454,6 +497,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
             var _bytes_ = _r_.getBytes(_pn_ + "SplitKey");
             setSplitKey(_bytes_ != null ? new Zeze.Net.Binary(_bytes_) : Zeze.Net.Binary.Empty);
         }
+        setBalanceMoveLoad(_r_.getDouble(_pn_ + "BalanceMoveLoad"));
     }
 
     @Override
@@ -465,6 +509,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         _s_.appendLong(_pn_ + "SourceEpoch", getSourceEpoch());
         _s_.appendBoolean(_pn_ + "IsMove", isIsMove());
         _s_.appendBinary(_pn_ + "SplitKey", getSplitKey());
+        _s_.appendDouble(_pn_ + "BalanceMoveLoad", getBalanceMoveLoad());
     }
 
     @Override
@@ -476,6 +521,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
         _v_.add(new Zeze.Transaction.VariableMeta(4, "SourceEpoch", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "IsMove", "bool", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(6, "SplitKey", "binary", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "BalanceMoveLoad", "double", "", ""));
         return _v_;
     }
 
@@ -489,6 +535,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private long _SourceEpoch;
     private boolean _IsMove;
     private Zeze.Net.Binary _SplitKey;
+    private double _BalanceMoveLoad;
 
     public String getDatabaseName() {
         return _DatabaseName;
@@ -544,13 +591,21 @@ public static final class Data extends Zeze.Transaction.Data {
         _SplitKey = _v_;
     }
 
+    public double getBalanceMoveLoad() {
+        return _BalanceMoveLoad;
+    }
+
+    public void setBalanceMoveLoad(double _v_) {
+        _BalanceMoveLoad = _v_;
+    }
+
     public Data() {
         _DatabaseName = "";
         _TableName = "";
         _SplitKey = Zeze.Net.Binary.Empty;
     }
 
-    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_) {
+    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _SourceEpoch_, boolean _IsMove_, Zeze.Net.@Nullable Binary _SplitKey_, double _BalanceMoveLoad_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -563,6 +618,7 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_SplitKey_ == null)
             _SplitKey_ = Zeze.Net.Binary.Empty;
         _SplitKey = _SplitKey_;
+        _BalanceMoveLoad = _BalanceMoveLoad_;
     }
 
     @Override
@@ -573,6 +629,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceEpoch = 0;
         _IsMove = false;
         _SplitKey = Zeze.Net.Binary.Empty;
+        _BalanceMoveLoad = 0;
     }
 
     @Override
@@ -594,6 +651,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceEpoch = _o_.getSourceEpoch();
         _IsMove = _o_.isIsMove();
         _SplitKey = _o_.getSplitKey();
+        _BalanceMoveLoad = _o_.getBalanceMoveLoad();
     }
 
     public void assign(BBeginMigration.Data _o_) {
@@ -605,6 +663,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceEpoch = _o_._SourceEpoch;
         _IsMove = _o_._IsMove;
         _SplitKey = _o_._SplitKey;
+        _BalanceMoveLoad = _o_._BalanceMoveLoad;
     }
 
     @Override
@@ -646,7 +705,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("SourceBucketId=").append(_SourceBucketId).append(",\n");
         _s_.append(_i1_).append("SourceEpoch=").append(_SourceEpoch).append(",\n");
         _s_.append(_i1_).append("IsMove=").append(_IsMove).append(",\n");
-        _s_.append(_i1_).append("SplitKey=").append(_SplitKey).append('\n');
+        _s_.append(_i1_).append("SplitKey=").append(_SplitKey).append(",\n");
+        _s_.append(_i1_).append("BalanceMoveLoad=").append(_BalanceMoveLoad).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -705,6 +765,13 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteBinary(_x_);
             }
         }
+        {
+            double _x_ = _BalanceMoveLoad;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.DOUBLE);
+                _o_.WriteDouble(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -742,6 +809,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _SplitKey = Zeze.Net.Binary.Empty;
+        if (_i_ == 7) {
+            _BalanceMoveLoad = _o_.ReadDouble(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _BalanceMoveLoad = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -767,6 +839,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_IsMove != _b_._IsMove)
             return false;
         if (!_SplitKey.equals(_b_._SplitKey))
+            return false;
+        if (_BalanceMoveLoad != _b_._BalanceMoveLoad)
             return false;
         return true;
     }

@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.Master.*;
@@ -58,6 +59,10 @@ public class Master extends AbstractMaster {
 			this.socket = socket;
 			this.data = data;
 			this.ready = false;
+		}
+
+		String identity() {
+			return data.getDbh2RaftAcceptorName() + "_" + data.getPort();
 		}
 	}
 
@@ -423,6 +428,34 @@ public class Master extends AbstractMaster {
 			Manager[] shadow = shadowReadyManager();
 			Arrays.sort(shadow, new ManagerLoadComparator());
 			return choiceSmallLoadManagers(shadow);
+		} finally {
+			unlock();
+		}
+	}
+
+	/** 在同一份负载快照中排除发起者。保留的副本已计入 Manager 负载，只有新增副本需要加上桶负载。 */
+	ArrayList<Manager> choiceBalanceMoveManagers(@Nullable AsyncSocket sender, Set<String> replicas, double bucketLoad) {
+		lock();
+		try {
+			var selected = new ArrayList<Manager>();
+			var source = sender != null ? findManager(sender) : null;
+			if (source == null || !source.ready || !replicas.contains(source.identity())
+					|| !Double.isFinite(source.load) || !Double.isFinite(bucketLoad) || bucketLoad <= 0)
+				return selected;
+			double limit = dbh2Config.getSplitMaxManagerLoad();
+			var candidates = shadowReadyManager();
+			Arrays.sort(candidates, new ManagerLoadComparator());
+			for (var candidate : candidates) {
+				if (candidate == source || !(candidate.load >= 0 && candidate.load < limit))
+					continue;
+				if (!replicas.contains(candidate.identity())
+						&& candidate.load + bucketLoad >= Math.min(source.load, limit))
+					continue;
+				selected.add(candidate);
+				if (selected.size() == dbh2Config.getRaftClusterCount())
+					break;
+			}
+			return selected;
 		} finally {
 			unlock();
 		}

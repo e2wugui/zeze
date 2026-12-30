@@ -580,7 +580,7 @@ public class Dbh2Manager {
 				split.tryStartMigration(false);
 		} else if (!hasMigrating && null != maxLoadDbh2
 				&& loadManager > maxLoadDbh2.getDbh2Config().getSplitMaxManagerLoad() * 0.6) {
-			maxLoadDbh2.tryStartMigration(true);
+			maxLoadDbh2.tryStartBalanceMove(maxLoad);
 		}
 	}
 

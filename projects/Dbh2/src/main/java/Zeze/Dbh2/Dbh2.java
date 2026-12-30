@@ -581,7 +581,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (!migrationRunning.compareAndSet(false, true))
 			return false;
 		try {
-			TaskSpec.ofAction(() -> runMigrationWorker(false, false)).name("Dbh2.ResumeMigration").submitNow();
+			TaskSpec.ofAction(() -> runMigrationWorker(false, false, 0)).name("Dbh2.ResumeMigration").submitNow();
 		} catch (Throwable ex) {
 			migrationRunning.set(false);
 			logger.warn("resumeMigrationIfNeeded submit fail. raft={}", raft.getName(), ex);
@@ -590,8 +590,17 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		return true;
 	}
 
-	/** 供 loadMonitor 发起新一轮 Split 或 Move。 */
+	/** Split 和显式 Move 沿用原选址规则。 */
 	public void tryStartMigration(boolean isMove) {
+		tryStartMigration(isMove, 0);
+	}
+
+	void tryStartBalanceMove(double bucketLoad) {
+		if (bucketLoad > 0 && Double.isFinite(bucketLoad))
+			tryStartMigration(true, bucketLoad);
+	}
+
+	private void tryStartMigration(boolean isMove, double balanceMoveLoad) {
 		if (closed || !raft.isLeaderReady() || manager == null)
 			return;
 		var bucket = stateMachine.getBucket();
@@ -600,7 +609,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		if (!migrationRunning.compareAndSet(false, true))
 			return;
 		try {
-			TaskSpec.ofAction(() -> runMigrationWorker(true, isMove)).name("Dbh2.StartMigration").submitNow();
+			TaskSpec.ofAction(() -> runMigrationWorker(true, isMove, balanceMoveLoad)).name("Dbh2.StartMigration").submitNow();
 		} catch (Throwable ex) {
 			migrationRunning.set(false);
 			logger.warn("tryStartMigration submit fail. raft={} isMove={}", raft.getName(), isMove, ex);
@@ -642,7 +651,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		return encodeImportFenceToken(raftTerm, ++attemptInTerm);
 	}
 
-	private void runMigrationWorker(boolean startNew, boolean isMove) {
+	private void runMigrationWorker(boolean startNew, boolean isMove, double balanceMoveLoad) {
 		boolean needRetry = false;
 		long startTerm = 0L;
 		try {
@@ -677,9 +686,18 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				} else if (isBucketEmpty(bucket)) {
 					return;
 				}
-				plan = manager.getMasterAgent().beginMigration(
-						d.meta.getDatabaseName(), d.meta.getTableName(),
-						d.meta.getBucketId(), d.meta.getEpoch(), isMove, splitKey);
+				if (balanceMoveLoad > 0) {
+					var selected = manager.getMasterAgent().beginBalanceMove(d.meta, balanceMoveLoad);
+					if (selected == null) {
+						logger.debug("balance move skipped: no suitable placement for bucket={}", d.meta.getBucketId());
+						return;
+					}
+					plan = selected;
+				} else {
+					plan = manager.getMasterAgent().beginMigration(
+							d.meta.getDatabaseName(), d.meta.getTableName(),
+							d.meta.getBucketId(), d.meta.getEpoch(), isMove, splitKey);
+				}
 				if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 					return;
 				var beginLog = new LogBeginMigration(plan);

@@ -5,6 +5,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.TaskSpec;
+import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.AbortMigration;
 import Zeze.Builtin.Dbh2.Master.BCommitServerList;
 import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
@@ -433,6 +434,20 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 
 	public BMigrationPlan.Data beginMigration(String database, String table, long sourceBucketId,
 											  long sourceEpoch, boolean isMove, Binary splitKey) {
+		return java.util.Objects.requireNonNull(beginMigration(database, table, sourceBucketId, sourceEpoch,
+				isMove, splitKey, 0));
+	}
+
+	/** 只有自动均衡允许因无合适的目标位置返回 null。 */
+	public BMigrationPlan.@Nullable Data beginBalanceMove(BBucketMeta.Data source, double bucketLoad) {
+		if (!(bucketLoad > 0) || !Double.isFinite(bucketLoad))
+			throw new IllegalArgumentException("invalid balance move load: " + bucketLoad);
+		return beginMigration(source.getDatabaseName(), source.getTableName(), source.getBucketId(),
+				source.getEpoch(), true, Binary.Empty, bucketLoad);
+	}
+
+	private BMigrationPlan.@Nullable Data beginMigration(String database, String table, long sourceBucketId,
+			long sourceEpoch, boolean isMove, Binary splitKey, double balanceMoveLoad) {
 		var r = new BeginMigration();
 		r.Argument.setDatabaseName(database);
 		r.Argument.setTableName(table);
@@ -440,7 +455,10 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		r.Argument.setSourceEpoch(sourceEpoch);
 		r.Argument.setIsMove(isMove);
 		r.Argument.setSplitKey(splitKey);
+		r.Argument.setBalanceMoveLoad(balanceMoveLoad);
 		r.SendForWait(service.GetSocket(), 60_000).await();
+		if (balanceMoveLoad > 0 && r.getResultCode() == errorCode(eNoBalanceBenefit))
+			return null;
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("beginMigration error=" + IModule.getErrorCode(r.getResultCode()));
 		return r.Result;

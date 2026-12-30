@@ -230,8 +230,14 @@ public class MasterDatabase {
 		BBucketMeta.Data target = null;
 		boolean committed = false;
 		try {
-			managers = master.choiceSmallLoadManagers();
+			boolean balance = arg.isIsMove() && arg.getBalanceMoveLoad() != 0;
+			managers = balance
+					? master.choiceBalanceMoveManagers(r.getSender(), srcSnapshot.getHost2Raft().keySet(),
+							arg.getBalanceMoveLoad())
+					: master.choiceSmallLoadManagers();
 			if (managers.size() < master.getDbh2Config().getRaftClusterCount()) {
+				if (balance)
+					return master.errorCode(Master.eNoBalanceBenefit);
 				logger.info("beginMigration too few managers: {}.{}", databaseName, tableName);
 				return master.errorCode(Master.eTooFewManager);
 			}
@@ -528,7 +534,7 @@ public class MasterDatabase {
 			sbRaft.append(" ProxyPort=\"").append(e.data.getPort()).append("\"/>\n");
 			var raftName = e.data.getDbh2RaftAcceptorName() + "_" + portId;
 			raftNames.add(raftName);
-			bucket.getHost2Raft().put(e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort(), raftName);
+			bucket.getHost2Raft().put(e.identity(), raftName);
 		}
 		sbRaft.append("</raft>");
 		bucket.setRaftConfig(sbRaft.toString());

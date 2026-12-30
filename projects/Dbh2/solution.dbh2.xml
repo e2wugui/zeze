@@ -12,6 +12,7 @@
 				<enum name="eEpochMismatch" value="6"/>
 				<enum name="eMigrationActive" value="7"/>
 				<enum name="eMigrationNotFound" value="8"/>
+				<enum name="eNoBalanceBenefit" value="9"/>
 
 				<enum name="eMigrationInProgress" value="1"/>
 				<enum name="eMigrationCommitted" value="2"/>
@@ -56,6 +57,8 @@
 					<variable id="4" name="SourceEpoch" type="long"/>
 					<variable id="5" name="IsMove" type="bool"/>
 					<variable id="6" name="SplitKey" type="binary"/>
+					<!-- 仅自动均衡 Move 携带正数桶负载，显式 Move 和 Split 保持为 0。 -->
+					<variable id="7" name="BalanceMoveLoad" type="double"/>
 				</bean>
 				<bean name="BMigrationRef">
 					<variable id="1" name="DatabaseName" type="string"/>

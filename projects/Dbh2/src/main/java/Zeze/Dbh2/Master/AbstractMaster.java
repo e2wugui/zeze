@@ -25,6 +25,7 @@ public abstract class AbstractMaster implements Zeze.IModule {
     public static final int eEpochMismatch = 6;
     public static final int eMigrationActive = 7;
     public static final int eMigrationNotFound = 8;
+    public static final int eNoBalanceBenefit = 9;
     public static final int eMigrationInProgress = 1;
     public static final int eMigrationCommitted = 2;
     public static final int eMigrationAborted = 3;

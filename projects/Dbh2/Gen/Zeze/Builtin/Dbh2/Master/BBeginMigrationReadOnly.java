@@ -24,4 +24,5 @@ public interface BBeginMigrationReadOnly {
     long getSourceEpoch();
     boolean isIsMove();
     Zeze.Net.Binary getSplitKey();
+    double getBalanceMoveLoad();
 }
