@@ -208,6 +208,31 @@ public class TestAutomaticBalanceMove {
 	}
 
 	@Test
+	void repeatedPlanAndAbortRespectTargetReportWindow() throws Exception {
+		var sender = requireNonNull(leader.getManager()).getMasterAgent();
+		for (var manager : env.managers)
+			manager.getMasterAgent().reportLoad(manager == leader.getManager() ? 10_500 : 12_000);
+		addFourthManager();
+		var target = env.managers.getLast().getMasterAgent();
+		target.reportLoad(3_000);
+		// 同一份报告可接收两次新增副本。重取已有计划不重复计费，取消也不提前释放。
+		for (int i = 0; i < 2; i++) {
+			var plan = requireNonNull(sender.beginBalanceMove(original, 3_000));
+			var retry = requireNonNull(sender.beginBalanceMove(original, 3_000));
+			assertEquals(plan.getMigrationId(), retry.getMigrationId());
+			sender.abortMigration(original.getDatabaseName(), original.getTableName(), original.getBucketId(),
+					original.getEpoch(), plan.getMigrationId());
+		}
+		assertNull(sender.beginBalanceMove(original, 3_000));
+		target.reportLoad(3_000);
+		var next = requireNonNull(sender.beginBalanceMove(original, 3_000));
+		sender.abortMigration(original.getDatabaseName(), original.getTableName(), original.getBucketId(),
+				original.getEpoch(), next.getMigrationId());
+		assertNotNull(topology().findByBucketId(original.getBucketId()));
+		checkData();
+	}
+
+	@Test
 	void splitStillWorksOnThreeManagers() throws Exception {
 		leader.tryStartMigration(false);
 		waitForWorker();

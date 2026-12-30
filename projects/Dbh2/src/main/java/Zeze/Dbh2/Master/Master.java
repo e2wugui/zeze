@@ -55,6 +55,8 @@ public class Master extends AbstractMaster {
 		public double load;
 		// 仅自动 Move 要求本次注册后已收到有效负载，未上报和实际零负载需区分。
 		boolean loadReported;
+		// 仅用于自动 Move。自上次报告起选中的新增副本，即使迁移失败也等下一次报告清零。
+		private double estimatedIncomingLoad;
 		public boolean ready;
 
 		public Manager(AsyncSocket socket, BRegister.Data data) {
@@ -65,6 +67,10 @@ public class Master extends AbstractMaster {
 
 		String identity() {
 			return data.getDbh2RaftAcceptorName() + "_" + data.getPort();
+		}
+
+		private double estimatedLoad() {
+			return load + estimatedIncomingLoad;
 		}
 	}
 
@@ -437,7 +443,7 @@ public class Master extends AbstractMaster {
 		}
 	}
 
-	/** 在同一份负载快照中排除发起者。保留的副本已计入 Manager 负载，只有新增副本需要加上桶负载。 */
+	/** 在同一把锁内选址并累计预计新增负载。保留的副本已计入实测负载，选不齐副本时不累计。 */
 	ArrayList<Manager> choiceBalanceMoveManagers(@Nullable AsyncSocket sender, Set<String> replicas, double bucketLoad) {
 		lock();
 		try {
@@ -448,16 +454,22 @@ public class Master extends AbstractMaster {
 				return selected;
 			double limit = dbh2Config.getSplitMaxManagerLoad();
 			var candidates = shadowReadyManager();
-			Arrays.sort(candidates, new ManagerLoadComparator());
+			Arrays.sort(candidates, Comparator.comparingDouble(Manager::estimatedLoad));
 			for (var candidate : candidates) {
-				if (candidate == source || !candidate.loadReported || !(candidate.load >= 0 && candidate.load < limit))
+				double estimated = candidate.estimatedLoad();
+				if (candidate == source || !candidate.loadReported || !(estimated >= 0 && estimated < limit))
 					continue;
 				if (!replicas.contains(candidate.identity())
-						&& candidate.load + bucketLoad >= Math.min(source.load, limit))
+						&& estimated + bucketLoad >= Math.min(source.load, limit))
 					continue;
 				selected.add(candidate);
-				if (selected.size() == dbh2Config.getRaftClusterCount())
+				if (selected.size() == dbh2Config.getRaftClusterCount()) {
+					for (var manager : selected) {
+						if (!replicas.contains(manager.identity()))
+							manager.estimatedIncomingLoad += bucketLoad;
+					}
 					break;
+				}
 			}
 			return selected;
 		} finally {
@@ -663,6 +675,7 @@ public class Master extends AbstractMaster {
 				return errorCode(eManagerNotFound);
 			manager.load = r.Argument.getLoad();
 			manager.loadReported = Double.isFinite(manager.load) && manager.load >= 0;
+			manager.estimatedIncomingLoad = 0;
 			r.SendResult();
 			return 0;
 		} finally {

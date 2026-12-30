@@ -6,6 +6,9 @@ import static org.mockito.Mockito.mock;
 import harness.Fast;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
 import Zeze.Builtin.Dbh2.Master.BRegister;
@@ -149,18 +152,70 @@ public class TestBalanceMovePlacement {
 	}
 
 	@Test
-	void newReplicaMustStrictlyImproveLoadAndStayBelowLimit() {
+	void newReplicaMustStrictlyImproveLoadAndStayBelowLimit() throws Exception {
 		var newcomer = add(9_500, false);
 		assertFalse(choose().contains(newcomer));
-		newcomer.load = 7_500;
+		report(newcomer, 7_500);
 		assertFalse(choose().contains(newcomer));
-		newcomer.load = 7_499;
+		report(newcomer, 7_499);
 		assertTrue(choose().contains(newcomer));
-		sender.load = 18_000;
-		newcomer.load = 13_000;
+		report(sender, 18_000);
+		report(newcomer, 13_000);
 		assertFalse(choose().contains(newcomer));
-		newcomer.load = 12_999;
+		report(newcomer, 12_999);
 		assertTrue(choose().contains(newcomer));
+	}
+
+	@Test
+	void concurrentSourcesShareIncomingLoadUntilTargetReports() throws Exception {
+		var sources = List.copyOf(managers);
+		for (int i = 0; i < sources.size(); i++)
+			report(sources.get(i), 14_000 + i * 500);
+		var target = add(6_500, false);
+		var replicas = source.getHost2Raft().keySet();
+		var start = new CyclicBarrier(3);
+		try (var pool = Executors.newFixedThreadPool(3)) {
+			var results = sources.stream().map(m -> pool.submit(() -> {
+				start.await(10, TimeUnit.SECONDS);
+				return master.choiceBalanceMoveManagers(m.socket, replicas, 3_500);
+			})).toList();
+			int accepted = 0;
+			for (var result : results) {
+				var selected = result.get(10, TimeUnit.SECONDS);
+				if (selected.size() == 3) {
+					assertTrue(selected.contains(target));
+					accepted++;
+				}
+			}
+			assertEquals(2, accepted);
+		}
+		assertEquals(6_500, target.load);
+		report(sender, 14_000);
+		assertFalse(choose().contains(target));
+		report(target, 6_500);
+		assertTrue(choose().contains(target));
+	}
+
+	@Test
+	void onlyAutomaticMovesSortByEstimatedLoad() throws Exception {
+		report(managers.get(1), 500);
+		report(managers.get(2), 1000);
+		var first = add(2_000, false);
+		var second = add(4_000, false);
+		assertSame(first, choose().getLast());
+		assertSame(first, master.choiceSmallLoadManagers().getLast());
+		assertEquals(List.of(managers.get(1), managers.get(2), second), choose());
+	}
+
+	@Test
+	void incompletePlacementDoesNotChargeNewReplica() throws Exception {
+		var target = add(7_000, false);
+		var retained = managers.get(1);
+		retained.ready = false;
+		assertEquals(master.errorCode(Master.eNoBalanceBenefit), db.beginMigration(request()));
+		retained.ready = true;
+		assertTrue(choose().contains(target));
+		assertFalse(choose().contains(target));
 	}
 
 	@Test
