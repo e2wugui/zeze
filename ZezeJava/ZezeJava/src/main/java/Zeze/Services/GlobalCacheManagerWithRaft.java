@@ -280,6 +280,9 @@ public class GlobalCacheManagerWithRaft
 		try {
 			RegisterRocksTables(rocks);
 			RegisterProtocols(rocks.requireRaft().getServer());
+			// Acquire 携带可变租约/锁所有权，禁止 Raft.Server 绕过会话门禁提前重放历史成功存根；
+			// 已应用存根由 ProcessAcquireRequest 在通过全部会话/任期/锁校验后按实时状态拦截。
+			rocks.requireRaft().getServer().disableEarlyAppliedReplay(Acquire.TypeId_);
 
 			var gTemplate = rocks.<Binary, BCacheState>getTableTemplate("Global");
 			if (gTemplate == null)
@@ -980,6 +983,7 @@ public class GlobalCacheManagerWithRaft
 				});
 				if (fireTerm >= 0)
 					proc.setExpectedTerm(fireTerm);
+				proc.uniqueRequest = rpc;
 				proc.autoResponse = rpc;
 				result = proc.call();
 				// 无上限内存模式（cacheCapacity <= 0）下主动清理自愿释放或失败回滚留下的空 Record 壳
@@ -1051,7 +1055,14 @@ public class GlobalCacheManagerWithRaft
 		return holder.leaderTerm != expectedTerm || holder.isLogicallyReleased();
 	}
 
-	private long acquireShare(Acquire rpc, CacheHolder sender) throws InterruptedException {
+	private boolean isAcquireAlreadyApplied(Acquire rpc) throws org.rocksdb.RocksDBException {
+		if (rpc.getUnique().getRequestId() <= 0L)
+			return false;
+		var stub = rocks.getUniqueAppliedStub(rpc);
+		return stub != null && stub.isApplied();
+	}
+
+	private long acquireShare(Acquire rpc, CacheHolder sender) throws Exception {
 		var globalTableKey = rpc.Argument.getGlobalKey();
 		var fresh = rpc.getResultCode();
 		rpc.setResultCode(0);
@@ -1109,6 +1120,11 @@ public class GlobalCacheManagerWithRaft
 			if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
 				rpc.Result.setState(StateInvalid);
 				return sender.resolveInactiveErrorCode();
+			}
+			// 已应用过的 Acquire 重发副本不得再次发起 Reduce 改写当前持有者，也不盲目重放过期成功态，交由客户端新号重试。
+			if (isAcquireAlreadyApplied(rpc)) {
+				rpc.Result.setState(StateInvalid);
+				return AcquireShareFailed;
 			}
 
 			cs.setAcquireStatePending(StateShare);
@@ -1272,7 +1288,7 @@ public class GlobalCacheManagerWithRaft
 		}
 	}
 
-	private long acquireModify(Acquire rpc, CacheHolder sender) throws InterruptedException {
+	private long acquireModify(Acquire rpc, CacheHolder sender) throws Exception {
 		var globalTableKey = rpc.Argument.getGlobalKey();
 		var fresh = rpc.getResultCode();
 		rpc.setResultCode(0);
@@ -1331,6 +1347,11 @@ public class GlobalCacheManagerWithRaft
 			if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
 				rpc.Result.setState(StateInvalid);
 				return sender.resolveInactiveErrorCode();
+			}
+			// 已应用过的 Acquire 重发副本不得再次发起 Reduce 改写当前持有者，也不盲目重放过期成功态，交由客户端新号重试。
+			if (isAcquireAlreadyApplied(rpc)) {
+				rpc.Result.setState(StateInvalid);
+				return AcquireModifyFailed;
 			}
 
 			cs.setAcquireStatePending(StateModify);
@@ -1653,7 +1674,7 @@ public class GlobalCacheManagerWithRaft
 
 	/** 客户端自愿 Acquire(StateInvalid) 释放：持 lockey 后按 lockey -> sender.lock() 全量校验围栏与租约，严禁过期/吊销中会话提前放锁。 */
 	private long voluntaryRelease(Acquire rpc, CacheHolder sender, long generation, long term,
-								  long expectedSessionId) throws InterruptedException {
+								  long expectedSessionId) throws Exception {
 		var gkey = rpc.Argument.getGlobalKey();
 		long senderEpoch = sender.permissionEpoch;
 		while (true) {
@@ -1702,6 +1723,12 @@ public class GlobalCacheManagerWithRaft
 			if (rejectRc != 0L) {
 				rpc.Result.setState(StateInvalid);
 				return rejectRc;
+			}
+			// 已应用过的自愿释放重发幂等返回当前状态，绝不撤销更晚的授权。
+			if (isAcquireAlreadyApplied(rpc)) {
+				rpc.Result.setState(cs != null ? getSenderCacheState(cs, sender) : StateInvalid);
+				rpc.setResultCode(0);
+				return 0;
 			}
 			// 记录原本不存在：免走一次无效 Raft Remove 共识直接返回 StateInvalid。
 			if (cs == null) {

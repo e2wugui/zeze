@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.GlobalCacheManagerWithRaft.Acquire;
 import Zeze.Builtin.GlobalCacheManagerWithRaft.Login;
 import Zeze.Builtin.GlobalCacheManagerWithRaft.NormalClose;
+import Zeze.Builtin.GlobalCacheManagerWithRaft.ReLogin;
 import Zeze.Builtin.GlobalCacheManagerWithRaft.Reduce;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
@@ -144,6 +145,8 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 					LeaderIs::new, p -> 0, TransactionLevel.None, DispatchMode.Critical));
 			AddFactoryHandle(Login.TypeId_, new ProtocolFactoryHandle<>(
 					Login::new, null, TransactionLevel.None, DispatchMode.Direct));
+			AddFactoryHandle(ReLogin.TypeId_, new ProtocolFactoryHandle<>(
+					ReLogin::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(Acquire.TypeId_, new ProtocolFactoryHandle<>(
 					Acquire::new, null, TransactionLevel.None, DispatchMode.Direct));
 			AddFactoryHandle(NormalClose.TypeId_, new ProtocolFactoryHandle<>(
@@ -199,16 +202,45 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 		}
 
 		Acquire acquireOnce(Binary key, int state, long requestId) throws Exception {
+			return acquireOnce(key, state, "", requestId, System.currentTimeMillis());
+		}
+
+		Acquire acquireOnce(Binary key, int state, String clientId, long requestId, long createTime) throws Exception {
 			Assertions.assertNotNull(socket);
 			var rpc = new Acquire();
 			rpc.Argument.setGlobalKey(key);
 			rpc.Argument.setState(state);
+			rpc.getUnique().setClientId(clientId);
 			rpc.getUnique().setRequestId(requestId);
-			rpc.setCreateTime(System.currentTimeMillis());
+			rpc.setCreateTime(createTime);
 			rpc.setTimeout(15_000);
 			Assertions.assertTrue(rpc.SendForWait(socket, 15_000).await(15_000));
 			Assertions.assertFalse(rpc.isTimeout());
 			return rpc;
+		}
+
+		long connectAndReLogin(int serverId, long instanceId, long permissionEpoch) throws Exception {
+			var connector = new Connector("127.0.0.1", port, false);
+			getConfig().addConnector(connector);
+			start();
+			socket = connector.WaitReady();
+			for (int attempt = 1; attempt <= 15; attempt++) {
+				var relogin = new ReLogin();
+				relogin.Argument.setServerId(serverId);
+				relogin.Argument.setInstanceId(instanceId);
+				relogin.Argument.setPermissionEpoch(permissionEpoch);
+				relogin.Argument.setGlobalCacheManagerHashIndex(0);
+				relogin.getUnique().setRequestId(requestIds.incrementAndGet());
+				relogin.setCreateTime(System.currentTimeMillis());
+				relogin.setTimeout(15_000);
+				Assertions.assertTrue(relogin.SendForWait(socket, 15_000).await(15_000));
+				Assertions.assertFalse(relogin.isTimeout());
+				if (relogin.getResultCode() != Zeze.Transaction.Procedure.RaftRetry)
+					return relogin.getResultCode();
+				Thread.sleep(200);
+			}
+			Assertions.fail("raft relogin kept returning RaftRetry");
+			return -1L;
 		}
 
 		Acquire acquire(Binary key, int state) throws Exception {
@@ -810,6 +842,152 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 					releaseDbLock.countDown();
 					blocker.join(5_000);
 				}
+			}
+		}
+	}
+
+	@Test
+	@Timeout(90)
+	public void testResentAcquireAfterReleaseDoesNotReduceCurrentOwner(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("resent_acquire", tempDir, null)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leaderIdx);
+			int port = cluster.ports[leaderIdx];
+
+			try (var a = new RawRaftClient("ResentAcq.A", port);
+				 var b = new RawRaftClient("ResentAcq.B", port)) {
+				long epochA = a.connectAndLogin(36101);
+				long epochB = b.connectAndLogin(36102);
+
+				// 1. Modify：A 获权并释放 -> B 获权 -> 重发原 A Modify 请求（同 clientId/requestId/createTime）
+				var keyMod = new Binary("resent-modify-key".getBytes(StandardCharsets.UTF_8));
+				long reqModId = RawRaftClient.requestIds.incrementAndGet();
+				long reqModTime = System.currentTimeMillis();
+				var firstMod = a.acquireOnce(keyMod, StateModify, "36101", reqModId, reqModTime);
+				Assertions.assertEquals(0L, firstMod.getResultCode());
+				Assertions.assertEquals(StateModify, firstMod.Result.getState());
+
+				long relId = RawRaftClient.requestIds.incrementAndGet();
+				long relTime = System.currentTimeMillis();
+				var rel = a.acquireOnce(keyMod, StateInvalid, "36101", relId, relTime);
+				Assertions.assertEquals(0L, rel.getResultCode());
+				Assertions.assertEquals(StateInvalid, rel.Result.getState());
+
+				var bMod = b.acquire(keyMod, StateModify);
+				Assertions.assertEquals(0L, bMod.getResultCode());
+				Assertions.assertEquals(StateModify, bMod.Result.getState());
+				Assertions.assertEquals(epochB, Objects.requireNonNull(gcm.getGlobalStatesForTest().selectDirty(keyMod)).getModify());
+
+				long reducesBefore = b.reductions.get();
+				var resentMod = a.acquireOnce(keyMod, StateModify, "36101", reqModId, reqModTime);
+				Assertions.assertEquals(AcquireModifyFailed, resentMod.getResultCode(),
+						"resent already-applied Modify must be rejected with AcquireModifyFailed");
+				Assertions.assertEquals(StateInvalid, resentMod.Result.getState());
+				Assertions.assertEquals(reducesBefore, b.reductions.get(),
+						"resent Modify must NOT trigger any Reduce on current owner B");
+				Assertions.assertEquals(epochB, Objects.requireNonNull(gcm.getGlobalStatesForTest().selectDirty(keyMod)).getModify(),
+						"current owner must remain B");
+
+				// 2. Share：A 获 Share 并释放 -> B 获 Modify -> 重发原 A Share 请求，同样不得触发 B 的 Reduce
+				var keyShare = new Binary("resent-share-key".getBytes(StandardCharsets.UTF_8));
+				long reqShareId = RawRaftClient.requestIds.incrementAndGet();
+				long reqShareTime = System.currentTimeMillis();
+				Assertions.assertEquals(0L, a.acquireOnce(keyShare, StateShare, "36101", reqShareId, reqShareTime).getResultCode());
+				Assertions.assertEquals(0L, a.acquire(keyShare, StateInvalid).getResultCode());
+				Assertions.assertEquals(0L, b.acquire(keyShare, StateModify).getResultCode());
+
+				long reducesBeforeShare = b.reductions.get();
+				var resentShare = a.acquireOnce(keyShare, StateShare, "36101", reqShareId, reqShareTime);
+				Assertions.assertEquals(AcquireShareFailed, resentShare.getResultCode(),
+						"resent already-applied Share must be rejected with AcquireShareFailed");
+				Assertions.assertEquals(StateInvalid, resentShare.Result.getState());
+				Assertions.assertEquals(reducesBeforeShare, b.reductions.get(),
+						"resent Share must NOT trigger Reduce on B");
+				Assertions.assertEquals(epochB, Objects.requireNonNull(gcm.getGlobalStatesForTest().selectDirty(keyShare)).getModify());
+
+				// 3. 自愿释放重发：A 重新以新号拿到 Modify 后，重发旧的 StateInvalid 幂等返回 StateModify 且不撤销新授权
+				var aReMod = a.acquire(keyMod, StateModify);
+				Assertions.assertEquals(0L, aReMod.getResultCode());
+				Assertions.assertEquals(epochA, Objects.requireNonNull(gcm.getGlobalStatesForTest().selectDirty(keyMod)).getModify());
+				var resentRel = a.acquireOnce(keyMod, StateInvalid, "36101", relId, relTime);
+				Assertions.assertEquals(0L, resentRel.getResultCode());
+				Assertions.assertEquals(StateModify, resentRel.Result.getState());
+				Assertions.assertEquals(epochA, Objects.requireNonNull(gcm.getGlobalStatesForTest().selectDirty(keyMod)).getModify());
+			}
+		}
+	}
+
+	@Test
+	@Timeout(120)
+	public void testResentAcquireAcrossFailoverAndRevokedSession(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("resent_failover", tempDir, null)) {
+			int oldLeaderIdx = cluster.waitLeaderIndex();
+			int oldPort = cluster.ports[oldLeaderIdx];
+			var key = new Binary("resent-failover-key".getBytes(StandardCharsets.UTF_8));
+			long instanceId = 36201_0001L;
+			long epochA;
+			long reqId = RawRaftClient.requestIds.incrementAndGet();
+			long reqTime = System.currentTimeMillis();
+
+			try (var a1 = new RawRaftClient("ResentFailover.A1", oldPort)) {
+				epochA = a1.connectAndLogin(36201, instanceId, 0L);
+				var first = a1.acquireOnce(key, StateModify, "36201", reqId, reqTime);
+				Assertions.assertEquals(0L, first.getResultCode());
+				Assertions.assertEquals(StateModify, first.Result.getState());
+			}
+
+			// 等待多数派已应用该 Modify 及其终态存根，然后关闭旧 Leader 触发切主
+			var rocksList = cluster.nodes.stream().map(GlobalCacheManagerWithRaft::getRocks).toList();
+			long convergeDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (!RaftClusterWait.converged(rocksList, oldLeaderIdx)) {
+				Assertions.assertTrue(System.nanoTime() < convergeDeadline, "followers must converge before failover");
+				Thread.sleep(20);
+			}
+			cluster.nodes.get(oldLeaderIdx).close();
+
+			// 等待剩余两个节点选出就绪新主
+			var rebuiltField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsRebuiltTerm");
+			rebuiltField.setAccessible(true);
+			int newLeaderIdx = -1;
+			long electDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+			while (System.nanoTime() < electDeadline && newLeaderIdx < 0) {
+				for (int i = 0; i < cluster.nodes.size(); i++) {
+					if (i == oldLeaderIdx)
+						continue;
+					var node = cluster.nodes.get(i);
+					var raft = node.getRocks().getRaft();
+					if (raft != null && raft.isWorkingLeader() && rebuiltField.getLong(node) > 0L) {
+						newLeaderIdx = i;
+						break;
+					}
+				}
+				if (newLeaderIdx < 0)
+					Thread.sleep(25);
+			}
+			Assertions.assertTrue(newLeaderIdx >= 0, "new leader must be elected after old leader closes");
+			var newLeader = cluster.nodes.get(newLeaderIdx);
+			int newPort = cluster.ports[newLeaderIdx];
+
+			try (var a2 = new RawRaftClient("ResentFailover.A2", newPort)) {
+				Assertions.assertEquals(0L, a2.connectAndReLogin(36201, instanceId, epochA));
+
+				// 1. 切主后同号重发（模拟原响应丢失）：按方案 A 返回 AcquireModifyFailed（不返回 RaftApplied）
+				var resent = a2.acquireOnce(key, StateModify, "36201", reqId, reqTime);
+				Assertions.assertEquals(AcquireModifyFailed, resent.getResultCode(),
+						"resent committed Acquire after failover must return AcquireModifyFailed instead of RaftApplied");
+				Assertions.assertEquals(StateInvalid, resent.Result.getState());
+
+				// 2. 客户端以新号重试：命中 AlreadyIsModify 立刻成功
+				var retry = a2.acquire(key, StateModify);
+				Assertions.assertEquals(AcquireModifyAlreadyIsModify, retry.getResultCode());
+				Assertions.assertEquals(StateModify, retry.Result.getState());
+
+				// 3. 若会话已被本地吊销，重发已应用旧号必须返回 SessionRevoked，严禁绕过会话校验重放 RaftApplied
+				newLeader.getLeaseCoordinator().markLocalRevoked(epochA);
+				var revokedResent = a2.acquireOnce(key, StateModify, "36201", reqId, reqTime);
+				Assertions.assertEquals(SessionRevoked, revokedResent.getResultCode(),
+						"revoked session resending already-applied Acquire must receive SessionRevoked");
+				Assertions.assertEquals(StateInvalid, revokedResent.Result.getState());
 			}
 		}
 	}

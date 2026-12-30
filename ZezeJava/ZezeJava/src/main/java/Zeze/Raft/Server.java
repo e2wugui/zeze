@@ -14,6 +14,7 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Action0;
 import Zeze.Util.FuncLong;
+import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.TaskOneByOneByKey;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
@@ -29,7 +30,17 @@ public class Server extends HandshakeBoth {
 
 	private final Raft raft;
 	protected final TaskOneByOneByKey taskOneByOne = new TaskOneByOneByKey();
+	private final LongConcurrentHashMap<Boolean> disableEarlyAppliedReplayTypeIds = new LongConcurrentHashMap<>();
 	private volatile @Nullable ProxyServer proxyServer;
+
+	/**
+	 * 标记指定协议类型不由 {@link #processRequest} 提前回放已应用的 {@link UniqueRequestState} 存根，
+	 * 放行至业务处理器完成会话/租约/实时所有权校验后自行处置；进行中的 {@link Procedure#DuplicateRequest}
+	 * 与超期的 {@link Procedure#RaftExpired} 仍由通用路径拦截。
+	 */
+	public void disableEarlyAppliedReplay(long typeId) {
+		disableEarlyAppliedReplayTypeIds.put(typeId, Boolean.TRUE);
+	}
 
 	public @Nullable ProxyServer getProxyServer() {
 		return proxyServer;
@@ -238,6 +249,8 @@ public class Server extends HandshakeBoth {
 				if (state != null) {
 					if (state != UniqueRequestState.NOT_FOUND) {
 						if (state.isApplied()) {
+							if (disableEarlyAppliedReplayTypeIds.get(p.getTypeId()) != null)
+								return p.handle(this, factoryHandle);
 							var rpcResult = state.getRpcResult();
 							long replayCode = state.getResultCode() != 0L ? state.getResultCode() : Procedure.RaftApplied;
 							p.SendResultCode(replayCode, rpcResult.size() > 0 ? rpcResult : null);
