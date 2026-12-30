@@ -78,7 +78,7 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		}
 
 		boolean finish(long socketId, Reclaim rpc) {
-			if (socketId != sessionId || rpc != inFlight)
+			if (!isInFlight(socketId, rpc))
 				return false;
 			inFlight = null;
 			installed += rpc.Argument.modifyKeys.size();

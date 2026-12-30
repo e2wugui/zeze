@@ -1,18 +1,13 @@
 package Zeze.Services;
 
 import java.io.IOException;
-import java.nio.file.FileVisitResult;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -68,7 +63,6 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	}
 
 	private static final Logger logger = LogManager.getLogger(LruRocksGlobalStateStore.class);
-	private static final AtomicLong instanceSeq = new AtomicLong();
 	private static final byte FLAG_SHARE = 0;
 	private static final byte FLAG_MODIFY = 1;
 	private static final long SWEEP_TIME_FALLBACK_NANOS = TimeUnit.SECONDS.toNanos(60);
@@ -84,7 +78,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private final int cacheCapacity;
 	private final int evictBatchSize;
 	private final int maxInFlightEvictBatches;
-	private final Path instanceDir;
+	private final GcmSpillDirectory spillDirectory;
 	private final RocksDatabase rocksDb;
 	private final RocksDatabase.Table rocksTable;
 	private final ReadOptions sweepReadOptions;
@@ -124,13 +118,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		int initialCap = Math.min(Math.max(config.initialCapacity, 64), Math.max(64, this.cacheCapacity));
 		this.lru = new StripedLruMap<>(initialCap);
 
-		Path rootDir = resolveRootDir(config.spillRocksDbPath);
-		Files.createDirectories(rootDir);
-		long pid = ProcessHandle.current().pid();
-		String dirName = "gcm-s" + shardIndex + "-p" + port + "-" + pid + "-"
-				+ instanceSeq.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8);
-		this.instanceDir = rootDir.resolve(dirName);
-		Files.createDirectories(this.instanceDir);
+		spillDirectory = GcmSpillDirectory.open(resolveRootDir(config.spillRocksDbPath), shardIndex, port);
 
 		LRUCache blockCache = null;
 		BloomFilter bloomFilter = null;
@@ -162,7 +150,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 
 			ownershipTransferredToDb = true;
 			openedDb = new RocksDatabase(
-					this.instanceDir.toString(),
+					spillDirectory.path().toString(),
 					RocksDatabase.DbType.eRocksDb,
 					dbOptions,
 					cfOptions,
@@ -186,7 +174,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 			this.storeIoPool = ioPool;
 			this.maintenanceTimer = timer;
 			logger.info("LruRocksGlobalStateStore opened: dir={}, capacity={}, ioThreads={}, blockCacheMb={}, writeBufferMb={}",
-					this.instanceDir, this.cacheCapacity, ioThreads, config.rocksDbBlockCacheMb, config.rocksDbWriteBufferMb);
+					spillDirectory.path(), this.cacheCapacity, ioThreads, config.rocksDbBlockCacheMb, config.rocksDbWriteBufferMb);
 		} catch (Throwable ex) {
 			if (timer != null) {
 				try {
@@ -216,7 +204,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				closeQuietly(blockCache, ex);
 			}
 			closeQuietly(readOpts, ex);
-			deleteDirectoryQuietly(this.instanceDir);
+			spillDirectory.close();
 			throw ex;
 		}
 	}
@@ -238,7 +226,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	}
 
 	Path getInstanceDir() {
-		return instanceDir;
+		return spillDirectory.path();
 	}
 
 	RocksDatabase.Table getRocksTableForTest() {
@@ -1014,7 +1002,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				} catch (Throwable e) {
 					logger.warn("close sweepReadOptions failed", e);
 				}
-				deleteDirectoryQuietly(instanceDir);
+				spillDirectory.close();
 			}
 			// 执行被 shutdownNow() 丢弃的排队任务：此时 closed==true 不会访问 RocksDB，仅走失败收口唤醒 IO_LOADING/IO_EVICTING 等待者。
 			for (var task : dropped) {
@@ -1027,28 +1015,6 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		} finally {
 			if (interrupted)
 				Thread.currentThread().interrupt();
-		}
-	}
-
-	private static void deleteDirectoryQuietly(Path dir) {
-		if (!Files.exists(dir))
-			return;
-		try {
-			Files.walkFileTree(dir, new SimpleFileVisitor<>() {
-				@Override
-				public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-					Files.deleteIfExists(file);
-					return FileVisitResult.CONTINUE;
-				}
-
-				@Override
-				public FileVisitResult postVisitDirectory(Path d, @Nullable IOException exc) throws IOException {
-					Files.deleteIfExists(d);
-					return FileVisitResult.CONTINUE;
-				}
-			});
-		} catch (Throwable e) {
-			logger.warn("cleanup temporary GCM RocksDB spill directory failed: {}", dir, e);
 		}
 	}
 }
