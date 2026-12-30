@@ -146,8 +146,10 @@ public class Master extends AbstractMaster {
 	}
 
 	private void abortStaleMigrations() {
-		for (var db : databases.values())
+		for (var db : databases.values()) {
+			db.retryPendingDestroys();
 			db.abortStaleMigrations();
+		}
 	}
 
 	/** 启动超期在途迁移清理守护任务（由 Main.start() 调用，构造期不自动启动）。 */
@@ -645,7 +647,7 @@ public class Master extends AbstractMaster {
 		lock();
 		try {
 			for (var e : managers)
-				if ((e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort()).equals(managerHostPort))
+				if (e.ready && e.identity().equals(managerHostPort))
 					return e;
 			return null;
 		} finally {

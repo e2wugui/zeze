@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +50,11 @@ public class MasterDatabase {
 	private final RocksDatabase.Table rocksTables;
 	// 独立列族精确记录 (tableName, sourceBucketId, sourceEpoch) -> committedMigrationId（无淘汰上限，精确区分同 epoch 中止/提交）
 	private final RocksDatabase.Table rocksCommittedMigrations;
+	private final RocksDatabase.Table rocksPendingDestroy;
+	// 创建期间仅落盘，失败或重启后才允许后台回收。
+	private final ConcurrentHashMap<Long, BBucketMeta.Data> pendingDestroy = new ConcurrentHashMap<>();
+	private final Set<Long> destroying = ConcurrentHashMap.newKeySet();
+	private volatile boolean closed;
 	// 正在锁外建目标桶的 sourceBucketId 预占位集合，避免持 table.lock() 跨 30s CreateBucket/InitBucket RPC
 	private final ConcurrentHashMap<String, Set<Long>> inFlightMigrations = new ConcurrentHashMap<>();
 	private final Master master;
@@ -67,6 +73,14 @@ public class MasterDatabase {
 			rocksTables = rocksDb.getOrAddTable("tables");
 			rocksCommittedMigrations = rocksDb.getOrAddTable("committed_migrations");
 
+			rocksPendingDestroy = rocksDb.getOrAddTable("pending_destroy_buckets");
+			try (var it = rocksPendingDestroy.iterator()) {
+				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
+					var target = new BBucketMeta.Data();
+					target.decode(ByteBuffer.Wrap(it.value()));
+					pendingDestroy.put(target.getBucketId(), target);
+				}
+			}
 			try (var it = rocksTables.iterator()) {
 				long loadNowMs = System.currentTimeMillis();
 				for (it.seekToFirst(); RocksDatabase.isValidOrThrow(it); it.next()) {
@@ -103,6 +117,7 @@ public class MasterDatabase {
 	}
 
 	public void close() {
+		closed = true;
 		logger.info("closeDb: {}, {}", master.getHome(), databaseName);
 		rocksDb.close();
 	}
@@ -225,13 +240,10 @@ public class MasterDatabase {
 		}
 
 		// 锁外建目标桶 Raft 并初始化为 IMPORTING(migrationId)
-		ArrayList<Master.Manager> managers = null;
-		ArrayList<String> raftNames = null;
-		BBucketMeta.Data target = null;
-		boolean committed = false;
+		BBucketMeta.Data pending = null;
 		try {
 			boolean balance = arg.isIsMove() && arg.getBalanceMoveLoad() != 0;
-			managers = balance
+			var managers = balance
 					? master.choiceBalanceMoveManagers(r.getSender(), srcSnapshot.getHost2Raft().keySet(),
 							arg.getBalanceMoveLoad())
 					: master.choiceSmallLoadManagers();
@@ -245,7 +257,7 @@ public class MasterDatabase {
 			long targetBucketId = master.nextBucketId();
 			long newEpoch = srcSnapshot.getEpoch() + 1;
 
-			target = new BBucketMeta.Data();
+			var target = new BBucketMeta.Data();
 			target.setBucketId(targetBucketId);
 			target.setEpoch(newEpoch);
 			target.setDatabaseName(databaseName);
@@ -253,7 +265,9 @@ public class MasterDatabase {
 			target.setKeyFirst(arg.isIsMove() ? srcSnapshot.getKeyFirst() : arg.getSplitKey());
 			target.setKeyLast(srcSnapshot.getKeyLast());
 
-			raftNames = buildRaftConfig(target, managers);
+			var raftNames = buildRaftConfig(target, managers);
+			saveDestroyIntent(target);
+			pending = target;
 			createBucketRafts(managers, target, raftNames);
 			initBucket(target, migrationId);
 
@@ -277,12 +291,12 @@ public class MasterDatabase {
 				var active = new ActiveMigration(plan, System.currentTimeMillis());
 				table.activeMigrations.put(srcNow.getBucketId(), active);
 				try {
-					saveTableRocks(tableName, table);
+					saveMigrationChange(tableName, table, target, List.of());
 				} catch (RocksDBException ex) {
 					table.activeMigrations.remove(srcNow.getBucketId());
 					throw ex;
 				}
-				committed = true;
+				pending = null;
 			} finally {
 				table.unlock();
 			}
@@ -292,10 +306,8 @@ public class MasterDatabase {
 			return 0;
 		} finally {
 			try {
-				if (!committed && managers != null && target != null && raftNames != null) {
-					// 未提交的所有早退/异常路径统一单次清理孤儿目标桶
-					destroyBucketRafts(managers, target, raftNames);
-				}
+				if (pending != null)
+					queueDestroy(pending);
 			} finally {
 				table.lock();
 				try {
@@ -419,7 +431,7 @@ public class MasterDatabase {
 			if (active != null && active.plan.getMigrationId() == arg.getMigrationId()) {
 				table.activeMigrations.remove(arg.getSourceBucketId());
 				try {
-					saveTableRocks(tableName, table);
+					saveMigrationChange(tableName, table, null, List.of(active.plan.getTargetBucket()));
 				} catch (RocksDBException ex) {
 					table.activeMigrations.put(arg.getSourceBucketId(), active);
 					throw ex;
@@ -429,11 +441,8 @@ public class MasterDatabase {
 		} finally {
 			table.unlock();
 		}
-		if (orphanTarget != null) {
-			var toDestroy = orphanTarget;
-			TaskSpec.ofAction(() -> destroyOrphanTarget(tableName, toDestroy))
-					.name("Master.DestroyAbortedTarget").submitNow();
-		}
+		if (orphanTarget != null)
+			queueDestroy(orphanTarget);
 		r.SendResult();
 		return 0;
 	}
@@ -489,7 +498,9 @@ public class MasterDatabase {
 							removed.add(m);
 					}
 					try {
-						saveTableRocks(tableName, table);
+						for (var m : removed)
+							orphans.add(m.plan.getTargetBucket().copy());
+						saveMigrationChange(tableName, table, null, orphans);
 					} catch (RocksDBException ex) {
 						for (var m : removed)
 							table.activeMigrations.put(m.plan.getSourceBucketId(), m);
@@ -501,18 +512,14 @@ public class MasterDatabase {
 								m.plan.getMigrationId(), databaseName, tableName,
 								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.createTimeNanos),
 								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.lastProgressNanos));
-						orphans.add(m.plan.getTargetBucket().copy());
 						aborted++;
 					}
 				}
 			} finally {
 				table.unlock();
 			}
-			for (var orphan : orphans) {
-				var toDestroy = orphan;
-				TaskSpec.ofAction(() -> destroyOrphanTarget(tableName, toDestroy))
-						.name("Master.DestroyStaleTarget").submitNow();
-			}
+			for (var orphan : orphans)
+				queueDestroy(orphan);
 		}
 		return aborted;
 	}
@@ -604,25 +611,93 @@ public class MasterDatabase {
 		}
 	}
 
-	private void destroyOrphanTarget(String tableName, BBucketMeta.Data orphan) {
+	private static byte[] destroyKey(long id) {
+		var key = new byte[8];
+		ByteBuffer.longBeHandler.set(key, 0, id);
+		return key;
+	}
+
+	void saveDestroyIntent(BBucketMeta.Data target) throws RocksDBException {
+		var value = ByteBuffer.Allocate();
+		target.encode(value);
+		rocksPendingDestroy.put(RocksDatabase.getSyncWriteOptions(), destroyKey(target.getBucketId()), value.Copy());
+	}
+
+	// Begin 持久化计划时撤销预写的清理记录；Abort（含批量超时）时原子加入清理记录。
+	private void saveMigrationChange(String tableName, Data table, BBucketMeta.@Nullable Data created,
+									 List<BBucketMeta.Data> aborted) throws RocksDBException {
+		try (var batch = rocksDb.borrowBatch()) {
+			rocksTables.put(batch, tableName.getBytes(StandardCharsets.UTF_8), table.encodeForRocks().Copy());
+			if (created != null)
+				rocksPendingDestroy.delete(batch, destroyKey(created.getBucketId()));
+			for (var target : aborted) {
+				var value = ByteBuffer.Allocate();
+				target.encode(value);
+				rocksPendingDestroy.put(batch, destroyKey(target.getBucketId()), value.Copy());
+			}
+			batch.commit(RocksDatabase.getSyncWriteOptions());
+		}
+	}
+
+	private void queueDestroy(BBucketMeta.Data target) {
+		pendingDestroy.put(target.getBucketId(), target);
+		scheduleDestroy(target);
+	}
+
+	void retryPendingDestroys() {
+		for (var target : pendingDestroy.values())
+			scheduleDestroy(target);
+	}
+
+	private void scheduleDestroy(BBucketMeta.Data target) {
+		long id = target.getBucketId();
+		if (closed || !destroying.add(id))
+			return;
+		try {
+			TaskSpec.ofAction(() -> {
+				try {
+					if (!closed && pendingDestroy.get(id) == target && destroyOrphanTarget(target) && !closed) {
+						rocksPendingDestroy.delete(RocksDatabase.getSyncWriteOptions(), destroyKey(id));
+						pendingDestroy.remove(id, target);
+					}
+				} catch (Exception ex) {
+					logger.warn("destroy target failed: db={} bucket={}", databaseName, id, ex);
+				} finally {
+					destroying.remove(id);
+				}
+			}).name("Master.DestroyOrphanTarget").submitNow();
+		} catch (Exception ex) {
+			destroying.remove(id);
+			logger.warn("schedule destroy failed: db={} bucket={}", databaseName, id, ex);
+		}
+	}
+
+	private boolean destroyOrphanTarget(BBucketMeta.Data orphan) {
+		var tableName = orphan.getTableName();
+		boolean success = !orphan.getHost2Raft().isEmpty();
 		for (var e : orphan.getHost2Raft().entrySet()) {
 			var manager = master.findManagerByIdentity(e.getKey());
-			if (null == manager)
+			if (manager == null) {
+				success = false;
 				continue;
+			}
 			var r = new DestroyBucket();
 			r.Argument.assign(orphan);
 			r.Argument.setRaftConfig(orphan.getRaftConfig().replace("RaftName", e.getValue()));
 			try {
 				r.SendForWait(manager.socket, 30_000).await();
 				if (r.getResultCode() != 0) {
+					success = false;
 					logger.warn("destroyOrphanTarget fail. db={} table={} manager={} rc={}",
 							databaseName, tableName, e.getKey(), IModule.getErrorCode(r.getResultCode()));
 				}
 			} catch (Exception ex) {
+				success = false;
 				logger.warn("destroyOrphanTarget await fail. db={} table={} manager={}",
 						databaseName, tableName, e.getKey(), ex);
 			}
 		}
+		return success;
 	}
 
 	private static void initBucket(BBucketMeta.Data bucket, long migrationId) throws Exception {
