@@ -1234,10 +1234,10 @@ public class GlobalCacheManagerWithRaft
 					if (ENABLE_PERF)
 						perf.onReduceEnd(r);
 					if (r.isTimeout()) {
-						targetHolder.setError();
+						targetHolder.setError(r.getSender());
 						reduceResultState.value = StateReduceRpcTimeout;
 					} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
-						targetHolder.setError();
+						targetHolder.setError(r.getSender());
 						reduceResultState.value = StateReduceNetError;
 					} else {
 						reduceResultState.value = r.Result.getState();
@@ -1460,10 +1460,10 @@ public class GlobalCacheManagerWithRaft
 					if (ENABLE_PERF)
 						perf.onReduceEnd(r);
 					if (r.isTimeout()) {
-						targetHolder.setError();
+						targetHolder.setError(r.getSender());
 						reduceResultState.value = StateReduceRpcTimeout;
 					} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
-						targetHolder.setError();
+						targetHolder.setError(r.getSender());
 						reduceResultState.value = StateReduceNetError;
 					} else {
 						reduceResultState.value = r.Result.getState();
@@ -1594,7 +1594,7 @@ public class GlobalCacheManagerWithRaft
 							future.await();
 							if (reduce.isTimeout()
 									|| !GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
-								session.setError();
+								session.setError(reduce.getSender());
 								if (ENABLE_PERF)
 									perf.onReduceEnd(reduce);
 								continue;
@@ -1607,7 +1607,7 @@ public class GlobalCacheManagerWithRaft
 								freshAcquire = true;
 								break;
 							default:
-								session.setError();
+								session.setError(reduce.getSender());
 								logger.error("Reduce {}=>{} AcquireState={} CacheState={} res={}",
 										sender, session, StateModify, cs, reduce.Result);
 								break;
@@ -1621,7 +1621,7 @@ public class GlobalCacheManagerWithRaft
 								else
 									perf.onReduceCancel(reduce);
 							}
-							session.setError();
+							session.setError(reduce.getSender());
 							if (Task.getRootCause(ex) instanceof RpcTimeoutException) {
 								logger.warn("Reduce Timeout {}=>{} AcquireState={} CacheState={} arg={}",
 										sender, session, StateModify, cs, reduce.Argument);
@@ -3037,6 +3037,12 @@ public class GlobalCacheManagerWithRaft
 			long last = lastErrorTime;
 			if (last == 0L || now - last > globalRaft.achillesHeelConfig.globalForbidPeriod)
 				lastErrorTime = now;
+		}
+
+		void setError(@Nullable AsyncSocket failedSocket) {
+			if (failedSocket != null && sessionId != failedSocket.getSessionId())
+				return;
+			setError();
 		}
 
 		static boolean reduce(LongConcurrentHashMap<CacheHolder> sessions, int serverId, Binary gkey, long fresh,

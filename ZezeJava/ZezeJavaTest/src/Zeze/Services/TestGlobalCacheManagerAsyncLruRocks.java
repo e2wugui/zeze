@@ -1561,4 +1561,63 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	@Timeout(60)
+	public void testStaleSocketReduceErrorDoesNotPoisonReboundSocket() throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("stale_reduce_error"));
+		try {
+			int port = portOf(gcm);
+			var serverField = GlobalCacheManagerAsyncServer.class.getDeclaredField("server");
+			serverField.setAccessible(true);
+			var gcmServer = (Service)serverField.get(gcm);
+			Assertions.assertNotNull(gcmServer);
+
+			try (var clientA1 = new TestClient("StaleErr.A1", port, false);
+				 var clientA2 = new TestClient("StaleErr.A2", port, false);
+				 var clientB = new TestClient("StaleErr.B", port, false)) {
+				clientA1.connectAndLogin(27711);
+				clientB.connectAndLogin(27712);
+
+				var key = keyOf("stale-err-key", 1);
+				Assertions.assertEquals(0, clientA1.acquire(key, StateModify).getResultCode());
+
+				var holderA = holderOf(gcm, 27711);
+				var oldServerSocket = gcmServer.GetSocket(holderA.sessionId());
+				Assertions.assertNotNull(oldServerSocket);
+
+				// A 通过 ReLogin 换绑健康新连接 S2
+				var conn2 = new Connector("127.0.0.1", port, false);
+				clientA2.getConfig().addConnector(conn2);
+				clientA2.start();
+				var so2 = conn2.WaitReady();
+				clientA2.socket = so2;
+				var relogin = new ReLogin();
+				relogin.Argument.serverId = 27711;
+				relogin.Argument.instanceId = 27711 * 1000L + 1L;
+				relogin.Argument.permissionEpoch = holderA.permissionEpoch;
+				Assertions.assertTrue(relogin.SendForWait(so2, 5000).await(5000));
+				Assertions.assertEquals(0, relogin.getResultCode());
+
+				// 模拟旧连接 S1 的异步 OnSocketDisposed/超时回调调用 holderA.setError(oldServerSocket)
+				holderA.setError(oldServerSocket);
+
+				// B 立即申请同一键 Modify，必须直接向健康新连接 S2 发 Reduce，不得被旧连接误禁言 4 秒
+				var bAcq = new Acquire(key, StateModify);
+				var bFut = bAcq.SendForWait(clientB.socket, 5000);
+				var reduceOnS2 = clientA2.reduces.poll(3, TimeUnit.SECONDS);
+				Assertions.assertNotNull(reduceOnS2,
+						"stale socket setError must NOT poison rebound healthy socket S2");
+				reduceOnS2.Result.globalKey = reduceOnS2.Argument.globalKey;
+				reduceOnS2.Result.state = StateInvalid;
+				reduceOnS2.SendResult();
+				Assertions.assertTrue(bFut.await(5000));
+				Assertions.assertEquals(0, bAcq.getResultCode());
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
 }

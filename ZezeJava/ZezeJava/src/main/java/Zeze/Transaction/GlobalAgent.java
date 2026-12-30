@@ -280,6 +280,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			owner.recomputeMinLeaseDeadline();
 		}
 
+		void setFastFailIfCurrentSocket(@Nullable AsyncSocket failedSocket) {
+			if (failedSocket != null && connector.TryGetReadySocket() != failedSocket)
+				return;
+			setFastFail();
+		}
+
 		/** 在关闭连接唤醒阻塞等待线程前先原子发布污点状态，阻止等待者在 halt 生效前经 finalRollback 逃逸。 */
 		void markTaintedBeforeClose() {
 			markTaintedNoHalt();
@@ -622,7 +628,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			if (GlobalAgentBase.isInterruptedThrowable(e)) {
 				Thread.currentThread().interrupt();
 			} else {
-				agent.setFastFail();
+				agent.setFastFailIfCurrentSocket(socket);
 			}
 			var trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())

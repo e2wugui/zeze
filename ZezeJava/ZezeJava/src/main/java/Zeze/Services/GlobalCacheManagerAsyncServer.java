@@ -1201,12 +1201,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							if (ENABLE_PERF)
 								getPerf().onReduceEnd(r);
 							if (r.isTimeout()) {
-								holder.setError();
+								holder.setError(r.getSender());
 								logger.warn("acquireShare: reduce timeout. so={}, time={}, arg={}",
 										r.getSender(), r.getTimeout(), r.Argument);
 								state.reduceResultState = StateReduceRpcTimeout;
 							} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
-								holder.setError();
+								holder.setError(r.getSender());
 								state.reduceResultState = StateReduceNetError;
 							} else {
 								state.reduceResultState = r.Result.state;
@@ -1539,12 +1539,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							if (ENABLE_PERF)
 								getPerf().onReduceEnd(r);
 							if (r.isTimeout()) {
-								holder.setError();
+								holder.setError(r.getSender());
 								logger.warn("acquireModify: reduce timeout. so={}, time={}, arg={}",
 										r.getSender(), r.getTimeout(), r.Argument);
 								state.reduceResultState = StateReduceRpcTimeout;
 							} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(r.getResultCode())) {
-								holder.setError();
+								holder.setError(r.getSender());
 								state.reduceResultState = StateReduceNetError;
 							} else {
 								state.reduceResultState = r.Result.state;
@@ -1786,11 +1786,11 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							var cacheHolder = e.getKey();
 							var reduce = e.getValue();
 							if (reduce.isTimeout()) {
-								cacheHolder.setError();
-								logger.warn("reduce timeout {} AcquireState={} CacheState={} arg={}",
-										rpc.getSender(), StateModify, cs, reduce.Argument);
+								cacheHolder.setError(reduce.getSender());
+								logger.warn("reduce timeout {} AcquireState={} key={} arg={}",
+										rpc.getSender(), StateModify, gKey, reduce.Argument);
 							} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
-								cacheHolder.setError();
+								cacheHolder.setError(reduce.getSender());
 							} else {
 								switch (reduce.Result.state) {
 								case StateInvalid:
@@ -1800,7 +1800,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 									freshAcquire = true;
 									break;
 								default:
-									cacheHolder.setError();
+									cacheHolder.setError(reduce.getSender());
 									logger.error("Reduce result state={}", reduce.Result.state);
 									break;
 								}
@@ -2261,6 +2261,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			long last = lastErrorTime;
 			if (last == 0L || now - last > owner.getAchillesHeelConfig().globalForbidPeriod)
 				lastErrorTime = now;
+		}
+
+		// 旧连接的异步 OnSocketDisposed/超时回调不得污染已通过 ReLogin 重绑的健康新连接。
+		void setError(@Nullable AsyncSocket failedSocket) {
+			if (failedSocket != null && sessionId != failedSocket.getSessionId())
+				return;
+			setError();
 		}
 
 		@Nullable Reduce reduceWaitLater(Binary gkey, long fresh,
