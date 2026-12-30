@@ -638,9 +638,11 @@ public class GlobalCacheManagerWithRaft
 			try {
 				boolean alreadyFenced = session.permissionEpoch > 0
 						&& leaseCoordinator.isEpochRevokedLocal(session.permissionEpoch);
-				if ((session.leaseState == LeaseState.ACTIVE || session.leaseState == LeaseState.CLOSING)
+				if ((session.leaseState == LeaseState.ACTIVE || session.leaseState == LeaseState.CLOSING
+						|| session.leaseState == LeaseState.REVOKING)
 						&& session.leaderTerm == fireTerm
-						&& (alreadyFenced || (windowElapsed && session.isExpired(BootClock.bootTimeNanos())))
+						&& (alreadyFenced || session.leaseState == LeaseState.REVOKING
+						|| (windowElapsed && session.isExpired(BootClock.bootTimeNanos())))
 						&& isActiveFreshLeader(raft, fireTerm)) {
 					expiredList.add(session);
 				}
@@ -670,14 +672,16 @@ public class GlobalCacheManagerWithRaft
 		boolean addedInFlight = false;
 		boolean retired = false;
 		try {
-			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING（含因瞬态 RaftRetry 滞留的 CLOSING）、任期匹配且满足过期条件（t1），
+			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING/REVOKING（含因瞬态 RaftRetry 滞留的中间态）、任期匹配且满足过期条件（t1），
 			// 再复核多数派新鲜度（t2 >= t1）后才登记 inFlightRevokes，防止终止路径污染并发正常请求
 			session.lock();
 			try {
-				if ((session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING)
+				if ((session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING
+						&& session.leaseState != LeaseState.REVOKING)
 						|| session.leaderTerm != fireTerm)
 					return;
-				if (requireExpired && !session.isExpired(BootClock.bootTimeNanos()))
+				if (requireExpired && session.leaseState != LeaseState.REVOKING
+						&& !session.isExpired(BootClock.bootTimeNanos()))
 					return;
 				if (!isActiveFreshLeader(raft, fireTerm))
 					return;
@@ -712,7 +716,8 @@ public class GlobalCacheManagerWithRaft
 					return;
 				session.lock();
 				try {
-					if (session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING)
+					if (session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING
+							&& session.leaseState != LeaseState.REVOKING)
 						return;
 					// 置 REVOKING 并从 sessions 摘除，但仍保留在 sessionsByEpoch 中直到 Raft SessionLease=REVOKED 提交成功
 					session.leaseState = LeaseState.REVOKING;
@@ -827,6 +832,66 @@ public class GlobalCacheManagerWithRaft
 
 		int rebuilt = 0;
 		boolean allRepresented = true;
+		// 先对账 sessionsByEpoch 中因 persistSessionLeaseState 超时（RaftRetry）滞留的 REVOKING/CLOSING 僵尸句柄：
+		// - 持久层 SessionLease 已终态或已换代（滞留日志随后提交）：立即标终态摘除并发布退休信号，解除整任期按键死锁；
+		// - 持久层仍为同代 ACTIVE（日志未提交）：补放回 sessions 保持 REVOKING/CLOSING，交由守护线程重试落盘。
+		var pendingTerminals = new ArrayList<CacheHolder>();
+		sessionsByEpoch.forEach(h -> {
+			if (h.leaderTerm == expectedTerm && h.permissionEpoch > 0
+					&& (h.leaseState == LeaseState.REVOKING || h.leaseState == LeaseState.CLOSING)
+					&& !inFlightRevokes.contains(h.permissionEpoch)) {
+				pendingTerminals.add(h);
+			}
+		});
+		for (var holder : pendingTerminals) {
+			if (closed || activeLeaderTerm != expectedTerm)
+				return false;
+			long ep = holder.permissionEpoch;
+			var slotLock = serverSlotLock(holder.serverId);
+			if (nonBlocking) {
+				if (!slotLock.tryLock()) {
+					allRepresented = false;
+					continue;
+				}
+			} else {
+				slotLock.lock();
+			}
+			boolean retired = false;
+			try {
+				if (closed || activeLeaderTerm != expectedTerm)
+					return false;
+				if (inFlightRevokes.contains(ep) || sessionsByEpoch.get(ep) != holder)
+					continue;
+				if (holder.leaseState != LeaseState.REVOKING && holder.leaseState != LeaseState.CLOSING)
+					continue;
+				var liveLease = sessionLeases.selectDirty(holder.serverId);
+				boolean stillSameActive = liveLease != null
+						&& liveLease.getState() == LEASE_STATE_ACTIVE
+						&& liveLease.getPermissionEpoch() == ep;
+				if (!stillSameActive) {
+					boolean cleanlyClosed = liveLease != null
+							&& liveLease.getPermissionEpoch() == ep
+							&& liveLease.getState() == LEASE_STATE_CLOSED;
+					holder.lock();
+					try {
+						if (holder.leaseState == LeaseState.REVOKING || holder.leaseState == LeaseState.CLOSING)
+							holder.leaseState = cleanlyClosed ? LeaseState.CLOSED : LeaseState.REVOKED;
+					} finally {
+						holder.unlock();
+					}
+					sessions.remove(holder.serverId, holder);
+					retired = unregisterEpochOnTerminal(holder);
+					logger.info("Reconciled stranded terminal session: serverId={} epoch={} state={}",
+							holder.serverId, ep, holder.leaseState);
+				} else if (sessions.get(holder.serverId) == null) {
+					sessions.putIfAbsent(holder.serverId, holder);
+				}
+			} finally {
+				slotLock.unlock();
+				if (retired)
+					publishRetiredEpoch();
+			}
+		}
 		for (int serverId : leaseCandidates) {
 			if (closed || activeLeaderTerm != expectedTerm)
 				return false;

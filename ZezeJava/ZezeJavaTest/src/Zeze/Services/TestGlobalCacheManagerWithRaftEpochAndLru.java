@@ -994,6 +994,88 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 
 	@Test
 	@Timeout(90)
+	public void testStrandedRevokingSessionReconcilesAndUnblocksKeys(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("stranded_revoking", tempDir, null)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leaderIdx);
+			int port = cluster.ports[leaderIdx];
+
+			var sessionsField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessions");
+			sessionsField.setAccessible(true);
+			var sessionsByEpochField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsByEpoch");
+			sessionsByEpochField.setAccessible(true);
+			var activeTermField = GlobalCacheManagerWithRaft.class.getDeclaredField("activeLeaderTerm");
+			activeTermField.setAccessible(true);
+			var retiredField = GlobalCacheManagerWithRaft.class.getDeclaredField("retiredEpochCount");
+			retiredField.setAccessible(true);
+			var persistMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+					"persistSessionLeaseState", int.class, long.class, long.class, int.class, long.class, long.class);
+			persistMethod.setAccessible(true);
+			var rebuildMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+					"rebuildSessionsFromStorage", long.class, boolean.class);
+			rebuildMethod.setAccessible(true);
+			var cacheHolderClass = Class.forName("Zeze.Services.GlobalCacheManagerWithRaft$CacheHolder");
+			var leaseStateField = cacheHolderClass.getDeclaredField("leaseState");
+			leaseStateField.setAccessible(true);
+			@SuppressWarnings({"unchecked", "rawtypes"})
+			var revokingEnum = Enum.valueOf((Class<Enum>)leaseStateField.getType(), "REVOKING");
+
+			@SuppressWarnings("unchecked")
+			var sessions = (LongConcurrentHashMap<Object>)sessionsField.get(gcm);
+			@SuppressWarnings("unchecked")
+			var sessionsByEpoch = (LongConcurrentHashMap<Object>)sessionsByEpochField.get(gcm);
+			var retiredCount = (AtomicLong)retiredField.get(gcm);
+
+			try (var a = new RawRaftClient("StrandedRev.A", port);
+				 var b = new RawRaftClient("StrandedRev.B", port);
+				 var c = new RawRaftClient("StrandedRev.C", port)) {
+				long epochA = a.connectAndLogin(36301);
+				b.connectAndLogin(36302);
+				long epochC = c.connectAndLogin(36303);
+
+				var keyA = new Binary("stranded-rev-key-a".getBytes(StandardCharsets.UTF_8));
+				Assertions.assertEquals(0L, a.acquire(keyA, StateModify).getResultCode());
+
+				long liveTerm = activeTermField.getLong(gcm);
+				var holderA = Objects.requireNonNull(sessions.get(36301));
+
+				// Case A：模拟 revokeAndReleaseExpiredSession 已将 holderA 置 REVOKING 并从 sessions 摘除，
+				// persistSessionLeaseState 超时返 RaftRetry 但 Raft 日志稍后在同任期提交了 LEASE_STATE_REVOKED。
+				leaseStateField.set(holderA, revokingEnum);
+				sessions.remove(36301, holderA);
+				Assertions.assertEquals(0L, persistMethod.invoke(gcm, 36301, epochA, 36301 * 1000L + 1L, 2, liveTerm, epochA));
+				// 对账前：僵尸 REVOKING 仍留在 sessionsByEpoch，B 申请 keyA 会失败
+				Assertions.assertEquals(AcquireModifyFailed, b.acquire(keyA, StateModify).getResultCode());
+
+				long retiredBefore = retiredCount.get();
+				Assertions.assertEquals(Boolean.TRUE, rebuildMethod.invoke(gcm, liveTerm, false));
+				Assertions.assertNull(sessionsByEpoch.get(epochA),
+						"reconcile must finalize and remove stranded REVOKING holder once SessionLease is terminal");
+				Assertions.assertTrue(retiredCount.get() > retiredBefore,
+						"reconcile must publish retirement signal for finalized zombie epoch");
+				// 对账后：B 立刻可获授 keyA 的 Modify
+				var bAfter = b.acquire(keyA, StateModify);
+				Assertions.assertEquals(0L, bAfter.getResultCode(),
+						"keyA must be unblocked immediately after stranded REVOKING reconciliation");
+				Assertions.assertEquals(StateModify, bAfter.Result.getState());
+
+				// Case B：模拟 holderC 置 REVOKING 并从 sessions 摘除，但 SessionLease 仍为 ACTIVE（日志未提交）。
+				// 对账必须把 holderC 保持 REVOKING 补放回 sessions，交由守护线程继续落盘，绝不退回 ACTIVE。
+				var holderC = Objects.requireNonNull(sessions.get(36303));
+				leaseStateField.set(holderC, revokingEnum);
+				sessions.remove(36303, holderC);
+				Assertions.assertEquals(Boolean.TRUE, rebuildMethod.invoke(gcm, liveTerm, false));
+				Assertions.assertSame(holderC, sessions.get(36303),
+						"stranded REVOKING holder with ACTIVE SessionLease must be restored into sessions");
+				Assertions.assertEquals(revokingEnum, leaseStateField.get(holderC),
+						"restored REVOKING holder must NOT regress back to ACTIVE");
+				Assertions.assertSame(holderC, sessionsByEpoch.get(epochC));
+			}
+		}
+	}
+
+	@Test
+	@Timeout(90)
 	public void testEpochScopedClientIdPreventsStubCollisionAcrossRestart(@TempDir Path tempDir) throws Exception {
 		try (var cluster = new Cluster("epoch_client_id", tempDir, null)) {
 			int leaderIdx = cluster.waitLeaderIndex();
