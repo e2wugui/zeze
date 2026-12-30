@@ -50,6 +50,13 @@ Master 维护数据库、表和桶的分布信息，提供建表、桶查询和�
 
 CommitServer 通过 `MasterAgent` 申请 `Dbh2.TransactionId` 号段，再逐个发放事务 ID。新库从 1 开始。Master 在 `__master__` 的 `autokey` 表中持久化预留上限，重启后可能跳号。**正常重启必须保留 Master 工作目录下的 `master` 数据，单独清空会导致事务 ID 重用。** 从旧发号机制切换到 Master 发号要求使用新的空集群。已有数据的故障恢复不能按新建集群处理。
 
+#### Master 元数据发布结果未决时的恢复
+
+首次建表或登记迁移计划（`BeginMigration`）时，如果元数据写入报错，当前 RocksDB 实例读到的状态可能与重启后回放预写日志（WAL）的结果不同。为避免误删已发布的桶或覆盖迁移计划，Master 会暂停该表的相关拓扑变更。后续请求若报 `Publication uncertain until Master restart`，可从异常信息中确认受影响的数据库和表。定时巡检和重复请求都不会解除未决状态。
+
+1. 检查 Master 的写入异常并排除存储故障。**保留原 Master 数据目录，使用该目录重启 Master。** 不要手动删除目标桶、修改拓扑元数据或清空回收记录。
+2. 重启后核对该表的拓扑或迁移计划。若发布已生效，Master 会加载正式表或在途迁移计划并保留目标桶。若发布未生效，Master 会从 `pending_destroy_buckets` 加载回收任务，按原有机制重试清理未发布的副本，无需再次发起建表或迁移请求来触发回收。
+
 ### Dbh2Manager
 
 每个 Manager 承载多个桶副本，向 Master 注册并报告负载。重启时使用原来的 `home`，保留共享的 Raft 存储、各桶目录及其 `raft.xml`。每个桶有独立的 Raft 复制组，由该组自行选举 Leader。
