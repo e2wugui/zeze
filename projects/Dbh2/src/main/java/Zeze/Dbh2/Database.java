@@ -470,11 +470,13 @@ public class Database extends Zeze.Transaction.Database {
 			return table.find(addPrefix(key));
 		}
 
+		/** 事务结束前不得修改或覆盖传入的键值字节，详见 {@link Dbh2Transaction}。 */
 		@Override
 		public void replace(Transaction t, ByteBuffer key, ByteBuffer value) {
 			((Dbh2Transaction)t).replace(table.getName(), addPrefix(key), value);
 		}
 
+		/** 事务结束前不得修改或覆盖传入的键字节，详见 {@link Dbh2Transaction}。 */
 		@Override
 		public void remove(Transaction t, ByteBuffer key) {
 			((Dbh2Transaction)t).remove(table.getName(), addPrefix(key));
@@ -533,6 +535,12 @@ public class Database extends Zeze.Transaction.Database {
 		}
 	}
 
+	/**
+	 * DBH2 事务以零复制方式暂存写入数据。{@code replace}、{@code replaceGuarded} 和 {@code remove}
+	 * 直接引用调用时键、值缓冲区底层数组中 {@code [ReadIndex, WriteIndex)} 范围内的字节。
+	 * 调用后直至事务结束，这些字节必须保持只读。可以调整缓冲区索引，但不得重写这段内容。
+	 * 如需在事务结束前复用缓冲区，请在调用时传入独立副本，例如 {@code ByteBuffer.Wrap(value.Copy())}。
+	 */
 	public class Dbh2Transaction implements Zeze.Transaction.Database.Transaction {
 		private final BPrepareBatches.Data batches = new BPrepareBatches.Data();
 		private final HashMap<String, MasterTable.Data> tableRouteSnapshots = new HashMap<>(4);
@@ -558,10 +566,12 @@ public class Database extends Zeze.Transaction.Database {
 					: dbh2AgentManager.locateBucketMeta(masterAgent, masterName, databaseName, tableName, key);
 		}
 
+		/** 暂存写入，事务结束前不得修改或覆盖 {@code key} 和 {@code value} 的有效字节。 */
 		public void replace(String tableName, ByteBuffer key, ByteBuffer value) {
 			putInternal(tableName, key, value, 0);
 		}
 
+		/** 暂存带守卫的写入，事务结束前不得修改或覆盖 {@code key} 和 {@code value} 的有效字节。 */
 		public void replaceGuarded(String tableName, ByteBuffer key, ByteBuffer value, int guardMode) {
 			putInternal(tableName, key, value, guardMode);
 		}
@@ -591,6 +601,7 @@ public class Database extends Zeze.Transaction.Database {
 				batch.getBatch().getFenceGuards().remove(bKey);
 		}
 
+		/** 暂存删除，事务结束前不得修改或覆盖 {@code key} 的有效字节。 */
 		public void remove(String tableName, ByteBuffer key) {
 			if (LeaseFence.TABLE_NAME.equals(tableName))
 				fenced = true;
@@ -795,11 +806,13 @@ public class Database extends Zeze.Transaction.Database {
 			throw new RuntimeException("find failed after retries: " + databaseName + '.' + name);
 		}
 
+		/** 事务结束前不得修改或覆盖传入的键值字节，详见 {@link Dbh2Transaction}。 */
 		@Override
 		public void replace(Transaction t, ByteBuffer key, ByteBuffer value) {
 			((Dbh2Transaction)t).replace(name, key, value);
 		}
 
+		/** 事务结束前不得修改或覆盖传入的键字节，详见 {@link Dbh2Transaction}。 */
 		@Override
 		public void remove(Transaction t, ByteBuffer key) {
 			((Dbh2Transaction)t).remove(name, key);
