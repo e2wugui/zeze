@@ -10,19 +10,19 @@ import Zeze.Net.Protocol;
 import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GcmLeaseCoordinator;
-import Zeze.Services.GlobalCacheManager.Login;
-import Zeze.Services.GlobalCacheManager.ReLogin;
-import Zeze.Services.GlobalCacheManager.Reclaim;
-import Zeze.Services.GlobalCacheManager.Reduce;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalLeaseCoordinator;
+import Zeze.Services.GlobalCoordinator.Login;
+import Zeze.Services.GlobalCoordinator.ReLogin;
+import Zeze.Services.GlobalCoordinator.Reclaim;
+import Zeze.Services.GlobalCoordinator.Reduce;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.BootClock;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 与 GlobalCacheManager 的客户端连接服务（范式 D · gcm-direct）：
+ * 与 GlobalCoordinator 的客户端连接服务（范式 D · global-direct）：
  * 负责 Login / ReLogin / Modify-Only RECLAIM 握手与 Reduce 等协议的关键派发。
  */
 public final class GlobalClient extends Service {
@@ -53,7 +53,7 @@ public final class GlobalClient extends Service {
 			return;
 		}
 
-		boolean debugBypass = GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled();
+		boolean debugBypass = GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled();
 		if (agent.getLoginTimes().get() > 0 || leaseState == GlobalAgent.LeaseState.ACTIVE
 				|| leaseState == GlobalAgent.LeaseState.DRAINING) {
 			sendReLogin(so, agent, debugBypass);
@@ -65,12 +65,12 @@ public final class GlobalClient extends Service {
 	private void sendLogin(AsyncSocket so, GlobalAgent.Agent agent, boolean debugBypass) {
 		var login = new Login();
 		login.Argument.serverId = zeze.getConfig().getServerId();
-		login.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
+		login.Argument.globalCoordinatorHashIndex = agent.getGlobalCoordinatorHashIndex();
 		login.Argument.debugMode = debugBypass;
 		login.Argument.instanceId = zeze.getInstanceId();
 		login.Argument.exitedInstanceId = zeze.getExitedInstanceId();
 		login.setIgnoreDebugTimeout(true);
-		login.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+		login.setTimeout(zeze.getConfig().getGlobalCoordinatorLoginTimeout());
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.debug("GlobalClient Send Login: {}", login.Argument);
 		if (!login.Send(so, (ThisRpc) -> {
@@ -80,7 +80,7 @@ public final class GlobalClient extends Service {
 				so.close(loginException);
 			} else {
 				logger.debug("GlobalClient Recv Login success epoch={} term={}",
-						login.Result.permissionEpoch, login.Result.gcmTerm);
+						login.Result.permissionEpoch, login.Result.globalTerm);
 				try {
 					if (agent.onLoginSuccess(so, sendBoot, login.Result))
 						super.OnHandshakeDone(so);
@@ -105,14 +105,14 @@ public final class GlobalClient extends Service {
 		}
 		var reLogin = new ReLogin();
 		reLogin.Argument.serverId = zeze.getConfig().getServerId();
-		reLogin.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
+		reLogin.Argument.globalCoordinatorHashIndex = agent.getGlobalCoordinatorHashIndex();
 		reLogin.Argument.debugMode = debugBypass;
 		reLogin.Argument.instanceId = zeze.getInstanceId();
 		reLogin.Argument.permissionEpoch = agent.getPermissionEpoch();
-		reLogin.Argument.gcmTerm = agent.getGcmTerm();
+		reLogin.Argument.globalTerm = agent.getGlobalTerm();
 		reLogin.setIgnoreDebugTimeout(true);
 
-		int loginTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
+		int loginTimeout = zeze.getConfig().getGlobalCoordinatorLoginTimeout();
 		long deadline = agent.getLeaseDeadlineBootNanos();
 		long nowBoot = BootClock.bootTimeNanos();
 		if (deadline == Long.MIN_VALUE || (!debugBypass && nowBoot >= deadline)) {
@@ -149,9 +149,9 @@ public final class GlobalClient extends Service {
 			}
 			long rc = reLogin.getResultCode();
 			if (rc != 0) {
-				if (rc == GlobalCacheManagerConst.SessionRevoked
-						|| rc == GlobalCacheManagerConst.EpochMismatch
-						|| rc == GlobalCacheManagerConst.ReLoginBindSocketFail) {
+				if (rc == GlobalCoordinatorConst.SessionRevoked
+						|| rc == GlobalCoordinatorConst.EpochMismatch
+						|| rc == GlobalCoordinatorConst.ReLoginBindSocketFail) {
 					// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
 					agent.markTaintedBeforeClose();
 					so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
@@ -162,7 +162,7 @@ public final class GlobalClient extends Service {
 					return 0;
 				}
 				so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
-				// 临时错误（BindConflict / GcmReclaiming / GcmNotLeader）：关闭 socket 后由 Connector 在剩余租约内退避重试。
+				// 临时错误（BindConflict / GlobalReclaiming / GlobalNotLeader）：关闭 socket 后由 Connector 在剩余租约内退避重试。
 				logger.warn("GlobalClient ReLogin transient fail code={}, will retry within lease", rc);
 				return 0;
 			}
@@ -170,15 +170,15 @@ public final class GlobalClient extends Service {
 			try {
 				boolean needReclaim = reLogin.Result.needReclaim;
 				// 若需要 RECLAIM，此时绝不能先延长 30s 读租约，必须等 RECLAIM 真正成功后才续期！
-				if (!agent.onReLoginSuccess(so, sendBoot, reLogin.Result.gcmTerm, !needReclaim)) {
+				if (!agent.onReLoginSuccess(so, sendBoot, reLogin.Result.globalTerm, !needReclaim)) {
 					so.close(reloginTimeoutException);
 					return 0;
 				}
 				if (needReclaim) {
-					// 热备 GCM 切主：先 O(1) 递增 shareGen 失效全部本地 StateShare，再上报 Modify 键集合，
+					// 热备 GlobalCoordinator 切主：先 O(1) 递增 shareGen 失效全部本地 StateShare，再上报 Modify 键集合，
 					// 直到 Reclaim 成功才续期租约并调用 super.OnHandshakeDone(so) 放行新 Acquire！
 					agent.getGlobalAgent().invalidateAllShares();
-					sendReclaim(so, agent, reLogin.Result.gcmTerm, agent.snapshotModifyKeys(), 0,
+					sendReclaim(so, agent, reLogin.Result.globalTerm, agent.snapshotModifyKeys(), 0,
 							(int)Math.min(reLogin.Result.reclaimMaxBytes, getSocketOptions().getOutputBufferMaxSize()));
 				} else {
 					super.OnHandshakeDone(so);
@@ -192,7 +192,7 @@ public final class GlobalClient extends Service {
 		}
 	}
 
-	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long gcmTerm,
+	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long globalTerm,
 							 List<Binary> snapshot, int offset, int maxBytes) {
 		try {
 			agent.assertLeaseValidOrHalt();
@@ -200,8 +200,8 @@ public final class GlobalClient extends Service {
 			so.close(reclaimFailedException);
 			return;
 		}
-		boolean debugBypass = GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled();
-		int reclaimTimeout = zeze.getConfig().getGlobalCacheManagerLoginTimeout();
+		boolean debugBypass = GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled();
+		int reclaimTimeout = zeze.getConfig().getGlobalCoordinatorLoginTimeout();
 		long deadline = agent.getLeaseDeadlineBootNanos();
 		long nowBoot = BootClock.bootTimeNanos();
 		if (deadline == Long.MIN_VALUE || (!debugBypass && nowBoot >= deadline)) {
@@ -228,8 +228,8 @@ public final class GlobalClient extends Service {
 		reclaim.Argument.serverId = zeze.getConfig().getServerId();
 		reclaim.Argument.instanceId = zeze.getInstanceId();
 		reclaim.Argument.permissionEpoch = agent.getPermissionEpoch();
-		reclaim.Argument.gcmTerm = gcmTerm;
-		reclaim.Argument.globalCacheManagerHashIndex = agent.getGlobalCacheManagerHashIndex();
+		reclaim.Argument.globalTerm = globalTerm;
+		reclaim.Argument.globalCoordinatorHashIndex = agent.getGlobalCoordinatorHashIndex();
 		int end;
 		try {
 			end = reclaim.Argument.fillBatch(snapshot, offset, maxBytes);
@@ -242,7 +242,7 @@ public final class GlobalClient extends Service {
 		reclaim.setTimeout(reclaimTimeout);
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.info("GlobalClient Send Modify-Only RECLAIM: shard={} epoch={} term={} modifyKeys={}",
-				agent.getGlobalCacheManagerHashIndex(), agent.getPermissionEpoch(), gcmTerm,
+				agent.getGlobalCoordinatorHashIndex(), agent.getPermissionEpoch(), globalTerm,
 				reclaim.Argument.modifyKeys.size());
 		if (!reclaim.Send(so, (ThisRpc) -> {
 			if (agent.isActiveClose()) {
@@ -254,7 +254,7 @@ public final class GlobalClient extends Service {
 				return 0;
 			}
 			long rc = reclaim.getResultCode();
-			if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
+			if (rc == GlobalCoordinatorConst.SessionRevoked || rc == GlobalCoordinatorConst.EpochMismatch) {
 				// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
 				agent.markTaintedBeforeClose();
 				so.close(reclaimFailedException);
@@ -271,10 +271,10 @@ public final class GlobalClient extends Service {
 			}
 			try {
 				if (end < snapshot.size()) {
-					sendReclaim(so, agent, gcmTerm, snapshot, end, maxBytes);
+					sendReclaim(so, agent, globalTerm, snapshot, end, maxBytes);
 					return 0;
 				}
-				if (!agent.onReclaimSuccess(so, sendBoot, gcmTerm)) {
+				if (!agent.onReclaimSuccess(so, sendBoot, globalTerm)) {
 					so.close(reclaimFailedException);
 					return 0;
 				}

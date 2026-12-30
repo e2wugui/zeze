@@ -99,7 +99,7 @@ table.remove(roleId);   // 提交后该记录被删除
 
 | 特性 | 说明 |
 |------|------|
-| 不经 GCM 协商 | 一致性较弱 |
+| 不经 GlobalCoordinator 协商 | 一致性较弱 |
 | 适合 | `whileCommit` 预读、统计聚合等能容忍轻微陈旧的场景 |
 
 ```java
@@ -169,7 +169,7 @@ Load  →  Access  →  Modify  →  Flush  →  Cleanup
 | 状态 | 说明 |
 |------|------|
 | Load | 首次访问从数据库加载 |
-| Access | 进入缓存，状态在 `Modify` / `Share` / `Invalid` 间通过 GCM 协商 |
+| Access | 进入缓存，状态在 `Modify` / `Share` / `Invalid` 间通过 GlobalCoordinator 协商 |
 | Modify | 被当前事务修改；提交时设 dirty、递增 timestamp |
 | Flush | Checkpoint 时刷写到数据库 |
 | Cleanup | 清理回收 |

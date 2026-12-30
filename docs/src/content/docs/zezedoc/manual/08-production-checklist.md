@@ -20,7 +20,7 @@ order: 8
 - **CheckpointMode**：持久化方式。`Table`（按表批量）是分布式部署的必选项；`Immediately`（每事务立即持久化）性能很差，不建议用于生产。
 - **CheckpointFlushMode**：刷盘方式。`MultiThreadMerge`（多线程合并持久化）性能最优，推荐生产使用；其余还有 `SingleThreadMerge`、`MultiThread`、`SingleThread`。
 - **NoDatabase**：像 `Linkd` 这种不使用数据库的服务，设为 `true`。
-- **GlobalCacheManagerHostNameOrAddress**：分布式缓存同步地址。单台填 `"ip"`，多台填 `"ip1:port1;ip2:port2"`，Raft 版填 `"GlobalCacheManagersConf"`，留空字符串表示不启用分布式缓存同步。
+- **GlobalCoordinatorHostNameOrAddress**：分布式缓存同步地址。单台填 `"ip"`，多台填 `"ip1:port1;ip2:port2"`，Raft 版填 `"GlobalCoordinatorsConf"`，留空字符串表示不启用分布式缓存同步。
 - **ServiceManager**：服务发现与管理的模式。`""` 为默认的单点版，`"raft"` 为 Raft 版，`"disable"` 为禁用。
 - **OnlineLogoutDelay**：客户端断线后延迟自动登出的时间，单位毫秒，默认 `60000`（1 分钟）。这段时间内客户端可以重连而不丢会话。
 - **ProviderThreshold**（默认 `2000ms`）/ **ProviderOverload**（默认 `4000ms`）：负载控制的两个阈值，详见下方"过载保护"。
@@ -42,7 +42,7 @@ order: 8
 - **MySql / PostgreSQL**：生产环境使用，填标准 JDBC URL。
 - **RocksDB**：仅适用于单机部署。
 - **多库混用**：通过 `TableConf.DatabaseName` 把不同的表分配到不同的数据库。
-- ⚠️ **重要约束**：RocksDB 一旦配置了 `GlobalCacheManager` 就会抛异常，二者不能并用。
+- ⚠️ **重要约束**：RocksDB 一旦配置了 `GlobalCoordinator` 就会抛异常，二者不能并用。
 - **连接池**：使用 Druid，注意配置 `MaxActive`、`MaxWait` 等参数，按实际并发量和数据库承载能力调整。
 
 ## ☐ 过载保护
@@ -99,7 +99,7 @@ providerService.setDisableChoiceFromLinks(true);
 **启动顺序**：
 
 1. 先启动 **ServiceManager**。
-2. 再启动 **GlobalCacheManager**（如果需要分布式缓存同步）。
+2. 再启动 **GlobalCoordinator**（如果需要分布式缓存同步）。
 3. **Linkd 和 Provider** 可以按任意顺序启动。
 
 **停止顺序**：
@@ -109,7 +109,7 @@ providerService.setDisableChoiceFromLinks(true);
 3. **Provider** 广播通知在线用户下线。
 4. **Provider** 等待处理完毕后关闭。
 5. **Linkd** 关闭。
-6. **GlobalCacheManager** 关闭。
+6. **GlobalCoordinator** 关闭。
 
 ---
 

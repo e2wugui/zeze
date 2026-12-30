@@ -6,7 +6,7 @@ local s = f:read "*a"
 f:close()
 
 local pid_sim = s:match "(%d+)%s+Simulate[\r\n]"
--- local pid_glo = s:match "(%d+)%s+GlobalCacheManagerServer[\r\n]"
+-- local pid_glo = s:match "(%d+)%s+GlobalCoordinatorServer[\r\n]"
 if pid_sim then
 	f = io.popen("jstack -l -e " .. pid_sim, "rb")
 	s = f:read "*a"

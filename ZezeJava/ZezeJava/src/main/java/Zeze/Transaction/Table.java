@@ -4,13 +4,13 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GlobalCacheManager.Reduce;
+import Zeze.Services.GlobalCoordinator.Reduce;
 import org.jspecify.annotations.Nullable;
 import Zeze.Config.TableConf;
 import Zeze.Metadata.Schemas.RelationalTable;
 import Zeze.Util.StableHash;
 
-/** 表基类：持有 id/名字/配置/数据库绑定与变更监听器，定义存储打开与 GCM 降级等表级抽象。 */
+/** 表基类：持有 id/名字/配置/数据库绑定与变更监听器，定义存储打开与 GlobalCoordinator 降级等表级抽象。 */
 public abstract class Table {
 	private final int originalId;
 	private final int id;

@@ -1,13 +1,13 @@
 package Zeze.Transaction;
 
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Fast
-public class TestGlobalAcquireResult implements GlobalCacheManagerConst {
+public class TestGlobalAcquireResult implements GlobalCoordinatorConst {
 	@Test
 	public void recognizesExistingModifyGrant() {
 		assertTrue(new IGlobalAgent.AcquireResult(AcquireShareAlreadyIsModify, StateModify, null).isSuccess());

@@ -13,9 +13,9 @@ import Zeze.Net.Binary;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Net.TcpSocket;
-import Zeze.Services.GlobalCacheManager.Acquire;
-import Zeze.Services.GlobalCacheManager.Login;
-import Zeze.Services.GlobalCacheManager.Reduce;
+import Zeze.Services.GlobalCoordinator.Acquire;
+import Zeze.Services.GlobalCoordinator.Login;
+import Zeze.Services.GlobalCoordinator.Reduce;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
@@ -65,16 +65,16 @@ public class TestReduceReplyAdmission {
 	@SuppressWarnings("unchecked")
 	private static void exchange(int ownerState, int requestedState, long replyCode) throws Exception {
 		Task.tryInitThreadPool();
-		var gcm = new GlobalCacheManagerAsyncServer();
-		var config = gcm.getGcmConfig();
+		var global = new GlobalCoordinatorServer();
+		var config = global.getGlobalConfig();
 		config.initialCapacity = 31;
 		var owner = new Peer("reduce-owner");
 		var requester = new Peer("reduce-requester");
 		try {
-			gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
-			var perf = field(gcm, "perf");
+			global.start(InetAddress.getLoopbackAddress(), 0, new Config());
+			var perf = field(global, "perf");
 			((Future<?>)field(perf, "reportTimer")).cancel(false);
-			var listener = (TcpSocket)field(gcm, "serverSocket");
+			var listener = (TcpSocket)field(global, "serverSocket");
 			var local = listener.getLocalInet();
 			assertNotNull(local);
 			var ownerSocket = owner.connect(local.getPort());
@@ -85,7 +85,7 @@ public class TestReduceReplyAdmission {
 			var acquired = new Acquire(key, ownerState);
 			assertTrue(acquired.SendForWait(ownerSocket, 10_000).await(10_000));
 			assertEquals(0, acquired.getResultCode());
-			var sessions = (LongConcurrentHashMap<?>)field(gcm, "sessions");
+			var sessions = (LongConcurrentHashMap<?>)field(global, "sessions");
 			var ownerHolder = sessions.get(1);
 			assertNotNull(ownerHolder);
 
@@ -94,17 +94,17 @@ public class TestReduceReplyAdmission {
 			var reply = owner.reduces.poll(10, TimeUnit.SECONDS);
 			assertNotNull(reply);
 			reply.Result.globalKey = reply.Argument.globalKey;
-			reply.Result.state = GlobalCacheManagerConst.StateInvalid;
+			reply.Result.state = GlobalCoordinatorConst.StateInvalid;
 			reply.SendResultCode(replyCode);
 			assertTrue(result.await(10_000));
 			assertFalse(requested.isTimeout());
 			assertNotNull(((Map<?, ?>)field(perf, "totalReduceResults")).get(replyCode),
 					"Reduce统计必须记录实际应答的结果码");
 			if (replyCode == Procedure.Exception) {
-				assertEquals(requestedState == GlobalCacheManagerConst.StateShare
-						? GlobalCacheManagerConst.AcquireShareFailed : GlobalCacheManagerConst.AcquireModifyFailed,
+				assertEquals(requestedState == GlobalCoordinatorConst.StateShare
+						? GlobalCoordinatorConst.AcquireShareFailed : GlobalCoordinatorConst.AcquireModifyFailed,
 						requested.getResultCode(), "error response cannot prove the holder released its lock");
-				var state = gcm.getGlobalStoreForTest().getIfPresent(key);
+				var state = global.getGlobalStoreForTest().getIfPresent(key);
 				assertNotNull(state);
 				var candidate = sessions.get(2);
 				assertNotNull(candidate);
@@ -112,7 +112,7 @@ public class TestReduceReplyAdmission {
 				modify.setAccessible(true);
 				assertFalse(candidate == modify.get(state));
 				assertFalse(((IdentityHashSet<Object>)field(state, "share")).contains(candidate));
-				if (ownerState == GlobalCacheManagerConst.StateModify)
+				if (ownerState == GlobalCoordinatorConst.StateModify)
 					assertSame(ownerHolder, field(state, "modify"));
 				else
 					assertTrue(((IdentityHashSet<Object>)field(state, "share")).contains(ownerHolder));
@@ -125,7 +125,7 @@ public class TestReduceReplyAdmission {
 				owner.stop();
 				requester.stop();
 			} finally {
-				gcm.stop();
+				global.stop();
 			}
 		}
 	}
@@ -144,6 +144,6 @@ public class TestReduceReplyAdmission {
 
 	@Test
 	public void alreadyInvalidReplyAllowsTransfer() {
-		checkTransfers(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
+		checkTransfers(GlobalCoordinatorConst.ReduceInvalidAlreadyIsInvalid);
 	}
 }

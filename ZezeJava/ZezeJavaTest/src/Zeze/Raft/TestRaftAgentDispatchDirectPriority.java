@@ -61,7 +61,7 @@ public class TestRaftAgentDispatchDirectPriority {
 		Task.tryInitThreadPool();
 		agent = new Agent("testDispatchDirectPriority", RaftConfig.loadFromString(RAFT_XML), new Zeze.Config());
 		netClient = java.util.Objects.requireNonNull(agent.getClient());
-		// 对齐ServiceManagerAgentWithRaft/GlobalCacheManagerWithRaftAgent的构造配置
+		// 对齐ServiceManagerAgentWithRaft/GlobalCoordinatorWithRaftAgent的构造配置
 		agent.dispatchProtocolToInternalThreadPool = true;
 	}
 

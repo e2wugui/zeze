@@ -15,11 +15,11 @@ import Zeze.Net.Binary;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Net.TcpSocket;
-import Zeze.Services.GlobalCacheManager.Acquire;
-import Zeze.Services.GlobalCacheManager.KeepAlive;
-import Zeze.Services.GlobalCacheManager.Login;
-import Zeze.Services.GlobalCacheManager.ReLogin;
-import Zeze.Services.GlobalCacheManager.Reduce;
+import Zeze.Services.GlobalCoordinator.Acquire;
+import Zeze.Services.GlobalCoordinator.KeepAlive;
+import Zeze.Services.GlobalCoordinator.Login;
+import Zeze.Services.GlobalCoordinator.ReLogin;
+import Zeze.Services.GlobalCoordinator.Reduce;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.GlobalAgent;
 import Zeze.Transaction.Procedure;
@@ -33,7 +33,7 @@ import harness.FastServerIds;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import static Zeze.Services.GlobalCacheManagerConst.*;
+import static Zeze.Services.GlobalCoordinatorConst.*;
 
 /** Real transport/transaction counterparts of formal/cache-coherence; no external services. */
 @Fast
@@ -55,7 +55,7 @@ public class TestFormalCacheCoherence {
 	}
 
 	private static final class Cluster implements AutoCloseable {
-		final GlobalCacheManagerAsyncServer gcm = new GlobalCacheManagerAsyncServer();
+		final GlobalCoordinatorServer global = new GlobalCoordinatorServer();
 		final int id = nextId.getAndIncrement();
 		final int port;
 		final List<Application> apps = new ArrayList<>();
@@ -67,15 +67,15 @@ public class TestFormalCacheCoherence {
 
 		Cluster(int reduceBudget) throws Exception {
 			Task.tryInitThreadPool();
-			set(gcm.getGcmConfig(), "maxNetPing", 100);
-			set(gcm.getGcmConfig(), "serverProcessTime", reduceBudget - 100);
-			var gcmConf = new Config();
-			var gcmDb = new Config.DatabaseConf();
-			gcmDb.setDatabaseType(Config.DbType.Memory);
-			gcmDb.setDatabaseUrl("formal_cache_coherence_" + id);
-			gcmConf.getDatabaseConfMap().put("", gcmDb);
-			gcm.start(InetAddress.getLoopbackAddress(), 0, gcmConf);
-			port = ((TcpSocket)field(gcm, "serverSocket")).getLocalInet().getPort();
+			set(global.getGlobalConfig(), "maxNetPing", 100);
+			set(global.getGlobalConfig(), "serverProcessTime", reduceBudget - 100);
+			var globalConf = new Config();
+			var globalDb = new Config.DatabaseConf();
+			globalDb.setDatabaseType(Config.DbType.Memory);
+			globalDb.setDatabaseUrl("formal_cache_coherence_" + id);
+			globalConf.getDatabaseConfMap().put("", globalDb);
+			global.start(InetAddress.getLoopbackAddress(), 0, globalConf);
+			port = ((TcpSocket)field(global, "serverSocket")).getLocalInet().getPort();
 		}
 
 		App app() throws Exception {
@@ -84,8 +84,8 @@ public class TestFormalCacheCoherence {
 			conf.setServiceManager("disable");
 			conf.setDefaultTableConf(new Config.TableConf());
 			conf.setCheckpointPeriod(1_000_000);
-			conf.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
-			conf.setGlobalCacheManagerPort(port);
+			conf.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
+			conf.setGlobalCoordinatorPort(port);
 			var db = new Config.DatabaseConf();
 			db.setDatabaseUrl("formal_cache_coherence_" + id); // ALL apps in this deployment share this backend.
 			conf.getDatabaseConfMap().put("", db);
@@ -105,7 +105,7 @@ public class TestFormalCacheCoherence {
 		}
 
 		Object holder(int id) throws Exception {
-			return ((LongConcurrentHashMap<?>)field(gcm, "sessions")).get(id);
+			return ((LongConcurrentHashMap<?>)field(global, "sessions")).get(id);
 		}
 
 		@Override
@@ -114,7 +114,7 @@ public class TestFormalCacheCoherence {
 				app.stop();
 			for (var client : clients)
 				client.stop();
-			gcm.stop();
+			global.stop();
 		}
 	}
 
@@ -265,7 +265,7 @@ public class TestFormalCacheCoherence {
 			answer(reduce, StateInvalid, 0);
 			// A new Acquire is serialized behind the old request; its response is a transport barrier.
 			Assertions.assertEquals(AcquireModifyAlreadyIsModify, b.acquire(key, StateModify).getResultCode(),
-					"the timed-out request must really have succeeded in the GCM ledger");
+					"the timed-out request must really have succeeded in the GlobalCoordinator ledger");
 			Assertions.assertTrue(rpc.isTimeout(), "late success must not revive removed RPC context");
 			Assertions.assertEquals(1, callbacks.get());
 		}
@@ -287,16 +287,16 @@ public class TestFormalCacheCoherence {
 			var a2 = new RawClient(cluster.port, cluster.id, true, a.permissionEpoch);
 			cluster.clients.add(a2);
 			var completed = new java.util.concurrent.CountDownLatch(1);
-			var future = new GlobalCacheManagerAsyncServer.CountDownFuture();
+			var future = new GlobalCoordinatorServer.CountDownFuture();
 			future.createOne();
 			future.then(ignored -> completed.countDown());
-			var release = GlobalCacheManagerAsyncServer.class.getDeclaredMethod("releaseAsync",
-					holder.getClass(), Binary.class, GlobalCacheManagerAsyncServer.CountDownFuture.class, long.class);
+			var release = GlobalCoordinatorServer.class.getDeclaredMethod("releaseAsync",
+					holder.getClass(), Binary.class, GlobalCoordinatorServer.CountDownFuture.class, long.class);
 			release.setAccessible(true);
 			// Delay the real cleanup entry with its original captured token until after real ReLogin.
-			release.invoke(cluster.gcm, holder, key, future, generation);
+			release.invoke(cluster.global, holder, key, future, generation);
 			Assertions.assertTrue(completed.await(5, TimeUnit.SECONDS));
-			Assertions.assertEquals(StateModify, cluster.gcm.getKeyStateForTest(holder, key));
+			Assertions.assertEquals(StateModify, cluster.global.getKeyStateForTest(holder, key));
 			Assertions.assertEquals(AcquireModifyAlreadyIsModify, a2.acquire(key, StateModify).getResultCode());
 			var b = cluster.raw(cluster.id + 100_000);
 			var acquire = new Acquire(key, StateModify);
@@ -326,14 +326,14 @@ public class TestFormalCacheCoherence {
 
 	@Regression
 	@Test
-	@org.junit.jupiter.api.DisplayName("限制见证：模拟卡住的 checkpoint 可能超过 GCM 回收余量")
+	@org.junit.jupiter.api.DisplayName("限制见证：模拟卡住的 checkpoint 可能超过 GlobalCoordinator 回收余量")
 	public void testCheckpointBeforeHaltExceedsGlobalReclaimMargin() throws Exception {
 		var config = new AchillesHeelConfig(100, 300, 60_000);
 		long margin = config.globalDaemonTimeout - config.serverDaemonTimeout - config.serverReleaseTimeout;
 		var deadlineField = Application.class.getDeclaredField("HALT_DEADLINE_MS");
 		deadlineField.setAccessible(true);
 		long deadline = deadlineField.getLong(null);
-		Assertions.assertTrue(deadline > margin, "witness: current halt grace exceeds GCM safety margin");
+		Assertions.assertTrue(deadline > margin, "witness: current halt grace exceeds GlobalCoordinator safety margin");
 		var entered = new java.util.concurrent.CountDownLatch(1);
 		var release = new java.util.concurrent.CountDownLatch(1);
 		var halted = new java.util.concurrent.CountDownLatch(1);
@@ -354,7 +354,7 @@ public class TestFormalCacheCoherence {
 			try {
 				Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS));
 				Assertions.assertFalse(halted.await(margin + 200, TimeUnit.MILLISECONDS),
-						"GCM's entire safety margin has elapsed while helper still permits old process to live");
+						"GlobalCoordinator's entire safety margin has elapsed while helper still permits old process to live");
 			} finally {
 				release.countDown();
 			}
@@ -368,8 +368,8 @@ public class TestFormalCacheCoherence {
 	@Test
 	@org.junit.jupiter.api.DisplayName("范式 D：停用 watchdog 超时回收后 ReLogin 永久拒绝并由数据库栅栏阻断旧写")
 	public void testExpiredWatchdogRecoveryHasNoAutomaticPermissionFence() throws Exception {
-		// Paradigm D (gcm-direct): even if A's watchdog is stopped to simulate a long
-		// process suspension beyond GCM's reclaim deadline, GCM D-Direct revokes A's
+		// Paradigm D (global-direct): even if A's watchdog is stopped to simulate a long
+		// process suspension beyond GlobalCoordinator's reclaim deadline, GlobalCoordinator D-Direct revokes A's
 		// permissionEpoch in _ZezeLeaseFence_ before releasing keys to B. When A resumes,
 		// ReLogin is rejected with SessionRevoked (triggering immediate halt), and any
 		// zombie Checkpoint flush is rejected by the database fence preserving B's write.
@@ -382,9 +382,9 @@ public class TestFormalCacheCoherence {
 			a.app.getAchillesHeelDaemon().stopAndJoin();
 			var holder = cluster.holder(a.app.getConfig().getServerId());
 			set(holder, "activeBootNanos", Zeze.Util.BootClock.bootTimeNanos() - TimeUnit.SECONDS.toNanos(1_000));
-			var daemon = GlobalCacheManagerAsyncServer.class.getDeclaredMethod("achillesHeelDaemon");
+			var daemon = GlobalCoordinatorServer.class.getDeclaredMethod("achillesHeelDaemon");
 			daemon.setAccessible(true);
-			daemon.invoke(cluster.gcm);
+			daemon.invoke(cluster.global);
 			// Wait for D-Direct revoke and O(1) logical release to finish, then obtain B's real Modify.
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 			while (!"REVOKED".equals(field(holder, "leaseState").toString()) && System.nanoTime() < deadline)

@@ -9,10 +9,10 @@ java -Dlogname=service ^
 Zeze.Services.ServiceManagerServer ^
 -port 5001
 
-start "GlobalCacheManagerAsyncServer" ^
+start "GlobalCoordinatorServer" ^
 java -Dlogname=global ^
 -Xlog:gc=info,gc+heap=info:global_gc.log:time ^
 -cp .;lib\* ^
-Zeze.Services.GlobalCacheManagerAsyncServer ^
+Zeze.Services.GlobalCoordinatorServer ^
 -port 5002
 -tryNextSync

@@ -17,7 +17,7 @@ local files = {
 	{ 1, "test/InfiniteSimulate/simulate - Bug.bat" },
 --	{ 1, "test/InfiniteSimulate/simulate - ProcessDaemon.bat" },
 	{ 2, "test/GlobalRaft/service&global_raft3.bat" },
-	{ 1, "test/GlobalCacheManagerWithRaft/global_raft.bat" },
+	{ 1, "test/GlobalCoordinatorWithRaft/global_raft.bat" },
 }
 
 local old_version_pat = old_version:gsub("%.", "%%."):gsub("%-", "%%-")

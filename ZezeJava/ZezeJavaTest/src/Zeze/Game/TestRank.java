@@ -28,7 +28,7 @@ public class TestRank {
 	@BeforeEach
 	protected void setUp() {
 		var config = Zeze.Config.load();
-		org.junit.jupiter.api.Assumptions.assumeFalse(config.hasGlobalRaft(), "Rank fixture requires non-Raft GCM");
+		org.junit.jupiter.api.Assumptions.assumeFalse(config.hasGlobalRaft(), "Rank fixture requires non-Raft GlobalCoordinator");
 		// 多App（APP_COUNT个SimpleApp集群）：仅RocksDb豁免（SimpleApp新ctor带条件豁免——70ae3826c
 		// 自禁时的结构原因"config内建无法登记"已消除；selectDirty精确快照差异也是RocksDb专属，
 		// 100分片读37旧案）；MySQL/PG/MongoDb/Dbh2共享库=多App集群生产拓扑，放行重定向。

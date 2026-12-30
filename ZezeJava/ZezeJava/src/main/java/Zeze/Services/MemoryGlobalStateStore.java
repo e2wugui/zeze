@@ -15,10 +15,10 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
-import static Zeze.Services.GlobalCacheManagerAsyncServer.IO_READY;
-import static Zeze.Services.GlobalCacheManagerAsyncServer.IO_REMOVED;
-import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
-import static Zeze.Services.GlobalCacheManagerConst.StateRemoved;
+import static Zeze.Services.GlobalCoordinatorServer.IO_READY;
+import static Zeze.Services.GlobalCoordinatorServer.IO_REMOVED;
+import static Zeze.Services.GlobalCoordinatorConst.StateInvalid;
+import static Zeze.Services.GlobalCoordinatorConst.StateRemoved;
 
 /**
  * 纯内存全局锁表存储（{@code CacheCapacity <= 0} 时使用，保持零外部存储开销），
@@ -28,36 +28,36 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 	private static final Logger logger = LogManager.getLogger(MemoryGlobalStateStore.class);
 	private static final long SWEEP_TIME_FALLBACK_NANOS = TimeUnit.SECONDS.toNanos(60);
 
-	private final ConcurrentHashMap<Binary, GlobalCacheManagerAsyncServer.CacheState> map;
-	private final Function<Binary, GlobalCacheManagerAsyncServer.CacheState> factory;
+	private final ConcurrentHashMap<Binary, GlobalCoordinatorServer.CacheState> map;
+	private final Function<Binary, GlobalCoordinatorServer.CacheState> factory;
 	private final DaemonTimer sweepTimer;
 	private final AtomicBoolean closed = new AtomicBoolean();
 	private final AtomicBoolean sweeping = new AtomicBoolean();
-	private final ConcurrentHashMap.KeySetView<GlobalCacheManagerAsyncServer.CacheState, Boolean> retryKeys =
+	private final ConcurrentHashMap.KeySetView<GlobalCoordinatorServer.CacheState, Boolean> retryKeys =
 			ConcurrentHashMap.newKeySet();
 	private final AtomicLong retiredSinceLastSweep = new AtomicLong();
 	private final AtomicLong lastSweepOrRetireNanos = new AtomicLong();
 	private final LongAdder sweptDeadKeysCount = new LongAdder();
 
-	MemoryGlobalStateStore(int initialCapacity, Function<Binary, GlobalCacheManagerAsyncServer.CacheState> factory) {
+	MemoryGlobalStateStore(int initialCapacity, Function<Binary, GlobalCoordinatorServer.CacheState> factory) {
 		this.map = new ConcurrentHashMap<>(Math.max(initialCapacity, 31));
 		this.factory = factory;
-		this.sweepTimer = new DaemonTimer("GcmMemoryDeadKeySweep", 1_000, this::maintenanceTick);
+		this.sweepTimer = new DaemonTimer("GlobalMemoryDeadKeySweep", 1_000, this::maintenanceTick);
 		this.sweepTimer.start();
 	}
 
 	@Override
-	public GlobalCacheManagerAsyncServer.CacheState getOrCreate(Binary key) {
+	public GlobalCoordinatorServer.CacheState getOrCreate(Binary key) {
 		return map.computeIfAbsent(key, factory);
 	}
 
 	@Override
-	public GlobalCacheManagerAsyncServer.@Nullable CacheState getIfPresent(Binary key) {
+	public GlobalCoordinatorServer.@Nullable CacheState getIfPresent(Binary key) {
 		return map.get(key);
 	}
 
 	@Override
-	public boolean remove(Binary key, GlobalCacheManagerAsyncServer.CacheState expected) {
+	public boolean remove(Binary key, GlobalCoordinatorServer.CacheState expected) {
 		return map.remove(key, expected);
 	}
 
@@ -77,9 +77,9 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 	}
 
 	@Override
-	public void loadAsync(GlobalCacheManagerAsyncServer.CacheState cs) {
+	public void loadAsync(GlobalCoordinatorServer.CacheState cs) {
 		cs.lock.enter(() -> {
-			if (cs.ioState == GlobalCacheManagerAsyncServer.IO_LOADING) {
+			if (cs.ioState == GlobalCoordinatorServer.IO_LOADING) {
 				cs.ioState = IO_READY;
 				cs.lock.notifyAllWait();
 			}
@@ -145,7 +145,7 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 				}
 				if (!fullSweep)
 					retryKeys.remove(cs);
-				GlobalCacheManagerAsyncServer.pruneReleasedHolders(cs);
+				GlobalCoordinatorServer.pruneReleasedHolders(cs);
 				if (cs.modify == null && cs.share.isEmpty()) {
 					cs.ioState = IO_REMOVED;
 					cs.acquireStatePending = StateRemoved;
@@ -171,7 +171,7 @@ final class MemoryGlobalStateStore implements GlobalStateStore {
 	}
 
 	@Override
-	public int inspectKeyStateForTest(GlobalCacheManagerAsyncServer.CacheHolder holder, Binary key) {
+	public int inspectKeyStateForTest(GlobalCoordinatorServer.CacheHolder holder, Binary key) {
 		if (holder.isLogicallyReleased())
 			return StateInvalid;
 		var cs = map.get(key);

@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * Node routing boundary for L2_MmoGameSim.
  *
  * <p>Phase 1 uses {@link SingleNodeRouter} (all entities routed to node 0 over pooled loopback TCP).
- * Phase 2 (multi-server + GCM) can replace this with hash/consistent-ring routing across server nodes
+ * Phase 2 (multi-server + GlobalCoordinator) can replace this with hash/consistent-ring routing across server nodes
  * while keeping gameplay handlers and clients unchanged.
  */
 public interface NodeRouter {

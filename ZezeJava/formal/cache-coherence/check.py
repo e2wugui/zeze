@@ -51,12 +51,11 @@ def main():
     out=ROOT/'build'
     out.mkdir(exist_ok=True)
     source_paths = [
-        'ZezeJava/src/main/java/Zeze/Services/GlobalCacheManagerAsyncServer.java',
-        'ZezeJava/src/main/java/Zeze/Services/GlobalCacheManagerServer.java',
-        'ZezeJava/src/main/java/Zeze/Services/GlobalCacheManagerWithRaft.java',
+        'ZezeJava/src/main/java/Zeze/Services/GlobalCoordinatorServer.java',
+        'ZezeJava/src/main/java/Zeze/Services/GlobalCoordinatorWithRaft.java',
         'ZezeJava/src/main/java/Zeze/Services/AchillesHeelConfig.java',
         'ZezeJava/src/main/java/Zeze/Application.java',
-        'ZezeJava/src/main/java/Zeze/Services/GlobalCacheManagerConst.java',
+        'ZezeJava/src/main/java/Zeze/Services/GlobalCoordinatorConst.java',
         'ZezeJava/src/main/java/Zeze/Transaction/GlobalAgent.java',
         'ZezeJava/src/main/java/Zeze/Transaction/GlobalClient.java',
         'ZezeJava/src/main/java/Zeze/Transaction/GlobalAgentBase.java',

@@ -251,7 +251,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			    END IF;
 			    SET instance_count=0;
 			    -- 锁定读取最新已提交实例数：REPEATABLE READ下普通读沿用事务初建的旧快照，
-			    -- 并发首启的无GCM两实例彼此不可见，会双双读到instance_count=1而通过校验。
+			    -- 并发首启的无GlobalCoordinator两实例彼此不可见，会双双读到instance_count=1而通过校验。
 			    SELECT count(*) INTO instance_count FROM _ZezeInstances_ FOR UPDATE;
 			    IF instance_count = 1 THEN
 			        SET ret_value=0;

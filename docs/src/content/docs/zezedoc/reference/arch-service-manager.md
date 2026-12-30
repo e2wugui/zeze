@@ -150,11 +150,11 @@ java -cp Zeze.Services.ServiceManagerServer \
 
 | 关系 | 说明 |
 |------|------|
-| 与 GCM | 为 GCM 提供服务发现 |
+| 与 GlobalCoordinator | 为 GlobalCoordinator 提供服务发现 |
 | 与 Raft | Raft 实现高可用 |
 
 ## 相关文档
 
 - Provider-Linkd 架构：[./arch-provider-linkd.md](./arch-provider-linkd.md)
-- 缓存同步：[./arch-global-cache-manager.md](./arch-global-cache-manager.md)
+- 缓存同步：[./arch-global-coordinator.md](./arch-global-coordinator.md)
 - Raft 服务：[./svc-raft.md](./svc-raft.md)

@@ -554,7 +554,7 @@ public final class Checkpoint {
 								singleShardInvolved = true;
 							} else {
 								var tableX = (TableX<?, ?>)r.getTable();
-								int shardIdx = ga.getGlobalCacheManagerHashIndex(tableX.encodeGlobalKeyFromObject(r.getObjectKey()));
+								int shardIdx = ga.getGlobalCoordinatorHashIndex(tableX.encodeGlobalKeyFromObject(r.getObjectKey()));
 								if (involvedShardSet == null)
 									involvedShardSet = new HashSet<>(4);
 								involvedShardSet.add(shardIdx);
@@ -622,7 +622,7 @@ public final class Checkpoint {
 				return;
 			}
 
-			// 未启用范式 D 租约栅栏（单机无 GCM 或纯本地库）：保持既有刷盘逻辑。
+			// 未启用范式 D 租约栅栏（单机无 GlobalCoordinator 或纯本地库）：保持既有刷盘逻辑。
 			for (int attempt = 1; ; attempt++) {
 				var dts = new IdentityHashMap<Database, Database.Transaction>();
 				try {
@@ -678,7 +678,7 @@ public final class Checkpoint {
 	}
 
 	/**
-	 * 范式 D（gcm-direct）带动态槽位栅栏的刷盘：
+	 * 范式 D（global-direct）带动态槽位栅栏的刷盘：
 	 * <ul>
 	 *     <li>每个支持栅栏的库在同一业务事务中先执行 {@code UPDATE _ZezeLeaseFence_ SET seq=? WHERE ... AND state=1 AND seq<?}；</li>
 	 *     <li>遇到 {@link LeaseFence.FenceRejectedException} 立即 {@code TAINTED_HALT} 终结僵尸进程；</li>

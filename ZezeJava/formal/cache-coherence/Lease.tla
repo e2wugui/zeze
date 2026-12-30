@@ -7,7 +7,7 @@ Init == /\ time=0 /\ localA=TRUE /\ bookA=TRUE /\ localB=FALSE
         /\ paused=FALSE /\ resumed=FALSE /\ release=FALSE
         /\ flushed=FALSE /\ dirty=TRUE /\ seen={}
 (* Abstract ticks: client detects at 2, release/kill by 3, global reclaims at 5.
-   Tick fairness/bounds are an ENVIRONMENT CONTRACT, not a GCM implementation guarantee. *)
+   Tick fairness/bounds are an ENVIRONMENT CONTRACT, not a GlobalCoordinator implementation guarantee. *)
 Tick == /\ time<6 /\ (paused \/ time#3 \/ ~localA)
         /\ time'=time+1 /\ UNCHANGED <<localA,bookA,localB,paused,resumed,release,flushed,dirty,seen>>
 Suspend == /\ Pause /\ time=1 /\ ~resumed /\ ~paused /\ paused'=TRUE

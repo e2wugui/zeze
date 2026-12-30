@@ -119,5 +119,5 @@ ServiceManager 支持**服务器负载**的广播机制。服务注册或订阅�
 
 ## 与其他组件的关系
 
-- **GlobalCacheManager**（[缓存同步](./global-cache-manager.md)）：ServiceManager 为其提供服务发现能力。
+- **GlobalCoordinator**（[缓存同步](./global-coordinator.md)）：ServiceManager 为其提供服务发现能力。
 - **Raft**（[Raft 共识](./raft.md)）：ServiceManagerWithRaft 依赖 Raft 实现高可用。

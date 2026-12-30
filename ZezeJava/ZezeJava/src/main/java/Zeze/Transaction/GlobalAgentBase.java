@@ -6,14 +6,14 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Application;
 import Zeze.Services.AchillesHeelConfig;
-import Zeze.Services.GcmLeaseCoordinator;
+import Zeze.Services.GlobalLeaseCoordinator;
 import Zeze.Util.BootClock;
 import org.jspecify.annotations.Nullable;
 
 /**
- * GlobalCacheManager 代理基类（纯范式 D · gcm-direct）：
+ * GlobalCoordinator 代理基类（纯范式 D · global-direct）：
  * 统一维护单分片的 AchillesHeel 配置、单调读租约与槽位栅栏状态机，
- * 供普通 {@link GlobalAgent.Agent} 与 Raft {@link Zeze.Services.GlobalCacheManagerWithRaftAgent.RaftAgent} 共享。
+ * 供普通 {@link GlobalAgent.Agent} 与 Raft {@link Zeze.Services.GlobalCoordinatorWithRaftAgent.RaftAgent} 共享。
  */
 public abstract class GlobalAgentBase extends ReentrantLock {
 	protected static final long LEASE_RENEW_COALESCE_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
@@ -21,7 +21,7 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	public final Application zeze;
 	// IO 线程 initialize() 写入、daemon/业务线程无锁读取，须 volatile 保证可见性。
 	private volatile AchillesHeelConfig config = new AchillesHeelConfig(1500, 10000, 60 * 1000);
-	protected int globalCacheManagerHashIndex;
+	protected int globalCoordinatorHashIndex;
 
 	protected final AtomicLong loginTimes = new AtomicLong();
 	protected volatile boolean activeClose;
@@ -50,8 +50,8 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		return loginTimes;
 	}
 
-	public final int getGlobalCacheManagerHashIndex() {
-		return globalCacheManagerHashIndex;
+	public final int getGlobalCoordinatorHashIndex() {
+		return globalCoordinatorHashIndex;
 	}
 
 	public final GlobalAgent.LeaseState getLeaseState() {
@@ -124,13 +124,13 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		var pool = slotTokenPool;
 		if (pool == null) {
 			throw new IllegalStateException(
-					leaseLogPrefix() + " Lease SlotTokenPool not initialized for shard=" + globalCacheManagerHashIndex);
+					leaseLogPrefix() + " Lease SlotTokenPool not initialized for shard=" + globalCoordinatorHashIndex);
 		}
 		return pool;
 	}
 
 	protected String leaseLogPrefix() {
-		return "GCM";
+		return "GlobalCoordinator";
 	}
 
 	protected void onSummaryTainted() {
@@ -167,7 +167,7 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	}
 
 	protected final boolean isExpiredLocked(long nowBootNanos) {
-		if (GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled())
+		if (GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled())
 			return false;
 		return nowBootNanos >= leaseDeadlineBootNanos;
 	}
@@ -209,16 +209,16 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	public final void assertLeaseValidOrHalt() {
 		var s = leaseState;
 		if (s == GlobalAgent.LeaseState.TAINTED_HALT || zeze.isHalted()) {
-			zeze.haltNow(44001, leaseLogPrefix() + " lease tainted on shard=" + globalCacheManagerHashIndex);
+			zeze.haltNow(44001, leaseLogPrefix() + " lease tainted on shard=" + globalCoordinatorHashIndex);
 			return;
 		}
 		if (s == GlobalAgent.LeaseState.RELEASED)
 			throw new IllegalStateException(
-					leaseLogPrefix() + " lease released during shutdown on shard=" + globalCacheManagerHashIndex);
+					leaseLogPrefix() + " lease released during shutdown on shard=" + globalCoordinatorHashIndex);
 		if ((s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING)
-				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
+				&& !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()
 				&& BootClock.bootTimeNanos() >= leaseDeadlineBootNanos) {
-			markTaintedAndHalt(leaseLogPrefix() + " read lease expired on shard=" + globalCacheManagerHashIndex);
+			markTaintedAndHalt(leaseLogPrefix() + " read lease expired on shard=" + globalCoordinatorHashIndex);
 		}
 	}
 
@@ -260,7 +260,7 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 				|| zeze.isFatalStopping()) {
 			return true;
 		}
-		if (GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled())
+		if (GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled())
 			return false;
 		long nowBoot = BootClock.bootTimeNanos();
 		if (minLeaseDeadlineBootNanos != Long.MAX_VALUE && nowBoot >= minLeaseDeadlineBootNanos)

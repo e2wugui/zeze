@@ -56,7 +56,7 @@ Zeze 用**内存事务 + 乐观锁 + 一致性缓存**把这三件事一次性�
 写代码时查具体 API、配置项、属性表。按主题分组，见 [参考索引](./reference/index.md)，涵盖：
 
 - **核心**：[solution.xml](./reference/solution-xml.md) · [Bean](./reference/bean.md) · [事务](./reference/transaction.md) · [Table](./reference/table.md) · [序列化](./reference/serialize.md) · [配置](./reference/configuration.md)
-- **架构**：[Provider-Linkd](./reference/arch-provider-linkd.md) · [Online](./reference/arch-online.md) · [Redirect](./reference/arch-redirect.md) · [网络层](./reference/arch-net.md) · [GlobalCacheManager](./reference/arch-global-cache-manager.md) · [服务发现](./reference/arch-service-manager.md)
+- **架构**：[Provider-Linkd](./reference/arch-provider-linkd.md) · [Online](./reference/arch-online.md) · [Redirect](./reference/arch-redirect.md) · [网络层](./reference/arch-net.md) · [GlobalCoordinator](./reference/arch-global-coordinator.md) · [服务发现](./reference/arch-service-manager.md)
 - **数据库**：[概览](./reference/db-overview.md) · [关系型](./reference/db-relational.md) · [NoSQL](./reference/db-nosql.md) · [RocksDB](./reference/db-rocksdb.md) · [Dbh2](./reference/db-dbh2.md)
 - **内置组件**：[Timer](./reference/svc-timer.md) · [AutoKey](./reference/svc-autokey.md) · [DelayRemove](./reference/svc-delay-remove.md) · [Raft](./reference/svc-raft.md)
 - **持久化集合**：[概览](./reference/coll-overview.md) · [Queue](./reference/coll-queue.md) · [LinkedMap](./reference/coll-linked-map.md) · [CHashMap](./reference/coll-chashmap.md) · [DepartmentTree](./reference/coll-department-tree.md) · [BoolList](./reference/coll-bool-list.md) · [DAG](./reference/coll-dag.md)

@@ -100,7 +100,7 @@ scrape_configs:
 2. **重做率**：`procedure_redo` / `procedure_started` 的比率反映锁冲突程度。
 3. **协议吞吐**：`protocol_recv_bytes` 和 `protocol_send_bytes` 监控网络负载。
 4. **缓冲区压力**：`service_output_buffer_bytes` 异常增长可能表示网络瓶颈。
-5. **缓存同步**：`database_table_operation` 中的 `acquireShare/acquireModify/acquireInvalid` 反映 GlobalCacheManager 的负载。
+5. **缓存同步**：`database_table_operation` 中的 `acquireShare/acquireModify/acquireInvalid` 反映 GlobalCoordinator 的负载。
 
 ## 自定义指标
 

@@ -9,7 +9,7 @@ import java.util.List;
  * zeze_local_&lt;serverId&gt; 先锁后删再开，同段并发即 FileMutex fail-fast。
  * 新增有库 serverId 只准：本文件加一行 seg(...)、TakeoverTestEnv.newConf 动态
  * 发号（100-199 已预留）、或 setNoDatabase(true)。号段两两不重叠由
- * TestFastAdmissionGuard 机械校验。无 Application 的 Agent、Daemon、GCM 等组件
+ * TestFastAdmissionGuard 机械校验。无 Application 的 Agent、Daemon、GlobalCoordinator 等组件
  * 和只表示会话身份的 serverId 不占缓存目录，不入本表。
  */
 public final class FastServerIds {
@@ -232,8 +232,8 @@ public final class FastServerIds {
 	public static final int TEST_CACHE_THRASHING = seg("TestCacheThrashing", 8134, 1);
 	public static final int TEST_COLLECTION_ASSIGN_COPY_TO_DATA = seg("TestCollectionAssignCopyToData", 8135, 1);
 	public static final int TEST_NESTED_PROTOCOL_ENCODE = seg("TestNestedProtocolEncode", 8136, 2);
-	public static final int TEST_GCM_LEASE_FENCE_AND_FAILOVER = seg("TestGcmLeaseFenceAndFailover", 8220, 60);
-	public static final int TEST_RAFT_GCM_LEASE_FENCE_AND_FAILOVER = seg("TestRaftGcmLeaseFenceAndFailover", 8200, 10);
+	public static final int TEST_GLOBAL_LEASE_FENCE_AND_FAILOVER = seg("TestGlobalLeaseFenceAndFailover", 8220, 60);
+	public static final int TEST_RAFT_GLOBAL_LEASE_FENCE_AND_FAILOVER = seg("TestRaftGlobalLeaseFenceAndFailover", 8200, 10);
 	public static final int TEST_KEY2_BARRIER_CANCEL = seg("TestTaskOneByOneByKey2BarrierCancel", 8210, 1);
 
 	private FastServerIds() {

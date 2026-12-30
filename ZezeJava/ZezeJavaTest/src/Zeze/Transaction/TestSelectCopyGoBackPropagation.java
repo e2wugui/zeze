@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.Binary;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import demo.Module1.Table3;
 import harness.Fast;
 import harness.FastServerIds;
@@ -40,7 +40,7 @@ public class TestSelectCopyGoBackPropagation {
 		}
 
 		@Override
-		public int getGlobalCacheManagerHashIndex(Binary gkey) {
+		public int getGlobalCoordinatorHashIndex(Binary gkey) {
 			return 0;
 		}
 
@@ -89,7 +89,7 @@ public class TestSelectCopyGoBackPropagation {
 		app.checkpointRun();
 		// 只失效目标键，保证 selectCopy 的 load 会调用全局代理。
 		var record = Objects.requireNonNull(Objects.requireNonNull(table.getCache()).get(target));
-		record.setState(GlobalCacheManagerConst.StateInvalid);
+		record.setState(GlobalCoordinatorConst.StateInvalid);
 		return table.encodeGlobalKey(target);
 	}
 
@@ -105,8 +105,8 @@ public class TestSelectCopyGoBackPropagation {
 			setGlobalAgent(app, new StubGlobalAgent((gkey, state, fresh, noWait) -> {
 				if (gkey.equals(targetGkey) && targetAcquireAttempts.incrementAndGet() == 1) {
 					return new IGlobalAgent.AcquireResult(
-							GlobalCacheManagerConst.AcquireShareDeadLockFound,
-							GlobalCacheManagerConst.StateInvalid, null);
+							GlobalCoordinatorConst.AcquireShareDeadLockFound,
+							GlobalCoordinatorConst.StateInvalid, null);
 				}
 				return IGlobalAgent.AcquireResult.getSuccessResult(state);
 			}));
@@ -194,7 +194,7 @@ public class TestSelectCopyGoBackPropagation {
 
 					// 2. Agent.connect 失败：Completed 事务必须抛出业务 IllegalStateException，而非调 throwAbort 抛 State Is Not Running
 					try {
-						globalAgent.acquire(table.encodeGlobalKey(99L), GlobalCacheManagerConst.StateShare, false, false);
+						globalAgent.acquire(table.encodeGlobalKey(99L), GlobalCoordinatorConst.StateShare, false, false);
 					} catch (Throwable t) {
 						connectErr.set(t);
 					}

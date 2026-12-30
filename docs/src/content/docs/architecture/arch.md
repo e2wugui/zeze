@@ -307,7 +307,7 @@ Linkd 和 GameServer 之间可以定义**共享模块**，将其引入 `Provider
 ### 启动顺序
 
 1. 启动 **ServiceManager**
-2. 启动 **GlobalCacheManager**（如需缓存同步）
+2. 启动 **GlobalCoordinator**（如需缓存同步）
 3. 以**任意顺序**启动 Linkd 和 Provider
 
 ### 停止顺序
@@ -317,7 +317,7 @@ Linkd 和 GameServer 之间可以定义**共享模块**，将其引入 `Provider
 3. Provider 广播通知用户下线
 4. Provider 等待一定时间后关闭
 5. Linkd 关闭
-6. GlobalCacheManager 关闭
+6. GlobalCoordinator 关闭
 
 ## XML 配置示例
 
@@ -325,7 +325,7 @@ Linkd 和 GameServer 之间可以定义**共享模块**，将其引入 `Provider
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<zeze GlobalCacheManagerPort="5002" CheckpointPeriod="0" ServerId="-1">
+<zeze GlobalCoordinatorPort="5002" CheckpointPeriod="0" ServerId="-1">
   <DatabaseConf Name="" DatabaseType="Memory" DatabaseUrl=""/>
 
   <!-- 面向客户端 -->
@@ -354,8 +354,8 @@ Linkd 和 GameServer 之间可以定义**共享模块**，将其引入 `Provider
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <zeze
-    GlobalCacheManagerHostNameOrAddress="127.0.0.1"
-    GlobalCacheManagerPort="5002"
+    GlobalCoordinatorHostNameOrAddress="127.0.0.1"
+    GlobalCoordinatorPort="5002"
     CheckpointPeriod="60000"
     ServerId="0">
   <DatabaseConf Name="" DatabaseType="Memory" DatabaseUrl=""/>

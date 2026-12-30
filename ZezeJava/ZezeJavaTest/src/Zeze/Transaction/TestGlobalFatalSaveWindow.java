@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.TcpSocket;
-import Zeze.Services.GlobalCacheManagerAsyncServer;
+import Zeze.Services.GlobalCoordinatorServer;
 import Zeze.Util.Task;
 import harness.Fast;
 import harness.Regression;
@@ -31,7 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jspecify.annotations.Nullable;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Real GCM, shared backend, terminal commit barrier and actual child-JVM halt. */
+/** Real GlobalCoordinator, shared backend, terminal commit barrier and actual child-JVM halt. */
 @Fast
 @Order(2)
 @Timeout(120)
@@ -51,8 +51,8 @@ public class TestGlobalFatalSaveWindow {
 			c.setDefaultTableConf(new Config.TableConf());
 			c.setCheckpointPeriod(3_600_000);
 			c.setCheckpointFlushMode(CheckpointFlushMode.SingleThread);
-			c.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
-			c.setGlobalCacheManagerPort(port);
+			c.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
+			c.setGlobalCoordinatorPort(port);
 			var db = new Config.DatabaseConf();
 			db.setDatabaseUrl(url);
 			c.getDatabaseConfMap().put("", db);
@@ -65,10 +65,10 @@ public class TestGlobalFatalSaveWindow {
 		@Override public void close() throws Exception { app.stop(); }
 	}
 
-	static int port(GlobalCacheManagerAsyncServer gcm) throws Exception {
-		var f = GlobalCacheManagerAsyncServer.class.getDeclaredField("serverSocket");
+	static int port(GlobalCoordinatorServer global) throws Exception {
+		var f = GlobalCoordinatorServer.class.getDeclaredField("serverSocket");
 		f.setAccessible(true);
-		return Objects.requireNonNull(((TcpSocket)f.get(gcm)).getLocalInet()).getPort();
+		return Objects.requireNonNull(((TcpSocket)f.get(global)).getLocalInet()).getPort();
 	}
 
 	// Only wrap commit to record externally observable evidence AFTER the shared DB accepted the write.
@@ -119,9 +119,9 @@ public class TestGlobalFatalSaveWindow {
 
 	public static void main(String[] args) throws Exception {
 		Task.tryInitThreadPool();
-		var gcm = new GlobalCacheManagerAsyncServer();
-		gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
-		var n = new Node(FastServerIds.TEST_GLOBAL_FATAL_HALT, port(gcm), "fatal_child_shared");
+		var global = new GlobalCoordinatorServer();
+		global.start(InetAddress.getLoopbackAddress(), 0, new Config());
+		var n = new Node(FastServerIds.TEST_GLOBAL_FATAL_HALT, port(global), "fatal_child_shared");
 		n.put(17);
 		recordCommits(n.table);
 		Objects.requireNonNull(n.app.getAchillesHeelDaemon()).stopAndJoin();
@@ -293,11 +293,11 @@ public class TestGlobalFatalSaveWindow {
 
 	@Test void temporaryBackendFailureRetriesThenHandoffCannotReplayOldValue() throws Exception {
 		Task.tryInitThreadPool();
-		var gcm = new GlobalCacheManagerAsyncServer();
-		gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
+		var global = new GlobalCoordinatorServer();
+		global.start(InetAddress.getLoopbackAddress(), 0, new Config());
 		int id = nextId.getAndAdd(2);
-		try (var a = new Node(id, port(gcm), "fatal_handoff_" + id);
-			 var b = new Node(id + 1, port(gcm), "fatal_handoff_" + id);
+		try (var a = new Node(id, port(global), "fatal_handoff_" + id);
+			 var b = new Node(id + 1, port(global), "fatal_handoff_" + id);
 			 var pool = Executors.newFixedThreadPool(2)) {
 			a.put(41);
 			var db = TestFormalCheckpoint.inject(a.table);
@@ -336,6 +336,6 @@ public class TestGlobalFatalSaveWindow {
 			}, "fatal.newWriter").call());
 			a.app.checkpointRun();
 			assertEquals(52, TestFormalCheckpoint.disk(b.table, 1));
-		} finally { gcm.stop(); }
+		} finally { global.stop(); }
 	}
 }

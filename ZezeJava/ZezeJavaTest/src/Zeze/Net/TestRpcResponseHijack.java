@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
  * 上下文留存（真实应答或超时仍可达）；同协议应答正常消费。
  * <p>
  * sender 连接绑定层（ctx.sender!=null 时应答须从原发送连接到达）在本钉板不可构造
- * （AsyncSocket 依赖真实通道），以编译+机制核查口径覆盖（Raft/SM/GCM 全家原连接
+ * （AsyncSocket 依赖真实通道），以编译+机制核查口径覆盖（Raft/SM/GlobalCoordinator 全家原连接
  * 应答、Online 经 linkd 的 sender==null 上下文不受该层约束）——对齐 FND15 net-01
  * 的部分层钉板先例。sessionId 全 JVM 顺序发号+明文入帧的枚举面由 A1-G1C01 证链
  * 留档。

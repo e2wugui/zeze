@@ -48,7 +48,7 @@ public class TestDbh2Provider {
 		var config = new Config();
 		config.setServerId(FastServerIds.TEST_DBH2_PROVIDER);
 		config.setServiceManager("disable");
-		config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
+		config.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
 		var shared = new Config.DatabaseConf();
 		shared.setName("shared");
 		shared.setDatabaseName("test_database");
@@ -67,7 +67,7 @@ public class TestDbh2Provider {
 		assertTrue(shared.isDisableOperates());
 		assertEquals(FastServerIds.TEST_DBH2_PROVIDER, config.getServerId());
 		assertEquals("disable", config.getServiceManager());
-		assertEquals("127.0.0.1", config.getGlobalCacheManagerHostNameOrAddress());
+		assertEquals("127.0.0.1", config.getGlobalCoordinatorHostNameOrAddress());
 		var settings = new Dbh2Config();
 		config.parseCustomize(settings);
 		assertEquals(1, settings.getCommitServers().size());

@@ -8,7 +8,7 @@ import Zeze.Config;
 import Zeze.Net.Acceptor;
 import Zeze.Net.ServiceConf;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GcmLeaseCoordinator;
+import Zeze.Services.GlobalLeaseCoordinator;
 import Zeze.Transaction.LeaseFence;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <ol>
  *     <li>同 2PC 事务内业务表写入 + {@code checkAndAdvanceFence}：活跃放行、倒退 seq/吊销后原子回滚业务写入；</li>
  *     <li>先吊销后激活墓碑保护与 {@code gcRevokedFences} 清理；</li>
- *     <li>{@link GcmLeaseCoordinator} 通过 {@code ServiceLoader<DatabaseProvider>} 自动接入 Dbh2 控制面与 D-Direct 吊销；</li>
+ *     <li>{@link GlobalLeaseCoordinator} 通过 {@code ServiceLoader<DatabaseProvider>} 自动接入 Dbh2 控制面与 D-Direct 吊销；</li>
  *     <li>远程 CommitServer 模式（{@code LocalCommit=false}）正确透传 {@link LeaseFence.FenceRejectedException}。</li>
  * </ol>
  */
@@ -118,11 +118,11 @@ public class TestDbh2LeaseFenceEndToEnd {
 	}
 
 	@Test
-	void testGcmLeaseCoordinatorViaDbh2ProviderAndRemoteCommitServer(@TempDir Path tempDir) throws Exception {
+	void testGlobalLeaseCoordinatorViaDbh2ProviderAndRemoteCommitServer(@TempDir Path tempDir) throws Exception {
 		var env = new Dbh2TestEnv();
 		env.prepareNewEnvironment();
 		CommitServer commitServer = null;
-		GcmLeaseCoordinator coord = null;
+		GlobalLeaseCoordinator coord = null;
 		try {
 			// 启动独立远程 CommitServer（动态端口 0）
 			var serverCfg = new Config();
@@ -133,17 +133,17 @@ public class TestDbh2LeaseFenceEndToEnd {
 			commitServer = new CommitServer(serverCfg, 105);
 			var endpoint = commitServer.getAcceptorAddress();
 
-			// 构造 GCM Config（指向 Dbh2 + 独立 CommitServer）
-			var gcmXml = tempDir.resolve("gcm-dbh2.xml");
-			Files.writeString(gcmXml, """
+			// 构造 GlobalCoordinator Config（指向 Dbh2 + 独立 CommitServer）
+			var globalXml = tempDir.resolve("global-dbh2.xml");
+			Files.writeString(globalXml, """
 					<?xml version="1.0" encoding="utf-8"?>
 					<zeze>
 						<DatabaseConf Name="" DatabaseType="Dbh2" DatabaseUrl="dbh2://127.0.0.1:11000/dbh2TestDb"/>
 						<CustomizeConf Name="Dbh2Config" CommitServerAddress="%s:%d"/>
 					</zeze>
 					""".formatted(endpoint.getKey(), endpoint.getValue()));
-			var gcmCfg = Config.load(gcmXml.toString());
-			coord = GcmLeaseCoordinator.open(gcmCfg, null, null, "dbh2-gcm-dep", 0, 1, "shardCount=1",
+			var globalCfg = Config.load(globalXml.toString());
+			coord = GlobalLeaseCoordinator.open(globalCfg, null, null, "dbh2-global-dep", 0, 1, "shardCount=1",
 					30_000, 35_000, 4);
 
 			long ep1 = coord.allocateEpochAndRegister(10, 1001L);
@@ -153,23 +153,23 @@ public class TestDbh2LeaseFenceEndToEnd {
 			// 业务侧使用 env.database 激活 ep1 并成功提交
 			var db = requireNonNull(env.database);
 			var bizTable = env.tables.getFirst();
-			db.activateFenceSlot("dbh2-gcm-dep", ep1, 0);
+			db.activateFenceSlot("dbh2-global-dep", ep1, 0);
 			try (var tx = db.beginTransaction()) {
-				db.checkAndAdvanceFence(tx, "dbh2-gcm-dep", ep1, 0, 1L);
+				db.checkAndAdvanceFence(tx, "dbh2-global-dep", ep1, 0, 1L);
 				bizTable.replace(tx, bytes(10), bytes(100));
 				tx.commit();
 			}
 			Assertions.assertEquals(bytes(100), bizTable.find(bytes(10)));
 
-			// GCM 控制面通过 Dbh2Provider + 远程 CommitServer 执行 D-Direct 同步吊销
+			// GlobalCoordinator 控制面通过 Dbh2Provider + 远程 CommitServer 执行 D-Direct 同步吊销
 			coord.getControlPlane().markLeaseRevokedAndFence(
-					coord.getDeploymentId(), coord.getShardIndex(), coord.getGcmTerm(),
+					coord.getDeploymentId(), coord.getShardIndex(), coord.getGlobalTerm(),
 					ep1, coord.getFenceSlotCount(), false);
 			Assertions.assertTrue(coord.isEpochRevoked(ep1));
 
 			// 被吊销的 ep1 再次提交必须失败并回滚业务数据
 			try (var tx = db.beginTransaction()) {
-				db.checkAndAdvanceFence(tx, "dbh2-gcm-dep", ep1, 0, 2L);
+				db.checkAndAdvanceFence(tx, "dbh2-global-dep", ep1, 0, 2L);
 				bizTable.replace(tx, bytes(10), bytes(777));
 				Assertions.assertThrows(LeaseFence.FenceRejectedException.class, tx::commit);
 			}
@@ -177,13 +177,13 @@ public class TestDbh2LeaseFenceEndToEnd {
 
 			// 通过 LocalCommit=false 客户端验证 supportsLeaseFence()==true 且远程 CommitServer 透传 FenceRejectedException
 			var remoteProvider = new Dbh2Provider();
-			var remoteDb = remoteProvider.createDatabase(null, gcmCfg, gcmCfg.getDatabaseConfMap().get(""));
+			var remoteDb = remoteProvider.createDatabase(null, globalCfg, globalCfg.getDatabaseConfMap().get(""));
 			remoteProvider.start();
 			try {
 				Assertions.assertTrue(remoteDb.supportsLeaseFence(),
 						"Dbh2 LocalCommit=false with remote CommitServer must support lease fence");
 				try (var tx = remoteDb.beginTransaction()) {
-					remoteDb.checkAndAdvanceFence(tx, "dbh2-gcm-dep", ep1, 0, 3L);
+					remoteDb.checkAndAdvanceFence(tx, "dbh2-global-dep", ep1, 0, 3L);
 					Assertions.assertThrows(LeaseFence.FenceRejectedException.class, tx::commit);
 				}
 			} finally {

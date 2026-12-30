@@ -428,38 +428,38 @@ sidebar:
 		try {
 			if (writeLock) {
 				switch (e.atomicTupleRecord.record.getState()) {
-				case GlobalCacheManagerConst.StateRemoved:
+				case GlobalCoordinatorConst.StateRemoved:
 					// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
 					return CheckResult.Redo;
 
-				case GlobalCacheManagerConst.StateInvalid:
+				case GlobalCoordinatorConst.StateInvalid:
 					return CheckResult.RedoAndReleaseLock; // 写锁发现Invalid，可能有Reduce请求。
 
-				case GlobalCacheManagerConst.StateModify:
+				case GlobalCoordinatorConst.StateModify:
 					return e.atomicTupleRecord.timestamp != e.atomicTupleRecord.record.getTimestamp() ? CheckResult.Redo : CheckResult.Success;
 
-				case GlobalCacheManagerConst.StateShare:
+				case GlobalCoordinatorConst.StateShare:
 					// 这里可能死锁：另一个先获得提升的请求要求本机Reduce，但是本机Checkpoint无法进行下去，被当前事务挡住了。
-					// 通过 GlobalCacheManager 检查死锁，返回失败;需要重做并释放锁。
-					var acquire = e.atomicTupleRecord.record.acquire(GlobalCacheManagerConst.StateModify,
+					// 通过 GlobalCoordinator 检查死锁，返回失败;需要重做并释放锁。
+					var acquire = e.atomicTupleRecord.record.acquire(GlobalCoordinatorConst.StateModify,
 							e.atomicTupleRecord.record.isFresh(), false);
-					if (acquire.resultState != GlobalCacheManagerConst.StateModify) {
+					if (acquire.resultState != GlobalCoordinatorConst.StateModify) {
 						e.atomicTupleRecord.record.setNotFresh(); // 抢失败不再新鲜。
 						logger.debug("Acquire Failed. Maybe DeadLock Found {}", e.atomicTupleRecord);
-						e.atomicTupleRecord.record.setState(GlobalCacheManagerConst.StateInvalid); // 这里保留StateShare更好吗？
+						e.atomicTupleRecord.record.setState(GlobalCoordinatorConst.StateInvalid); // 这里保留StateShare更好吗？
 						return CheckResult.RedoAndReleaseLock;
 					}
-					e.atomicTupleRecord.record.setState(GlobalCacheManagerConst.StateModify);
+					e.atomicTupleRecord.record.setState(GlobalCoordinatorConst.StateModify);
 					return e.atomicTupleRecord.timestamp != e.atomicTupleRecord.record.getTimestamp() ? CheckResult.Redo : CheckResult.Success;
 				}
 				return e.atomicTupleRecord.timestamp != e.atomicTupleRecord.record.getTimestamp() ? CheckResult.Redo : CheckResult.Success; // impossible
 			}
 			switch (e.atomicTupleRecord.record.getState()) {
-			case GlobalCacheManagerConst.StateRemoved:
+			case GlobalCoordinatorConst.StateRemoved:
 				// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
 				return CheckResult.Redo;
 
-			case GlobalCacheManagerConst.StateInvalid:
+			case GlobalCoordinatorConst.StateInvalid:
 				return CheckResult.RedoAndReleaseLock; // 发现Invalid，可能有Reduce请求或者被Cache清理，此时保险起见释放锁。
 			}
 			return e.atomicTupleRecord.timestamp != e.atomicTupleRecord.record.getTimestamp() ? CheckResult.Redo : CheckResult.Success;

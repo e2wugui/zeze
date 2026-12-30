@@ -70,7 +70,7 @@ long result = zeze.newProcedure(() -> {
 }, "AddMoney").call();
 ```
 
-**4. 配置**(`zeze.xml`):数据库(`DatabaseType` 支持 Memory / RocksDB / MySql / PostgreSQL / SqlServer / MongoDB / Tikv)、GlobalCacheManager 地址、表缓存容量等;各项含义见 `ZezeJava/zeze.xml` 内的注释。
+**4. 配置**(`zeze.xml`):数据库(`DatabaseType` 支持 Memory / RocksDB / MySql / PostgreSQL / SqlServer / MongoDB / Tikv)、GlobalCoordinator 地址、表缓存容量等;各项含义见 `ZezeJava/zeze.xml` 内的注释。
 
 完整示例(含网络服务、模块绑定、多进程组网)见 `ZezeJavaTest/src/demo` 与 `ZezexJava`。
 
@@ -103,7 +103,7 @@ gradlew.bat :Dbh2:bench                   :: Dbh2 事务吞吐基准
 
 - 本目录的 `test.bat` 和 `test_soak.sh` 只运行 `:ZezeJavaTest`。Dbh2 专项测试使用 [projects/Dbh2](../projects/Dbh2) 下的同名脚本。
 - 默认测试任务使用本地环境。真实 JDBC 数据库契约通过 `jdbcTest` 显式运行。
-- `:ZezeJavaTest:integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCacheManagerAsyncServer（5002）。仅指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 Dbh2 和它的测试扩展加入测试运行时。扩展按 [dbh2.xml](../projects/Dbh2/src/testFixtures/resources/Zeze/Dbh2/dbh2.xml) 配置测试应用连接已有集群，默认启动或复用本机 CommitServer（7788）。测试结束时只关闭本次启动的服务。
+- `:ZezeJavaTest:integrationTest` 在测试 JVM 内按需启动 ServiceManager（5001）和 GlobalCoordinatorServer（5002）。仅指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 Dbh2 和它的测试扩展加入测试运行时。扩展按 [dbh2.xml](../projects/Dbh2/src/testFixtures/resources/Zeze/Dbh2/dbh2.xml) 配置测试应用连接已有集群，默认启动或复用本机 CommitServer（7788）。测试结束时只关闭本次启动的服务。
 - IDEA:打开 `ZezeJava` 目录,右键 `ZezeJavaTest/src` → "Run 'All Tests'"。
 
 ## 代码生成

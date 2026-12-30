@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
  * 1. criticalSystemOneByOne 队列任务不受阻塞，仍在 ZezeCriticalPool 立即完成；
  * 2. Rpc.SendForWait 超时经 Direct 内联唤醒 Future，不饿死；
  * 3. 异步 Rpc.Send 超时触发与 dispatchRpcResponse 入口经 Critical 独立系统队列派发，
- *    对内联派发型系统服务（如 GlobalClient/Raft.Agent/GCM，本用例以 AsyncCallbackClient 模拟）端到端不饿死
+ *    对内联派发型系统服务（如 GlobalClient/Raft.Agent/GlobalCoordinator，本用例以 AsyncCallbackClient 模拟）端到端不饿死
  *    （默认 Service.dispatchRpcResponse 仍按 factoryHandle.Mode 决定最终业务回调落池）。
  */
 @Fast

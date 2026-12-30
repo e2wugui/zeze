@@ -229,7 +229,7 @@ Module 是最小的逻辑单位，类似微服务。
 
 **启动顺序：**
 ```
-ServiceManager → GlobalCacheManager → 任意顺序 Linkd 和 Provider
+ServiceManager → GlobalCoordinator → 任意顺序 Linkd 和 Provider
 ```
 
 **停止顺序：**
@@ -239,7 +239,7 @@ ServiceManager 保持最后
     → Provider 广播用户下线
       → Provider 等待关闭
         → Linkd 关闭
-          → GCM 关闭
+          → GlobalCoordinator 关闭
 ```
 
 ## XML 配置示例
@@ -320,5 +320,5 @@ public class LinkdApp extends Application {
 - Redirect 跨服调用：[./arch-redirect.md](./arch-redirect.md)
 - 网络层：[./arch-net.md](./arch-net.md)
 - 服务发现：[./arch-service-manager.md](./arch-service-manager.md)
-- 缓存同步：[./arch-global-cache-manager.md](./arch-global-cache-manager.md)
+- 缓存同步：[./arch-global-coordinator.md](./arch-global-coordinator.md)
 - 配置参考：[./configuration.md](./configuration.md)

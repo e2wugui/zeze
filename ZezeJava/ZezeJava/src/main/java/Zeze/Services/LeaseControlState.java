@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * 简化设计不变量：
  * <ul>
  *     <li>首次选主永久锁定 {@link ControlMode}（NON_RAFT 或 RAFT），禁止同 deploymentId 跨模式混部或热迁；</li>
- *     <li>全部写路径与 GC 均强制校验分片 {@code gcmTerm} 围栏，零无任期降级分支；</li>
+ *     <li>全部写路径与 GC 均强制校验分片 {@code globalTerm} 围栏，零无任期降级分支；</li>
  *     <li>分片读租约隔离状态收敛为单集合 {@code quarantinedShards}（每分片 1 bit），彻底取代按 epoch 追踪与异步逐条清理。</li>
  * </ul>
  */
@@ -58,7 +58,7 @@ final class LeaseControlState implements Serializable {
 		if (lease <= 0 || reclaim <= 0)
 			throw new IllegalArgumentException("Invalid lease timeouts");
 		if (leaseDurationMs != 0 && (leaseDurationMs != lease || reclaimTimeoutMs != reclaim))
-			throw new IllegalStateException("GCM lease configuration mismatch: deployment lease/reclaim="
+			throw new IllegalStateException("GlobalCoordinator lease configuration mismatch: deployment lease/reclaim="
 					+ leaseDurationMs + "/" + reclaimTimeoutMs + " ms, requested=" + lease + "/" + reclaim + " ms");
 		leaseDurationMs = lease;
 		reclaimTimeoutMs = reclaim;
@@ -86,11 +86,11 @@ final class LeaseControlState implements Serializable {
 			maxFenceSlotCount = normalized;
 	}
 
-	void requireTerm(int shardIndex, long expectedGcmTerm, String op) {
+	void requireTerm(int shardIndex, long expectedGlobalTerm, String op) {
 		long curTerm = shardTerms.getOrDefault(shardIndex, 0L);
-		if (expectedGcmTerm <= 0L || curTerm != expectedGcmTerm) {
-			throw new TermPreemptedException("GCM term preempted on " + op + ": shard=" + shardIndex
-					+ ", expected=" + expectedGcmTerm + ", current=" + curTerm);
+		if (expectedGlobalTerm <= 0L || curTerm != expectedGlobalTerm) {
+			throw new TermPreemptedException("GlobalCoordinator term preempted on " + op + ": shard=" + shardIndex
+					+ ", expected=" + expectedGlobalTerm + ", current=" + curTerm);
 		}
 	}
 
@@ -229,27 +229,27 @@ final class LeaseControlState implements Serializable {
 		return List.copyOf(shardActive);
 	}
 
-	long allocateEpoch(int shardIndex, long expectedGcmTerm, int serverId, long instanceId,
+	long allocateEpoch(int shardIndex, long expectedGlobalTerm, int serverId, long instanceId,
 					   int maxSlots, long allocNonce) {
 		if (shardIndex < 0)
 			throw new IllegalArgumentException("LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") must be >= 0");
-		requireTerm(shardIndex, expectedGcmTerm, "allocate");
+		requireTerm(shardIndex, expectedGlobalTerm, "allocate");
 		if (mode == ControlMode.NON_RAFT && shardCount > 0 && shardIndex >= shardCount) {
 			throw new IllegalArgumentException(
 					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
 		}
 		recordSlotCount(maxSlots);
 		long epoch = ++nextEpoch;
-		activeLeases.put(epoch, new ActiveLeaseRecord(epoch, serverId, instanceId, shardIndex, expectedGcmTerm));
+		activeLeases.put(epoch, new ActiveLeaseRecord(epoch, serverId, instanceId, shardIndex, expectedGlobalTerm));
 		if (allocNonce != 0L)
 			activeLeaseNonces.put(epoch, allocNonce);
 		return epoch;
 	}
 
-	int markRevoked(int shardIndex, long expectedGcmTerm, long permissionEpoch, int maxSlots, boolean keepQuarantine) {
+	int markRevoked(int shardIndex, long expectedGlobalTerm, long permissionEpoch, int maxSlots, boolean keepQuarantine) {
 		if (shardIndex < 0)
 			throw new IllegalArgumentException("LeaseControlState markRevoked shardIndex (" + shardIndex + ") must be >= 0");
-		requireTerm(shardIndex, expectedGcmTerm, "revoke");
+		requireTerm(shardIndex, expectedGlobalTerm, "revoke");
 		if (keepQuarantine && mode == ControlMode.NON_RAFT && shardCount > 0 && shardIndex >= shardCount) {
 			throw new IllegalArgumentException(
 					"LeaseControlState markRevoked quarantine shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
@@ -266,8 +266,8 @@ final class LeaseControlState implements Serializable {
 		return effectiveSlots(maxSlots);
 	}
 
-	void clearShardQuarantine(int shardIndex, long expectedGcmTerm) {
-		requireTerm(shardIndex, expectedGcmTerm, "clearShardQuarantine");
+	void clearShardQuarantine(int shardIndex, long expectedGlobalTerm) {
+		requireTerm(shardIndex, expectedGlobalTerm, "clearShardQuarantine");
 		quarantinedShards.remove(shardIndex);
 	}
 
@@ -275,8 +275,8 @@ final class LeaseControlState implements Serializable {
 		pendingFenceRevokeEpochs.removeAll(epochs);
 	}
 
-	void markClosedCleanly(int shardIndex, long expectedGcmTerm, Collection<Long> permissionEpochs) {
-		requireTerm(shardIndex, expectedGcmTerm, "cleanClose");
+	void markClosedCleanly(int shardIndex, long expectedGlobalTerm, Collection<Long> permissionEpochs) {
+		requireTerm(shardIndex, expectedGlobalTerm, "cleanClose");
 		for (long ep : permissionEpochs) {
 			if (ep > 0) {
 				activeLeases.remove(ep);
@@ -285,8 +285,8 @@ final class LeaseControlState implements Serializable {
 		}
 	}
 
-	void markClosedCleanly(int shardIndex, long expectedGcmTerm, long permissionEpoch) {
-		requireTerm(shardIndex, expectedGcmTerm, "cleanClose");
+	void markClosedCleanly(int shardIndex, long expectedGlobalTerm, long permissionEpoch) {
+		requireTerm(shardIndex, expectedGlobalTerm, "cleanClose");
 		if (permissionEpoch > 0) {
 			activeLeases.remove(permissionEpoch);
 			activeLeaseNonces.remove(permissionEpoch);
@@ -300,8 +300,8 @@ final class LeaseControlState implements Serializable {
 				|| revokedEpochs.contains(epoch) || pendingFenceRevokeEpochs.contains(epoch);
 	}
 
-	GcPlan planGc(int shardIndex, long expectedGcmTerm, int maxSlots) {
-		requireTerm(shardIndex, expectedGcmTerm, "GC");
+	GcPlan planGc(int shardIndex, long expectedGlobalTerm, int maxSlots) {
+		requireTerm(shardIndex, expectedGlobalTerm, "GC");
 		ActiveLeaseRecord oldestActive = null;
 		for (var rec : activeLeases.values()) {
 			if (oldestActive == null || rec.permissionEpoch() < oldestActive.permissionEpoch())

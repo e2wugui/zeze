@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 停机关闭提交闸门必须先于globalAgent.stop的权限撤销。
  * <p>
- * NormalClose会让GCM立即释放本server全部记录锁，他进程随后可Acquire并从后台库读旧值
+ * NormalClose会让GlobalCoordinator立即释放本server全部记录锁，他进程随后可Acquire并从后台库读旧值
  * 改写提交。若闸门在撤权后才关闭，撤权后到关闸前的在途事务仍能取得提交使用权并登记
  * 脏数据，其后的终检点flush发生在权限释放之后——旧脏值覆盖他进程新值（跨进程丢更新）。
  * 修复前顺序：checkpointRun冲刷→globalAgent.stop撤权→checkpoint卸载关闸；修复后：
@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 其提交收尾——断言此刻闸门已关（checkpoint已卸载），事务得到Closed，而非在撤权过程
  * 中成功提交（修复前：checkpoint仍在，事务在globalAgent.stop内返回Success并触发
  * whileCommit）。仅验证本地停机窗口顺序；跨节点丢更新后果是源码推演（独立内存库，
- * 无真实GCM/第二应用）。
+ * 无真实GlobalCoordinator/第二应用）。
  */
 @Fast
 public class TestStopGateBeforeGlobalAgentStop {
@@ -103,7 +103,7 @@ public class TestStopGateBeforeGlobalAgentStop {
 			}
 
 			@Override
-			public int getGlobalCacheManagerHashIndex(Binary gkey) {
+			public int getGlobalCoordinatorHashIndex(Binary gkey) {
 				return 0;
 			}
 

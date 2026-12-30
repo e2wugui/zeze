@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Storage boundary abstraction for L2_MmoGameSim (single-node RocksDb/Memory/JDBC/Dbh2).
- * Structured so Phase 2 multi-server + GCM can plug in a shared database descriptor without
+ * Structured so Phase 2 multi-server + GlobalCoordinator can plug in a shared database descriptor without
  * modifying gameplay logic.
  */
 public final class StorageBackend implements AutoCloseable {
@@ -41,8 +41,8 @@ public final class StorageBackend implements AutoCloseable {
 			}
 			dbConf.setDatabaseType(Config.DbType.RocksDb);
 			dbConf.setDatabaseUrl(effectiveUrl);
-			// RocksDb is single-process local lock mode; GCM must stay disabled.
-			zezeConfig.setGlobalCacheManagerHostNameOrAddress(null);
+			// RocksDb is single-process local lock mode; GlobalCoordinator must stay disabled.
+			zezeConfig.setGlobalCoordinatorHostNameOrAddress(null);
 			zezeConfig.getDatabaseConfMap().put("", dbConf);
 		} else if (cfg.isMemory()) {
 			effectiveUrl = cfg.dbUrl.isEmpty() ? "gamesim_mem_" + UUID.randomUUID() : cfg.dbUrl;

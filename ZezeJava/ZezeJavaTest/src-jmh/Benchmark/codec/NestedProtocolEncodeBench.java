@@ -11,7 +11,7 @@ import Zeze.Net.Binary;
 import Zeze.Raft.ProxyArgument;
 import Zeze.Raft.ProxyRequest;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Level;
@@ -131,7 +131,7 @@ public class NestedProtocolEncodeBench {
 			raftRpc.getUnique().setClientId("client-raft");
 			raftRpc.getUnique().setRequestId(88);
 			raftRpc.setCreateTime(987654L);
-			raftRpc.setResultCode(GlobalCacheManagerConst.AcquireFreshSource);
+			raftRpc.setResultCode(GlobalCoordinatorConst.AcquireFreshSource);
 
 			var expected = encodeProxyPreEncoded(raftRpc).Copy();
 			var actual = encodeProxyNestedDirect(raftRpc).Copy();

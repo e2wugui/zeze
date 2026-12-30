@@ -12,13 +12,13 @@ import org.junit.jupiter.api.Test;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 使用集成环境的 SM 自注册回投和 GCM，在模块启动期间关闭一个真实的直连探测连接。 */
+/** 使用集成环境的 SM 自注册回投和 GlobalCoordinator，在模块启动期间关闭一个真实的直连探测连接。 */
 public class TestProviderStartupDiscovery {
 	private static final int SERVER_ID = 92;
 
 	@Test
 	void selfDiscoveryAndSocketCloseCanFinishDuringStartLast() throws Exception {
-		// RocksDb 会禁用 GCM，该后端下保留集成环境的原始共享库配置。
+		// RocksDb 会禁用 GlobalCoordinator，该后端下保留集成环境的原始共享库配置。
 		var app = new SimpleApp(SERVER_ID, 0, 20000, new Config.DbType[]{Config.DbType.RocksDb}) {
 			final CountDownLatch selfReady = new CountDownLatch(1);
 

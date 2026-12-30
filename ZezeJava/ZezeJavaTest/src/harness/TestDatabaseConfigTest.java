@@ -122,7 +122,7 @@ public class TestDatabaseConfigTest {
 	@Test
 	public void rocksDbSelectionCreatesIndependentDirectoriesPerDatabase() {
 		var config = config();
-		config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
+		config.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
 		var other = new Config.DatabaseConf();
 		other.setName("other");
 		config.getDatabaseConfMap().put("other", other);
@@ -135,7 +135,7 @@ public class TestDatabaseConfigTest {
 			assertTrue(urls.add(db.getDatabaseUrl()), "每个数据库必须独立目录（目录锁不互斥、状态不共享）");
 		}
 		assertNull(config.getDatabaseConfMap().get("shared").getDruidConf(), "RocksDb不动连接池配置");
-		assertEquals("", config.getGlobalCacheManagerHostNameOrAddress(), "RocksDb连Global配置一起摘（createDatabase硬闸）");
+		assertEquals("", config.getGlobalCoordinatorHostNameOrAddress(), "RocksDb连Global配置一起摘（createDatabase硬闸）");
 		assertFalse(config.hasGlobal());
 		// 已选后端不重复切换（对齐JDBC路径的空集早退语义）。
 		assertSame(config, TestDatabaseConfig.apply(config, "unsupported", null));
@@ -152,7 +152,7 @@ public class TestDatabaseConfigTest {
 	@Test
 	public void mongoDbSelectionAppliesUrlToEverySwitchableDatabase() {
 		var config = config();
-		config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
+		config.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
 		var other = new Config.DatabaseConf();
 		other.setName("other");
 		config.getDatabaseConfMap().put("other", other);
@@ -167,8 +167,8 @@ public class TestDatabaseConfigTest {
 		// databaseName不被重定向触碰：fixture预置的保持预置值，未预置的保持DatabaseConf默认。
 		assertEquals("test_database", config.getDatabaseConfMap().get("shared").getDatabaseName());
 		assertEquals("zeze_mongodb", config.getDatabaseConfMap().get("other").getDatabaseName());
-		assertEquals("127.0.0.1", config.getGlobalCacheManagerHostNameOrAddress(),
-				"MongoDb与GCM无互斥硬闸，Global保持（区别于RocksDb分支）");
+		assertEquals("127.0.0.1", config.getGlobalCoordinatorHostNameOrAddress(),
+				"MongoDb与GlobalCoordinator无互斥硬闸，Global保持（区别于RocksDb分支）");
 		// 已选后端不重复切换（对齐JDBC路径的空集早退语义）。
 		assertSame(config, TestDatabaseConfig.apply(config, "unsupported", null));
 	}
@@ -287,25 +287,25 @@ public class TestDatabaseConfigTest {
 	}
 
 	@Test
-	void launcherGcmConfigFollowsSharedBackendExceptRocksDb() {
+	void launcherGlobalConfigFollowsSharedBackendExceptRocksDb() {
 		// 默认 Memory / 未设置保持 Memory("")
 		var memCfg = config();
-		assertSame(memCfg, TestEnvLauncherListener.prepareGcmConfig(memCfg, null, null));
+		assertSame(memCfg, TestEnvLauncherListener.prepareGlobalConfig(memCfg, null, null));
 		assertSharedMemory(memCfg);
 
 		var explicitMem = config();
-		assertSame(explicitMem, TestEnvLauncherListener.prepareGcmConfig(explicitMem, "Memory", null));
+		assertSame(explicitMem, TestEnvLauncherListener.prepareGlobalConfig(explicitMem, "Memory", null));
 		assertSharedMemory(explicitMem);
 
-		// RocksDb 与 GCM 互斥：GCM 保持默认 Memory("")，供豁免 RocksDb 的多 App 用例协作
+		// RocksDb 与 GlobalCoordinator 互斥：GlobalCoordinator 保持默认 Memory("")，供豁免 RocksDb 的多 App 用例协作
 		var rocksCfg = config();
-		assertSame(rocksCfg, TestEnvLauncherListener.prepareGcmConfig(rocksCfg, "RocksDb", null));
+		assertSame(rocksCfg, TestEnvLauncherListener.prepareGlobalConfig(rocksCfg, "RocksDb", null));
 		assertSharedMemory(rocksCfg);
 
-		// JDBC 与 MongoDb：GCM 切换到与测试应用一致的后端与 URL
+		// JDBC 与 MongoDb：GlobalCoordinator 切换到与测试应用一致的后端与 URL
 		for (var backend : BACKENDS) {
 			var jdbcCfg = config();
-			assertSame(jdbcCfg, TestEnvLauncherListener.prepareGcmConfig(jdbcCfg, backend.name(), backend.url()));
+			assertSame(jdbcCfg, TestEnvLauncherListener.prepareGlobalConfig(jdbcCfg, backend.name(), backend.url()));
 			var db = jdbcCfg.getDatabaseConfMap().get("shared");
 			assertEquals(backend.type(), db.getDatabaseType());
 			assertEquals(backend.url(), db.getDatabaseUrl());
@@ -314,7 +314,7 @@ public class TestDatabaseConfigTest {
 
 		var mongoUrl = "mongodb://127.0.0.1:27017/?replicaSet=rs0";
 		var mongoCfg = config();
-		assertSame(mongoCfg, TestEnvLauncherListener.prepareGcmConfig(mongoCfg, "MongoDb", mongoUrl));
+		assertSame(mongoCfg, TestEnvLauncherListener.prepareGlobalConfig(mongoCfg, "MongoDb", mongoUrl));
 		var mongoDb = mongoCfg.getDatabaseConfMap().get("shared");
 		assertEquals(Config.DbType.MongoDb, mongoDb.getDatabaseType());
 		assertEquals(mongoUrl, mongoDb.getDatabaseUrl());

@@ -25,7 +25,7 @@ import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.StableHash;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
@@ -920,7 +920,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		var cache = table.requireCache();
 		for (long k : List.of(1L, 2L, 3L)) {
 			var r = cache.getOrAdd(k, () -> new Record1<>(table, k, null));
-			r.setState(GlobalCacheManagerConst.StateModify);
+			r.setState(GlobalCoordinatorConst.StateModify);
 			r.setSoftValue(null);
 		}
 		var seen = new ArrayList<Long>();

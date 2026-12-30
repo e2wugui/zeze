@@ -86,19 +86,19 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGlobalTerm,
 											  int serverId, long instanceId, int maxSlots) {
 		lock.lock();
 		try {
 			return getOrCreate(deploymentId).allocateEpoch(
-					shardIndex, expectedGcmTerm, serverId, instanceId, maxSlots, 0L);
+					shardIndex, expectedGlobalTerm, serverId, instanceId, maxSlots, 0L);
 		} finally {
 			lock.unlock();
 		}
 	}
 
 	@Override
-	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGlobalTerm,
 										 long permissionEpoch, int maxSlots, boolean keepQuarantine) {
 		if (permissionEpoch <= 0)
 			return;
@@ -106,7 +106,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 		lock.lock();
 		try {
 			effectiveSlots = getOrCreate(deploymentId).markRevoked(
-					shardIndex, expectedGcmTerm, permissionEpoch, maxSlots, keepQuarantine);
+					shardIndex, expectedGlobalTerm, permissionEpoch, maxSlots, keepQuarantine);
 		} finally {
 			lock.unlock();
 		}
@@ -115,36 +115,36 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGcmTerm) {
+	public void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGlobalTerm) {
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).clearShardQuarantine(shardIndex, expectedGcmTerm);
+			getOrCreate(deploymentId).clearShardQuarantine(shardIndex, expectedGlobalTerm);
 		} finally {
 			lock.unlock();
 		}
 	}
 
 	@Override
-	public void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGlobalTerm,
 									   long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return;
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGcmTerm, permissionEpoch);
+			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGlobalTerm, permissionEpoch);
 		} finally {
 			lock.unlock();
 		}
 	}
 
 	@Override
-	public void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGlobalTerm,
 										Collection<Long> permissionEpochs) {
 		if (permissionEpochs.isEmpty())
 			return;
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGcmTerm, permissionEpochs);
+			getOrCreate(deploymentId).markClosedCleanly(shardIndex, expectedGlobalTerm, permissionEpochs);
 		} finally {
 			lock.unlock();
 		}
@@ -190,14 +190,14 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm, int maxSlots) {
+	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGlobalTerm, int maxSlots) {
 		LeaseControlState.GcPlan plan;
 		lock.lock();
 		try {
 			var state = deployments.get(deploymentId);
 			if (state == null)
-				return new LeaseControlState().planGc(shardIndex, expectedGcmTerm, maxSlots).watermark();
-			plan = state.planGc(shardIndex, expectedGcmTerm, maxSlots);
+				return new LeaseControlState().planGc(shardIndex, expectedGlobalTerm, maxSlots).watermark();
+			plan = state.planGc(shardIndex, expectedGlobalTerm, maxSlots);
 		} finally {
 			lock.unlock();
 		}
@@ -207,8 +207,8 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			try {
 				var state = deployments.get(deploymentId);
 				if (state == null)
-					return new LeaseControlState().planGc(shardIndex, expectedGcmTerm, maxSlots).watermark();
-				plan = state.planGc(shardIndex, expectedGcmTerm, maxSlots);
+					return new LeaseControlState().planGc(shardIndex, expectedGlobalTerm, maxSlots).watermark();
+				plan = state.planGc(shardIndex, expectedGlobalTerm, maxSlots);
 			} finally {
 				lock.unlock();
 			}
@@ -222,7 +222,7 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 			try {
 				var state = deployments.get(deploymentId);
 				if (state != null) {
-					state.requireTerm(shardIndex, expectedGcmTerm, "GC");
+					state.requireTerm(shardIndex, expectedGlobalTerm, "GC");
 					state.advanceWatermark(plan.watermark());
 				}
 			} finally {

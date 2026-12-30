@@ -44,7 +44,7 @@ Zeze 不这么干。它的做法是：**在底层存储和上层事务之间，�
 | **MySql** | 基于 JDBC，同时支持 KV 和关系映射 |
 | **PostgreSQL** | 基于 JDBC，同时支持 KV 和关系映射 |
 | **SqlServer** | 基于 JDBC，**需自备 mssql 驱动** |
-| **RocksDB** | 嵌入式 KV，性能极高，**不支持 GlobalCacheManager（仅单机模式）** |
+| **RocksDB** | 嵌入式 KV，性能极高，**不支持 GlobalCoordinator（仅单机模式）** |
 | **MongoDB** | 文档存储 |
 | **Redis** | KV 存储 |
 | **Tikv** | 分布式事务 KV，支持 `distTxn` |
@@ -100,9 +100,9 @@ Zeze 不这么干。它的做法是：**在底层存储和上层事务之间，�
 
 RocksDB 是嵌入式数据库，数据直接写在进程所在机器的磁盘上，没有网络开销，所以**单机性能极高**。但这也带来了一个硬限制：
 
-> ⚠️ **RocksDB 不支持多实例**。它无法配合 GlobalCacheManager 做多服务器之间的缓存同步——如果你强行配置，框架会**直接抛异常**。
+> ⚠️ **RocksDB 不支持多实例**。它无法配合 GlobalCoordinator 做多服务器之间的缓存同步——如果你强行配置，框架会**直接抛异常**。
 
-换句话说，一旦你的服务要走向多 Provider 的分布式部署（参见上一篇 [走向分布式](./05-going-distributed.md) 里讲到的 GCM 缓存一致性），就必须换掉 RocksDB，改用支持分布式的后端（如 MySQL、TiKV 等）。RocksDB 的定位很明确：**单机时代的最佳选择**。
+换句话说，一旦你的服务要走向多 Provider 的分布式部署（参见上一篇 [走向分布式](./05-going-distributed.md) 里讲到的 GlobalCoordinator 缓存一致性），就必须换掉 RocksDB，改用支持分布式的后端（如 MySQL、TiKV 等）。RocksDB 的定位很明确：**单机时代的最佳选择**。
 
 另外有几个 key 长度限制值得留意，避免踩坑：`Database.eMaxKeyLength = 900`，取全后端最严格的真实限制（SqlServer 聚集索引键上限 900 字节），在所有 KV 后端统一入口检查执法；MySQL 是 3072、PostgreSQL 约 2704、MongoDB 是 1024，均宽于此值。关系映射模式则只有 MySQL / PostgreSQL 支持。
 

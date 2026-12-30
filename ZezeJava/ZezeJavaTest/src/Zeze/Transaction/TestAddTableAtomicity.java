@@ -55,12 +55,12 @@ public class TestAddTableAtomicity {
 		}
 
 		@Override
-		public void reduceShare(Zeze.Services.GlobalCacheManager.Reduce rpc,
+		public void reduceShare(Zeze.Services.GlobalCoordinator.Reduce rpc,
 								Zeze.Serialize.ByteBuffer bbKey) {
 		}
 
 		@Override
-		public void reduceInvalid(Zeze.Services.GlobalCacheManager.Reduce rpc,
+		public void reduceInvalid(Zeze.Services.GlobalCoordinator.Reduce rpc,
 								  Zeze.Serialize.ByteBuffer bbKey) {
 		}
 

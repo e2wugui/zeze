@@ -35,7 +35,7 @@ order: 0
 | [Redirect 跨服调用](./arch-redirect.md) | @RedirectHash / @RedirectAll / @RedirectToServer 三种模式 |
 | [网络层](./arch-net.md) | Service/Protocol/Rpc、连接管理、握手加密、WebSocket |
 | [Session 与 UserState](./arch-session.md) | 会话信息在连接/协议/事务间的传递 |
-| [GlobalCacheManager](./arch-global-cache-manager.md) | 缓存同步协议：Modify/Share/Invalid 权限模型 |
+| [GlobalCoordinator](./arch-global-coordinator.md) | 缓存同步协议：Modify/Share/Invalid 权限模型 |
 | [ServiceManager](./arch-service-manager.md) | 服务注册与发现 |
 | [全球同服](./arch-one-world.md) | 单点模块的并发分组、ConcurrentLevel、大量共享模块优化 |
 
@@ -60,7 +60,7 @@ order: 0
 | [Timer 定时器](./svc-timer.md) | Auto/Named/Online/Offline 四类调度、Cron 表达式 |
 | [AutoKey](./svc-autokey.md) | 分布式唯一自增 ID |
 | [DelayRemove](./svc-delay-remove.md) | 延迟删除，配合并发遍历 |
-| [Raft](./svc-raft.md) | 共识实现，GCM/ServiceManager 的高可用基础 |
+| [Raft](./svc-raft.md) | 共识实现，GlobalCoordinator/ServiceManager 的高可用基础 |
 
 ## 持久化集合
 

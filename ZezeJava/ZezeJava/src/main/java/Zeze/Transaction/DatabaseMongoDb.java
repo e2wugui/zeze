@@ -475,7 +475,7 @@ public class DatabaseMongoDb extends Database {
 		}
 
 		private MongoCollection<Document> readControlCollection() {
-			// 副本集/分片/负载均衡集群强制 LINEARIZABLE 读：防分区旧 Primary 在退位前返回陈旧 gcmTerm 触发读租约脑裂
+			// 副本集/分片/负载均衡集群强制 LINEARIZABLE 读：防分区旧 Primary 在退位前返回陈旧 globalTerm 触发读租约脑裂
 			if (supportsLinearizableRead()) {
 				var lin = controlCollection.withReadConcern(ReadConcern.LINEARIZABLE);
 				if (lin != null)

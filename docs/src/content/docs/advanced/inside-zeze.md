@@ -83,7 +83,7 @@ server:Zeze.Arch.ProviderService
 linkd:Zeze.Services.ServiceManager.AgentClient
 (4) ServiceManagerServer(默认5001端口) <=
 server:Zeze.Services.ServiceManager.AgentClient
-(5) Zeze.Services.GlobalCacheManagerAsyncServer$ServerService(默认5002端口) 对
+(5) Zeze.Services.GlobalCoordinatorServer$ServerService(默认5002端口) 对
 于单server暂时没有用
 (6) 以上网络连接均使用下面的通用握手协议和流程。
 ```
@@ -341,7 +341,7 @@ Share锁。Global知道所有记录的锁的分布状态。它根据申请的锁
 己实际状态，并且返回成功。
 5. Server在多个记录上并发处理权限申请；对单个记录，所有的Acquire排队。对同一个记录，
 不会同时发送Acquire给Global。
-6. 实现：Zeze\Services\GlobalCacheManager.cs
+6. 实现：Zeze\Services\GlobalCoordinator.cs
 a) AcquireModify,
 b) AcquireShare
 c) Release

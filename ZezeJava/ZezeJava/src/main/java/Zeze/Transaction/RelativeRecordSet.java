@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.PropertiesHelper;
 import Zeze.Util.ZezeCounter;
 import org.jspecify.annotations.Nullable;
@@ -577,7 +577,7 @@ public final class RelativeRecordSet extends ReentrantLock {
 		while (rrs != null) {
 			r.enterFairLock(); // 用来保护State的查看。
 			try {
-				if (r.getState() == GlobalCacheManagerConst.StateRemoved)
+				if (r.getState() == GlobalCoordinatorConst.StateRemoved)
 					return;
 			} finally {
 				r.exitFairLock();

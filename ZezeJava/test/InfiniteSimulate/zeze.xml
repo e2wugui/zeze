@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <zeze
-	GlobalCacheManagerHostNameOrAddress="127.0.0.1" GlobalCacheManagerPort="5002"
+	GlobalCoordinatorHostNameOrAddress="127.0.0.1" GlobalCoordinatorPort="5002"
 	CheckpointPeriod="6000000" ServerId="0" CheckpointMode="Table" CheckpointFlushMode="MultiThreadMerge" CheckpointModeTableFlushConcurrent="4"
 	ServiceManager=""
 	>
 
-	<GlobalCacheManagersConf>
+	<GlobalCoordinatorsConf>
 		<host name="global.raft.xml"/>
-	</GlobalCacheManagersConf>
+	</GlobalCoordinatorsConf>
 
 	<!--
 	数据库配置。默认数据库的名字为空。

@@ -18,7 +18,7 @@ import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Binary;
 import Zeze.Net.Service;
-import Zeze.Services.GlobalCacheManagerAsyncServer;
+import Zeze.Services.GlobalCoordinatorServer;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
 import Zeze.Util.LongConcurrentHashMap;
@@ -38,33 +38,33 @@ import org.junit.jupiter.api.Test;
  * Game.transmitEmbed，Send包进Transaction.whileCommit：过程体内不发送，提交成功后
  * 恰好一次（redo轮注册的回调随savepoint丢弃）。
  * <p>
- * 环境对齐TestTransmitUnknownAction（独立Memory库+独立serverId），加真实进程内GCM
+ * 环境对齐TestTransmitUnknownAction（独立Memory库+独立serverId），加真实进程内GlobalCoordinator
  * （hasGlobal=true才走远端直发分支）与注入的记录型直发socket（不真实收发）。
  */
 @Fast
 public class TestArchTransmitWhileCommit {
 
-	// @Fast固定端口：避开TestGcmStopWaitsDaemon(19718)等族内GCM判例端口。
-	private static final int GCM_PORT = 19723;
+	// @Fast固定端口：避开TestGlobalStopWaitsDaemon(19718)等族内GlobalCoordinator判例端口。
+	private static final int GLOBAL_PORT = 19723;
 	// 远端provider的serverId：非-1且非本机，groupByServer即路由到远端直发分支。
 	private static final int REMOTE_SERVER_ID = 59999;
 
 	private static final AtomicInteger NextServerId =
 			new AtomicInteger(FastServerIds.TEST_ARCH_TRANSMIT_WHILE_COMMIT);
-	private static @Nullable GlobalCacheManagerAsyncServer gcm;
+	private static @Nullable GlobalCoordinatorServer global;
 
 	@BeforeAll
-	public static void setUpGcm() throws Exception {
+	public static void setUpGlobal() throws Exception {
 		Task.tryInitThreadPool();
-		gcm = new GlobalCacheManagerAsyncServer();
-		gcm.start(null, GCM_PORT, null);
+		global = new GlobalCoordinatorServer();
+		global.start(null, GLOBAL_PORT, null);
 	}
 
 	@AfterAll
-	public static void tearDownGcm() {
-		if (gcm != null) {
+	public static void tearDownGlobal() {
+		if (global != null) {
 			try {
-				gcm.stop();
+				global.stop();
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
@@ -75,8 +75,8 @@ public class TestArchTransmitWhileCommit {
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(NextServerId.getAndIncrement());
-		conf.setGlobalCacheManagerHostNameOrAddress("127.0.0.1"); // hasGlobal=true：transmit走远端分支
-		conf.setGlobalCacheManagerPort(GCM_PORT);
+		conf.setGlobalCoordinatorHostNameOrAddress("127.0.0.1"); // hasGlobal=true：transmit走远端分支
+		conf.setGlobalCoordinatorPort(GLOBAL_PORT);
 		conf.setDefaultTableConf(new Config.TableConf());
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseUrl("arch_transmit_" + conf.getServerId());

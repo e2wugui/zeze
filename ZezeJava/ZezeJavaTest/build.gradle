@@ -236,7 +236,7 @@ tasks.register('integrationTest', Test) {
     systemProperty 'junit.jupiter.execution.parallel.enabled', 'false'
 }
 
-// 显式运行真实 JDBC 适配器契约；不启动 SM/GCM，不进入默认集成测试链。
+// 显式运行真实 JDBC 适配器契约；不启动 SM/GlobalCoordinator，不进入默认集成测试链。
 tasks.register('jdbcTest', Test) {
     group = 'verification'
     description = '真实 MySQL/PostgreSQL/SQL Server 契约测试，使用 zezeTestDatabase 和 zezeTestDatabaseUrl。'
@@ -468,7 +468,7 @@ tasks.withType(Test).configureEach {
     // -PzezeTestDatabaseUrl="jdbc:mysql://localhost:3306/devtest?user=...&password=..."；
     // -PzezeTestDatabase=RocksDb（每库自动独立目录，不接受url，连Global配置一起摘）；
     // -PzezeTestDatabase=MongoDb -PzezeTestDatabaseUrl="mongodb://127.0.0.1:27017/?replicaSet=rs0"
-    // （连接串必填，库默认zeze_mongodb，与GCM可共存）；
+    // （连接串必填，库默认zeze_mongodb，与GlobalCoordinator可共存）；
     // 其他后端由对应模块的测试扩展提供配置与配套服务。
     // 缺席=默认Memory；独立Memory桶与其他后端不切换，Memory语义测试不调用该助手。
     if (testDatabase != null) {

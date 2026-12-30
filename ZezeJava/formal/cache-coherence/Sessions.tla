@@ -29,7 +29,7 @@ Cleanup == /\ cleanup#0
            /\ staleTouched'=(staleTouched \/ (cleanup#generation /\ book'#book))
            /\ cleanup'=0
            /\ UNCHANGED <<generation,connected,local,fired,changed,seen>>
-(* Authorized cleanup completion requires a fencing certificate external to GCM. *)
+(* Authorized cleanup completion requires a fencing certificate external to GlobalCoordinator. *)
 Fence == /\ ~connected /\ local#0 /\ local'=0
          /\ UNCHANGED <<generation,connected,book,cleanup,fired,changed,staleTouched,seen>>
 SafeCleanup == /\ (cleanup#generation \/ local=0) /\ Cleanup

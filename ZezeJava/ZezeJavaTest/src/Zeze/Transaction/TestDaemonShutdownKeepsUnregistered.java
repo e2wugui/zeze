@@ -61,7 +61,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 			throws Exception {
 		acknowledge(peer, receive(peer, Daemon.Register.class));
 		for (int i = 0; i < agents.length; i++) {
-			agents[i].globalCacheManagerHashIndex = i;
+			agents[i].globalCoordinatorHashIndex = i;
 			daemon.onInitialize(agents[i]);
 		}
 		var confirmed = new java.util.HashSet<Integer>();
@@ -117,7 +117,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 				var first = receive(peer, Daemon.ActiveTime.class);
 				assertEquals(on.activeTime, first.activeTime);
 				assertEquals(first.activeTime, receive(peer, Daemon.ActiveTime.class).activeTime,
-						"周期发送本身不能刷新 GCM 活跃时间");
+						"周期发送本身不能刷新 GlobalCoordinator 活跃时间");
 				agent.renewLeaseLocked(initialBoot + TimeUnit.SECONDS.toNanos(2));
 				var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
 				var report = receive(peer, Daemon.ActiveTime.class);
@@ -275,7 +275,7 @@ public class TestDaemonShutdownKeepsUnregistered {
 	@Timeout(8)
 	public void startupTimesOutWithoutConfirmation() throws Exception {
 		var app = app("ProcessDaemonStartupUnconfirmed");
-		app.getConfig().setGlobalCacheManagerLoginTimeout(500);
+		app.getConfig().setGlobalCoordinatorLoginTimeout(500);
 		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 			 var executor = Executors.newSingleThreadExecutor()) {
 			var daemon = createWithPeer(app, peer, new Agent(app));
@@ -400,8 +400,8 @@ public class TestDaemonShutdownKeepsUnregistered {
 			var daemon = createWithPeer(app, peer, bound, unbound);
 			try {
 				acknowledge(peer, receive(peer, Daemon.Register.class));
-				bound.globalCacheManagerHashIndex = 0;
-				unbound.globalCacheManagerHashIndex = 1;
+				bound.globalCoordinatorHashIndex = 0;
+				unbound.globalCoordinatorHashIndex = 1;
 				daemon.onInitialize(bound);
 				acknowledge(peer, receive(peer, Daemon.GlobalOn.class));
 

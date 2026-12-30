@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.TaskSpec;
 import demo.Module1.Table3;
 import harness.Fast;
@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * FND-T2-2 回归：StateInvalid 装载路径不得覆盖未 flush 的脏数据。
- * GCM reduce 的 flush 失败或 Releaser 降级窗口会留下 Invalid+dirty 的记录，
+ * GlobalCoordinator reduce 的 flush 失败或 Releaser 降级窗口会留下 Invalid+dirty 的记录，
  * 此时后台库中还是旧值：load/selectDirty 的 Invalid 分支从库装载 setSoftValue
  * 会把内存中已提交的修改（strongDirtyValue）覆盖丢失。
  * 表用demo的持久表Table3：Application构造会自动注册Builtin组件表
@@ -48,7 +48,7 @@ public class TestInvalidDirtyLoad {
 		record.enterFairLock();
 		try {
 			Assertions.assertTrue(record.getDirty());
-			record.setState(GlobalCacheManagerConst.StateInvalid);
+			record.setState(GlobalCoordinatorConst.StateInvalid);
 		} finally {
 			record.exitFairLock();
 		}

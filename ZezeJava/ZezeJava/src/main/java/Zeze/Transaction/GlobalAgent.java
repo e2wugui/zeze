@@ -16,16 +16,16 @@ import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.AchillesHeelConfig;
-import Zeze.Services.GcmLeaseCoordinator;
-import Zeze.Services.GlobalCacheManager.Acquire;
-import Zeze.Services.GlobalCacheManager.BAchillesHeelConfig;
-import Zeze.Services.GlobalCacheManager.KeepAlive;
-import Zeze.Services.GlobalCacheManager.Login;
-import Zeze.Services.GlobalCacheManager.NormalClose;
-import Zeze.Services.GlobalCacheManager.ReLogin;
-import Zeze.Services.GlobalCacheManager.Reclaim;
-import Zeze.Services.GlobalCacheManager.Reduce;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalLeaseCoordinator;
+import Zeze.Services.GlobalCoordinator.Acquire;
+import Zeze.Services.GlobalCoordinator.BAchillesHeelConfig;
+import Zeze.Services.GlobalCoordinator.KeepAlive;
+import Zeze.Services.GlobalCoordinator.Login;
+import Zeze.Services.GlobalCoordinator.NormalClose;
+import Zeze.Services.GlobalCoordinator.ReLogin;
+import Zeze.Services.GlobalCoordinator.Reclaim;
+import Zeze.Services.GlobalCoordinator.Reduce;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.BootClock;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -33,7 +33,7 @@ import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 单点/分片 GlobalCacheManager 代理实现（范式 D · gcm-direct）：
+ * 单点/分片 GlobalCoordinator 代理实现（范式 D · global-direct）：
  * <ul>
  *     <li>每个分片单进程生命周期仅建立一次 {@code (permissionEpoch)}，基于 {@link BootClock} 维护 30s 读租约；</li>
  *     <li>热路径通过全局 {@code minLeaseDeadlineBootNanos} 做 ~2ns 无锁校验；</li>
@@ -43,7 +43,7 @@ import org.jspecify.annotations.Nullable;
 public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	private static final Logger logger = LogManager.getLogger(GlobalAgent.class);
 	private static final IOException keepAliveTimeoutException = new IOException("GlobalAgent KeepAlive timeout");
-	private static final IOException transientGcmErrorException = new IOException("GlobalAgent transient GCM state");
+	private static final IOException transientGlobalErrorException = new IOException("GlobalAgent transient GlobalCoordinator state");
 
 	public enum LeaseState {
 		UNBOUND,
@@ -57,16 +57,16 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		private final GlobalAgent owner;
 		private final Connector connector;
 		private volatile boolean reclaimPending;
-		private volatile long gcmTerm;
+		private volatile long globalTerm;
 		private final ConcurrentHashMap.KeySetView<Binary, Boolean> modifyKeys = ConcurrentHashMap.newKeySet();
 
 		public Agent(GlobalAgent owner, Application zeze, GlobalClient client, String host, int port,
-					 int globalCacheManagerHashIndex) {
+					 int globalCoordinatorHashIndex) {
 			super(zeze);
 			this.owner = owner;
 			connector = new Connector(host, port, true);
 			connector.userState = this;
-			super.globalCacheManagerHashIndex = globalCacheManagerHashIndex;
+			super.globalCoordinatorHashIndex = globalCoordinatorHashIndex;
 			connector.setInitialReconnectDelay(200);
 			connector.setMaxReconnectDelay(AchillesHeelConfig.reconnectTimer);
 			client.getConfig().addConnector(connector);
@@ -94,21 +94,21 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			return activeClose;
 		}
 
-		public long getGcmTerm() {
-			return gcmTerm;
+		public long getGlobalTerm() {
+			return globalTerm;
 		}
 
 		void onModifyAcquired(Binary gkey) {
 			modifyKeys.add(gkey);
 		}
 
-		/** 校验本 Acquire 发起时的 gcmTerm 仍未切主再登记 Modify 键，防范跨越 RECLAIM 的滞后 Modify 应答漏报。 */
-		boolean onModifyAcquiredIfSameTerm(Binary gkey, long expectedGcmTerm) {
+		/** 校验本 Acquire 发起时的 globalTerm 仍未切主再登记 Modify 键，防范跨越 RECLAIM 的滞后 Modify 应答漏报。 */
+		boolean onModifyAcquiredIfSameTerm(Binary gkey, long expectedGlobalTerm) {
 			lock();
 			try {
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
-				if (gcmTerm != expectedGcmTerm)
+				if (globalTerm != expectedGlobalTerm)
 					return false;
 				modifyKeys.add(gkey);
 				return true;
@@ -151,10 +151,10 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					duplicateHalt = true;
 				} else if (!res.leaseEnabled || res.permissionEpoch <= 0) {
 					logger.error("Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
-							globalCacheManagerHashIndex, res.permissionEpoch);
+							globalCoordinatorHashIndex, res.permissionEpoch);
 					return false;
 				} else {
-					gcmTerm = res.gcmTerm;
+					globalTerm = res.globalTerm;
 					initBoundLeaseLocked(res.permissionEpoch, res.deploymentId, res.leaseDurationMs,
 							res.fenceSlotCount, sendBootNanos);
 					if (isExpiredLocked(BootClock.bootTimeNanos())) {
@@ -166,11 +166,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				unlock();
 			}
 			if (duplicateHalt) {
-				zeze.haltNow(44002, "Duplicate Login on already-bound shard=" + globalCacheManagerHashIndex);
+				zeze.haltNow(44002, "Duplicate Login on already-bound shard=" + globalCoordinatorHashIndex);
 				return false;
 			}
 			if (expiredHalt) {
-				zeze.haltNow(44002, "Login reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
+				zeze.haltNow(44002, "Login reply arrived after lease expiry on shard=" + globalCoordinatorHashIndex);
 				return false;
 			}
 			owner.recomputeMinLeaseDeadline();
@@ -178,8 +178,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			return true;
 		}
 
-		/** ReLogin 成功后在锁内校验连接归属并更新 gcmTerm；仅当无需 RECLAIM（renewLease=true）时才续期读租约。 */
-		boolean onReLoginSuccess(AsyncSocket so, long sendBootNanos, long newGcmTerm, boolean renewLease) {
+		/** ReLogin 成功后在锁内校验连接归属并更新 globalTerm；仅当无需 RECLAIM（renewLease=true）时才续期读租约。 */
+		boolean onReLoginSuccess(AsyncSocket so, long sendBootNanos, long newGlobalTerm, boolean renewLease) {
 			boolean expiredHalt = false;
 			lock();
 			try {
@@ -188,14 +188,14 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
-				if (newGcmTerm < gcmTerm)
+				if (newGlobalTerm < globalTerm)
 					return false;
 				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
 					expiredHalt = true;
 				} else {
-					if (newGcmTerm > gcmTerm)
-						gcmTerm = newGcmTerm;
+					if (newGlobalTerm > globalTerm)
+						globalTerm = newGlobalTerm;
 					reclaimPending = !renewLease;
 					if (renewLease)
 						renewLeaseLocked(sendBootNanos);
@@ -205,7 +205,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				unlock();
 			}
 			if (expiredHalt) {
-				zeze.haltNow(44002, "ReLogin reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
+				zeze.haltNow(44002, "ReLogin reply arrived after lease expiry on shard=" + globalCoordinatorHashIndex);
 				return false;
 			}
 			if (renewLease)
@@ -213,8 +213,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			return true;
 		}
 
-		/** Modify-Only RECLAIM 成功后在锁内校验连接归属、状态与 gcmTerm，通过才清除 pending 并续期读租约。 */
-		boolean onReclaimSuccess(AsyncSocket so, long sendBootNanos, long expectedGcmTerm) {
+		/** Modify-Only RECLAIM 成功后在锁内校验连接归属、状态与 globalTerm，通过才清除 pending 并续期读租约。 */
+		boolean onReclaimSuccess(AsyncSocket so, long sendBootNanos, long expectedGlobalTerm) {
 			boolean expiredHalt = false;
 			boolean accepted = false;
 			lock();
@@ -224,7 +224,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return false;
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return false;
-				if (gcmTerm != expectedGcmTerm)
+				if (globalTerm != expectedGlobalTerm)
 					return false;
 				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
@@ -238,7 +238,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				unlock();
 			}
 			if (expiredHalt) {
-				zeze.haltNow(44002, "Reclaim reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
+				zeze.haltNow(44002, "Reclaim reply arrived after lease expiry on shard=" + globalCoordinatorHashIndex);
 				return false;
 			}
 			if (accepted)
@@ -247,11 +247,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		void renewLeaseOnConfirmedRpc(long sendBootNanos) {
-			renewLeaseOnConfirmedRpc(sendBootNanos, gcmTerm);
+			renewLeaseOnConfirmedRpc(sendBootNanos, globalTerm);
 		}
 
-		void renewLeaseOnConfirmedRpc(long sendBootNanos, long expectedGcmTerm) {
-			if (reclaimPending || gcmTerm != expectedGcmTerm)
+		void renewLeaseOnConfirmedRpc(long sendBootNanos, long expectedGlobalTerm) {
+			if (reclaimPending || globalTerm != expectedGlobalTerm)
 				return;
 			// 热路径合并：距上次续期不足 250ms 且距到期尚远时跳过锁与全分片汇总
 			if (canCoalesceLeaseRenew(sendBootNanos))
@@ -262,7 +262,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				if (leaseState != LeaseState.ACTIVE && leaseState != LeaseState.DRAINING)
 					return;
 				// 严防跨越切主的旧任期迟到回包在未完成 RECLAIM 时提前续租
-				if (reclaimPending || gcmTerm != expectedGcmTerm)
+				if (reclaimPending || globalTerm != expectedGlobalTerm)
 					return;
 				if (isExpiredLocked(BootClock.bootTimeNanos())) {
 					markTaintedStateLocked();
@@ -274,7 +274,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				unlock();
 			}
 			if (expiredHalt) {
-				zeze.haltNow(44002, "Late RPC reply arrived after lease expiry on shard=" + globalCacheManagerHashIndex);
+				zeze.haltNow(44002, "Late RPC reply arrived after lease expiry on shard=" + globalCoordinatorHashIndex);
 				return;
 			}
 			owner.recomputeMinLeaseDeadline();
@@ -299,7 +299,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			var so = connector.TryGetReadySocket();
 			if (so == null)
 				return;
-			long capturedTerm = gcmTerm;
+			long capturedTerm = globalTerm;
 			long sendBoot = BootClock.bootTimeNanos();
 			var rpc = new KeepAlive();
 			rpc.setIgnoreDebugTimeout(true);
@@ -311,8 +311,8 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					return 0;
 				}
 				long rc = r.getResultCode();
-				if (rc == GlobalCacheManagerConst.SessionRevoked
-						|| rc == GlobalCacheManagerConst.EpochMismatch) {
+				if (rc == GlobalCoordinatorConst.SessionRevoked
+						|| rc == GlobalCoordinatorConst.EpochMismatch) {
 					if (!activeClose && (leaseState == LeaseState.ACTIVE || leaseState == LeaseState.DRAINING)) {
 						try {
 							markTaintedAndHalt("KeepAlive permanently rejected: code=" + rc);
@@ -321,11 +321,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					}
 					return 0;
 				}
-				if (rc == GlobalCacheManagerConst.GcmNotLeader
-						|| rc == GlobalCacheManagerConst.GcmReclaiming
-						|| rc == GlobalCacheManagerConst.AcquireNotLogin
-						|| rc == GlobalCacheManagerConst.BindConflict) {
-					so.close(transientGcmErrorException);
+				if (rc == GlobalCoordinatorConst.GlobalNotLeader
+						|| rc == GlobalCoordinatorConst.GlobalReclaiming
+						|| rc == GlobalCoordinatorConst.AcquireNotLogin
+						|| rc == GlobalCoordinatorConst.BindConflict) {
+					so.close(transientGlobalErrorException);
 					return 0;
 				}
 				if (rc == 0 && connector.getSocket() == so) {
@@ -353,7 +353,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 		public AsyncSocket connect() {
 			owner.assertAllLeasesValidOrHalt();
-			long timeoutMs = Math.max(1000L, zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+			long timeoutMs = Math.max(1000L, zeze.getConfig().getGlobalCoordinatorLoginTimeout());
 			long deadlineMs = BootClock.bootTimeMillis() + timeoutMs;
 			Throwable lastErr = null;
 			while (true) {
@@ -369,7 +369,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 						setFastFail();
 					throwException("GlobalAgent Login Failed", lastErr);
 				}
-				if (!GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+				if (!GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 					long leaseDeadline = Math.min(leaseDeadlineBootNanos, owner.getMinLeaseDeadlineBootNanos());
 					if (leaseDeadline == Long.MIN_VALUE) {
 						assertLeaseValidOrHalt();
@@ -479,7 +479,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	private final Application zeze;
 	private final GlobalClient client;
 	private final Agent[] agents;
-	private final ClusterLeaseGuard leaseGuard = new ClusterLeaseGuard("GCM");
+	private final ClusterLeaseGuard leaseGuard = new ClusterLeaseGuard("GlobalCoordinator");
 	// 全局 StateShare 世代号：任意分片热备切主 RECLAIM 时递增，O(1) 失效所有旧 Share 缓存
 	private final AtomicInteger shareGen = new AtomicInteger(1);
 
@@ -574,12 +574,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 	@Override
 	public void onModifyAcquired(Binary gkey) {
-		agents[getGlobalCacheManagerHashIndex(gkey)].onModifyAcquired(gkey);
+		agents[getGlobalCoordinatorHashIndex(gkey)].onModifyAcquired(gkey);
 	}
 
 	@Override
 	public void onModifyReleased(Binary gkey) {
-		agents[getGlobalCacheManagerHashIndex(gkey)].onModifyReleased(gkey);
+		agents[getGlobalCoordinatorHashIndex(gkey)].onModifyReleased(gkey);
 	}
 
 	@Override
@@ -597,25 +597,25 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	}
 
 	@Override
-	public int getGlobalCacheManagerHashIndex(Binary gkey) {
+	public int getGlobalCoordinatorHashIndex(Binary gkey) {
 		return Integer.remainderUnsigned(gkey.hashCode(), agents.length);
 	}
 
 	@Override
 	public @Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait) {
 		assertAllLeasesValidOrHalt();
-		var agent = agents[getGlobalCacheManagerHashIndex(gkey)];
+		var agent = agents[getGlobalCoordinatorHashIndex(gkey)];
 		if (getZeze().getConfig().getEnableGlobalFastFail())
 			agent.verifyFastFail();
 		var socket = agent.connect();
-		// 在 connect() 返回后（已完成任何 RECLAIM）、发送前捕获 shareGen、gcmTerm 与 sendBoot。
+		// 在 connect() 返回后（已完成任何 RECLAIM）、发送前捕获 shareGen、globalTerm 与 sendBoot。
 		int capturedShareGen = shareGen.get();
-		long capturedGcmTerm = agent.getGcmTerm();
+		long capturedGlobalTerm = agent.getGlobalTerm();
 		long sendBoot = BootClock.bootTimeNanos();
 		var rpc = new Acquire(gkey, state);
 		rpc.setIgnoreDebugTimeout(true);
 		if (fresh)
-			rpc.setResultCode(GlobalCacheManagerConst.AcquireFreshSource);
+			rpc.setResultCode(GlobalCoordinatorConst.AcquireFreshSource);
 		try {
 			if (noWait) {
 				rpc.Send(socket);
@@ -637,19 +637,19 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		var rc = rpc.getResultCode();
-		if (rc == GlobalCacheManagerConst.SessionRevoked || rc == GlobalCacheManagerConst.EpochMismatch) {
+		if (rc == GlobalCoordinatorConst.SessionRevoked || rc == GlobalCoordinatorConst.EpochMismatch) {
 			agent.markTaintedAndHalt("Acquire permanently rejected: code=" + rc);
 		}
-		if (rc == GlobalCacheManagerConst.GcmReclaiming
-				|| rc == GlobalCacheManagerConst.GcmNotLeader
-				|| rc == GlobalCacheManagerConst.AcquireNotLogin
-				|| rc == GlobalCacheManagerConst.BindConflict) {
-			if (rc == GlobalCacheManagerConst.GcmNotLeader
-					|| rc == GlobalCacheManagerConst.AcquireNotLogin
-					|| rc == GlobalCacheManagerConst.BindConflict) {
-				socket.close(transientGcmErrorException);
+		if (rc == GlobalCoordinatorConst.GlobalReclaiming
+				|| rc == GlobalCoordinatorConst.GlobalNotLeader
+				|| rc == GlobalCoordinatorConst.AcquireNotLogin
+				|| rc == GlobalCoordinatorConst.BindConflict) {
+			if (rc == GlobalCoordinatorConst.GlobalNotLeader
+					|| rc == GlobalCoordinatorConst.AcquireNotLogin
+					|| rc == GlobalCoordinatorConst.BindConflict) {
+				socket.close(transientGlobalErrorException);
 			}
-			var msg = "Acquire transient GCM state: code=" + rc + " key=" + gkey;
+			var msg = "Acquire transient GlobalCoordinator state: code=" + rc + " key=" + gkey;
 			var trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())
 				throw new GoBackZeze(msg);
@@ -657,15 +657,15 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		// 仅授权类成功应答（Share/Modify 且非超时、非 StateInvalid 释放、且未跨切主）才续期读租约。
-		if (!rpc.isTimeout() && state != GlobalCacheManagerConst.StateInvalid
+		if (!rpc.isTimeout() && state != GlobalCoordinatorConst.StateInvalid
 				&& (rc == 0
-				|| rc == GlobalCacheManagerConst.AcquireShareAlreadyIsModify
-				|| rc == GlobalCacheManagerConst.AcquireModifyAlreadyIsModify)) {
-			agent.renewLeaseOnConfirmedRpc(sendBoot, capturedGcmTerm);
+				|| rc == GlobalCoordinatorConst.AcquireShareAlreadyIsModify
+				|| rc == GlobalCoordinatorConst.AcquireModifyAlreadyIsModify)) {
+			agent.renewLeaseOnConfirmedRpc(sendBoot, capturedGlobalTerm);
 		}
 
-		if (rc == GlobalCacheManagerConst.AcquireModifyFailed
-				|| rc == GlobalCacheManagerConst.AcquireShareFailed) {
+		if (rc == GlobalCoordinatorConst.AcquireModifyFailed
+				|| rc == GlobalCoordinatorConst.AcquireShareFailed) {
 			var tableId = (int)ByteBuffer.ToLong(gkey.bytesUnsafe(), gkey.getOffset(), Math.min(4, gkey.size()));
 			var msg = "Acquire Failed: " + gkey + " tableId=" + tableId;
 			var trans = Transaction.getCurrent();
@@ -677,11 +677,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		int resultState = rpc.Result.state;
 		var result = new AcquireResult(rc, resultState, rpc.Result.reducedTid, capturedShareGen);
 		// 仅真实申请 Share/Modify 时登记 modifyKeys；StateInvalid 释放遇到并发 Reduce(noWait) 可能返回当前 StateModify，绝不可重新写回 modifyKeys！
-		if (state != GlobalCacheManagerConst.StateInvalid
-				&& result.isSuccess() && resultState == GlobalCacheManagerConst.StateModify) {
-			// 校验 gcmTerm 未在 RPC 飞行期间切主（防止跨越 RECLAIM 的滞后 Modify 漏报给新主），通过才登记 Modify 键
-			if (!agent.onModifyAcquiredIfSameTerm(gkey, capturedGcmTerm)) {
-				var msg = "Acquire Modify crossed GCM term change: key=" + gkey + " capturedTerm=" + capturedGcmTerm;
+		if (state != GlobalCoordinatorConst.StateInvalid
+				&& result.isSuccess() && resultState == GlobalCoordinatorConst.StateModify) {
+			// 校验 globalTerm 未在 RPC 飞行期间切主（防止跨越 RECLAIM 的滞后 Modify 漏报给新主），通过才登记 Modify 键
+			if (!agent.onModifyAcquiredIfSameTerm(gkey, capturedGlobalTerm)) {
+				var msg = "Acquire Modify crossed GlobalCoordinator term change: key=" + gkey + " capturedTerm=" + capturedGlobalTerm;
 				var trans = Transaction.getCurrent();
 				if (trans == null || trans.isCompleted())
 					throw new GoBackZeze(msg);
@@ -695,12 +695,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		// 丢弃来自已断开/非当前活跃连接的陈旧 Reduce（含重连空窗 curSo == null），防止旧主迟到包干扰当前任期状态
 		var senderSo = rpc.getSender();
 		if (senderSo != null) {
-			var targetAgent = agents[getGlobalCacheManagerHashIndex(rpc.Argument.globalKey)];
+			var targetAgent = agents[getGlobalCoordinatorHashIndex(rpc.Argument.globalKey)];
 			var curSo = targetAgent.getConnector().getSocket();
 			if (senderSo.isClosed() || curSo != senderSo) {
 				rpc.Result.globalKey = rpc.Argument.globalKey;
-				rpc.Result.state = GlobalCacheManagerConst.StateReduceException;
-				rpc.SendResultCode(GlobalCacheManagerConst.BindConflict);
+				rpc.Result.state = GlobalCoordinatorConst.StateReduceException;
+				rpc.SendResultCode(GlobalCoordinatorConst.BindConflict);
 				return 0;
 			}
 		}
@@ -711,12 +711,12 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			assertAllLeasesNotTaintedOrExpiredOrHalt();
 		} catch (Application.LeaseHaltedError halted) {
 			rpc.Result.globalKey = rpc.Argument.globalKey;
-			rpc.Result.state = GlobalCacheManagerConst.StateReduceException;
-			rpc.SendResultCode(GlobalCacheManagerConst.SessionRevoked);
+			rpc.Result.state = GlobalCoordinatorConst.StateReduceException;
+			rpc.SendResultCode(GlobalCoordinatorConst.SessionRevoked);
 			return 0;
 		}
 		switch (rpc.Argument.state) {
-		case GlobalCacheManagerConst.StateInvalid: {
+		case GlobalCoordinatorConst.StateInvalid: {
 			var bb = ByteBuffer.Wrap(rpc.Argument.globalKey);
 			var tableId = bb.ReadInt4();
 			var table1 = zeze.getTable(tableId);
@@ -725,14 +725,14 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 						tableId, zeze.getConfig().getServerId());
 				onModifyReleased(rpc.Argument.globalKey);
 				rpc.Result.globalKey = rpc.Argument.globalKey;
-				rpc.Result.state = GlobalCacheManagerConst.StateInvalid;
+				rpc.Result.state = GlobalCoordinatorConst.StateInvalid;
 				rpc.SendResultCode(0);
 			} else {
 				table1.reduceInvalid(rpc, bb);
 			}
 			break;
 		}
-		case GlobalCacheManagerConst.StateShare: {
+		case GlobalCoordinatorConst.StateShare: {
 			var bb = ByteBuffer.Wrap(rpc.Argument.globalKey);
 			var tableId = bb.ReadInt4();
 			var table = zeze.getTable(tableId);
@@ -741,7 +741,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 						tableId, zeze.getConfig().getServerId());
 				onModifyReleased(rpc.Argument.globalKey);
 				rpc.Result.globalKey = rpc.Argument.globalKey;
-				rpc.Result.state = GlobalCacheManagerConst.StateInvalid;
+				rpc.Result.state = GlobalCoordinatorConst.StateInvalid;
 				rpc.SendResultCode(0);
 			} else {
 				table.reduceShare(rpc, bb);
@@ -750,7 +750,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 		default:
 			rpc.Result = rpc.Argument;
-			rpc.SendResultCode(GlobalCacheManagerConst.ReduceErrorState);
+			rpc.SendResultCode(GlobalCoordinatorConst.ReduceErrorState);
 			break;
 		}
 		return 0;
@@ -781,7 +781,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					if (GlobalAgentBase.isInterruptedThrowable(e))
 						Thread.currentThread().interrupt();
 					logger.error("GlobalAgent.Stop Agent={}",
-							agent.getGlobalCacheManagerHashIndex(), e);
+							agent.getGlobalCoordinatorHashIndex(), e);
 				}
 			}
 			client.stop();

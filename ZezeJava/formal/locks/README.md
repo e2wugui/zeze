@@ -27,7 +27,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\ZezeJava\formal\locks\
 
 | 模块 | 内容 | 不在本模块中的事实 |
 |---|---|---|
-| `LockProtocol.tla` / `Models.tla` | 排序读写锁、冲突继续补锁、保留/释放重试、后缀释放、升级、异常/耗尽终局释放 | 版本值、串行历史、GCM通信、Record身份变化 |
+| `LockProtocol.tla` / `Models.tla` | 排序读写锁、冲突继续补锁、保留/释放重试、后缀释放、升级、异常/耗尽终局释放 | 版本值、串行历史、GlobalCoordinator通信、Record身份变化 |
 | `RecordNesting.tla` | Lockey→Record，与 Record→即时tryLock/copy回退交错 | 本地镜像值正确性、数据库I/O |
 | `CrossLayers.tla` | 提交 Lockey→RRS→Record，与降级 Lockey→Record→RRS，同/异主键与共享RRS组 | RRS动态合并、多组ID排序、跨JVM应答 |
 | `Barging.tla` | 有限竞争与持续新请求，唤醒后竞争、插队、显式返回 | AQS内部队列逐字段精化、概率/性能上界 |

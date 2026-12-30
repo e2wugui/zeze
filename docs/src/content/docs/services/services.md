@@ -69,9 +69,9 @@ ServiceManager客户端，主要接口如下：
 “@“开头的ServiceIdentity目前由Zeze.Arch保留，其他第三方的ServiceManager使用者不
 能使用。
 
-## GlobalCacheManager
+## GlobalCoordinator
 一致性缓存锁管理服务器。
 
-## GlobalCacheManagerWithRaft
+## GlobalCoordinatorWithRaft
 Raft版本的一致性缓存锁管理服务器。
 

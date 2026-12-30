@@ -1,13 +1,13 @@
 package Zeze.Transaction;
 
 import Zeze.Net.Binary;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.Id128;
 import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 全局缓存管理代理接口：封装对 GlobalCacheManager 集群的 acquire/reduce 权限协调，
+ * 全局缓存管理代理接口：封装对 GlobalCoordinator 集群的 acquire/reduce 权限协调，
  * 管理多 agent 并提供停机拆除与范式 D 读租约/shareGen 校验。
  */
 public interface IGlobalAgent {
@@ -32,16 +32,16 @@ public interface IGlobalAgent {
 		/** 协商已完成。调用方还需核对返回的权限是否满足本次请求。 */
 		public boolean isSuccess() {
 			return resultCode == 0
-					|| (resultState == GlobalCacheManagerConst.StateModify
-					&& (resultCode == GlobalCacheManagerConst.AcquireShareAlreadyIsModify
-					|| resultCode == GlobalCacheManagerConst.AcquireModifyAlreadyIsModify));
+					|| (resultState == GlobalCoordinatorConst.StateModify
+					&& (resultCode == GlobalCoordinatorConst.AcquireShareAlreadyIsModify
+					|| resultCode == GlobalCoordinatorConst.AcquireModifyAlreadyIsModify));
 		}
 	}
 
 	@Contract("_, _, _, false -> !null")
 	@Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait);
 
-	int getGlobalCacheManagerHashIndex(Binary gkey);
+	int getGlobalCoordinatorHashIndex(Binary gkey);
 
 	GlobalAgentBase getAgent(int index);
 

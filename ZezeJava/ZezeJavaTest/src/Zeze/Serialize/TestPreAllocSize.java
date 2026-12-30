@@ -7,7 +7,7 @@ import Zeze.Net.Protocol;
 import Zeze.Net.Rpc;
 import Zeze.Raft.RaftRpc;
 import Zeze.Raft.UniqueRequestId;
-import Zeze.Services.GlobalCacheManager.BGlobalKeyState;
+import Zeze.Services.GlobalCoordinator.BGlobalKeyState;
 import Zeze.Services.ServiceManager.BServerLoad;
 import Zeze.Services.ServiceManager.BServiceInfo;
 import Zeze.Transaction.Bean;

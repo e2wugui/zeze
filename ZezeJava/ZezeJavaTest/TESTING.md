@@ -26,9 +26,9 @@
 # 集成测试与基准
 
 `integrationTest` 串行执行 `(!fast | extra) & !bench & !jdbc`。带有 `@Fast` 和 `@Extra` 的用例仍属于集成测试。
-混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GCM 和所选数据库的配套服务。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
+混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GlobalCoordinator 和所选数据库的配套服务。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
 
-跨用例共享的应用可参照 `demo.App.Instance`，启动后调用 `TestEnvLauncherListener.closeWithSession(this::Stop)`。会话结束时按注册逆序释放资源，确保应用完成最后一次检查点后再关闭数据库服务、GCM 和 SM。
+跨用例共享的应用可参照 `demo.App.Instance`，启动后调用 `TestEnvLauncherListener.closeWithSession(this::Stop)`。会话结束时按注册逆序释放资源，确保应用完成最后一次检查点后再关闭数据库服务、GlobalCoordinator 和 SM。
 
 两个模块各有独立入口，依次执行本模块的 `allFastTest`、`integrationTest` 和 `bench`。以下命令从仓库根目录运行。
 
@@ -104,7 +104,7 @@ python -B Gen/tests/schema_upgrade.py
 ## JDBC 适配器集成测试
 
 `TestDatabaseMySql`、`TestDatabasePostgreSQL`、`TestDatabaseSqlServer` 使用同一组真实数据库契约，
-在独立的 `jdbcTest` 任务中显式运行，不进入默认 `integrationTest`，也不启动 SM/GCM：
+在独立的 `jdbcTest` 任务中显式运行，不进入默认 `integrationTest`，也不启动 SM/GlobalCoordinator：
 
 ```powershell
 .\gradlew.bat :ZezeJavaTest:jdbcTest -PzezeTestDatabase=MySql '-PzezeTestDatabaseUrl=jdbc:mysql://localhost:3306/devtest?user=...&password=...&connectTimeout=5000&socketTimeout=10000'
@@ -149,11 +149,11 @@ SQL Server 的存储过程调用占位符检查保留为 `@Fast` 测试，由默
 
 正常 release/start 的重新登记和宽限期刷新由 `TestTakeoverLifecycle` 单独验证。墓碑复活和零 epoch 自愈也在子 JVM 中验证正常完成，以免回归导致整个 JUnit worker 退出。生产代码没有测试退出开关。
 
-## Raft 致命退出与 SM/GCM 测试
+## Raft 致命退出与 SM/GlobalCoordinator 测试
 
 ```powershell
 .\gradlew.bat :ZezeJavaTest:allFastTest --tests "*TestEndReceiveInstallSnapshot*" --tests "*TestLeaderApplyFatalKill" --tests "*TestInstallSnapshotDelayedOwner"
-.\gradlew.bat :ZezeJavaTest:allFastTest --tests "*TestServiceManagerWithRaft*" --tests "*TestGlobalCacheManagerRaft*" --tests "*TestRaftUniqueNamesLimit" --tests "*TestSmRaftCleanupNotifyAfterCommit" --tests "*TestServiceManagerRaftSessionOwnership" --tests "*TestServiceManagerUnsubscribeOrdering"
+.\gradlew.bat :ZezeJavaTest:allFastTest --tests "*TestServiceManagerWithRaft*" --tests "*TestGlobalCoordinatorRaft*" --tests "*TestRaftUniqueNamesLimit" --tests "*TestSmRaftCleanupNotifyAfterCommit" --tests "*TestServiceManagerRaftSessionOwnership" --tests "*TestServiceManagerUnsubscribeOrdering"
 .\gradlew.bat :ZezeJavaTest:integrationTest --tests "*TestRecoveredAppliedPrefixProtection"
 ```
 
@@ -161,4 +161,4 @@ SQL Server 的存储过程调用占位符检查保留为 `@Fast` 测试，由默
 
 `@ForkedJvm.ExpectHalt` 用于快照装载失败、leader apply 分歧和已提交日志冲突三个场景。测试在真实 `addAtFatalKill()` 回调中检查关键状态，父测试要求目标致命日志、回调断言完成标记和 `halt(-1)` 对应的退出码，同时检查致命调用没有继续返回、JVM shutdown hook 没有执行。已提交前缀冲突场景在 halt 后再启动验证子 JVM，重开同一临时持久库，核对业务数据、应用水位与日志前缀仍然完整。
 
-SM/GCM 用例直接构造真实服务，不再通过反射替换退出动作。生产 `Raft.fatalKill()` 始终执行原有 fatal 回调、日志库关闭、日志系统关闭及 `Runtime.halt(-1)`；`addAtFatalKill()` 保留正常生产用途。子进程身份只由测试启动器内部状态识别，生产代码没有测试开关。
+SM/GlobalCoordinator 用例直接构造真实服务，不再通过反射替换退出动作。生产 `Raft.fatalKill()` 始终执行原有 fatal 回调、日志库关闭、日志系统关闭及 `Runtime.halt(-1)`；`addAtFatalKill()` 保留正常生产用途。子进程身份只由测试启动器内部状态识别，生产代码没有测试开关。

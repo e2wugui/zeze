@@ -536,23 +536,23 @@ Dh密钥交换算法里面Group的配置。强烈不建议修改。
 
 检查距上次发送的超时时间(秒). 0表示禁用, 只有主动连接方会使用。
 
-## GlobalCacheManagersConf
+## GlobalCoordinatorsConf
 为了避免切换raft版时重新配置的麻烦，即使没有使用，这个配置也可以保留在配置文件中。
-通过GlobalCacheManagerHostNameOrAddress进行切换。
+通过GlobalCoordinatorHostNameOrAddress进行切换。
 ```xml
 <zeze … 
-　　GlobalCacheManagerHostNameOrAddress="GlobalCacheManagersConf"
-    GlobalCacheManagerPort="5002">
-	<GlobalCacheManagersConf>
+　　GlobalCoordinatorHostNameOrAddress="GlobalCoordinatorsConf"
+    GlobalCoordinatorPort="5002">
+	<GlobalCoordinatorsConf>
 		<host name="global.raft.xml"/>
-	</GlobalCacheManagersConf>
+	</GlobalCoordinatorsConf>
 </zeze>
 ```
-由于历史原因GlobalCacheManagerHostNameOrAddress的格式比较丰富。当只有一台
-Global服务器时，这里配置Global服务器的主机地址，GlobalCacheManagerPort配置它的
+由于历史原因GlobalCoordinatorHostNameOrAddress的格式比较丰富。当只有一台
+Global服务器时，这里配置Global服务器的主机地址，GlobalCoordinatorPort配置它的
 端口。当存在多台Global服务器时，
-GlobalCacheManagerHostNameOrAddress=”ip1:port1;ip2:port2;ip3:port3”。当使用raft版本
-的Global服务器时，这里配置“GlobalCacheManagersConf”。而GlobalCacheManagersConf
+GlobalCoordinatorHostNameOrAddress=”ip1:port1;ip2:port2;ip3:port3”。当使用raft版本
+的Global服务器时，这里配置“GlobalCoordinatorsConf”。而GlobalCoordinatorsConf
 配置是个xml子节点，其中&lt;host name=”global.raft.xml”&gt;指定一台raft版Global的raft配
 置文件，有多台时，配置多个host子节点。
 

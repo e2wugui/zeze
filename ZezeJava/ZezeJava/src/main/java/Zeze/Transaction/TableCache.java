@@ -13,8 +13,8 @@ import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
-import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
-import static Zeze.Services.GlobalCacheManagerConst.StateRemoved;
+import static Zeze.Services.GlobalCoordinatorConst.StateInvalid;
+import static Zeze.Services.GlobalCoordinatorConst.StateRemoved;
 
 /**
  * 表记录分块近似 LRU 缓存：用定时轮换的 ConcurrentHashMap 热点块替代全局链表以提高并发，
@@ -294,7 +294,7 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 
 	private boolean tryRemoveRecordUnderLock(Map.Entry<K, Record1<K, V>> p) {
 		var record = p.getValue();
-		// 冷块扫描到取锁之间可能已换成同键新记录。GCM 按键释放，必须先核对实例。
+		// 冷块扫描到取锁之间可能已换成同键新记录。GlobalCoordinator 按键释放，必须先核对实例。
 		if (dataMap.get(p.getKey()) != record || record.getState() == StateRemoved)
 			return false;
 		if (record.getDirty())
@@ -314,7 +314,7 @@ public class TableCache<K extends Comparable<K>, V extends Bean> {
 			record.setState(StateInvalid); // 先改本地状态，避免 VerifyGlobalRecordState 误报
 			// 记录已确认干净并置为 StateInvalid 且即将摘除，必须在发 Acquire(StateInvalid) 网络 RPC 之前就移出 modifyKeys，
 			// 防止服务端释放后立即切主时，本端 RECLAIM 上报陈旧 Modify 键与新持有者冲突误触发 SessionRevoked。
-			if (prevState == Zeze.Services.GlobalCacheManagerConst.StateModify) {
+			if (prevState == Zeze.Services.GlobalCoordinatorConst.StateModify) {
 				var ga = table.getZeze().getGlobalAgent();
 				if (ga != null)
 					ga.onModifyReleased(table.encodeGlobalKey(p.getKey()));

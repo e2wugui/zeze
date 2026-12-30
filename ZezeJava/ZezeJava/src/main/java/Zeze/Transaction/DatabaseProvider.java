@@ -13,7 +13,7 @@ public interface DatabaseProvider {
 
 	Database createDatabase(Application app, Config.DatabaseConf conf) throws Exception;
 
-	/** 无 Application 宿主（如独立 GCM 控制面）按 Config 创建数据库。 */
+	/** 无 Application 宿主（如独立 GlobalCoordinator 控制面）按 Config 创建数据库。 */
 	default Database createDatabase(@Nullable Application app, Config config, Config.DatabaseConf conf) throws Exception {
 		if (app != null)
 			return createDatabase(app, conf);

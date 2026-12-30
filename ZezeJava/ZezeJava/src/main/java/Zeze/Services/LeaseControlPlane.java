@@ -9,7 +9,7 @@ import Zeze.Serialize.Serializable;
 
 /**
  * 范式 D 控制面抽象（C3）：持久化部署级运行模式（{@link ControlMode}，首次选主锁定不可混部）、
- * 单调 {@code nextEpoch}、各分片 {@code gcmTerm}、部署级单调槽位上限 {@code maxFenceSlotCount}、
+ * 单调 {@code nextEpoch}、各分片 {@code globalTerm}、部署级单调槽位上限 {@code maxFenceSlotCount}、
  * 活跃租约表 {@code activeLeases}、已吊销代次集合 {@code revokedEpochs} 及分片拓扑；
  * 并负责 D-Direct 路径向所有受管业务库原子写入 {@code _ZezeLeaseFence_ = REVOKED} 墓碑。
  * <p>
@@ -36,14 +36,14 @@ public interface LeaseControlPlane {
 			int serverId,
 			long instanceId,
 			int shardIndex,
-			long gcmTerm) implements Serializable {
+			long globalTerm) implements Serializable {
 		@Override
 		public void encode(ByteBuffer bb) {
 			bb.WriteLong(permissionEpoch);
 			bb.WriteInt(serverId);
 			bb.WriteLong8(instanceId);
 			bb.WriteInt(shardIndex);
-			bb.WriteLong(gcmTerm);
+			bb.WriteLong(globalTerm);
 		}
 
 		@Override
@@ -61,9 +61,9 @@ public interface LeaseControlPlane {
 		}
 	}
 
-	/** 非 Raft GCM 启动或热备切主选举成功后从控制面取得的权威状态快照。 */
+	/** 非 Raft GlobalCoordinator 启动或热备切主选举成功后从控制面取得的权威状态快照。 */
 	record LeaderSnapshot(
-			long gcmTerm,
+			long globalTerm,
 			String topologyHash,
 			int shardCount,
 			List<ActiveLeaseRecord> shardActiveLeases,
@@ -72,9 +72,9 @@ public interface LeaseControlPlane {
 			boolean shardQuarantined) {
 	}
 
-	/** Raft GCM 选主就绪后按单调 Raft 任期向控制面抢占任期得到的快照。 */
+	/** Raft GlobalCoordinator 选主就绪后按单调 Raft 任期向控制面抢占任期得到的快照。 */
 	record RaftLeaderSnapshot(
-			long gcmTerm,
+			long globalTerm,
 			List<ActiveLeaseRecord> shardActiveLeases,
 			long revokedWatermark) {
 	}
@@ -83,15 +83,15 @@ public interface LeaseControlPlane {
 	void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs);
 
 	/**
-	 * 非 Raft 分片 GCM 启动/切主时推进 {@code gcmTerm} 并单调记录 {@code maxSlots}；
+	 * 非 Raft 分片 GlobalCoordinator 启动/切主时推进 {@code globalTerm} 并单调记录 {@code maxSlots}；
 	 * 若检测到分片拓扑变更（扩缩容），自动吊销全部旧租约并在新拓扑全分片置位读租约隔离标记。
 	 */
 	LeaderSnapshot electLeaderAndBumpTerm(String deploymentId, int shardIndex,
 										  String topologyHash, int shardCount, int maxSlots);
 
 	/**
-	 * Raft GCM 选主就绪时按单调 {@code raftTerm (> 0)} 推进本分片控制面任期：
-	 * 低任期抛 {@link TermPreemptedException}，同任期幂等返回当前 {@code gcmTerm}。
+	 * Raft GlobalCoordinator 选主就绪时按单调 {@code raftTerm (> 0)} 推进本分片控制面任期：
+	 * 低任期抛 {@link TermPreemptedException}，同任期幂等返回当前 {@code globalTerm}。
 	 */
 	RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, long raftTerm, int maxSlots);
 
@@ -99,10 +99,10 @@ public interface LeaseControlPlane {
 	List<ActiveLeaseRecord> listShardActiveLeases(String deploymentId, int shardIndex);
 
 	/**
-	 * 在 {@code expectedGcmTerm} 仍为本分片权威任期的前提下，原子递增部署级 {@code nextEpoch}、
+	 * 在 {@code expectedGlobalTerm} 仍为本分片权威任期的前提下，原子递增部署级 {@code nextEpoch}、
 	 * 单调记录 {@code maxSlots} 并登记新的活跃租约；任期被抢占时抛 {@link TermPreemptedException}。
 	 */
-	long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGcmTerm,
+	long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGlobalTerm,
 									   int serverId, long instanceId, int maxSlots);
 
 	/**
@@ -110,17 +110,17 @@ public interface LeaseControlPlane {
 	 * 先持久化 {@code REVOKED}，再向全部业务库写入 {@code _ZezeLeaseFence_ = REVOKED} 墓碑；
 	 * {@code keepQuarantine == true} 时同步置位本分片隔离标记。
 	 */
-	void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+	void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGlobalTerm,
 								  long permissionEpoch, int maxSlots, boolean keepQuarantine);
 
 	/** 本分片读租约隔离期全部结束后清除控制面分片隔离标记（任期不匹配抛 {@link TermPreemptedException}）。 */
-	void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGcmTerm);
+	void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGlobalTerm);
 
 	/** 正常停机干净注销单个活跃代次（任期不匹配抛 {@link TermPreemptedException}）。 */
-	void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm, long permissionEpoch);
+	void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGlobalTerm, long permissionEpoch);
 
 	/** 批量干净注销活跃代次（任期不匹配抛 {@link TermPreemptedException}）。 */
-	void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+	void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGlobalTerm,
 								 Collection<Long> permissionEpochs);
 
 	/** 是否已在控制面登记为已吊销或已结束。 */
@@ -133,5 +133,5 @@ public interface LeaseControlPlane {
 	void drainPendingRevokes(String deploymentId, int maxSlots);
 
 	/** 带分片任期围栏的历史已吊销栅栏墓碑 GC，返回当前控制面 {@code revokedWatermark}。 */
-	long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm, int maxSlots);
+	long gcRevokedFences(String deploymentId, int shardIndex, long expectedGlobalTerm, int maxSlots);
 }

@@ -16,7 +16,7 @@ import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.FuncLong;
 
 @Fast
@@ -153,7 +153,7 @@ public class TestPersistentRecordLoad {
 			var record = requireNonNull(requireNonNull(table.getCache()).get(key));
 			Assertions.assertFalse(record.getDirty());
 
-			record.setState(GlobalCacheManagerConst.StateInvalid);
+			record.setState(GlobalCoordinatorConst.StateInvalid);
 			write(primary, key, 200);
 			var out = new long[1];
 			Assertions.assertEquals(Procedure.Success, read(key, out));

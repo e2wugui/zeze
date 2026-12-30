@@ -11,8 +11,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.TcpSocket;
-import Zeze.Services.GlobalCacheManagerAsyncServer;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorServer;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.Task;
 import demo.Module1.BValue;
 import demo.Module1.tflush;
@@ -39,8 +39,8 @@ public class TestSharedCacheCommitHandoff {
 			config.setServiceManager("disable");
 			config.setServerId(id);
 			config.setDefaultTableConf(new Config.TableConf());
-			config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
-			config.setGlobalCacheManagerPort(port);
+			config.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
+			config.setGlobalCoordinatorPort(port);
 			config.setCheckpointMode(CheckpointMode.Table);
 			config.setCheckpointPeriod(3_600_000);
 			var database = new Config.DatabaseConf();
@@ -83,17 +83,17 @@ public class TestSharedCacheCommitHandoff {
 	}
 
 	private static final class Deployment implements AutoCloseable {
-		final GlobalCacheManagerAsyncServer gcm = new GlobalCacheManagerAsyncServer();
+		final GlobalCoordinatorServer global = new GlobalCoordinatorServer();
 		final Node a;
 		final Node b;
 
 		Deployment() throws Exception {
 			Task.tryInitThreadPool();
-			gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
+			global.start(InetAddress.getLoopbackAddress(), 0, new Config());
 			try {
-				var field = GlobalCacheManagerAsyncServer.class.getDeclaredField("serverSocket");
+				var field = GlobalCoordinatorServer.class.getDeclaredField("serverSocket");
 				field.setAccessible(true);
-				int port = Objects.requireNonNull(((TcpSocket)field.get(gcm)).getLocalInet()).getPort();
+				int port = Objects.requireNonNull(((TcpSocket)field.get(global)).getLocalInet()).getPort();
 				int id = nextId.getAndAdd(2);
 				String databaseUrl = "shared_cache_handoff_" + id;
 				a = new Node(id, port, databaseUrl);
@@ -104,7 +104,7 @@ public class TestSharedCacheCommitHandoff {
 					throw e;
 				}
 			} catch (Throwable e) {
-				gcm.stop();
+				global.stop();
 				throw e;
 			}
 		}
@@ -114,7 +114,7 @@ public class TestSharedCacheCommitHandoff {
 			try { b.close(); }
 			finally {
 				try { a.close(); }
-				finally { gcm.stop(); }
+				finally { global.stop(); }
 			}
 		}
 	}
@@ -135,7 +135,7 @@ public class TestSharedCacheCommitHandoff {
 			d.a.write(11);
 			var writer = Objects.requireNonNull(cache.get(1L));
 			Assertions.assertNotSame(old, writer);
-			Assertions.assertEquals(GlobalCacheManagerConst.StateModify, writer.getState());
+			Assertions.assertEquals(GlobalCoordinatorConst.StateModify, writer.getState());
 			Assertions.assertNull(d.a.stored(1L));
 			var evict = TableCache.class.getDeclaredMethod("tryRemoveRecord", Map.Entry.class);
 			evict.setAccessible(true);
@@ -144,7 +144,7 @@ public class TestSharedCacheCommitHandoff {
 			Assertions.assertEquals(11, d.b.read(1L), "B 必须降级 A 的新记录并读到刚提交的值");
 			Assertions.assertEquals(11, Objects.requireNonNull(d.a.stored(1L)).getInt_1());
 			d.b.write(22);
-			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, writer.getState());
+			Assertions.assertEquals(GlobalCoordinatorConst.StateInvalid, writer.getState());
 			Assertions.assertEquals(22, d.a.read(1L));
 
 			// 正常的干净共享记录仍可驱逐。

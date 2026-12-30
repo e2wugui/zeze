@@ -20,8 +20,8 @@ Zeze 的配置通过 XML 文件（默认 `zeze.xml`）管理。除非特殊说�
     CheckpointModeTableFlushSetCount="50"
     CheckpointTransactionPeriod="300000"
     NoDatabase="false"
-    GlobalCacheManagerHostNameOrAddress=""
-    GlobalCacheManagerPort="5002"
+    GlobalCoordinatorHostNameOrAddress=""
+    GlobalCoordinatorPort="5002"
     ServiceManager=""
     OnlineLogoutDelay="60000"
     WorkerThreads="0"
@@ -93,16 +93,16 @@ Zeze 的配置通过 XML 文件（默认 `zeze.xml`）管理。除非特殊说�
 
 是否关闭数据库支持。Linkd 等不需要数据库的服务设为 `true`。
 
-#### GlobalCacheManagerHostNameOrAddress
+#### GlobalCoordinatorHostNameOrAddress
 
 全局缓存管理器地址。格式丰富：
 
 - 单台：`"192.168.1.1"`
 - 多台：`"ip1:port1;ip2:port2;ip3:port3"`
-- Raft 版：`"GlobalCacheManagersConf"`（引用子节点配置）
+- Raft 版：`"GlobalCoordinatorsConf"`（引用子节点配置）
 - 空字符串：不启用分布式缓存同步
 
-#### GlobalCacheManagerPort
+#### GlobalCoordinatorPort
 
 全局缓存管理器端口。当使用单台地址模式时生效。
 
@@ -196,7 +196,7 @@ Arch Provider 负载控制。任务延迟超过 Threshold（默认 2000ms）标�
 | `MongoDb` | MongoDB |
 | `SqlServer` | SQL Server |
 | `Tikv` | TiKV |
-| `RocksDb` | RocksDB，仅单机模式，不能与 GlobalCacheManager 同时使用 |
+| `RocksDb` | RocksDB，仅单机模式，不能与 GlobalCoordinator 同时使用 |
 | `Redis` | Redis |
 | `DynamoDb` | Amazon DynamoDB |
 | `Dbh2` | Zeze Dbh2 分布式数据库 |
@@ -498,17 +498,17 @@ HAProxy 协议密钥。配置后启用 HAProxy Protocol 支持。
 <Websocket Name="ws" Path="/" Ip="0.0.0.0" Port="8080"/>
 ```
 
-## GlobalCacheManagersConf
+## GlobalCoordinatorsConf
 
 全局缓存管理器集群配置。用于分布式缓存同步。
 
 ```xml
-<zeze GlobalCacheManagerHostNameOrAddress="GlobalCacheManagersConf"
-      GlobalCacheManagerPort="5002">
-    <GlobalCacheManagersConf>
+<zeze GlobalCoordinatorHostNameOrAddress="GlobalCoordinatorsConf"
+      GlobalCoordinatorPort="5002">
+    <GlobalCoordinatorsConf>
         <host name="global.raft.xml"/>
         <!-- 多台时配置多个 host -->
-    </GlobalCacheManagersConf>
+    </GlobalCoordinatorsConf>
 </zeze>
 ```
 

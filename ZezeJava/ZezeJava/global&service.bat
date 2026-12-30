@@ -3,9 +3,8 @@ setlocal
 pushd %~dp0
 
 start ..\gradlew.bat startServiceManager
-start ..\gradlew.bat startGlobalCacheManagerAsync
-rem start ..\gradlew.bat startGlobalCacheManager
+start ..\gradlew.bat startGlobalCoordinator
 
 rem start "ServiceManagerServer"          java -Dlogname=ServiceManagerServer          -cp lib\*;build\classes\java\main;build\resources\main Zeze.Services.ServiceManagerServer
-rem start "GlobalCacheManagerAsyncServer" java -Dlogname=GlobalCacheManagerAsyncServer -cp lib\*;build\classes\java\main;build\resources\main Zeze.Services.GlobalCacheManagerAsyncServer -raft RunAllNodes
-rem start "GlobalCacheManagerAsyncServer" java -Dlogname=GlobalCacheManagerAsyncServer -cp lib\*;build\classes\java\main;build\resources\main Zeze.Services.GlobalCacheManagerAsyncServer
+rem start "GlobalCoordinatorServer" java -Dlogname=GlobalCoordinatorServer -cp lib\*;build\classes\java\main;build\resources\main Zeze.Services.GlobalCoordinatorServer -raft RunAllNodes
+rem start "GlobalCoordinatorServer" java -Dlogname=GlobalCoordinatorServer -cp lib\*;build\classes\java\main;build\resources\main Zeze.Services.GlobalCoordinatorServer

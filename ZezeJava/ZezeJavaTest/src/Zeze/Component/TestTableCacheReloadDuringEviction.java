@@ -25,7 +25,7 @@ import Zeze.Transaction.TableX;
 import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
+import static Zeze.Services.GlobalCoordinatorConst.StateInvalid;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -95,7 +95,7 @@ public class TestTableCacheReloadDuringEviction {
 			}, "CacheReload.cleaner");
 			cleaner.start();
 			Assertions.assertTrue(beforeEviction.await(5, TimeUnit.SECONDS),
-					"Capacity eviction must release the record's GCM permission");
+					"Capacity eviction must release the record's GlobalCoordinator permission");
 
 			reader = new Thread(() -> {
 				try {

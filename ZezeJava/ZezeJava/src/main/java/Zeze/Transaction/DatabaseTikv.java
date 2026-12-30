@@ -809,7 +809,7 @@ public class DatabaseTikv extends Database {
 
 		// startTs 必须为当前事务独占的刚取 TSO（供 OperatesTikv 复用读快照 start_ts）。
 		// 显式指定 OLTP Percolator Lock TTL（10s），严禁使用两参构造默认的 1 小时（3,600,000ms）批处理 TTL，
-		// 避免 GS/GCM 崩溃或次键 prewrite 瞬态失败将故障交接/Floor 哨兵/控制面冻结 1 小时。
+		// 避免 GS/GlobalCoordinator 崩溃或次键 prewrite 瞬态失败将故障交接/Floor 哨兵/控制面冻结 1 小时。
 		private static final long TIKV_LOCK_TTL_MS = 10_000L;
 
 		void commit(long startTs) {

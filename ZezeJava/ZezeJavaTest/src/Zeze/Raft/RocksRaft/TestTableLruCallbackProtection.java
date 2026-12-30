@@ -70,7 +70,7 @@ public class TestTableLruCallbackProtection {
 				heldMutexInCallback.set(r.mutex.getOwner() == Thread.currentThread());
 				if (!allowRemove.get())
 					return false;
-				// 模拟 GlobalCacheManagerWithRaft.globalLruTryRemove 自行调用单参 remove(key)。
+				// 模拟 GlobalCoordinatorWithRaft.globalLruTryRemove 自行调用单参 remove(key)。
 				var lru = tableLru(rocks);
 				if (lru != null)
 					lru.remove(k);

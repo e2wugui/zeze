@@ -147,11 +147,11 @@ Checkpoint 的触发策略由配置决定：立即持久化（Immediately）、�
 - **Share**：当前实例拥有只读权限，可以读取但不能修改
 - **Invalid**：当前实例不持有该记录的有效缓存
 
-缓存状态由 **GlobalCacheManager** 在全局范围内统一分配。核心规则是：同一条记录在全局范围内最多只有一个实例拥有 Modify 权限。实例需要修改记录时向 GlobalCacheManager 申请 Modify 权限，只需读取时申请 Share 权限即可。
+缓存状态由 **GlobalCoordinator** 在全局范围内统一分配。核心规则是：同一条记录在全局范围内最多只有一个实例拥有 Modify 权限。实例需要修改记录时向 GlobalCoordinator 申请 Modify 权限，只需读取时申请 Share 权限即可。
 
 ### 权限降级与数据同步
 
-当实例 A 持有记录 R 的 Modify 权限时，若实例 B 也需要修改 R，GlobalCacheManager 会要求 A 将 R 降级。这个过程分为两步：
+当实例 A 持有记录 R 的 Modify 权限时，若实例 B 也需要修改 R，GlobalCoordinator 会要求 A 将 R 降级。这个过程分为两步：
 
 1. 实例 A 将 R 的最新数据写入数据库（Checkpoint），然后释放 Modify 权限
 2. 实例 B 获取 Modify 权限，从数据库加载 R 的最新数据到本地缓存

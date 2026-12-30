@@ -65,7 +65,7 @@ httpServer.addHandler("/healthy", 0,
 ### 表（Table / 数据库操作）
 - `database_table_operation{table,operation}` — 按表、按操作类型计数。operation 包括：`readLock` / `writeLock` / `storageGet` / `tryReadLock` / `tryWriteLock` / `acquireShare` / `acquireModify` / `acquireInvalid` / `reduceInvalid` / `redo`
   - 其中 `storageGet` 反映**回源数据库**的次数，是判断缓存命中率的关键。
-  - `acquireShare` / `acquireModify` / `acquireInvalid` / `reduceInvalid` 反映与 GlobalCacheManager 的交互量。
+  - `acquireShare` / `acquireModify` / `acquireInvalid` / `reduceInvalid` 反映与 GlobalCoordinator 的交互量。
 
 ### 协议（Protocol）
 - `protocol_recv_bytes{protocol}` — 收字节数

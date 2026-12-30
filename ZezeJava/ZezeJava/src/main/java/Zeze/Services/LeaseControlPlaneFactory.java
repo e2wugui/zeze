@@ -14,7 +14,7 @@ import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 范式 D 控制面与受管数据库打开工厂：从 {@link GcmLeaseCoordinator} 拆出纯静态的数据库创建、
+ * 范式 D 控制面与受管数据库打开工厂：从 {@link GlobalLeaseCoordinator} 拆出纯静态的数据库创建、
  * 主库确定性选择与 fail-closed 校验逻辑。
  */
 final class LeaseControlPlaneFactory {
@@ -51,7 +51,7 @@ final class LeaseControlPlaneFactory {
 			for (var dbConf : config.getDatabaseConfMap().values()) {
 				if (dbConf.getDatabaseType() == Config.DbType.RocksDb)
 					continue;
-				var db = createDatabaseForGcm(config, dbConf, providers, ownedProviders);
+				var db = createDatabaseForGlobal(config, dbConf, providers, ownedProviders);
 				if (db != null) {
 					opened.add(db);
 					owned.add(db);
@@ -63,7 +63,7 @@ final class LeaseControlPlaneFactory {
 			var primary = pickPrimaryDatabase(opened, preferredDbName);
 			// 仅当存在持久化库、命名内存库或显式 deploymentId 时共享控制面；
 			// 匿名默认 Memory("") 且未显式指定 deploymentId 时使用隔离内存控制面（保留 D-Direct 栅栏吊销），
-			// 避免同 JVM 并行测试加载默认 zeze.xml 互相抢占 gcmTerm。
+			// 避免同 JVM 并行测试加载默认 zeze.xml 互相抢占 globalTerm。
 			boolean unnamedDefaultMemoryOnly = deploymentId.isEmpty()
 					&& primary != null
 					&& primary.getConf().getDatabaseType() == Config.DbType.Memory
@@ -131,7 +131,7 @@ final class LeaseControlPlaneFactory {
 		}
 	}
 
-	private static @Nullable Database createDatabaseForGcm(
+	private static @Nullable Database createDatabaseForGlobal(
 			Config config,
 			Config.DatabaseConf dbConf,
 			EnumMap<Config.DbType, DatabaseProvider> providers,
@@ -179,7 +179,7 @@ final class LeaseControlPlaneFactory {
 			try {
 				db.close();
 			} catch (Throwable ex) {
-				logger.error("Close GCM-owned database failed: {}", db.getDatabaseUrl(), ex);
+				logger.error("Close GlobalCoordinator-owned database failed: {}", db.getDatabaseUrl(), ex);
 			}
 		}
 	}
@@ -189,7 +189,7 @@ final class LeaseControlPlaneFactory {
 			try {
 				provider.stop();
 			} catch (Throwable ex) {
-				logger.error("Stop GCM-owned database provider failed: {}", provider.getType(), ex);
+				logger.error("Stop GlobalCoordinator-owned database provider failed: {}", provider.getType(), ex);
 			}
 		}
 	}

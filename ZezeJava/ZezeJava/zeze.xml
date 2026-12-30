@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <zeze
-	GlobalCacheManagerHostNameOrAddress="127.0.0.1" GlobalCacheManagerPort="5002"
+	GlobalCoordinatorHostNameOrAddress="127.0.0.1" GlobalCoordinatorPort="5002"
 	CheckpointPeriod="60000" ServerId="0" CheckpointMode="Table"
 	>
 
@@ -23,5 +23,5 @@
 		<Connector HostNameOrAddress="127.0.0.1" Port="5001"/>
 	</ServiceConf>
 
-	<CustomizeConf Name="GlobalCacheManager" InitialCapacity="10000000" MaxNetPing="1500" ServerProcessTime="30000" ServerReleaseTimeout="600000"/>
+	<CustomizeConf Name="GlobalCoordinator" InitialCapacity="10000000" MaxNetPing="1500" ServerProcessTime="30000" ServerReleaseTimeout="600000"/>
 </zeze>

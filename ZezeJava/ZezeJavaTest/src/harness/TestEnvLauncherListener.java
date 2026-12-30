@@ -3,7 +3,7 @@ package harness;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import Zeze.Config;
-import Zeze.Services.GlobalCacheManagerAsyncServer;
+import Zeze.Services.GlobalCoordinatorServer;
 import Zeze.Services.ServiceManagerServer;
 import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * <li>懒启动：会话开启时不启动（此时还不知道要跑哪些测试），注册 TestExecutionListener，
  *     等测试计划就绪（testPlanExecutionStarted，先于任何用例执行）后按标签决定——
  *     混合计划中非 fast 用例触发环境启动，环境供同一计划使用；纯 @Fast 计划（含 Fast + Extra 专项）零环境开销；</li>
- * <li>启动 ServiceManager(5001)、GlobalCacheManagerAsyncServer(5002) 及所选数据库扩展的配套服务。</li>
+ * <li>启动 ServiceManager(5001)、GlobalCoordinatorServer(5002) 及所选数据库扩展的配套服务。</li>
  * <li>端口已被占用（比如已有外部启动的同端口服务在跑）时不启动、直接复用，会话结束时也不负责关闭；</li>
  * <li>按启动逆序关闭本次会话的资源，让应用在数据库和基础服务仍可用时完成最终检查点。</li>
  * <li>@Bench 的 A/B/C 事务场景同样依赖 SM/Global（见 build.gradle bench 任务），故免环境只认 fast 标签；</li>
@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 public class TestEnvLauncherListener implements LauncherSessionListener {
 	public static final String ENV_OFF_PROPERTY = "zeze.test.env";
 	public static final int SERVICE_MANAGER_PORT = 5001;
-	public static final int GLOBAL_CACHE_MANAGER_PORT = 5002;
+	public static final int GLOBAL_COORDINATOR_PORT = 5002;
 	private static final Logger logger = LogManager.getLogger(TestEnvLauncherListener.class);
 
 	private static @Nullable ServiceManagerServer serviceManager;
@@ -69,7 +69,7 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 		});
 	}
 
-	// @Fast 的契约是自包含（不依赖 SM/GCM/外部数据库）；fast 之外的测试（含 @Bench）按约定需要环境。
+	// @Fast 的契约是自包含（不依赖 SM/GlobalCoordinator/外部数据库）；fast 之外的测试（含 @Bench）按约定需要环境。
 	// 按 isTest() 粒度判断：类级标签会落到每个方法标识上，非 fast 类里的 fast 方法不会误触发。
 	private static boolean hasNonFastTest(TestPlan testPlan) {
 		var pending = testPlan.getRoots();
@@ -85,9 +85,9 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 		return false;
 	}
 
-	static Config prepareGcmConfig(Config config, @Nullable String backend, @Nullable String url) {
-		// 未选后端、显式 Memory 或与 GCM 互斥的 RocksDb（豁免 RocksDb 的多 App 测试沿用 Memory("") 与 GCM 协作）
-		// 均保持默认 Memory 配置，不为 GCM 生成无用临时 RocksDb 目录。
+	static Config prepareGlobalConfig(Config config, @Nullable String backend, @Nullable String url) {
+		// 未选后端、显式 Memory 或与 GlobalCoordinator 互斥的 RocksDb（豁免 RocksDb 的多 App 测试沿用 Memory("") 与 GlobalCoordinator 协作）
+		// 均保持默认 Memory 配置，不为 GlobalCoordinator 生成无用临时 RocksDb 目录。
 		if (backend == null || Config.DbType.Memory.name().equals(backend)
 				|| Config.DbType.RocksDb.name().equals(backend))
 			return config;
@@ -105,8 +105,8 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 				serviceManager = new ServiceManagerServer(null, SERVICE_MANAGER_PORT, config);
 				resources.push(serviceManager);
 			}
-			// 先启动数据库扩展配套服务（如 Dbh2 CommitServer），再启动同库 GCM；
-			// LIFO 关闭顺序也确保 GCM 先停、数据库配套服务后停。
+			// 先启动数据库扩展配套服务（如 Dbh2 CommitServer），再启动同库 GlobalCoordinator；
+			// LIFO 关闭顺序也确保 GlobalCoordinator 先停、数据库配套服务后停。
 			var backend = System.getProperty("zeze.test.database");
 			var provider = TestDatabaseConfig.extension(backend);
 			if (provider != null) {
@@ -114,16 +114,16 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 				if (environment != null)
 					resources.push(environment);
 			}
-			if (!TestEnv.portReachable("127.0.0.1", GLOBAL_CACHE_MANAGER_PORT)) {
-				var gcm = new GlobalCacheManagerAsyncServer();
-				var gcmConfig = prepareGcmConfig(Config.load(), backend, System.getProperty("zeze.test.database.url"));
-				gcm.start(null, GLOBAL_CACHE_MANAGER_PORT, gcmConfig);
-				resources.push(gcm::stop);
+			if (!TestEnv.portReachable("127.0.0.1", GLOBAL_COORDINATOR_PORT)) {
+				var global = new GlobalCoordinatorServer();
+				var globalConfig = prepareGlobalConfig(Config.load(), backend, System.getProperty("zeze.test.database.url"));
+				global.start(null, GLOBAL_COORDINATOR_PORT, globalConfig);
+				resources.push(global::stop);
 			}
 			envStarted = true;
 		} catch (Exception e) {
 			stopEnv();
-			throw new IllegalStateException("启动测试环境失败，请检查 SM(5001)、GCM(5002) 和测试数据库配置", e);
+			throw new IllegalStateException("启动测试环境失败，请检查 SM(5001)、GlobalCoordinator(5002) 和测试数据库配置", e);
 		}
 	}
 

@@ -2,8 +2,8 @@
 
 <zeze name="MetaGame"
 	ServerId="1"
-	GlobalCacheManagerHostNameOrAddress=""
-	GlobalCacheManagerPort="5002">
+	GlobalCoordinatorHostNameOrAddress=""
+	GlobalCoordinatorPort="5002">
 
 	<!--
 	数据库配置。默认数据库的名字为空。

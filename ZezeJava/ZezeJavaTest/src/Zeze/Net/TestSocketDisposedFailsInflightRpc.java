@@ -26,7 +26,7 @@ import harness.Fast;
  * 复审R3回归（FND7-S1③）：Service.OnSocketDisposed 一直是 no-op——连接关闭释放（dispose）后，
  * 仍挂在该连接上的在飞 Rpc 上下文无人唤醒，等待方（SendForWait 的 future / Send(handle) 的回调）
  * 只能干等 Rpc 超时（默认5s）：被踢/断线的同步调用方平白挂满超时预算，密集踢连接的场景
- * （GCM achillesHeelDaemon 踢死会话、服务stop）放大为成批的滞后唤醒。
+ * （GlobalCoordinator achillesHeelDaemon 踢死会话、服务stop）放大为成批的滞后唤醒。
  * 修复后：默认 OnSocketDisposed 经 getRpcContextsToSender+removeRpcContexts 收集并移除在飞
  * 上下文，future 立即以 RpcSocketDisposedException 失败、handle 立即以 ErrorSendFail 派发。
  * 与 Connector.autoReconnect 的交互（全部立即失败的理由）：框架层没有任何"在飞Rpc随重连重发"

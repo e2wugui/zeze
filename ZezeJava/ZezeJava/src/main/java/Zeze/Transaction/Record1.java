@@ -4,7 +4,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.concurrent.ConcurrentHashMap;
 
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.Id128;
 import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.LogManager;
@@ -133,13 +133,13 @@ public final class Record1<K extends Comparable<K>, V extends Bean> extends Reco
 			logger.trace("Acquire NewState={} {}", state, this);
 		var tableId = table.getId();
 		switch (state) {
-		case GlobalCacheManagerConst.StateInvalid:
+		case GlobalCoordinatorConst.StateInvalid:
 			ZezeCounter.instance.tableCounter(tableId, ZezeCounter.TableMetric.ACQUIRE_INVALID).increment();
 			break;
-		case GlobalCacheManagerConst.StateShare:
+		case GlobalCoordinatorConst.StateShare:
 			ZezeCounter.instance.tableCounter(tableId, ZezeCounter.TableMetric.ACQUIRE_SHARE).increment();
 			break;
-		case GlobalCacheManagerConst.StateModify:
+		case GlobalCoordinatorConst.StateModify:
 			ZezeCounter.instance.tableCounter(tableId, ZezeCounter.TableMetric.ACQUIRE_MODIFY).increment();
 			break;
 		}

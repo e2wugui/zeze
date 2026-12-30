@@ -1,12 +1,12 @@
 package Zeze.Transaction;
 
 import Zeze.Application;
-import Zeze.Services.GcmLeaseCoordinator;
+import Zeze.Services.GlobalLeaseCoordinator;
 import Zeze.Util.BootClock;
 
 /**
- * 多分片 GCM 集群级范式 D 读租约摘要守卫（供 {@link GlobalAgent} 与
- * {@link Zeze.Services.GlobalCacheManagerWithRaftAgent} 共享）：
+ * 多分片 GlobalCoordinator 集群级范式 D 读租约摘要守卫（供 {@link GlobalAgent} 与
+ * {@link Zeze.Services.GlobalCoordinatorWithRaftAgent} 共享）：
  * 维护 ~2ns 无锁热路径门禁 {@code minLeaseDeadlineBootNanos}、污点态与停服释放态。
  */
 public final class ClusterLeaseGuard {
@@ -82,7 +82,7 @@ public final class ClusterLeaseGuard {
 			if (anyTainted)
 				zeze.haltNow(44001, logPrefix + " lease tainted");
 			if (started && !anyReleased && agents.length > 0
-					&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+					&& !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 				zeze.haltNow(44001, logPrefix + " started without active Paradigm-D lease");
 			}
 			return;
@@ -92,7 +92,7 @@ public final class ClusterLeaseGuard {
 			return;
 		}
 		if (BootClock.bootTimeNanos() >= minDeadline
-				&& !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+				&& !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 			markAllTaintedAndHalt(zeze, agents, logPrefix + " read lease expired");
 		}
 	}
@@ -109,7 +109,7 @@ public final class ClusterLeaseGuard {
 		recompute(agents);
 		long minDeadline = minLeaseDeadlineBootNanos;
 		boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
-				|| (minDeadline != Long.MAX_VALUE && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()
+				|| (minDeadline != Long.MAX_VALUE && !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()
 				&& BootClock.bootTimeNanos() >= minDeadline);
 		if (clusterExpiredOrTainted) {
 			markTainted();

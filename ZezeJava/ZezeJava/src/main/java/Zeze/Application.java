@@ -37,7 +37,7 @@ import Zeze.Metadata.SchemaCompatibility;
 import Zeze.Metadata.Schemas;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
-import Zeze.Services.GlobalCacheManagerWithRaftAgent;
+import Zeze.Services.GlobalCoordinatorWithRaftAgent;
 import Zeze.Services.ServiceManager.AbstractAgent;
 import Zeze.Services.ServiceManager.Agent;
 import Zeze.Services.ServiceManagerAgentWithRaft;
@@ -312,7 +312,7 @@ public final class Application extends ReentrantLock {
 		return sm;
 	}
 
-	// 未启用 GCM 时返回 null。
+	// 未启用 GlobalCoordinator 时返回 null。
 	public @Nullable IGlobalAgent getGlobalAgent() {
 		return globalAgent;
 	}
@@ -886,7 +886,7 @@ public final class Application extends ReentrantLock {
 			}
 
 			for (var db : databases.values()) {
-				db.requireDirectOperates().setInUse(serverId, conf.getGlobalCacheManagerHostNameOrAddress());
+				db.requireDirectOperates().setInUse(serverId, conf.getGlobalCoordinatorHostNameOrAddress());
 				databasesInUse.add(db);
 			}
 			addShutdownHook();
@@ -919,19 +919,19 @@ public final class Application extends ReentrantLock {
 		if (hasDatabase) {
 			atomicOpenDatabase();
 
-			var hosts = Str.trim(conf.getGlobalCacheManagerHostNameOrAddress().split(";"));
+			var hosts = Str.trim(conf.getGlobalCoordinatorHostNameOrAddress().split(";"));
 			if (hosts.length > 0) {
-				// 范式 D 多 GS 强校验（覆盖异步、同步与 Raft GCM）：禁止无数据库栅栏能力的远端存储（如 TiKV Raw 模式）
+				// 范式 D 多 GS 强校验（覆盖异步、同步与 Raft GlobalCoordinator）：禁止无数据库栅栏能力的远端存储（如 TiKV Raw 模式）
 				for (var db : databases.values()) {
 					if (!db.isLocalSingleProcess() && !db.supportsLeaseFence()) {
 						throw new IllegalStateException(
-								"Database does not support Paradigm-D lease fence under multi-GS GCM: "
+								"Database does not support Paradigm-D lease fence under multi-GS GlobalCoordinator: "
 										+ db.getDatabaseUrl());
 					}
 				}
 			}
 
-			// Checkpoint 与 DeadlockBreaker 先于 GCM 连接就绪，确保早期分片立即可受 AchillesHeelDaemon 守护。
+			// Checkpoint 与 DeadlockBreaker 先于 GlobalCoordinator 连接就绪，确保早期分片立即可受 AchillesHeelDaemon 守护。
 			deadlockBreaker = new DeadlockBreaker(this);
 			var cp = new Checkpoint(this, conf.getCheckpointMode(), databases.values(), serverId);
 			checkpoint = cp;
@@ -941,13 +941,13 @@ public final class Application extends ReentrantLock {
 				if (hosts.length > 0) {
 					var isRaft = hosts[0].endsWith(".xml");
 					if (!isRaft) {
-						var impl = new GlobalAgent(this, hosts, conf.getGlobalCacheManagerPort());
+						var impl = new GlobalAgent(this, hosts, conf.getGlobalCoordinatorPort());
 						globalAgent = impl;
 						achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
 						achillesHeelDaemon.startThreadDaemonEarly();
 						impl.start();
 					} else {
-						var impl = new GlobalCacheManagerWithRaftAgent(this, hosts);
+						var impl = new GlobalCoordinatorWithRaftAgent(this, hosts);
 						globalAgent = impl;
 						achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
 						achillesHeelDaemon.startThreadDaemonEarly();
@@ -977,7 +977,7 @@ public final class Application extends ReentrantLock {
 				if (deadlockBreaker != null)
 					deadlockBreaker.start();
 			} catch (Throwable e) {
-				// GCM 建连或后续组件启动失败时统一撤回部分启动，避免残留存活租约、守护线程、setInUse 与 FileMutex。
+				// GlobalCoordinator 建连或后续组件启动失败时统一撤回部分启动，避免残留存活租约、守护线程、setInUse 与 FileMutex。
 				try {
 					stop();
 				} catch (Throwable stopError) {
@@ -1021,7 +1021,7 @@ public final class Application extends ReentrantLock {
 		if (tk != null) // 早期释放：正常关闭刷新租约宽限期，一个TTL后可被接管（缩容；数据库尚未关闭）。
 			stopStep("takeover.release", tk::release);
 
-		// 先停止事务生产组件并等待在途任务，再进入 DRAINING 关提交闸门、完成终检点，最后撤销 GCM 权限。
+		// 先停止事务生产组件并等待在途任务，再进入 DRAINING 关提交闸门、完成终检点，最后撤销 GlobalCoordinator 权限。
 		// 整个排空与终检点期间 AchillesHeelDaemon 保持存活，确保若停机挂起超过租约仍会立即熔断！
 		if (delayRemove != null) {
 			stopStep("delayRemove.stop", delayRemove::stop);
@@ -1164,7 +1164,7 @@ public final class Application extends ReentrantLock {
 			var database = databasesInUse.get(i);
 			stopStep("clearInUse '" + database.getConf().getName() + '\'', () -> {
 				database.requireDirectOperates().clearInUse(
-					conf.getServerId(), conf.getGlobalCacheManagerHostNameOrAddress());
+					conf.getServerId(), conf.getGlobalCoordinatorHostNameOrAddress());
 			});
 		}
 		databasesInUse.clear();
@@ -1196,8 +1196,8 @@ public final class Application extends ReentrantLock {
 	}
 
 	/**
-	 * 在现有 GCM 权限预算内停止提交、排空并重试保存；watchdog 须先于锁与 I/O 启动。
-	 * 截止时间固定，不随心跳续期；不发送 NormalClose，由 Reduce 或 GCM 超时回收权限。
+	 * 在现有 GlobalCoordinator 权限预算内停止提交、排空并重试保存；watchdog 须先于锁与 I/O 启动。
+	 * 截止时间固定，不随心跳续期；不发送 NormalClose，由 Reduce 或 GlobalCoordinator 超时回收权限。
 	 *
 	 * @apiNote 框架内部致命退出专用入口，业务代码禁止直接调用；调用后不可逆置 {@code fatalStopping=true}
 	 * 并最终直接调用 {@link Runtime#halt(int)}（跳过 JVM shutdown hook）。

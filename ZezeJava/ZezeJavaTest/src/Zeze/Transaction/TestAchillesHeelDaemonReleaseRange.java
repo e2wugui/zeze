@@ -91,7 +91,7 @@ public class TestAchillesHeelDaemonReleaseRange {
 		daemonAddress = register.peer;
 		acknowledge(socket, register);
 		for (int i = 0; i < agents.length; i++) {
-			agents[i].globalCacheManagerHashIndex = i;
+			agents[i].globalCoordinatorHashIndex = i;
 			daemon.onInitialize(agents[i]);
 		}
 		var configs = new java.util.HashSet<Integer>();

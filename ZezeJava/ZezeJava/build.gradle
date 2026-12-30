@@ -100,18 +100,10 @@ tasks.register('startServiceManager', JavaExec) {
     allJvmArgs = ['-Dlogname=ServiceManagerServer']
 }
 
-tasks.register('startGlobalCacheManager', JavaExec) {
+tasks.register('startGlobalCoordinator', JavaExec) {
     classpath = configurations.runtimeClasspath
     classpath += sourceSets.main.runtimeClasspath
     classpath += files('.')
-    mainClass = 'Zeze.Services.GlobalCacheManagerAsyncServer'
-    allJvmArgs = ['-Dlogname=GlobalCacheManagerAsyncServer']
-}
-
-tasks.register('startGlobalCacheManagerAsync', JavaExec) {
-    classpath = configurations.runtimeClasspath
-    classpath += sourceSets.main.runtimeClasspath
-    classpath += files('.')
-    mainClass = 'Zeze.Services.GlobalCacheManagerAsyncServer'
-    allJvmArgs = ['-Dlogname=GlobalCacheManagerAsyncServer']
+    mainClass = 'Zeze.Services.GlobalCoordinatorServer'
+    allJvmArgs = ['-Dlogname=GlobalCoordinatorServer']
 }

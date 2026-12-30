@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * halt前的尽力保存不得决定终止时机：释放超时触发halt时，同步checkpoint可被
- * 记录集锁/后端IO无限阻塞，等它即无限延后halt——GCM租约到期后他节点已接管，
+ * 记录集锁/后端IO无限阻塞，等它即无限延后halt——GlobalCoordinator租约到期后他节点已接管，
  * 本进程继续存活会把旧脏数据刷入共享库。独立watchdog保证截止时间必达：
  * 主线程尽力保存，超时由watchdog直接执行终止动作（宁可舍弃来不及保存的脏值）。
  */

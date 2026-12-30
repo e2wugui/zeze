@@ -14,7 +14,7 @@ import org.jspecify.annotations.NullMarked;
 
 /**
  * 同线程交替执行两份 Zeze；共享 RocksDB JNI，控制独立 fork 的原生提交偏移。
- * Memory 主库按类加载器隔离，仅测单实例刷盘，不模拟多 App/GCM 的同库部署。
+ * Memory 主库按类加载器隔离，仅测单实例刷盘，不模拟多 App/GlobalCoordinator 的同库部署。
  */
 @NullMarked
 public final class RecordFlushPair {

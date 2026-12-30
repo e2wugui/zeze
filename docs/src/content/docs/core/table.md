@@ -96,7 +96,7 @@ boolean contains(@NotNull K key)
 @Nullable V selectDirty(@NotNull K key, int cacheTTL)
 ```
 
-`selectDirty` 不经过 **GlobalCacheManager** 权限协商，速度快但一致性较弱，适合用于 `whileCommit` 回调、日志统计等可容忍短暂不一致的场景。
+`selectDirty` 不经过 **GlobalCoordinator** 权限协商，速度快但一致性较弱，适合用于 `whileCommit` 回调、日志统计等可容忍短暂不一致的场景。
 
 ## 内存缓存与 LRU 机制
 
@@ -119,7 +119,7 @@ LRU 淘汰策略：框架定期创建新的 **热点段**（`ConcurrentHashMap`�
 
 TableCache 的记录值由软引用持有，脏记录在 Checkpoint 成功前保留强引用。干净值被 GC 回收后，普通表从配置的数据库重新加载，Memory 表从本地 `zeze_local_<serverId>` 重新加载。确认不存在的记录可以保留空值缓存。
 
-分布式场景中，GCM 将记录降级为 `Invalid` 后，下次事务访问会在重新取得权限后从 Storage 加载。
+分布式场景中，GlobalCoordinator 将记录降级为 `Invalid` 后，下次事务访问会在重新取得权限后从 Storage 加载。
 
 ## Storage 与数据库同步
 

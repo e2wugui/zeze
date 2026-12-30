@@ -18,7 +18,7 @@ Zeze 使用精心设计的多线程模型来保证高性能和正确性。框架
 max(WorkerThreads, availableProcessors * 30)
 ```
 
-默认约 240 个线程（8核 CPU）。GlobalCacheManager 服务器和 ServiceManager 服务器默认 240。支持虚拟线程（Java 21+），当 `useVirtualThread=true` 且 `useUnlimitedVirtualThread=true` 时，会使用无限制的虚拟线程池替代固定线程池。
+默认约 240 个线程（8核 CPU）。GlobalCoordinator 服务器和 ServiceManager 服务器默认 240。支持虚拟线程（Java 21+），当 `useVirtualThread=true` 且 `useUnlimitedVirtualThread=true` 时，会使用无限制的虚拟线程池替代固定线程池。
 
 ```java
 Task.getThreadPool();  // 获取普通线程池
@@ -30,7 +30,7 @@ Task.getThreadPool();  // 获取普通线程池
 
 CriticalPool 专门用于以下场景：
 
-1. GlobalCacheServer 的客户端（`Zeze.Transaction.GlobalClient`）处理协议
+1. GlobalCoordinatorServer 的客户端（`Zeze.Transaction.GlobalClient`）处理协议
 2. ServiceManager 的客户端（`Zeze.Services.ServiceManager.AgentClient`）处理协议
 3. Raft 客户端（`Zeze.Raft.Agent.NetClient`）处理 LeaderIs 协议和 RPC 回复
 4. 其它不能排队导致饥饿的关键任务
@@ -47,7 +47,7 @@ Task.getCriticalThreadPool();  // 获取重要线程池
 max(ScheduledThreads, availableProcessors)
 ```
 
-默认约 CPU 核数 * 15。GlobalCacheManager 服务器和 ServiceManager 服务器默认 120。
+默认约 CPU 核数 * 15。GlobalCoordinator 服务器和 ServiceManager 服务器默认 120。
 
 ```java
 Task.getScheduledThreadPool();  // 获取调度线程池

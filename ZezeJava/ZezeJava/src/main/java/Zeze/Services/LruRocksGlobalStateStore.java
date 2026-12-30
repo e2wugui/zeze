@@ -37,21 +37,21 @@ import org.rocksdb.ReadOptions;
 import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
 
-import static Zeze.Services.GlobalCacheManagerAsyncServer.CacheHolder;
-import static Zeze.Services.GlobalCacheManagerAsyncServer.CacheState;
-import static Zeze.Services.GlobalCacheManagerAsyncServer.IO_EVICTING;
-import static Zeze.Services.GlobalCacheManagerAsyncServer.IO_LOADING;
-import static Zeze.Services.GlobalCacheManagerAsyncServer.IO_READY;
-import static Zeze.Services.GlobalCacheManagerAsyncServer.IO_REMOVED;
-import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
-import static Zeze.Services.GlobalCacheManagerConst.StateModify;
-import static Zeze.Services.GlobalCacheManagerConst.StateRemoved;
-import static Zeze.Services.GlobalCacheManagerConst.StateShare;
+import static Zeze.Services.GlobalCoordinatorServer.CacheHolder;
+import static Zeze.Services.GlobalCoordinatorServer.CacheState;
+import static Zeze.Services.GlobalCoordinatorServer.IO_EVICTING;
+import static Zeze.Services.GlobalCoordinatorServer.IO_LOADING;
+import static Zeze.Services.GlobalCoordinatorServer.IO_READY;
+import static Zeze.Services.GlobalCoordinatorServer.IO_REMOVED;
+import static Zeze.Services.GlobalCoordinatorConst.StateInvalid;
+import static Zeze.Services.GlobalCoordinatorConst.StateModify;
+import static Zeze.Services.GlobalCoordinatorConst.StateRemoved;
+import static Zeze.Services.GlobalCoordinatorConst.StateShare;
 
 /**
- * 基于分片近似 LRU + {@link RocksDatabase} 的异步 GCM 本地溢写存储：
+ * 基于分片近似 LRU + {@link RocksDatabase} 的异步 GlobalCoordinator 本地溢写存储：
  * <ul>
- *     <li>热路径命中纯内存零 I/O，冷 miss 通过专用 {@code gcmStoreIoPool} 异步单飞加载；</li>
+ *     <li>热路径命中纯内存零 I/O，冷 miss 通过专用 {@code globalStoreIoPool} 异步单飞加载；</li>
  *     <li>采用 Write-Back 批量 {@link RocksDatabase.Batch2}（关闭 WAL）异步驱逐冷条目，刷盘期间原位保留杜绝双 Modify 脑裂；</li>
  *     <li>仅作为本任期内存扩展（非跨重启真源），每次启动使用隔离临时目录，停服自动排空并清理；</li>
  *     <li>通过 {@code permissionEpoch} 映射实现 O(1) 逻辑释放与无竞态后台冷库死会话清扫。</li>
@@ -78,7 +78,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private final int cacheCapacity;
 	private final int evictBatchSize;
 	private final int maxInFlightEvictBatches;
-	private final GcmSpillDirectory spillDirectory;
+	private final GlobalSpillDirectory spillDirectory;
 	private final RocksDatabase rocksDb;
 	private final RocksDatabase.Table rocksTable;
 	private final ReadOptions sweepReadOptions;
@@ -105,7 +105,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	}
 
 	LruRocksGlobalStateStore(
-			GCMConfig config,
+			GlobalConfig config,
 			int shardIndex,
 			int port,
 			Function<Binary, CacheState> stateFactory,
@@ -118,7 +118,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		int initialCap = Math.min(Math.max(config.initialCapacity, 64), Math.max(64, this.cacheCapacity));
 		this.lru = new StripedLruMap<>(initialCap);
 
-		spillDirectory = GcmSpillDirectory.open(resolveRootDir(config.spillRocksDbPath), shardIndex, port);
+		spillDirectory = GlobalSpillDirectory.open(resolveRootDir(config.spillRocksDbPath), shardIndex, port);
 
 		LRUCache blockCache = null;
 		BloomFilter bloomFilter = null;
@@ -164,8 +164,8 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 					? config.storeIoThreads
 					: Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors() / 2));
 			ioPool = Executors.newFixedThreadPool(ioThreads,
-					new ThreadFactoryWithName("GcmStoreIo-s" + shardIndex));
-			timer = new DaemonTimer("GcmLruRocksMaintenance-s" + shardIndex, 100, this::maintenanceTick);
+					new ThreadFactoryWithName("GlobalStoreIo-s" + shardIndex));
+			timer = new DaemonTimer("GlobalLruRocksMaintenance-s" + shardIndex, 100, this::maintenanceTick);
 			timer.start();
 
 			this.rocksDb = openedDb;
@@ -222,7 +222,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private static Path resolveRootDir(String configuredPath) {
 		if (configuredPath != null && !configuredPath.isBlank())
 			return Path.of(configuredPath).toAbsolutePath().normalize();
-		return Path.of(System.getProperty("java.io.tmpdir"), "zeze-gcm-spill").toAbsolutePath().normalize();
+		return Path.of(System.getProperty("java.io.tmpdir"), "zeze-global-spill").toAbsolutePath().normalize();
 	}
 
 	Path getInstanceDir() {
@@ -451,7 +451,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 						noIoEvicted[0]++;
 						return;
 					}
-					if (GlobalCacheManagerAsyncServer.pruneReleasedHolders(cs) && cs.persistedInDb)
+					if (GlobalCoordinatorServer.pruneReleasedHolders(cs) && cs.persistedInDb)
 						cs.dirty = true;
 					boolean empty = cs.modify == null && cs.share.isEmpty();
 					if (empty && !cs.persistedInDb) {

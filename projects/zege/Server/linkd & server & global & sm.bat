@@ -6,7 +6,7 @@ set classes_servicemanager=../../zeze/ZezeJava/ZezeJava/build/classes/java/main
 start "ServiceManagerServer" java -Dlogname=ServiceManagerServer -cp %classes_servicemanager%;../../zeze/ZezeJava/ZezeJava/lib/*;. Zeze.Services.ServiceManagerServer
 
 set classes_global=../../zeze/ZezeJava/ZezeJava/build/classes/java/main
-start "GlobalCacheManagerAsyncServer" java -Dlogname=GlobalCacheManagerAsyncServer -cp %classes_global%;../../zeze/ZezeJava/ZezeJava/lib/*;. Zeze.Services.GlobalCacheManagerAsyncServer
+start "GlobalCoordinatorServer" java -Dlogname=GlobalCoordinatorServer -cp %classes_global%;../../zeze/ZezeJava/ZezeJava/lib/*;. Zeze.Services.GlobalCoordinatorServer
 
 rem start ..\gradlew.bat start_linkd
 Sleep 1

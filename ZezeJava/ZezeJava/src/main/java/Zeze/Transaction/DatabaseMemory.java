@@ -56,7 +56,7 @@ public final class DatabaseMemory extends Database implements Database.Operates 
 				for (var table : db.values())
 					table.rows.clear();
 			// KV 表清了而 Operates 数据不清会在测试间残留版本前像，clear 一并清理；
-			// 但保留范式 D 控制面键与 fenceTables：它们归属同 JVM 存活的 GCM 与常驻 Application
+			// 但保留范式 D 控制面键与 fenceTables：它们归属同 JVM 存活的 GlobalCoordinator 与常驻 Application
 			// （例如 integrationTest 中跨用例存活的 demo.App），对齐真实 DB 清理业务表不破坏租约控制面的语义。
 			for (var db : dataWithVersions.values())
 				db.keySet().removeIf(key -> !isLeaseControlPlaneKey(key));

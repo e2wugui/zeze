@@ -42,8 +42,8 @@ public class E2CheckpointRocksDBSentinel {
 		rocks.setDatabaseType(Config.DbType.RocksDb);
 		rocks.setDatabaseUrl(rocksPath);
 		cfg.getDatabaseConfMap().put("", rocks);
-		// RocksDb 与 GlobalCacheManager 互斥（Config.createDatabase 校验 hasGlobal），哨兵单进程清掉
-		cfg.setGlobalCacheManagerHostNameOrAddress("");
+		// RocksDb 与 GlobalCoordinator 互斥（Config.createDatabase 校验 hasGlobal），哨兵单进程清掉
+		cfg.setGlobalCoordinatorHostNameOrAddress("");
 		App.Instance.Start(cfg);
 		try {
 			var round = new int[]{0};

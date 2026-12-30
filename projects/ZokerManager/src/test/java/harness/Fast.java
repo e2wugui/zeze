@@ -8,7 +8,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * 自包含测试：不依赖外部 ServiceManager/GlobalCacheManager 进程和外部数据库，
+ * 自包含测试：不依赖外部 ServiceManager/GlobalCoordinator 进程和外部数据库，
  * 由 gradle test 任务（includeTags "fast"）默认执行。
  * 未标注的测试归入 gradle integrationTest（全量环境）。
  */

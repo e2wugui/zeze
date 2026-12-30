@@ -5,7 +5,7 @@ category: reference
 order: 8
 ---
 
-本文是 Zeze **XML 配置**的完整参考——覆盖 `<zeze>` 全局属性、`DatabaseConf`、`TableConf`、`ServiceConf`、网络握手、Acceptor/Connector、GlobalCacheManagers、ServiceManager 等所有配置元素及其属性，供运维和调优时随查随用。数据库选型见 [选配数据库](../manual/06-choosing-database.md)，上线检查见 [上线清单](../manual/08-production-checklist.md)。
+本文是 Zeze **XML 配置**的完整参考——覆盖 `<zeze>` 全局属性、`DatabaseConf`、`TableConf`、`ServiceConf`、网络握手、Acceptor/Connector、GlobalCoordinators、ServiceManager 等所有配置元素及其属性，供运维和调优时随查随用。数据库选型见 [选配数据库](../manual/06-choosing-database.md)，上线检查见 [上线清单](../manual/08-production-checklist.md)。
 
 ## `<zeze>` 根元素
 
@@ -21,8 +21,8 @@ order: 8
 | `CheckpointModeTableFlushSetCount` | `50` | |
 | `CheckpointTransactionPeriod` | `300000` | |
 | `NoDatabase` | `false` | Linkd 等设 `true` |
-| `GlobalCacheManagerHostNameOrAddress` | — | 单台 ip / 多台 `ip1:port1;ip2:port2` / Raft 版见 `GlobalCacheManagersConf` / 空不启用 |
-| `GlobalCacheManagerPort` | — | |
+| `GlobalCoordinatorHostNameOrAddress` | — | 单台 ip / 多台 `ip1:port1;ip2:port2` / Raft 版见 `GlobalCoordinatorsConf` / 空不启用 |
+| `GlobalCoordinatorPort` | — | |
 | `ServiceManager` | `""` | `""` 默认单点 / `raft` / `disable` |
 | `OnlineLogoutDelay` | `60000` | |
 | `WorkerThreads` | `0`（0 时按 `processors*30` 自动设置） | 普通业务线程池容量 |
@@ -46,8 +46,8 @@ order: 8
       CheckpointPeriod="60000"
       CheckpointMode="Table"
       CheckpointFlushMode="MultiThreadMerge"
-      GlobalCacheManagerHostNameOrAddress="127.0.0.1"
-      GlobalCacheManagerPort="5533">
+      GlobalCoordinatorHostNameOrAddress="127.0.0.1"
+      GlobalCoordinatorPort="5533">
     ...
 </zeze>
 ```
@@ -257,16 +257,16 @@ order: 8
 
 ---
 
-## `<GlobalCacheManagersConf>` 全局缓存管理器（Raft 版）
+## `<GlobalCoordinatorsConf>` 全局缓存管理器（Raft 版）
 
 多台时配多个 `<host>`，**顺序须一致**：
 
 ```xml
-<GlobalCacheManagersConf>
+<GlobalCoordinatorsConf>
     <host name="global.raft.xml"/>
     <!-- 多台：顺序必须各实例一致 -->
     <host name="global2.raft.xml"/>
-</GlobalCacheManagersConf>
+</GlobalCoordinatorsConf>
 ```
 
 ## `<ServiceManagerConf>` 服务管理器
@@ -310,8 +310,8 @@ order: 8
       CheckpointPeriod="60000"
       CheckpointMode="Table"
       CheckpointFlushMode="MultiThreadMerge"
-      GlobalCacheManagerHostNameOrAddress="127.0.0.1"
-      GlobalCacheManagerPort="5533"
+      GlobalCoordinatorHostNameOrAddress="127.0.0.1"
+      GlobalCoordinatorPort="5533"
       OnlineLogoutDelay="60000"
       AppVersion="1">
 
@@ -342,16 +342,16 @@ order: 8
     <Acceptor Ip="@external" Port="20000"/>
     <Acceptor Ip="@internal" Port="20001"/>
 
-    <!-- 连接 GlobalCacheManager -->
+    <!-- 连接 GlobalCoordinator -->
     <Connector HostNameOrAddress="127.0.0.1" Port="5533" IsAutoReconnect="true"/>
 
     <!-- WebSocket -->
     <Websocket Name="wsGame" Path="/ws" Ip="0.0.0.0" Port="20002"/>
 
-    <!-- Raft 版 GCM -->
-    <GlobalCacheManagersConf>
+    <!-- Raft 版 GlobalCoordinator -->
+    <GlobalCoordinatorsConf>
         <host name="global.raft.xml"/>
-    </GlobalCacheManagersConf>
+    </GlobalCoordinatorsConf>
 
     <!-- 服务管理器 -->
     <ServiceManagerConf sessionName="default" raftXml="sm.raft.xml" loginTimeout="12000"/>

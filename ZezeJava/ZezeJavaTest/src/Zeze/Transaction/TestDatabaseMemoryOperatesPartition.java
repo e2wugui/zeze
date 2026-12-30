@@ -95,7 +95,7 @@ public class TestDatabaseMemoryOperatesPartition {
 			Assertions.assertNotNull(db.getDataWithVersion(controlKey));
 			DatabaseMemory.clear();
 			// clear() 清空业务表与普通 Operates（如 schemas），避免测试间残留脏前像；
-			// 但保留同 JVM 存活 GCM/Application 依赖的租约控制面键与活跃围栏行。
+			// 但保留同 JVM 存活 GlobalCoordinator/Application 依赖的租约控制面键与活跃围栏行。
 			Assertions.assertNull(db.getDataWithVersion(key));
 			Assertions.assertNotNull(db.getDataWithVersion(controlKey));
 			try (var tx = db.beginTransaction()) {

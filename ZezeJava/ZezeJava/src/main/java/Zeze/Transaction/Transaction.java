@@ -11,7 +11,7 @@ import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
 import Zeze.Application;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Transaction.Collections.Collection;
 import Zeze.Util.Random;
 import Zeze.Util.ZezeCounter;
@@ -748,7 +748,7 @@ public final class Transaction {
 		var riRecord = ri.record();
 		if (riRecord == null)
 			throw new IllegalStateException("VerifyRecordAccessed: rootInfo missing record: " + ri.tableKey());
-		if (riRecord.getState() == GlobalCacheManagerConst.StateRemoved)
+		if (riRecord.getState() == GlobalCoordinatorConst.StateRemoved)
 			throwRedo(ri.tableKey().getId(), "Redo: StateRemoved: " + ri.tableKey());
 		var ra = getRecordAccessed(ri.tableKey());
 		if (ra == null)
@@ -790,46 +790,46 @@ public final class Transaction {
 			if (ga != null)
 				ga.assertAllLeasesValidOrHalt();
 		}
-		if (rec.getState() == GlobalCacheManagerConst.StateShare
+		if (rec.getState() == GlobalCoordinatorConst.StateShare
 				&& ga != null && rec.getShareGen() != ga.getShareGen()) {
 			// 切主 RECLAIM 使旧 StateShare 失效，释放锁并重走 Acquire。
-			rec.setState(GlobalCacheManagerConst.StateInvalid);
+			rec.setState(GlobalCoordinatorConst.StateInvalid);
 			return CheckResult.RedoAndReleaseLock;
 		}
 		if (writeLock) {
 			switch (rec.getState()) {
-			case GlobalCacheManagerConst.StateRemoved:
+			case GlobalCoordinatorConst.StateRemoved:
 				// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
 				return CheckResult.Redo;
 
-			case GlobalCacheManagerConst.StateInvalid:
+			case GlobalCoordinatorConst.StateInvalid:
 				return CheckResult.RedoAndReleaseLock; // 写锁发现Invalid，可能有Reduce请求。
 
-			case GlobalCacheManagerConst.StateModify:
+			case GlobalCoordinatorConst.StateModify:
 				return e.atomicTupleRecord.timestamp() != rec.getTimestamp()
 					? CheckResult.Redo : CheckResult.Success;
 
-			case GlobalCacheManagerConst.StateShare:
-				// 并发提升可能等待本机 Reduce；GCM 检出死锁后需释放本地锁再重试。
-				var acquire = rec.acquire(GlobalCacheManagerConst.StateModify, rec.isFresh(), false);
+			case GlobalCoordinatorConst.StateShare:
+				// 并发提升可能等待本机 Reduce；GlobalCoordinator 检出死锁后需释放本地锁再重试。
+				var acquire = rec.acquire(GlobalCoordinatorConst.StateModify, rec.isFresh(), false);
 				if (ga != null)
 					ga.assertAllLeasesValidOrHalt();
-				if (!acquire.isSuccess() || acquire.resultState() != GlobalCacheManagerConst.StateModify) {
+				if (!acquire.isSuccess() || acquire.resultState() != GlobalCoordinatorConst.StateModify) {
 					rec.setNotFresh(); // 抢失败不再新鲜。
 					logger.debug("Acquire Failed. Maybe DeadLock Found: record={}, time={}, resultCode={}",
 						rec, e.atomicTupleRecord.timestamp(), acquire.resultCode());
-					rec.setState(GlobalCacheManagerConst.StateInvalid);
+					rec.setState(GlobalCoordinatorConst.StateInvalid);
 					return CheckResult.RedoAndReleaseLock;
 				}
 				if (ga != null && rec.getShareGen() != ga.getShareGen()) {
 					// Acquire(StateModify) 飞行期间经历切主 RECLAIM，旧 StateShare 内存值已作废，
 					// 必须退回 Invalid 重走 TableX.load 从库重载最新值，防止基于旧快照静默覆盖他服已提交写入！
-					rec.setState(GlobalCacheManagerConst.StateInvalid);
+					rec.setState(GlobalCoordinatorConst.StateInvalid);
 					if (!rec.getDirty() && table instanceof TableX<?, ?> tableX)
 						ga.onModifyReleased(tableX.encodeGlobalKeyFromObject(rec.getObjectKey()));
 					return CheckResult.RedoAndReleaseLock;
 				}
-				rec.setState(GlobalCacheManagerConst.StateModify);
+				rec.setState(GlobalCoordinatorConst.StateModify);
 				return e.atomicTupleRecord.timestamp() != rec.getTimestamp()
 					? CheckResult.Redo : CheckResult.Success;
 			}
@@ -838,10 +838,10 @@ public final class Transaction {
 		}
 
 		return switch (rec.getState()) {
-			case GlobalCacheManagerConst.StateRemoved ->
+			case GlobalCoordinatorConst.StateRemoved ->
 				// 被从cache中清除，不持有该记录的Global锁，简单重做即可。
 				CheckResult.Redo;
-			case GlobalCacheManagerConst.StateInvalid -> CheckResult.RedoAndReleaseLock; // Invalid 可能伴随 Reduce 或缓存清理，需释放锁。
+			case GlobalCoordinatorConst.StateInvalid -> CheckResult.RedoAndReleaseLock; // Invalid 可能伴随 Reduce 或缓存清理，需释放锁。
 			default -> e.atomicTupleRecord.timestamp() != rec.getTimestamp()
 				? CheckResult.Redo : CheckResult.Success;
 		};
@@ -859,7 +859,7 @@ public final class Transaction {
 				return _check_(e.dirty, e);
 			}
 			try {
-				if (e.dirty && rec.getState() == GlobalCacheManagerConst.StateShare)
+				if (e.dirty && rec.getState() == GlobalCoordinatorConst.StateShare)
 					_unlock_start_(index + 1, holdLocks.size());
 				return _check_under_fair_lock_(e.dirty, e, rec);
 			} finally {

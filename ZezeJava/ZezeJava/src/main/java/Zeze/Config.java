@@ -63,7 +63,7 @@ public final class Config {
 	private Level processReturnErrorLogLevel = Level.INFO;
 	private int serverId;
 	private boolean noDatabase = false;
-	private String globalCacheManagerHostNameOrAddress = "";
+	private String globalCoordinatorHostNameOrAddress = "";
 
 	private String serviceManager = ""; // ""|"raft"|"disable", default: enable service manager
 	// raft：本来可以直接在这里配置raftXmlFile。但是，
@@ -74,13 +74,13 @@ public final class Config {
 
 	// 分成多行配置，支持多HostNameOrAddress或者多raft.xml。
 	// 多行的时候，所有服务器的顺序必须保持一致。
-	// 为了保持原来接口不变，多行会被编码成一个string保存到GlobalCacheManagerHostNameOrAddress中。
-	public @Nullable GlobalCacheManagersConf globalCacheManagers;
+	// 为了保持原来接口不变，多行会被编码成一个string保存到GlobalCoordinatorHostNameOrAddress中。
+	public @Nullable GlobalCoordinatorsConf globalCoordinators;
 	public @Nullable ServiceManagerConf serviceManagerConf;
 
-	private int globalCacheManagerPort;
-	// GCM Login/ReLogin 的 RPC 超时（毫秒）；实例较多时服务端逐 key release 可能耗时较长。
-	private int globalCacheManagerLoginTimeout = 5000;
+	private int globalCoordinatorPort;
+	// GlobalCoordinator Login/ReLogin 的 RPC 超时（毫秒）；实例较多时服务端逐 key release 可能耗时较长。
+	private int globalCoordinatorLoginTimeout = 5000;
 	private final ConcurrentHashMap<String, TableConf> tableConfMap = new ConcurrentHashMap<>();
 	private TableConf defaultTableConf = new TableConf();
 	private boolean defaultTableConfParsed;
@@ -314,12 +314,12 @@ public final class Config {
 		noDatabase = value;
 	}
 
-	public String getGlobalCacheManagerHostNameOrAddress() {
-		return globalCacheManagerHostNameOrAddress;
+	public String getGlobalCoordinatorHostNameOrAddress() {
+		return globalCoordinatorHostNameOrAddress;
 	}
 
-	public void setGlobalCacheManagerHostNameOrAddress(@Nullable String value) {
-		globalCacheManagerHostNameOrAddress = value != null ? value : "";
+	public void setGlobalCoordinatorHostNameOrAddress(@Nullable String value) {
+		globalCoordinatorHostNameOrAddress = value != null ? value : "";
 	}
 
 	public String getServiceManager() {
@@ -330,28 +330,28 @@ public final class Config {
 		this.serviceManager = serviceManager != null ? serviceManager : "";
 	}
 
-	public @Nullable GlobalCacheManagersConf getGlobalCacheManagers() {
-		return globalCacheManagers;
+	public @Nullable GlobalCoordinatorsConf getGlobalCoordinators() {
+		return globalCoordinators;
 	}
 
 	public @Nullable ServiceManagerConf getServiceManagerConf() {
 		return serviceManagerConf;
 	}
 
-	public int getGlobalCacheManagerPort() {
-		return globalCacheManagerPort;
+	public int getGlobalCoordinatorPort() {
+		return globalCoordinatorPort;
 	}
 
-	public void setGlobalCacheManagerPort(int value) {
-		globalCacheManagerPort = value;
+	public void setGlobalCoordinatorPort(int value) {
+		globalCoordinatorPort = value;
 	}
 
-	public int getGlobalCacheManagerLoginTimeout() {
-		return globalCacheManagerLoginTimeout;
+	public int getGlobalCoordinatorLoginTimeout() {
+		return globalCoordinatorLoginTimeout;
 	}
 
-	public void setGlobalCacheManagerLoginTimeout(int value) {
-		globalCacheManagerLoginTimeout = value;
+	public void setGlobalCoordinatorLoginTimeout(int value) {
+		globalCoordinatorLoginTimeout = value;
 	}
 
 	public ConcurrentHashMap<String, TableConf> getTableConfMap() {
@@ -411,11 +411,11 @@ public final class Config {
 	}
 
 	public boolean hasGlobal() {
-		return !globalCacheManagerHostNameOrAddress.isBlank();
+		return !globalCoordinatorHostNameOrAddress.isBlank();
 	}
 
 	public boolean hasGlobalRaft() {
-		return globalCacheManagerHostNameOrAddress.contains(".xml");
+		return globalCoordinatorHostNameOrAddress.contains(".xml");
 	}
 
 	public int getDefaultTid128AllocCount() {
@@ -445,7 +445,7 @@ public final class Config {
 			case Tikv -> new DatabaseTikv(zeze, conf);
 			case RocksDb -> {
 				if (zeze.getConfig().hasGlobal())
-					throw new IllegalStateException("RocksDb Can Not Work With GlobalCacheManager.");
+					throw new IllegalStateException("RocksDb Can Not Work With GlobalCoordinator.");
 				yield new DatabaseRocksDb(zeze, conf);
 			}
 			case Dbh2 -> zeze.getDatabaseProvider(conf.databaseType).createDatabase(zeze, conf);
@@ -505,7 +505,7 @@ public final class Config {
 	public void clearInUse(HashMap<String, Database> databases) {
 		// 不close：实例所有权在调用方（Application.stop的db.close步骤自会关）。
 		for (var db : databases.values())
-			db.requireDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
+			db.requireDirectOperates().clearInUse(getServerId(), getGlobalCoordinatorHostNameOrAddress());
 	}
 
 	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
@@ -521,7 +521,7 @@ public final class Config {
 		try {
 			for (var db : created.values()) {
 				try {
-					db.requireDirectOperates().clearInUse(getServerId(), getGlobalCacheManagerHostNameOrAddress());
+					db.requireDirectOperates().clearInUse(getServerId(), getGlobalCoordinatorHostNameOrAddress());
 				} catch (Throwable e) { // logger.error
 					logger.error("clearInUse '{}' exception, continue", db.getDatabaseUrl(), e);
 				}
@@ -661,15 +661,15 @@ public final class Config {
 
 		noDatabase = self.getAttribute("NoDatabase").trim().equalsIgnoreCase("true");
 
-		globalCacheManagerHostNameOrAddress = self.getAttribute("GlobalCacheManagerHostNameOrAddress").trim();
+		globalCoordinatorHostNameOrAddress = self.getAttribute("GlobalCoordinatorHostNameOrAddress").trim();
 
-		attr = self.getAttribute("GlobalCacheManagerPort");
+		attr = self.getAttribute("GlobalCoordinatorPort");
 		if (!attr.isBlank())
-			globalCacheManagerPort = Integer.parseInt(attr);
+			globalCoordinatorPort = Integer.parseInt(attr);
 
-		attr = self.getAttribute("GlobalCacheManagerLoginTimeout");
+		attr = self.getAttribute("GlobalCoordinatorLoginTimeout");
 		if (!attr.isBlank())
-			globalCacheManagerLoginTimeout = Integer.parseInt(attr);
+			globalCoordinatorLoginTimeout = Integer.parseInt(attr);
 
 		attr = self.getAttribute("OnlineLogoutDelay");
 		if (!attr.isBlank())
@@ -776,8 +776,8 @@ public final class Config {
 					System.setProperty(k, e.getAttribute("Value"));
 				break;
 
-			case "GlobalCacheManagersConf":
-				new GlobalCacheManagersConf(this, e);
+			case "GlobalCoordinatorsConf":
+				new GlobalCoordinatorsConf(this, e);
 				break;
 
 			case "ServiceManagerConf":
@@ -806,14 +806,14 @@ public final class Config {
 				throw new UnsupportedOperationException("unknown node name: " + e.getNodeName());
 			}
 		}
-		if (globalCacheManagerHostNameOrAddress.equals("GlobalCacheManagersConf")) {
-			if (globalCacheManagers == null)
-				throw new IllegalStateException("GlobalCacheManagersConf node missing");
-			var parsed = globalCacheManagers.toString();
-			// 显式启用多节点配置时按分号切分后不能为空，避免静默退化为无 GCM 模式。
+		if (globalCoordinatorHostNameOrAddress.equals("GlobalCoordinatorsConf")) {
+			if (globalCoordinators == null)
+				throw new IllegalStateException("GlobalCoordinatorsConf node missing");
+			var parsed = globalCoordinators.toString();
+			// 显式启用多节点配置时按分号切分后不能为空，避免静默退化为无 GlobalCoordinator 模式。
 			if (Str.trim(parsed.split(";")).length == 0)
-				throw new IllegalStateException("GlobalCacheManagersConf has no non-blank <host> children");
-			globalCacheManagerHostNameOrAddress = parsed;
+				throw new IllegalStateException("GlobalCoordinatorsConf has no non-blank <host> children");
+			globalCoordinatorHostNameOrAddress = parsed;
 		}
 	}
 
@@ -858,10 +858,10 @@ public final class Config {
 		}
 	}
 
-	public static final class GlobalCacheManagersConf {
+	public static final class GlobalCoordinatorsConf {
 		private final List<String> hosts = new ArrayList<>();
 
-		public GlobalCacheManagersConf(Config conf, Element self) {
+		public GlobalCoordinatorsConf(Config conf, Element self) {
 			NodeList childNodes = self.getChildNodes();
 			for (int i = 0, n = childNodes.getLength(); i < n; i++) {
 				Node node = childNodes.item(i);
@@ -879,9 +879,9 @@ public final class Config {
 					throw new UnsupportedOperationException("unknown node name: " + e.getNodeName());
 				}
 			}
-			if (conf.globalCacheManagers != null)
-				throw new IllegalStateException("too many GlobalCacheManagersConf.");
-			conf.globalCacheManagers = this;
+			if (conf.globalCoordinators != null)
+				throw new IllegalStateException("too many GlobalCoordinatorsConf.");
+			conf.globalCoordinators = this;
 		}
 
 		@Override

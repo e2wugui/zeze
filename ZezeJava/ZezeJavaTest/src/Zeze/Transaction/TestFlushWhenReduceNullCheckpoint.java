@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
  * "降级前先落库"（durability-before-downgrade）承诺被打破且异常不可辨。
  * 修复：checkpoint==null时抛IllegalStateException——Reduce由finally以默认
  * StateReduceException fail-safe应答（对端acquire失败重试），本地不再静默NPE、
- * 不把未落库的降级当成功应答（那会让GCM把权限授予他人后跨进程丢失更新）。
+ * 不把未落库的降级当成功应答（那会让GlobalCoordinator把权限授予他人后跨进程丢失更新）。
  * 说明：FND7-54的停机拒绝生效后，通过公开API在checkpoint==null时已无法产生新的脏记录，
  * 到达此守卫只剩极窄的残余竞态——用反射直接调用私有flushWhenReduce钉死守卫行为
  * （临时模拟终检点清空引用的窗口，保留真实脏记录）。

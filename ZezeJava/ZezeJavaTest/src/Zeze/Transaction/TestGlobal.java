@@ -132,7 +132,7 @@ public class TestGlobal {
 	private static int concurrentAdd(demo.App app, int count, int appId, CyclicBarrier start) throws Exception {
 		start.await(60, TimeUnit.SECONDS);
 		// 分批提交+等待：一次性压入 count 个任务时，两 app 对同一行(6785)的公平记录锁队列
-		// 深度巨大，240个默认池worker全部阻塞在公平锁/Lockey/acquire等待上，而GCM服务端
+		// 深度巨大，240个默认池worker全部阻塞在公平锁/Lockey/acquire等待上，而GlobalCoordinator服务端
 		// AsyncLock状态机的延续任务排在同一条FIFO队列里（2026-09-03取证：ThreadPoolQueueSize=3632、
 		// Pendings冻结、连Perf日志都停），唤醒被永久饿死——池自死锁。
 		// 分批(batchSize=100)限制在途窗口：保留跨app全局锁竞争语义，队列深度远低于饥饿临界点；

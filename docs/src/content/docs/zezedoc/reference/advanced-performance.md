@@ -5,7 +5,7 @@ category: reference
 order: 72
 ---
 
-本文是 Zeze **性能调优**的参考——围绕缓存命中率、Checkpoint 策略、全局并发度、RocksDB 调优四大关键因素，给出指标目标、配置项与调优建议，并附基准量级与过载保护配置。表与缓存机制见 [表](./table.md)、线程模型见 [线程模型与调度](./advanced-threads.md)、全局缓存协调见 [全局缓存管理器](./arch-global-cache-manager.md)、嵌入式存储见 [RocksDB](./db-rocksdb.md)、完整配置见 [配置参考](./configuration.md)、上线调优见 [上线清单](../manual/08-production-checklist.md)。
+本文是 Zeze **性能调优**的参考——围绕缓存命中率、Checkpoint 策略、全局并发度、RocksDB 调优四大关键因素，给出指标目标、配置项与调优建议，并附基准量级与过载保护配置。表与缓存机制见 [表](./table.md)、线程模型见 [线程模型与调度](./advanced-threads.md)、全局缓存协调见 [全局缓存管理器](./arch-global-coordinator.md)、嵌入式存储见 [RocksDB](./db-rocksdb.md)、完整配置见 [配置参考](./configuration.md)、上线调优见 [上线清单](../manual/08-production-checklist.md)。
 
 Zeze 的性能由四个关键因素决定：**缓存命中率、Checkpoint 策略、全局并发度、RocksDB 调优**。下面逐项展开。
 
@@ -45,9 +45,9 @@ Checkpoint 决定脏数据多久落盘一次，影响持久化频率与吞吐。
 
 ---
 
-## 3. 全局并发度（GlobalCacheManager）
+## 3. 全局并发度（GlobalCoordinator）
 
-启用 `GlobalCacheManager` 后，跨实例的数据共享会引入额外的网络往返，是分布式部署下主要的性能变量。详见 [全局缓存管理器](./arch-global-cache-manager.md)。
+启用 `GlobalCoordinator` 后，跨实例的数据共享会引入额外的网络往返，是分布式部署下主要的性能变量。详见 [全局缓存管理器](./arch-global-coordinator.md)。
 
 | 操作 | 网络往返 | 说明 |
 |------|----------|------|
@@ -66,17 +66,17 @@ Checkpoint 决定脏数据多久落盘一次，影响持久化频率与吞吐。
 `DatabaseRocksDb` 是嵌入式存储，特点：
 
 - **无网络开销**：数据在本地进程内，单机高性能。
-- **不支持 GlobalCacheManager**：源码在创建 RocksDb 时会显式校验——若同时配置了 `GlobalCacheManagerHostNameOrAddress` 会直接抛异常：
+- **不支持 GlobalCoordinator**：源码在创建 RocksDb 时会显式校验——若同时配置了 `GlobalCoordinatorHostNameOrAddress` 会直接抛异常：
 
 ```java
 case RocksDb:
-    if (!zeze.getConfig().getGlobalCacheManagerHostNameOrAddress().isBlank())
-        throw new IllegalStateException("RocksDb Can Not Work With GlobalCacheManager.");
+    if (!zeze.getConfig().getGlobalCoordinatorHostNameOrAddress().isBlank())
+        throw new IllegalStateException("RocksDb Can Not Work With GlobalCoordinator.");
 ```
 
 - **本地缓存 value**：配合 `SoftReference`，GC 回收后从本地 RocksDB 恢复。详见 [RocksDB](./db-rocksdb.md)。
 
-> 因此单机/嵌入式场景选 RocksDB（高性能、零网络），多实例共享场景才用关系库/TiKV + GlobalCacheManager。
+> 因此单机/嵌入式场景选 RocksDB（高性能、零网络），多实例共享场景才用关系库/TiKV + GlobalCoordinator。
 
 ---
 
@@ -143,7 +143,7 @@ case RocksDb:
 1. **缓存命中率 >99%**：调大 `CacheCapacity`，依赖 SoftReference + 本地 RocksDB。
 2. **Checkpoint 用 `Table` + `MultiThreadMerge`**：分布式必选，性能最优。
 3. **减少跨实例 Modify**：分散热点，让写落在本地。
-4. **单机选 RocksDB**：零网络开销；但不可与 GlobalCacheManager 共存。
+4. **单机选 RocksDB**：零网络开销；但不可与 GlobalCoordinator 共存。
 5. **冲突低时吞吐最高**：必要时开 `FastRedoWhenConflict` 牺牲一点 CPU 换延迟。
 6. **配好过载保护与死锁检测**：`ProviderThreshold`/`ProviderOverload`/`DeadLockBreakerPeriod`。
 
@@ -153,7 +153,7 @@ case RocksDb:
 
 - [表](./table.md) — `TableConf` 与缓存、脏记录机制
 - [线程模型与调度](./advanced-threads.md) — 线程池容量与调度
-- [全局缓存管理器](./arch-global-cache-manager.md) — Share/Modify/Reduce 的细节
+- [全局缓存管理器](./arch-global-coordinator.md) — Share/Modify/Reduce 的细节
 - [RocksDB](./db-rocksdb.md) — 嵌入式存储配置
 - [配置参考](./configuration.md) — 上述所有配置项的完整定义
 - [上线清单](../manual/08-production-checklist.md) — 上线前的性能验收

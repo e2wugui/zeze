@@ -12,8 +12,8 @@ import Zeze.Component.AutoKey;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.SQLStatement;
-import Zeze.Services.GlobalCacheManager.Reduce;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinator.Reduce;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.OutObject;
 import Zeze.Util.Random;
@@ -22,16 +22,16 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
-import static Zeze.Services.GlobalCacheManagerConst.StateInvalid;
-import static Zeze.Services.GlobalCacheManagerConst.StateModify;
-import static Zeze.Services.GlobalCacheManagerConst.StateRemoved;
-import static Zeze.Services.GlobalCacheManagerConst.StateShare;
+import static Zeze.Services.GlobalCoordinatorConst.StateInvalid;
+import static Zeze.Services.GlobalCoordinatorConst.StateModify;
+import static Zeze.Services.GlobalCoordinatorConst.StateRemoved;
+import static Zeze.Services.GlobalCoordinatorConst.StateShare;
 
 import Zeze.Metadata.Schemas.RelationalTable;
 
 /**
  * 强类型泛型表：管理记录缓存（TableCache）与后台 Storage，
- * 提供事务内 CRUD、GCM 降级处理与各类遍历接口。
+ * 提供事务内 CRUD、GlobalCoordinator 降级处理与各类遍历接口。
  */
 public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Table {
 	private static final Logger logger = LogManager.getLogger(TableX.class);
@@ -205,7 +205,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					continue; // 正在被删除，重新 GetOrAdd 一次。以后 _lock_check_ 里面会再次检查这个状态。
 
 				if (r.getState() == StateShare && !isShareGenFresh(r)) {
-					// 热备切主 RECLAIM 已递增 shareGen，旧 StateShare 立即作废重新向新 GCM 申请。
+					// 热备切主 RECLAIM 已递增 shareGen，旧 StateShare 立即作废重新向新 GlobalCoordinator 申请。
 					r.setState(StateInvalid);
 				}
 
@@ -221,7 +221,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				if (hasGlobalAgent()) {
 					var txn = Transaction.getCurrent();
 					if (txn != null && txn.isRunning() && txn.unlockHoldLocksAfter(tkey, true)) {
-						// 即将向 GCM 发起 Acquire(tkey)，已释放 >= tkey 的本地锁，退出 fairLock 后重入，
+						// 即将向 GlobalCoordinator 发起 Acquire(tkey)，已释放 >= tkey 的本地锁，退出 fairLock 后重入，
 						// 维持跨进程 TableKey 全局锁序，同时让可能等待本记录的 Reduce(tkey) 立即完成。
 						continue;
 					}
@@ -312,16 +312,16 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				if (isTraceEnabled)
 					logger.trace("reduceShare SendResult 1 r=null");
 				rpc.Result.state = StateInvalid;
-				rpc.SendResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsInvalid);
+				rpc.SendResultCode(GlobalCoordinatorConst.ReduceShareAlreadyIsInvalid);
 				return;
 			}
 			r.enterFairLock();
-			rpc.Result.state = GlobalCacheManagerConst.StateReduceException; // default error state
+			rpc.Result.state = GlobalCoordinatorConst.StateReduceException; // default error state
 			try {
-				if (fresh != GlobalCacheManagerConst.AcquireFreshSource && r.isFreshAcquire()) {
+				if (fresh != GlobalCoordinatorConst.AcquireFreshSource && r.isFreshAcquire()) {
 					if (isTraceEnabled)
 						logger.trace("reduceShare SendResult fresh {}", r);
-					rpc.Result.state = GlobalCacheManagerConst.StateReduceErrorFreshAcquire;
+					rpc.Result.state = GlobalCoordinatorConst.StateReduceErrorFreshAcquire;
 					return;
 				}
 				r.setNotFresh(); // 被降级不再新鲜。
@@ -336,7 +336,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					if (!r.getDirty()) {
-						rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsInvalid);
+						rpc.setResultCode(GlobalCoordinatorConst.ReduceShareAlreadyIsInvalid);
 						if (isTraceEnabled)
 							logger.trace("reduceShare SendResult 2 {}", r);
 						rpc.Result.state = StateInvalid; // 必须最后修改结果状态，因为send in finally
@@ -347,7 +347,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					if (!r.getDirty()) {
-						rpc.setResultCode(GlobalCacheManagerConst.ReduceShareAlreadyIsShare);
+						rpc.setResultCode(GlobalCoordinatorConst.ReduceShareAlreadyIsShare);
 						if (shareGenStale) {
 							r.setState(StateInvalid);
 							rpc.Result.state = StateInvalid;
@@ -461,7 +461,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				rpc.Result.state = StateInvalid;
 				if (isTraceEnabled)
 					logger.trace("reduceInvalid SendResult 1 r=null");
-				rpc.SendResultCode(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
+				rpc.SendResultCode(GlobalCoordinatorConst.ReduceInvalidAlreadyIsInvalid);
 				return;
 			}
 			timeBegin = System.nanoTime();
@@ -471,12 +471,12 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 				logger.warn("reduceInvalid wait record lock too long! table={}, key={}, time={}ms",
 					getName(), key, timeNs / 1_000_000);
 			}
-			rpc.Result.state = GlobalCacheManagerConst.StateReduceException; // default error state
+			rpc.Result.state = GlobalCoordinatorConst.StateReduceException; // default error state
 			try {
-				if (fresh != GlobalCacheManagerConst.AcquireFreshSource && r.isFreshAcquire()) {
+				if (fresh != GlobalCoordinatorConst.AcquireFreshSource && r.isFreshAcquire()) {
 					if (isTraceEnabled)
 						logger.trace("reduceInvalid SendResult fresh {}", r);
-					rpc.Result.state = GlobalCacheManagerConst.StateReduceErrorFreshAcquire;
+					rpc.Result.state = GlobalCoordinatorConst.StateReduceErrorFreshAcquire;
 					return;
 				}
 				r.setNotFresh(); // 被降级不再新鲜。
@@ -489,7 +489,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 					rpc.Result.reducedTid = r.getTid();
 					r.setTid(null);
 					if (!r.getDirty()) {
-						rpc.setResultCode(GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid);
+						rpc.setResultCode(GlobalCoordinatorConst.ReduceInvalidAlreadyIsInvalid);
 						if (isTraceEnabled)
 							logger.trace("reduceInvalid SendResult 2 {}", r);
 						rpc.Result.state = StateInvalid; // 必须最后修改结果状态，因为send in finally

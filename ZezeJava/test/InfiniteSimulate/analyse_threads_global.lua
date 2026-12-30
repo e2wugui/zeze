@@ -5,8 +5,8 @@ local f = io.popen("jps", "rb")
 local s = f:read "*a"
 f:close()
 
-local pid_global = s:match "(%d+)%s+GlobalCacheManager[Async]*Server[\r\n]"
--- local pid_glo = s:match "(%d+)%s+GlobalCacheManager[Async]*Server[\r\n]"
+local pid_global = s:match "(%d+)%s+GlobalCoordinatorServer[\r\n]"
+-- local pid_glo = s:match "(%d+)%s+GlobalCoordinatorServer[\r\n]"
 if pid_global then
 	f = io.popen("jstack -l -e " .. pid_global, "rb")
 	s = f:read "*a"
@@ -16,7 +16,7 @@ if pid_global then
 	f:write(s)
 	f:close()
 else
-	print "没有找到 GlobalCacheManager(Async)Server 进程"
+	print "没有找到 GlobalCoordinatorServer 进程"
 	f = io.open("stack_global.log", "rb")
 	if not f then return end
 	print "从 stack_global.log 读取线程栈信息"
@@ -105,12 +105,12 @@ local knowns = {
 	{ "在Checkpoint线程等待定时器",                    ".Object.wait(", ".Checkpoint.Run(" },
 	{ "在Selector线程等待NIO事件",                     ".Selector.run(Selector.java:67)" },
 	{ "AchillesHeelDaemon线程",                        "(AchillesHeelDaemon.java:146)" },
-	{ "永久等待(主线程)",                              ".Object.wait(", ".main(GlobalCacheManagerServer.java:" },
-	{ "永久等待(主线程)",                              ".Object.wait(", ".main(GlobalCacheManagerAsyncServer.java:" },
-	{ "在AcquireShare中等待Reduce回复",                ".AcquireShare(GlobalCacheManagerServer.java:467)" },
-	{ "在AcquireModify中等待Reduce回复",               ".AcquireModify(GlobalCacheManagerServer.java:711)" },
-	{ "在AcquireShare中等待AcquireStatePending",       ".AcquireShare(GlobalCacheManagerServer.java:431)" },
-	{ "在Release中等待AcquireStatePending",            ".Release(GlobalCacheManagerServer.java:370)" },
+	{ "永久等待(主线程)",                              ".Object.wait(", ".main(GlobalCoordinatorServer.java:" },
+	{ "永久等待(主线程)",                              ".Object.wait(", ".main(GlobalCoordinatorServer.java:" },
+	{ "在AcquireShare中等待Reduce回复",                ".AcquireShare(GlobalCoordinatorServer.java:467)" },
+	{ "在AcquireModify中等待Reduce回复",               ".AcquireModify(GlobalCoordinatorServer.java:711)" },
+	{ "在AcquireShare中等待AcquireStatePending",       ".AcquireShare(GlobalCoordinatorServer.java:431)" },
+	{ "在Release中等待AcquireStatePending",            ".Release(GlobalCoordinatorServer.java:370)" },
 }
 
 local needKnowns = {

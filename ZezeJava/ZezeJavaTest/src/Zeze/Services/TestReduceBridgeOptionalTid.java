@@ -1,6 +1,6 @@
 package Zeze.Services;
 
-import Zeze.Builtin.GlobalCacheManagerWithRaft.Reduce;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.Reduce;
 import Zeze.Net.Binary;
 import Zeze.Raft.ProxyRequest;
 import Zeze.Serialize.ByteBuffer;
@@ -30,10 +30,10 @@ public class TestReduceBridgeOptionalTid {
 			var real = new Reduce();
 			real.Argument.setGlobalKey(new Binary("key"));
 			real.setProxyRequest(proxy);
-			var bridge = new GlobalCacheManagerWithRaftAgent.ReduceBridge(real);
-			bridge.Result.state = GlobalCacheManagerConst.StateInvalid;
+			var bridge = new GlobalCoordinatorWithRaftAgent.ReduceBridge(real);
+			bridge.Result.state = GlobalCoordinatorConst.StateInvalid;
 			assertNull(bridge.Result.reducedTid);
-			long code = mode == 0 ? 0 : GlobalCacheManagerConst.ReduceInvalidAlreadyIsInvalid;
+			long code = mode == 0 ? 0 : GlobalCoordinatorConst.ReduceInvalidAlreadyIsInvalid;
 			switch (mode) {
 			case 0:
 				bridge.SendResult();
@@ -57,7 +57,7 @@ public class TestReduceBridgeOptionalTid {
 			assertTrue(bb.isEmpty());
 			assertEquals(code, received.getResultCode());
 			assertEquals(new Binary("key"), received.Result.getGlobalKey());
-			assertEquals(GlobalCacheManagerConst.StateInvalid, received.Result.getState());
+			assertEquals(GlobalCoordinatorConst.StateInvalid, received.Result.getState());
 			assertEquals(Id128.Zero, received.Result.getReduceTid());
 			assertFalse(bridge.trySendResultCode(999));
 			assertEquals(1, proxy.sends);

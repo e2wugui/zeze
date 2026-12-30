@@ -566,7 +566,7 @@ public final class Raft {
 
 	private int bootRefreshTick;
 	// 读租约上限提示（毫秒）：非 0 时心跳间隔自动收敛至 min(leaderHeartbeatTimer, max(50ms, hint/3))，
-	// 防止低裕度 GCM 配置下空闲健康 Raft Leader 周期性因心跳间隔大于读租约上限而误报 RaftRetry。
+	// 防止低裕度 GlobalCoordinator 配置下空闲健康 Raft Leader 周期性因心跳间隔大于读租约上限而误报 RaftRetry。
 	private volatile long quorumLeaseMaxAgeHintMs;
 
 	public void setQuorumLeaseMaxAgeHintMs(long maxAgeMs) {

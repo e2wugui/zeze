@@ -22,7 +22,7 @@ public class App {
 		config = Config.load("zeze.xml");
 		// Simulate起AppCount个App同进程双活：仅RocksDb目标豁免重定向（每库独立目录=5 App
 		// 各自孤立存储破坏集群语义，且目录锁不支持同进程多App）；MySQL/PG/MongoDb/Dbh2
-		// 共享库正是zeze多App集群的生产拓扑（多实例共享存储+GCM缓存一致性），放行重定向。
+		// 共享库正是zeze多App集群的生产拓扑（多实例共享存储+GlobalCoordinator缓存一致性），放行重定向。
 		// 豁免（保持Memory）时才设置独占Memory桶；放行时保持空url让apply统一切换。
 		var exempt = harness.TestDatabaseConfig.keepOriginal(config, Config.DbType.RocksDb);
 		config.setServerId(serverId);

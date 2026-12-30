@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HexFormat;
 import java.util.List;
-import Zeze.Builtin.GlobalCacheManagerWithRaft.BCacheState;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.BCacheState;
 import Zeze.Builtin.TestRocks.BValue;
 import Zeze.Builtin.TestRocks.BeanKey;
 import Zeze.Raft.RocksRaft.Log1.LogInt;

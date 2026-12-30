@@ -374,9 +374,9 @@ CPU 是怎么解决 cache 之间的同步的？有两种方案：
 - Bus Snooping Solution
 - Directory-based cache coherence
 
-CPU core 数量 > 8 时第一种基于 bus 的方案对 bus 的竞争会激烈，放弃。zeze 选择第二种。zeze 里的 `GlobalCacheManager` 就对应这里的 Directory，里面保存记录 record 被谁 own、被谁 share 这些信息。每当 `xtable.friends.get(Aid)` 时，可能会需要跟这个 Directory 通讯获得权限。通过这种方式 zeze 支持了分布式事务。
+CPU core 数量 > 8 时第一种基于 bus 的方案对 bus 的竞争会激烈，放弃。zeze 选择第二种。zeze 里的 `GlobalCoordinator` 就对应这里的 Directory，里面保存记录 record 被谁 own、被谁 share 这些信息。每当 `xtable.friends.get(Aid)` 时，可能会需要跟这个 Directory 通讯获得权限。通过这种方式 zeze 支持了分布式事务。
 
-下一个是 GlobalCacheManager 是个单点，怎么办？zeze 也引入了 Raft 算法解决了单点问题。
+下一个是 GlobalCoordinator 是个单点，怎么办？zeze 也引入了 Raft 算法解决了单点问题。
 
 ## 总结
 

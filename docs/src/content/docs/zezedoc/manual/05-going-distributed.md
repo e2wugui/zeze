@@ -144,11 +144,11 @@ Zeze 的破解之道是**分组**：把全局数据按规则切成若干分组�
 
 对于大量共享模块（比如帮派、群聊），还有一个优化思路：**把所有群操作定向到同一台 Server 处理**，由 Linkd 在入口处按群号 hash 拦截转发，避免群数据在多台机器间来回漂移。
 
-## GlobalCacheManager：缓存一致性的守护者
+## GlobalCoordinator：缓存一致性的守护者
 
-分组解决了"同一份数据被高频写入"的问题，但跨 Server 的数据访问仍然需要一套**缓存一致性协议**来保证正确性。这就是 **GlobalCacheManager（GCM）** 的职责。
+分组解决了"同一份数据被高频写入"的问题，但跨 Server 的数据访问仍然需要一套**缓存一致性协议**来保证正确性。这就是 **GlobalCoordinator（GlobalCoordinator）** 的职责。
 
-GCM 为每份数据维护三种权限状态：
+GlobalCoordinator 为每份数据维护三种权限状态：
 
 | 状态 | 含义 |
 |---|---|
@@ -159,24 +159,24 @@ GCM 为每份数据维护三种权限状态：
 权限通过两个协议流转：`Acquire` 申请权限、`Reduce` 降级权限。一个典型的 Modify 申请过程是这样的：
 
 ```
-Server A 想写数据，向 GCM 申请 Modify
+Server A 想写数据，向 GlobalCoordinator 申请 Modify
         |
         v
-GCM 发现 Server B 正持有 Modify
+GlobalCoordinator 发现 Server B 正持有 Modify
         |
         v
-GCM 向 B 发 Reduce(Invalid)，要求它降级
+GlobalCoordinator 向 B 发 Reduce(Invalid)，要求它降级
         |
         v
 B 完成降级并返回
         |
         v
-GCM 正式把 Modify 授予 A
+GlobalCoordinator 正式把 Modify 授予 A
 ```
 
-GCM 有三种运行模式：**单机同步**（开发测试用）、**异步**、以及 **Raft 模式**（状态持久化到 Raft 集群，保证自身高可用，生产推荐）。
+GlobalCoordinator 有三种运行模式：**单机同步**（开发测试用）、**异步**、以及 **Raft 模式**（状态持久化到 Raft 集群，保证自身高可用，生产推荐）。
 
-为了防止某台 Server 卡死后仍霸占着权限，GCM 有一个叫 **AchillesHeel** 的守护机制，定期检测服务器连接的活跃度，超时就把这台服务器踢掉、释放它持有的权限。
+为了防止某台 Server 卡死后仍霸占着权限，GlobalCoordinator 有一个叫 **AchillesHeel** 的守护机制，定期检测服务器连接的活跃度，超时就把这台服务器踢掉、释放它持有的权限。
 
 关于性能，有个直觉上的认知：申请 **Share 大约需要一次往返**，而申请 **Modify 至少需要两次往返**（因为要先让别人降级）。所以在设计热点数据访问时，能读就别写。
 
@@ -187,7 +187,7 @@ GCM 有三种运行模式：**单机同步**（开发测试用）、**异步**�
 **启动顺序：**
 
 1. 先启动 **ServiceManager**（注册中心，大家都要靠它发现彼此）。
-2. 再启动 **GlobalCacheManager**（如果用到）。
+2. 再启动 **GlobalCoordinator**（如果用到）。
 3. 然后**以任意顺序**启动 Linkd 和 Provider。
 
 **停止顺序：**
@@ -197,7 +197,7 @@ GCM 有三种运行模式：**单机同步**（开发测试用）、**异步**�
 3. Provider 广播通知用户下线。
 4. Provider 等待处理完手头的事后关闭。
 5. Linkd 关闭。
-6. GCM 关闭。
+6. GlobalCoordinator 关闭。
 
 记住一个原则：**先关"用户入口"，再关"业务承载"，最后关"基础设施"**，让系统能优雅地把存量处理完。
 
@@ -208,7 +208,7 @@ GCM 有三种运行模式：**单机同步**（开发测试用）、**异步**�
 - **连接和业务怎么拆**——Linkd 管连接、Provider 管业务，靠 ServiceManager 发现彼此。
 - **请求怎么落到对的机器**——靠 Module 划分 + 绑定 + ChoiceType 路由。
 - **机器忙不过来怎么办**——靠负载上报、过载三档保护、优雅停服与版本灰度。
-- **跨服数据怎么不出错**——Redirect 把请求送到数据所在处，GCM 用权限模型保证一致性。
+- **跨服数据怎么不出错**——Redirect 把请求送到数据所在处，GlobalCoordinator 用权限模型保证一致性。
 - **全球同服的并发瓶颈怎么破**——分组，把单点锁拆成多把独立锁。
 
-理解了这套图景，你就能开始规划自己的集群部署了。当你的业务需要选定一个具体的存储后端时，请继续阅读下一篇 [选配数据库](./06-choosing-database.md)。需要查阅更底层的细节时，可以参考 [Provider-Linkd 架构](../reference/arch-provider-linkd.md)、[Redirect 架构](../reference/arch-redirect.md) 和 [GlobalCacheManager](../reference/arch-global-cache-manager.md)。
+理解了这套图景，你就能开始规划自己的集群部署了。当你的业务需要选定一个具体的存储后端时，请继续阅读下一篇 [选配数据库](./06-choosing-database.md)。需要查阅更底层的细节时，可以参考 [Provider-Linkd 架构](../reference/arch-provider-linkd.md)、[Redirect 架构](../reference/arch-redirect.md) 和 [GlobalCoordinator](../reference/arch-global-coordinator.md)。

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<!-- 每个server进程都需要定义不同的ServerId, 多个server进程配合需要配置GlobalCacheManager的地址和端口 -->
-<zeze name="server" ServerId="1" GlobalCacheManagerHostNameOrAddress="" GlobalCacheManagerPort="5002">
+<!-- 每个server进程都需要定义不同的ServerId, 多个server进程配合需要配置GlobalCoordinator的地址和端口 -->
+<zeze name="server" ServerId="1" GlobalCoordinatorHostNameOrAddress="" GlobalCoordinatorPort="5002">
 	<!-- server进程需要配置数据库,Name为空表示默认数据库配置,以下注释是各种数据库的配置模板:
 	<DatabaseConf Name="" DatabaseType="Memory"    DatabaseUrl=""/> 只支持单server,数据不会持久化,通常只用于测试
 	<DatabaseConf Name="" DatabaseType="RocksDB"   DatabaseUrl="db"/> 只支持单server,db是持久化数据的目录名

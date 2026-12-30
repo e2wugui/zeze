@@ -6,13 +6,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import Zeze.Builtin.GlobalCacheManagerWithRaft.BReduceParam;
-import Zeze.Builtin.GlobalCacheManagerWithRaft.Reduce;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.BReduceParam;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.Reduce;
 import Zeze.Net.Binary;
 import Zeze.Net.Protocol;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GlobalCacheManagerConst;
-import Zeze.Services.GlobalCacheManagerWithRaftAgent;
+import Zeze.Services.GlobalCoordinatorConst;
+import Zeze.Services.GlobalCoordinatorWithRaftAgent;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Id128;
 import harness.Fast;
@@ -145,10 +145,10 @@ public class TestRpcResultRouting {
 			var proxy = new CapturingProxy();
 			var real = new Reduce();
 			real.Argument.setGlobalKey(new Binary("key"));
-			real.Argument.setState(GlobalCacheManagerConst.StateInvalid);
+			real.Argument.setState(GlobalCoordinatorConst.StateInvalid);
 			real.setProxyRequest(proxy);
-			var bridge = new GlobalCacheManagerWithRaftAgent.ReduceBridge(real);
-			bridge.Result.state = GlobalCacheManagerConst.StateInvalid;
+			var bridge = new GlobalCoordinatorWithRaftAgent.ReduceBridge(real);
+			bridge.Result.state = GlobalCoordinatorConst.StateInvalid;
 			bridge.Result.reducedTid = new Id128(8, 9);
 			long code = mode < 2 ? 0 : Procedure.Unknown;
 			if (mode == 0)
@@ -160,7 +160,7 @@ public class TestRpcResultRouting {
 			else {
 				var encodedResult = new BReduceParam();
 				encodedResult.setGlobalKey(new Binary("encoded"));
-				encodedResult.setState(GlobalCacheManagerConst.StateShare);
+				encodedResult.setState(GlobalCoordinatorConst.StateShare);
 				encodedResult.setReduceTid(new Id128(15, 16));
 				var body = ByteBuffer.Allocate();
 				encodedResult.encode(body);
@@ -171,17 +171,17 @@ public class TestRpcResultRouting {
 			Assertions.assertEquals(code, received.getResultCode());
 			Assertions.assertFalse(received.isRequest());
 			Assertions.assertEquals(new Binary(mode == 3 ? "encoded" : "key"), received.Result.getGlobalKey());
-			Assertions.assertEquals(mode == 3 ? GlobalCacheManagerConst.StateShare : GlobalCacheManagerConst.StateInvalid,
+			Assertions.assertEquals(mode == 3 ? GlobalCoordinatorConst.StateShare : GlobalCoordinatorConst.StateInvalid,
 					received.Result.getState());
 			Assertions.assertEquals(mode == 3 ? new Id128(15, 16) : new Id128(8, 9), received.Result.getReduceTid());
 			Assertions.assertTrue(bridge.isSendResultDone());
 			Assertions.assertFalse(bridge.isRequest());
 			// 迟到的同一bridge应答不可再映射字段到已获胜的real。
-			bridge.Result.state = GlobalCacheManagerConst.StateModify;
+			bridge.Result.state = GlobalCoordinatorConst.StateModify;
 			bridge.Result.reducedTid = new Id128(99, 100);
 			Assertions.assertFalse(bridge.trySendResultCode(998));
 			bridge.SendResult();
-			Assertions.assertEquals(GlobalCacheManagerConst.StateInvalid, real.Result.getState());
+			Assertions.assertEquals(GlobalCoordinatorConst.StateInvalid, real.Result.getState());
 			Assertions.assertEquals(new Id128(8, 9), real.Result.getReduceTid());
 			Assertions.assertEquals(code, real.getResultCode());
 			Assertions.assertEquals(1, proxy.sends.get());

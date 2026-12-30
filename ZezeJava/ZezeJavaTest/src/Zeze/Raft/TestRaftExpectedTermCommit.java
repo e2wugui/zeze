@@ -4,7 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.Builtin.GlobalCacheManagerWithRaft.BAcquiredState;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.BAcquiredState;
 import Zeze.Config;
 import Zeze.Raft.RocksRaft.Rocks;
 import Zeze.Raft.RocksRaft.RocksMode;

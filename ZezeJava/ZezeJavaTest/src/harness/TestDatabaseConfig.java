@@ -93,15 +93,15 @@ public final class TestDatabaseConfig {
 				db.setDatabaseType(Config.DbType.RocksDb);
 				db.setDatabaseUrl(newRocksDbDir());
 			}
-			// 连Global配置一起摘：RocksDb与GlobalCacheManager互斥（Config.createDatabase硬闸），
+			// 连Global配置一起摘：RocksDb与GlobalCoordinator互斥（Config.createDatabase硬闸），
 			// hasGlobal/hasGlobalRaft均由本字段派生，置空即单机本地锁模式。
 			// 依赖分布式锁语义的测试（Takeover/跨App对撞/多App）必须keepOriginal豁免。
-			config.setGlobalCacheManagerHostNameOrAddress(null);
+			config.setGlobalCoordinatorHostNameOrAddress(null);
 			return config;
 		}
 		if (Config.DbType.MongoDb.name().equals(backend)) {
 			// MongoDb非JDBC：连接串必填（库默认zeze_mongodb，共享库持久语义对齐JDBC批次）；
-			// 不动druidConf；不摘Global（createDatabase的MongoDb分支无硬闸，可与GCM共存）。
+			// 不动druidConf；不摘Global（createDatabase的MongoDb分支无硬闸，可与GlobalCoordinator共存）。
 			if (url == null || url.isBlank())
 				throw new IllegalStateException("zeze.test.database=MongoDb requires zeze.test.database.url");
 			if (!url.startsWith("mongodb://") && !url.startsWith("mongodb+srv://"))

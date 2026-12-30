@@ -65,7 +65,7 @@ python -B check.py --case generic-programs --timeout 300
 .\gradlew.bat :ZezeJavaTest:integrationTest --tests '*TestTransactionLevelSerializable'
 ```
 
-新增测试不启动 GCM/SM，使用独立 serverId 和 Memory URL。时序由 latch 控制，不靠 sleep 碰撞。所有 latch 与 Future 都有等待时限。
+新增测试不启动 GlobalCoordinator/SM，使用独立 serverId 和 Memory URL。时序由 latch 控制，不靠 sleep 碰撞。所有 latch 与 Future 都有等待时限。
 
 ## 扩展顺序
 

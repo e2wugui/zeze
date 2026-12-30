@@ -221,7 +221,7 @@ public class ProviderApp extends ReentrantLock {
 		providerService.bindEarlyLinks();
 
 		// SM 回投持 ProviderDirectService 锁读取模块，selector 关闭连接也要取该锁。
-		// 这些启动步骤可能在事务中等待 selector 收发 GCM 请求，不能持有 ProviderApp 锁。
+		// 这些启动步骤可能在事务中等待 selector 收发 GlobalCoordinator 请求，不能持有 ProviderApp 锁。
 		zeze.getTimer().start();
 		zeze.getSafeBatch().start();
 		var appBase = zeze.getAppBase();

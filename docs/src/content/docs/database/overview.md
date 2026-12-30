@@ -49,7 +49,7 @@ Zeze 通过 `Config.DbType` 枚举支持以下数据库类型：
 | `MySql` | `DatabaseMySql` | 基于 JDBC 的 MySQL 实现。支持 KV 模式和关系映射模式。 |
 | `PostgreSQL` | `DatabasePostgreSQL` | 基于 JDBC 的 PostgreSQL 实现。支持 KV 模式和关系映射模式。 |
 | `SqlServer` | `DatabaseSqlServer` | 基于 JDBC 的 SQL Server 实现。 |
-| `RocksDB` | `DatabaseRocksDb` | 嵌入式 KV 存储，性能极高。**不支持 GlobalCacheManager（单机模式）**。 |
+| `RocksDB` | `DatabaseRocksDb` | 嵌入式 KV 存储，性能极高。**不支持 GlobalCoordinator（单机模式）**。 |
 | `MongoDB` | `DatabaseMongoDb` | MongoDB 文档存储。 |
 | `Redis` | `DatabaseRedis` | Redis KV 存储。 |
 | `Tikv` | `DatabaseTikv` | TiKV 分布式事务 KV 存储，支持 `distTxn` 分布式事务。 |
@@ -159,6 +159,6 @@ Zeze 支持同一应用使用多种数据库。通过 `TableConf.DatabaseName` �
 
 ### 注意事项
 
-1. **RocksDB 不支持多实例**：由于 RocksDB 是嵌入式存储，无法配合 `GlobalCacheManager` 进行多服务器缓存同步。配置了 `GlobalCacheManagerHostNameOrAddress` 时使用 RocksDB 会抛出异常。
+1. **RocksDB 不支持多实例**：由于 RocksDB 是嵌入式存储，无法配合 `GlobalCoordinator` 进行多服务器缓存同步。配置了 `GlobalCoordinatorHostNameOrAddress` 时使用 RocksDB 会抛出异常。
 2. **Key 长度限制**：数据库对 key 长度有限制，常量 `Database.eMaxKeyLength = 2712`（来自 PostgreSQL 限制）。MySQL 为 3072 字节，MongoDB 为 1024 字节。
 3. **关系映射仅限 MySQL/PostgreSQL**：只有这两种数据库实现了 `DatabaseRelationalMapping` 接口，支持 Bean 字段到表列的映射。

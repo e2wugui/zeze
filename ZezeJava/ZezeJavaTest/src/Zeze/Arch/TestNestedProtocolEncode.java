@@ -24,7 +24,7 @@ import Zeze.Raft.ProxyArgument;
 import Zeze.Raft.ProxyRequest;
 import Zeze.Raft.RaftRpc;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.Transaction;
@@ -226,7 +226,7 @@ public class TestNestedProtocolEncode {
 		raftRpc.getUnique().setClientId("client-raft");
 		raftRpc.getUnique().setRequestId(88);
 		raftRpc.setCreateTime(987654L);
-		raftRpc.setResultCode(GlobalCacheManagerConst.AcquireFreshSource);
+		raftRpc.setResultCode(GlobalCoordinatorConst.AcquireFreshSource);
 
 		var refReq = new ProxyRequest(new ProxyArgument("raft-node-1", new Binary(raftRpc.encodeRequest())));
 		refReq.setSessionId(55L);

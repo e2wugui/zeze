@@ -171,7 +171,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public long allocateEpochAndRegisterLease(String deploymentId, int shardIndex, long expectedGlobalTerm,
 											  int serverId, long instanceId, int maxSlots) {
 		var ops = primaryDatabase.requireDirectOperates();
 		var key = controlKey(deploymentId);
@@ -191,7 +191,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 				var state = new LeaseControlState();
 				state.decode(ByteBuffer.Wrap(existing.data.CopyIf()));
 				long expectedVersion = existing.version;
-				long allocated = state.allocateEpoch(shardIndex, expectedGcmTerm,
+				long allocated = state.allocateEpoch(shardIndex, expectedGlobalTerm,
 						serverId, instanceId, maxSlots, allocNonce);
 				state.trimRevokedIfNeeded();
 				var encoded = ByteBuffer.Allocate(256);
@@ -203,7 +203,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 					try {
 						var latest = readControl(deploymentId);
 						if (Long.valueOf(allocNonce).equals(latest.activeLeaseNonces.get(allocated))) {
-							latest.requireTerm(shardIndex, expectedGcmTerm, "allocate");
+							latest.requireTerm(shardIndex, expectedGlobalTerm, "allocate");
 							logger.warn("Recovered ambiguously committed lease epoch={} nonce={} for deployment={} shard={} serverId={}",
 									allocated, allocNonce, deploymentId, shardIndex, serverId, saveEx);
 							return allocated;
@@ -226,20 +226,20 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public void markLeaseRevokedAndFence(String deploymentId, int shardIndex, long expectedGlobalTerm,
 										 long permissionEpoch, int maxSlots, boolean keepQuarantine) {
 		if (permissionEpoch <= 0)
 			return;
 		int effectiveSlots = updateControl(deploymentId, state -> state.markRevoked(
-				shardIndex, expectedGcmTerm, permissionEpoch, maxSlots, keepQuarantine));
+				shardIndex, expectedGlobalTerm, permissionEpoch, maxSlots, keepQuarantine));
 		revokeInAllFenceDatabases(deploymentId, permissionEpoch, effectiveSlots);
 		clearPendingFenceRevokes(deploymentId, List.of(permissionEpoch));
 	}
 
 	@Override
-	public void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGcmTerm) {
+	public void clearShardQuarantine(String deploymentId, int shardIndex, long expectedGlobalTerm) {
 		updateControl(deploymentId, state -> {
-			state.clearShardQuarantine(shardIndex, expectedGcmTerm);
+			state.clearShardQuarantine(shardIndex, expectedGlobalTerm);
 			return null;
 		});
 	}
@@ -289,23 +289,23 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public void markLeaseClosedCleanly(String deploymentId, int shardIndex, long expectedGlobalTerm,
 									   long permissionEpoch) {
 		if (permissionEpoch <= 0)
 			return;
 		updateControl(deploymentId, state -> {
-			state.markClosedCleanly(shardIndex, expectedGcmTerm, permissionEpoch);
+			state.markClosedCleanly(shardIndex, expectedGlobalTerm, permissionEpoch);
 			return null;
 		});
 	}
 
 	@Override
-	public void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGcmTerm,
+	public void markLeasesClosedCleanly(String deploymentId, int shardIndex, long expectedGlobalTerm,
 										Collection<Long> permissionEpochs) {
 		if (permissionEpochs.isEmpty())
 			return;
 		updateControl(deploymentId, state -> {
-			state.markClosedCleanly(shardIndex, expectedGcmTerm, permissionEpochs);
+			state.markClosedCleanly(shardIndex, expectedGlobalTerm, permissionEpochs);
 			return null;
 		});
 	}
@@ -327,13 +327,13 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGcmTerm, int maxSlots) {
-		var plan = readControl(deploymentId).planGc(shardIndex, expectedGcmTerm, maxSlots);
+	public long gcRevokedFences(String deploymentId, int shardIndex, long expectedGlobalTerm, int maxSlots) {
+		var plan = readControl(deploymentId).planGc(shardIndex, expectedGlobalTerm, maxSlots);
 		if (fenceDatabases.isEmpty())
 			return plan.watermark();
 		if (!plan.pendingToRevoke().isEmpty()) {
 			drainEpochsInFenceDatabases(deploymentId, plan.pendingToRevoke(), plan.effectiveSlots());
-			plan = readControl(deploymentId).planGc(shardIndex, expectedGcmTerm, maxSlots);
+			plan = readControl(deploymentId).planGc(shardIndex, expectedGlobalTerm, maxSlots);
 		}
 		var oldestActive = plan.oldestActive();
 		if (oldestActive != null && plan.nextEpoch() - oldestActive.permissionEpoch() >= FENCE_GC_LAG_WARN_EPOCHS) {
@@ -351,7 +351,7 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 			long newWatermark = plan.watermark();
 			try {
 				updateControl(deploymentId, state -> {
-					state.requireTerm(shardIndex, expectedGcmTerm, "GC");
+					state.requireTerm(shardIndex, expectedGlobalTerm, "GC");
 					state.advanceWatermark(newWatermark);
 					return null;
 				});

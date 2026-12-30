@@ -5,7 +5,7 @@ category: reference
 order: 23
 ---
 
-> 本文档说明 Zeze 的 RocksDB 嵌入式存储引擎：配置方式、单机模式限制（不支持 GlobalCacheManager）及 Memory 表的本地存储，供单机高性能场景参考。
+> 本文档说明 Zeze 的 RocksDB 嵌入式存储引擎：配置方式、单机模式限制（不支持 GlobalCoordinator）及 Memory 表的本地存储，供单机高性能场景参考。
 
 ## 概述
 
@@ -58,19 +58,19 @@ order: 23
 
 ## 重要限制
 
-> ⚠️ **RocksDB 不支持 `GlobalCacheManager`。**
+> ⚠️ **RocksDB 不支持 `GlobalCoordinator`。**
 
-RocksDB 是嵌入式存储，无法多实例共享同一份数据。配置 `GlobalCacheManagerHostNameOrAddress` 时使用 RocksDB 会**抛异常**，因为它无法参与多服务器之间的缓存同步。
+RocksDB 是嵌入式存储，无法多实例共享同一份数据。配置 `GlobalCoordinatorHostNameOrAddress` 时使用 RocksDB 会**抛异常**，因为它无法参与多服务器之间的缓存同步。
 
 | 限制 | 说明 |
 |------|------|
 | 多实例共享 | ❌ 不支持，嵌入式存储无法跨进程共享 |
-| `GlobalCacheManager` | ❌ 不支持，配置后抛异常 |
+| `GlobalCoordinator` | ❌ 不支持，配置后抛异常 |
 | 适用规模 | 单机 |
 
 ## Memory 表的本地存储
 
-Memory 表通过 Storage 使用 `zeze_local_<serverId>`。启动时重新创建本地库，停机时关闭并删除。该库可以与使用 GCM 的普通表共存，Memory 表本身不参加 GCM 同步。
+Memory 表通过 Storage 使用 `zeze_local_<serverId>`。启动时重新创建本地库，停机时关闭并删除。该库可以与使用 GlobalCoordinator 的普通表共存，Memory 表本身不参加 GlobalCoordinator 同步。
 
 
 

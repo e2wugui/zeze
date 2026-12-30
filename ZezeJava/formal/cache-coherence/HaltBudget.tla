@@ -5,7 +5,7 @@ VARIABLES time, halting, localA, bookA, localB
 vars == <<time,halting,localA,bookA,localB>>
 Init == /\ time=0 /\ halting=FALSE /\ localA=TRUE /\ bookA=TRUE /\ localB=FALSE
 (* scaled timeline: client release times out at 4; checkpoint-before-halt
-   may block for a further 3; old GCM reclaims at 5, corrected budget at 9. *)
+   may block for a further 3; old GlobalCoordinator reclaims at 5, corrected budget at 9. *)
 Tick == /\ time<10 /\ (time#4 \/ halting) /\ (time#7 \/ ~localA)
         /\ time'=time+1 /\ UNCHANGED <<halting,localA,bookA,localB>>
 BeginHalt == /\ time=4 /\ ~halting /\ halting'=TRUE

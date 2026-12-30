@@ -20,12 +20,12 @@ else
 	echo 'Simulate has been stopped'
 fi
 
-PID=`jps -l | grep Zeze.Services.GlobalCacheManagerAsyncServer | awk '{print $1}'`
+PID=`jps -l | grep Zeze.Services.GlobalCoordinatorServer | awk '{print $1}'`
 if [ -z $PID ]; then
-	echo 'GlobalCacheManagerAsyncServer is not running'
+	echo 'GlobalCoordinatorServer is not running'
 else
 	kill $SIG $PID
-	echo 'GlobalCacheManagerAsyncServer has been stopped'
+	echo 'GlobalCoordinatorServer has been stopped'
 fi
 
 PID=`jps -l | grep Zeze.Services.ServiceManagerServer | awk '{print $1}'`

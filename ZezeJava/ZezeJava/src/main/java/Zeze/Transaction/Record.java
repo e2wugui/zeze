@@ -3,7 +3,7 @@ package Zeze.Transaction;
 import java.lang.ref.SoftReference;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.Random;
 import org.jetbrains.annotations.Contract;
 import org.jspecify.annotations.Nullable;
@@ -11,7 +11,7 @@ import Zeze.Transaction.IGlobalAgent.AcquireResult;
 
 /**
  * 表格记录：缓存中一条记录的运行时载体，持有软引用值、脏事实、时间戳、
- * 全局缓存状态（GCM）与所属关联记录集。
+ * 全局缓存状态（GlobalCoordinator）与所属关联记录集。
  */
 public abstract class Record extends ReentrantLock {
 	public record RootInfo(@Nullable Record record, TableKey tableKey) {
@@ -35,7 +35,7 @@ public abstract class Record extends ReentrantLock {
 	private volatile long timestamp; // 正值表示load方式加载/修改的自增值;负值表示上次用dirty方式读取时间戳的负值
 	private volatile SoftReference<@Nullable Bean> softValue;
 	private volatile RelativeRecordSet relativeRecordSet = new RelativeRecordSet();
-	private volatile int state = GlobalCacheManagerConst.StateInvalid;
+	private volatile int state = GlobalCoordinatorConst.StateInvalid;
 	// 范式 D StateShare 世代号（仅 4 字节）：切主 RECLAIM 时全局 shareGen 递增，O(1) 使旧 Share 缓存失效。
 	private volatile int shareGen;
 

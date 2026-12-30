@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.TcpSocket;
-import Zeze.Services.GlobalCacheManagerAsyncServer;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorServer;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import demo.Module1.tMemorySize;
@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * 跨进程 Global 缓存场景下，事务在 Redo 保留 holdLocks 时必须维持 TableKey 全局锁序：
- * 1. load(A) 需向 GCM 发起 Acquire(A) 时，必须先释放 holdLocks 中 >= A 的锁，避免与对端 Reduce 构成跨进程死锁；
+ * 1. load(A) 需向 GlobalCoordinator 发起 Acquire(A) 时，必须先释放 holdLocks 中 >= A 的锁，避免与对端 Reduce 构成跨进程死锁；
  * 2. load(A)/selectDirty(A) 遇 r(A).fairLock 竞争时，须先释放 > A 的本地锁再等待，避免三方死锁；
  * 3. lockAndCheck 在 c == 0 路径需将 StateShare 提升为 StateModify（或遇 fairLock 竞争）时，须先释放 > A 的后缀锁；
  * 4. 缓存命中快路径与升序 Acquire 不应无谓释放既有 holdLocks。
@@ -52,8 +52,8 @@ public class TestGlobalRedoLoadLockOrder {
 			config.setServiceManager("disable");
 			config.setServerId(id);
 			config.setDefaultTableConf(new Config.TableConf());
-			config.setGlobalCacheManagerHostNameOrAddress("127.0.0.1");
-			config.setGlobalCacheManagerPort(port);
+			config.setGlobalCoordinatorHostNameOrAddress("127.0.0.1");
+			config.setGlobalCoordinatorPort(port);
 			config.setCheckpointMode(CheckpointMode.Table);
 			config.setCheckpointPeriod(3_600_000);
 			var database = new Config.DatabaseConf();
@@ -154,17 +154,17 @@ public class TestGlobalRedoLoadLockOrder {
 	}
 
 	private static final class Deployment implements AutoCloseable {
-		final GlobalCacheManagerAsyncServer gcm = new GlobalCacheManagerAsyncServer();
+		final GlobalCoordinatorServer global = new GlobalCoordinatorServer();
 		final Node nodeA;
 		final Node nodeB;
 
 		Deployment() throws Exception {
 			Task.tryInitThreadPool();
-			gcm.start(InetAddress.getLoopbackAddress(), 0, new Config());
+			global.start(InetAddress.getLoopbackAddress(), 0, new Config());
 			try {
-				var field = GlobalCacheManagerAsyncServer.class.getDeclaredField("serverSocket");
+				var field = GlobalCoordinatorServer.class.getDeclaredField("serverSocket");
 				field.setAccessible(true);
-				int port = Objects.requireNonNull(((TcpSocket)field.get(gcm)).getLocalInet()).getPort();
+				int port = Objects.requireNonNull(((TcpSocket)field.get(global)).getLocalInet()).getPort();
 				int id = nextId.getAndAdd(2);
 				String databaseUrl = "global_redo_load_lock_order_" + id;
 				nodeA = new Node(id, port, databaseUrl);
@@ -175,7 +175,7 @@ public class TestGlobalRedoLoadLockOrder {
 					throw e;
 				}
 			} catch (Throwable e) {
-				gcm.stop();
+				global.stop();
 				throw e;
 			}
 		}
@@ -188,7 +188,7 @@ public class TestGlobalRedoLoadLockOrder {
 				try {
 					nodeA.close();
 				} finally {
-					gcm.stop();
+					global.stop();
 				}
 			}
 		}
@@ -529,7 +529,7 @@ public class TestGlobalRedoLoadLockOrder {
 				return Procedure.Success;
 			}, "HelperLoadShareA", TransactionLevel.AllowDirtyWhenAllRead).call());
 			var r2A = Objects.requireNonNull(d.nodeB.cache().get(keyA));
-			Assertions.assertEquals(GlobalCacheManagerConst.StateShare, r2A.getState());
+			Assertions.assertEquals(GlobalCoordinatorConst.StateShare, r2A.getState());
 			t2HelperLoadedShare.countDown();
 
 			// nodeA 事务 1：第 1 轮在本地另一键触发 Redo 使其保留 A(R) 进入第 2 轮，第 2 轮 Acquire(B)

@@ -131,7 +131,7 @@ ProcedureStatistics.watch("MyProcedure", 1000, () -> {
 
 ### 注意事项
 
-- **RocksDB 不支持分布式**：启用了 `GlobalCacheManager` 时不能使用 RocksDB。
+- **RocksDB 不支持分布式**：启用了 `GlobalCoordinator` 时不能使用 RocksDB。
 - **数据目录配置**：`DatabaseUrl` 指向 RocksDB 数据目录，建议放在 SSD 上。
 - **内存使用**：RocksDB 会使用堆外内存，需要关注系统的内存限制。
 

@@ -54,7 +54,7 @@ Zeze 在「底层存储」和「上层事务」之间放了一层统一的 **KV�
 | `MySql` | `DatabaseMySql` | ✅ | JDBC，支持 KV + 关系映射 |
 | `PostgreSQL` | `DatabasePostgreSQL` | ✅ | JDBC，支持 KV + 关系映射 |
 | `SqlServer` | `DatabaseSqlServer` | ✅ | JDBC；**需自备 mssql 驱动**（框架 `build.gradle` 未含该依赖） |
-| `RocksDb` | `DatabaseRocksDb` | ✅ | 嵌入式，无网络，**不支持 GlobalCacheManager**，单机 |
+| `RocksDb` | `DatabaseRocksDb` | ✅ | 嵌入式，无网络，**不支持 GlobalCoordinator**，单机 |
 | `MongoDB` | `DatabaseMongoDb` | ✅ | 文档存储 |
 | `Redis` | `DatabaseRedis` | ✅ | KV 内存级读写 |
 | `Tikv` | `DatabaseTikv` | ✅ | 分布式事务，支持 `distTxn` |
@@ -138,7 +138,7 @@ JDBC 数据库支持 Druid 连接池，详见 [./db-relational.md](./db-relation
 
 | 限制 | 说明 |
 |------|------|
-| RocksDB 多实例 | 嵌入式存储无法多实例共享，**不支持** `GlobalCacheManager`；配置 `GlobalCacheManagerHostNameOrAddress` 时使用 RocksDB 会抛异常 |
+| RocksDB 多实例 | 嵌入式存储无法多实例共享，**不支持** `GlobalCoordinator`；配置 `GlobalCoordinatorHostNameOrAddress` 时使用 RocksDB 会抛异常 |
 | key 长度限制 | `eMaxKeyLength`：PostgreSQL `2712`、MySQL `3072`、MongoDB `1024` |
 | 关系映射范围 | 仅 **MySQL + PostgreSQL** 支持关系映射模式 |
 

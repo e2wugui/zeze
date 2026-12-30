@@ -14,7 +14,7 @@ import Zeze.Serialize.ByteBuffer;
  *     <li>同 GS 并发刷盘各持独立槽位，零锁竞争、零串行化；</li>
  *     <li>单库提交遇瞬时超时/未决时，可在持有 RRS 锁与独占槽位的前提下用 {@code seq + 1} 原地重试，
  *     由数据库在槽位行上的排他冲突严格串行旧未决与重试事务；</li>
- *     <li>故障交接时控制面/GCM 直接向各库写入全槽位 {@code STATE_REVOKED} 墓碑，100% 确定性阻断滞留旧写。</li>
+ *     <li>故障交接时控制面/GlobalCoordinator 直接向各库写入全槽位 {@code STATE_REVOKED} 墓碑，100% 确定性阻断滞留旧写。</li>
  * </ul>
  */
 public final class LeaseFence {

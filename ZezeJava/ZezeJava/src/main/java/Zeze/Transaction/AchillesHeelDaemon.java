@@ -13,14 +13,14 @@ import Zeze.Application;
 import Zeze.Services.AchillesHeelConfig;
 import Zeze.Services.Daemon;
 import Zeze.Services.Daemon.GlobalOn;
-import Zeze.Services.GcmLeaseCoordinator;
+import Zeze.Services.GlobalLeaseCoordinator;
 import Zeze.Util.BootClock;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Server 与 GlobalCacheManager 失联时的记录锁安全守护（范式 D · gcm-direct）：
+ * Server 与 GlobalCoordinator 失联时的记录锁安全守护（范式 D · global-direct）：
  * 基于 {@link BootClock} 单调时钟精确唤醒，负责心跳保活（3s）、10s 软保护主动 Checkpoint，
  * 以及 30s 读租约到期立即 {@code haltNow}。
  */
@@ -110,7 +110,7 @@ public class AchillesHeelDaemon {
 		if (!agent.isLeaseActiveOrDraining())
 			return nowBoot + TimeUnit.MILLISECONDS.toNanos(200);
 		long deadline = agent.getLeaseDeadlineBootNanos();
-		if (nowBoot >= deadline && !GcmLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+		if (nowBoot >= deadline && !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
 			agent.markTaintedAndHalt("AchillesHeelDaemon detected lease expiry on shard=" + index);
 			return nowBoot;
 		}
@@ -197,7 +197,7 @@ public class AchillesHeelDaemon {
 			synchronized (controlLock) {
 				if (!running)
 					return;
-				var index = agent.globalCacheManagerHashIndex;
+				var index = agent.globalCoordinatorHashIndex;
 				long reportedActiveTime = computeReportedActiveTime(agent);
 				configurations[index] = new GlobalOn(instanceId, serverId, index, reportedActiveTime,
 						agent.getLeaseDaemonTimeoutMs(), agent.getLeaseKillTimeoutMs());
@@ -207,7 +207,7 @@ public class AchillesHeelDaemon {
 
 		public void awaitReady() throws IOException, InterruptedException {
 			var deadline = System.nanoTime()
-					+ TimeUnit.MILLISECONDS.toNanos(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
+					+ TimeUnit.MILLISECONDS.toNanos(zeze.getConfig().getGlobalCoordinatorLoginTimeout());
 			synchronized (controlLock) {
 				while (running) {
 					if (transportFailure != null)

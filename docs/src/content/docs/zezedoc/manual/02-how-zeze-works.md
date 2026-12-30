@@ -97,7 +97,7 @@ Checkpoint 的触发策略由 `CheckpointMode` 配置决定，目前实际可用
 | 慢速层 | 主存（memory） | 数据库 |
 | 速度差距 | 1~2 个数量级（L1 vs 主存） | 数量级（内存 vs 数据库） |
 | miss 时 | stall，等内存返回 | 阻塞，等数据库返回 |
-| 多核协调 | 缓存一致性协议（Directory-based 等） | GlobalCacheManager |
+| 多核协调 | 缓存一致性协议（Directory-based 等） | GlobalCoordinator |
 
 这个类比非常有解释力：
 
@@ -117,17 +117,17 @@ Checkpoint 的触发策略由 `CheckpointMode` 配置决定，目前实际可用
 - **Share**：只读权限，能读不能改；
 - **Invalid**：不持有该记录的有效缓存。
 
-核心规则：**同一条记录在全局范围内，最多只有一个实例拥有 Modify 权限**。这个权限由 **GlobalCacheManager**（GCM）统一分配。
+核心规则：**同一条记录在全局范围内，最多只有一个实例拥有 Modify 权限**。这个权限由 **GlobalCoordinator**（GlobalCoordinator）统一分配。
 
 ### 权限降级与数据同步
 
 实例 A 持有记录 R 的 Modify 权限时，如果实例 B 也要改 R：
 
-1. GCM 要求 A 把 R **降级**——A 先把 R 的最新数据 Checkpoint 写库，再释放 Modify 权限；
+1. GlobalCoordinator 要求 A 把 R **降级**——A 先把 R 的最新数据 Checkpoint 写库，再释放 Modify 权限；
 2. B 获得 Modify 权限，从数据库加载 R 的最新数据到本地缓存；
 3. 此后 B 可以安全地修改 R。
 
-这个过程跟 CPU 的 **Directory-based cache coherence** 是一回事——GCM 就是那个 Directory。GCM 是单点？不，Zeze 用 **Raft** 让它高可用。
+这个过程跟 CPU 的 **Directory-based cache coherence** 是一回事——GlobalCoordinator 就是那个 Directory。GlobalCoordinator 是单点？不，Zeze 用 **Raft** 让它高可用。
 
 ### 对开发者透明
 
@@ -155,7 +155,7 @@ Checkpoint 的触发策略由 `CheckpointMode` 配置决定，目前实际可用
                           │       └──▶ 丢弃日志，重做          │
                           └─────────────────────────────────┘
                                        分布式时：
-                          GlobalCacheManager 协调多实例权限
+                          GlobalCoordinator 协调多实例权限
                           (Modify/Share/Invalid) + Raft 高可用
 ```
 

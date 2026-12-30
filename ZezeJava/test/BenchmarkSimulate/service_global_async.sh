@@ -13,7 +13,7 @@ Zeze.Services.ServiceManagerServer \
 nohup java -Dlogname=global \
 -Xlog:gc=info,gc+heap=info:global_gc.log:time \
 -cp .:lib/* \
-Zeze.Services.GlobalCacheManagerAsyncServer \
+Zeze.Services.GlobalCoordinatorServer \
 -port 5555 \
 -tryNextSync \
 1> global_stdout.log \

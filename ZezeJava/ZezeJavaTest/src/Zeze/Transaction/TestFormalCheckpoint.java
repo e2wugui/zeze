@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** S4/S5 implementation witnesses; backend is real RocksDB, no SM/GCM. */
+/** S4/S5 implementation witnesses; backend is real RocksDB, no SM/GlobalCoordinator. */
 @Timeout(360)
 public class TestFormalCheckpoint {
 	private static final long CHILD_START_NANOS = System.nanoTime();

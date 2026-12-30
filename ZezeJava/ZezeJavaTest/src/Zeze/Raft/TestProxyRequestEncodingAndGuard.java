@@ -12,7 +12,7 @@ import Zeze.Net.Binary;
 import Zeze.Net.Protocol;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
@@ -99,7 +99,7 @@ public class TestProxyRequestEncodingAndGuard {
 		freshRpc.Argument.setSessionName("session-fresh");
 		freshRpc.getUnique().setClientId("client-b");
 		freshRpc.getUnique().setRequestId(12);
-		freshRpc.setResultCode(GlobalCacheManagerConst.AcquireFreshSource);
+		freshRpc.setResultCode(GlobalCoordinatorConst.AcquireFreshSource);
 		((RaftRpc<?, ?>)freshRpc).freezeRequestState();
 
 		freshRpc.setRequest(false);
@@ -116,7 +116,7 @@ public class TestProxyRequestEncodingAndGuard {
 				ByteBuffer.Wrap(freshArg.getRpcBinary()), new OutObject<>());
 		assertNotNull(decodedFresh);
 		assertTrue(decodedFresh.isRequest());
-		assertEquals(GlobalCacheManagerConst.AcquireFreshSource, decodedFresh.getResultCode(),
+		assertEquals(GlobalCoordinatorConst.AcquireFreshSource, decodedFresh.getResultCode(),
 				"初始请求码（AcquireFreshSource）必须在冻结后完整保留");
 		assertEquals("session-fresh", decodedFresh.Argument.getSessionName());
 

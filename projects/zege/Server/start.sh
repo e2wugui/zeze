@@ -1,7 +1,7 @@
 
 #start ServiceManager & Global
 java -Dlogname=ServiceManagerServer -cp zeze/main:lib/*:. Zeze.Services.ServiceManagerServer &
-java -Dlogname=GlobalCacheManagerAsyncServer -cp zeze/main:lib/*:. Zeze.Services.GlobalCacheManagerAsyncServer &
+java -Dlogname=GlobalCoordinatorServer -cp zeze/main:lib/*:. Zeze.Services.GlobalCoordinatorServer &
 
 sleep 2
 

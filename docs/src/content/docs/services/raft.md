@@ -4,7 +4,7 @@ sidebar:
   order: 3
 ---
 
-Zeze 实现了完整的 **Raft 共识算法**，用于构建高可用的有状态服务。Raft 保证在少数节点故障的情况下，集群仍然能够正确地提交和复制日志，维持数据一致性。Zeze 的 ServiceManager 和 GlobalCacheManager 均支持 Raft 模式部署。
+Zeze 实现了完整的 **Raft 共识算法**，用于构建高可用的有状态服务。Raft 保证在少数节点故障的情况下，集群仍然能够正确地提交和复制日志，维持数据一致性。Zeze 的 ServiceManager 和 GlobalCoordinator 均支持 Raft 模式部署。
 
 ## 核心组件
 
@@ -137,7 +137,7 @@ Leader 通过 `AppendEntries` 将日志复制到所有 Follower：
 
 ### Java RocksRaft 并发模式
 
-`Rocks` 状态机当前仅支持悲观模式（`RocksMode.Pessimism`），不会像经典 `Zeze.Transaction` 那样自动执行乐观版本校验与 redo 重试。多个并发事务访问同一 key 时，须由业务侧通过 `Transaction.addPessimismLock(PessimismLock)`（例如 `GlobalCacheManagerWithRaft` 的 `GlobalLockey`）或外部串行化机制保证隔离。
+`Rocks` 状态机当前仅支持悲观模式（`RocksMode.Pessimism`），不会像经典 `Zeze.Transaction` 那样自动执行乐观版本校验与 redo 重试。多个并发事务访问同一 key 时，须由业务侧通过 `Transaction.addPessimismLock(PessimismLock)`（例如 `GlobalCoordinatorWithRaft` 的 `GlobalLockey`）或外部串行化机制保证隔离。
 
 `RocksMode.Optimistic` 已标注 `@Deprecated`，在 `Rocks` 构造器中会在初始化任何 Raft/RocksDB 资源前直接抛出 `UnsupportedOperationException`（传 `null` 抛出 `NullPointerException`），避免误用导致静默丢更新。
 
@@ -149,7 +149,7 @@ RocksRaft 表的 `kind="rocks"` Bean 可将具名动态类型用作字段或集�
 
 RocksRaft 的 `sortedmap` 和排序映射日志统一使用键类型的自然顺序。完整值和增量日志传输键值数据，各节点按相同的自然顺序构造和重放。
 
-生成的 RocksRaft Bean 解码完整值时，省略的标量和集合字段按编码规则恢复为零值或空值。例如 GCM 的 `BCacheState.Modify` 新建时为 `-1`，完整值中省略该字段时解码为 ServerId `0`。生成的子 Bean 或 BeanKey 整个标签缺失时，按只有结束字节 `00` 的 Bean 体解码，递归应用各持久化字段的缺失规则。XML 初始值仍用于新建对象。复用解码时，子 Bean 原地更新并保留 `transient` 字段，BeanKey 解码到新对象后替换。
+生成的 RocksRaft Bean 解码完整值时，省略的标量和集合字段按编码规则恢复为零值或空值。例如 GlobalCoordinator 的 `BCacheState.Modify` 新建时为 `-1`，完整值中省略该字段时解码为 ServerId `0`。生成的子 Bean 或 BeanKey 整个标签缺失时，按只有结束字节 `00` 的 Bean 体解码，递归应用各持久化字段的缺失规则。XML 初始值仍用于新建对象。复用解码时，子 Bean 原地更新并保留 `transient` 字段，BeanKey 解码到新对象后替换。
 
 用动态字段的 `setBean` 替换载荷，用 `clear` 清空。向动态集合插入元素时，先调用生成的 `newDynamicBean_字段名()` 创建该字段的包装器。用生成的 `RegisterRocksTables(rocks)` 注册表及其日志工厂，再启动 Raft server。手写表模板也须在启动前完成相同的注册。
 
@@ -206,7 +206,7 @@ RaftConfig 通过 XML 文件加载，支持以下关键参数：
 ## 与其他组件的关系
 
 - **ServiceManager**（[服务发现](./service-manager.md)）：ServiceManagerWithRaft 基于 Raft 实现高可用。
-- **GlobalCacheManager**（[缓存同步](./global-cache-manager.md)）：GlobalCacheManagerWithRaft 基于 Raft 实现持久化。
+- **GlobalCoordinator**（[缓存同步](./global-coordinator.md)）：GlobalCoordinatorWithRaft 基于 Raft 实现持久化。
 
 ## 参考文档
 

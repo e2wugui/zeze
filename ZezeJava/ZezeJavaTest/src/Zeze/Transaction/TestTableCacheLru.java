@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Transaction.Record1;
 import demo.Module1.BValue;
 import demo.Module1.Table3;
@@ -165,7 +165,7 @@ public class TestTableCacheLru {
 			cache.onTimerNewHot();
 			cache.cleanNow();
 			Assertions.assertEquals(0, cache.size(), "首次加载的记录不需要再次访问也应能被淘汰");
-			Assertions.assertEquals(GlobalCacheManagerConst.StateRemoved, loaded.getState());
+			Assertions.assertEquals(GlobalCoordinatorConst.StateRemoved, loaded.getState());
 		} finally {
 			app.stop();
 		}
@@ -232,7 +232,7 @@ public class TestTableCacheLru {
 			// 核心：块内过期条目被摘除，且不误删其他记录
 			Assertions.assertNull(hot0.get(key));
 			Assertions.assertSame(rOther, dataMap.get(key));
-			Assertions.assertEquals(GlobalCacheManagerConst.StateRemoved,
+			Assertions.assertEquals(GlobalCoordinatorConst.StateRemoved,
 					((Number)invoke(rStale, "getState")).intValue());
 		} finally {
 			app.stop();

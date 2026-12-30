@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Services.GlobalCacheManagerConst;
+import Zeze.Services.GlobalCoordinatorConst;
 import Zeze.Transaction.Logs.FieldLog;
 import Zeze.Transaction.Logs.LogInt;
 import Zeze.Transaction.Logs.LogLong;
@@ -356,7 +356,7 @@ public class TestFormalRollback {
 				var evict = cache.getClass().getDeclaredMethod("tryRemoveRecord", Map.Entry.class);
 				evict.setAccessible(true);
 				Assertions.assertEquals(true, evict.invoke(cache, Map.entry(1L, oldRecord)));
-				Assertions.assertEquals(GlobalCacheManagerConst.StateRemoved, oldRecord.getState());
+				Assertions.assertEquals(GlobalCoordinatorConst.StateRemoved, oldRecord.getState());
 				env.ok(() -> {
 					var b = env.table.getOrAdd(1L);
 					Assertions.assertNotSame(oldBean.get(), b);
@@ -411,7 +411,7 @@ public class TestFormalRollback {
 				try {
 					oldRecord.enterFairLock();
 					try {
-						oldRecord.setState(GlobalCacheManagerConst.StateInvalid);
+						oldRecord.setState(GlobalCoordinatorConst.StateInvalid);
 					} finally {
 						oldRecord.exitFairLock();
 					}

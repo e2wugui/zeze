@@ -32,7 +32,7 @@ public class TestAutoKey {
 				// 重启要重建网络服务，但 RocksDb 必须重新打开首轮分配的目录。
 				if (database != null && database.getDatabaseType() == Config.DbType.RocksDb) {
 					config.getDatabaseConfMap().put("", database);
-					config.setGlobalCacheManagerHostNameOrAddress(null);
+					config.setGlobalCoordinatorHostNameOrAddress(null);
 				}
 				app.Start(config);
 				database = config.getDatabaseConfMap().get("");
