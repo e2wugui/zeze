@@ -158,28 +158,41 @@ public final class SchemaAssembler {
 		/** Application 持开表锁串行调用。发布成功后才安装增量并使缓存失效。 */
 		public void openTable(String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
 				throws Exception {
-			synchronized (this) {
-				if (opening)
-					throw new IllegalStateException("Schema installation already in progress: " + name);
-				opening = true;
-			}
+			beginOpening(name);
 			try {
-				var graph = new Graph(bindings);
-				graph.add(name, definition);
-				graph.checkAgainst(current, installed, name);
-				var pending = graph.schemas.appVersion(current.appVersion).build();
-				openAndPublish.run(pending);
-				synchronized (this) {
-					installed.install(graph.definitions);
-					pending.beans().forEach(current.beans::putIfAbsent);
-					current.tables.putAll(pending.tables());
-					cached = null;
-				}
+				var delta = prepare(name, definition);
+				openAndPublish.run(delta.snapshot());
+				install(delta);
 			} finally {
-				synchronized (this) {
-					opening = false;
-				}
+				endOpening();
 			}
+		}
+
+		private synchronized void beginOpening(String name) {
+			if (opening)
+				throw new IllegalStateException("Schema installation already in progress: " + name);
+			opening = true;
+		}
+
+		private synchronized void endOpening() {
+			opening = false;
+		}
+
+		private record Delta(SchemaSnapshot snapshot, Definitions definitions) {
+		}
+
+		private Delta prepare(String name, TableDef definition) {
+			var graph = new Graph(bindings);
+			graph.add(name, definition);
+			graph.checkAgainst(current, installed, name);
+			return new Delta(graph.schemas.appVersion(current.appVersion).build(), graph.definitions);
+		}
+
+		private synchronized void install(Delta delta) {
+			installed.install(delta.definitions());
+			delta.snapshot().beans().forEach(current.beans::putIfAbsent);
+			current.tables.putAll(delta.snapshot().tables());
+			cached = null;
 		}
 	}
 

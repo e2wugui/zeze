@@ -402,6 +402,28 @@ public class TestComponentSchemas {
 	}
 
 	@Test
+	public void absentTableAndDeletedFieldRetainTheirSharedDependencies() {
+		var absent = new SchemaSnapshot.Table("absent", "long", "Root");
+		var active = new SchemaSnapshot.Table("active", "long", "Owner");
+		var removed = new SchemaSnapshot.Field(1, "payload", "Payload");
+		var previous = new SchemaSnapshot.Builder().addTable(absent).addTable(active)
+				.addBean(new SchemaSnapshot.Bean("Root", false, new SchemaSnapshot.Field(1, "next", "Shared")))
+				.addBean(new SchemaSnapshot.Bean("Shared", false, new SchemaSnapshot.Field(1, "back", "Root")))
+				.addBean(new SchemaSnapshot.Bean("Owner", false, removed))
+				.addBean(new SchemaSnapshot.Bean("Payload", false, new SchemaSnapshot.Field(1, "ref", "Shared")))
+				.addBean(new SchemaSnapshot.Bean("Unused", false)).build();
+		var current = new SchemaSnapshot.Builder().addTable(active)
+				.addBean(new SchemaSnapshot.Bean("Owner", false)).build();
+
+		SchemaCompatibility.precheck(previous, current, false);
+		var merged = SchemaCompatibility.check(previous, current, false).snapshot();
+		assertEquals(previous.tables(), merged.tables());
+		assertEquals(java.util.Set.of("Owner", "Payload", "Root", "Shared"), merged.beans().keySet());
+		assertEquals(removed, merged.beans().get("Owner").deletedFields().get(1));
+		assertFalse(SchemaCompatibility.check(merged, current, false).changed());
+	}
+
+	@Test
 	public void mergedDynamicHistoryIgnoresInsertionOrderButRejectsRemaps() {
 		var current = new SchemaSnapshot.Builder().addBean(new SchemaSnapshot.Bean("Merged", false));
 		var previous = new SchemaSnapshot.Builder();
