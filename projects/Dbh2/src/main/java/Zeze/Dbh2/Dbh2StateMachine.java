@@ -92,7 +92,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private long lastPrepareBatch;
 	private long lastCommitBatch;
 	private long lastUndoBatch;
-	private long lastReportTime = System.currentTimeMillis();
+	private long lastReportNanos = System.nanoTime();
 	private boolean loadSwitch = false;
 	private final ReentrantLock loadLock = new ReentrantLock();
 
@@ -182,6 +182,10 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	record LoadSample(@Nullable Bucket bucket, boolean enabled, double load) {
 	}
 
+	static float loadWindowSeconds(long elapsedNanos) {
+		return Math.max(elapsedNanos / 1_000_000_000.0f, 0.001f);
+	}
+
 	// 同一统计窗口内读取开关和计数，避免刚启用统计时把上一窗口的零值当成有效样本。
 	LoadSample sampleLoad() {
 		loadLock.lock();
@@ -189,9 +193,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			var b = bucket;
 			if (b == null)
 				return new LoadSample(null, false, 0.0);
-			var now = System.currentTimeMillis();
-			var elapse = Math.max((now - lastReportTime) / 1000.0f, 0.001f);
-			lastReportTime = now;
+			var now = System.nanoTime();
+			var elapse = loadWindowSeconds(now - lastReportNanos);
+			lastReportNanos = now;
 
 			var nowGet = counterGet.get();
 			var nowPut = counterPut.get();

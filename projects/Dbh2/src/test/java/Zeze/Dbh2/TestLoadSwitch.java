@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 import harness.Fast;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Fast
 public class TestLoadSwitch {
@@ -35,11 +38,20 @@ public class TestLoadSwitch {
 	}
 
 	@Test
-	void repeatedEnablePreservesTimeAndCountersUntilSampled() throws Exception {
+	void loadWindowFloorsAtOneMillisecondWithoutTruncatingLongerIntervals() {
+		assertEquals(0.001f, Dbh2StateMachine.loadWindowSeconds(0));
+		assertEquals(0.001f, Dbh2StateMachine.loadWindowSeconds(999_999));
+		assertEquals(0.001f, Dbh2StateMachine.loadWindowSeconds(1_000_000));
+		assertEquals(0.0015f, Dbh2StateMachine.loadWindowSeconds(1_500_000));
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {60, 120})
+	void repeatedEnablePreservesTimeAndCountersUntilSampled(long windowSeconds) throws Exception {
 		sm.setLoadSwitch(true);
-		var time = Dbh2StateMachine.class.getDeclaredField("lastReportTime");
+		var time = Dbh2StateMachine.class.getDeclaredField("lastReportNanos");
 		time.setAccessible(true);
-		long start = System.currentTimeMillis() - 60_000;
+		long start = System.nanoTime() - TimeUnit.SECONDS.toNanos(windowSeconds);
 		time.setLong(sm, start);
 		sm.setLoadSwitch(true);
 		assertEquals(start, time.getLong(sm));
@@ -48,15 +60,18 @@ public class TestLoadSwitch {
 		sm.counterGet.addAndGet(6000);
 		sm.setLoadSwitch(true);
 		assertEquals(start, time.getLong(sm));
+		long before = System.nanoTime();
 		double sample = sm.load();
-		double seconds = (time.getLong(sm) - start) / 1000.0;
+		long end = time.getLong(sm);
+		assertTrue(end - before >= 0 && System.nanoTime() - end >= 0);
+		double seconds = (end - start) / 1_000_000_000.0;
 		assertEquals(120.0 / seconds, sample, 0.00001);
 		assertEquals(0.0, sm.load());
 	}
 
 	@Test
 	void onlyTransitionsResetTheBaseline() throws Exception {
-		var time = Dbh2StateMachine.class.getDeclaredField("lastReportTime");
+		var time = Dbh2StateMachine.class.getDeclaredField("lastReportNanos");
 		time.setAccessible(true);
 		time.setLong(sm, 1);
 		sm.counterGet.incrementAndGet();

@@ -103,13 +103,13 @@ public class TestAutomaticBalanceMove {
 	private void pollLoad() throws Exception {
 		// 只模拟最近一分钟的操作计数。四个桶约 3000 + 3 * 2500，超过 9600 且都低于 4000。
 		var manager = requireNonNull(leader.getManager());
-		var lastReport = Dbh2StateMachine.class.getDeclaredField("lastReportTime");
+		var lastReport = Dbh2StateMachine.class.getDeclaredField("lastReportNanos");
 		lastReport.setAccessible(true);
 		assertEquals(4, buckets(manager).size());
 		for (var bucket : buckets(manager).values()) {
 			var sm = bucket.getStateMachine();
 			sm.setLoadSwitch(true);
-			lastReport.setLong(sm, System.currentTimeMillis() - 60_000);
+			lastReport.setLong(sm, System.nanoTime() - TimeUnit.SECONDS.toNanos(60));
 			sm.counterGet.addAndGet((bucket == leader ? 3000L : 2500L) * 60 * 100);
 		}
 		var monitor = Dbh2Manager.class.getDeclaredMethod("loadMonitor");
