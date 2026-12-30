@@ -985,7 +985,8 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				} else if (session.sessionId() != socket.getSessionId()) {
 					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
-				} else if (session.reclaimPending()) {
+				} else if (session.reclaimPending() || coord.isReclaiming()) {
+					// 全局 RECLAIM 门禁期间禁止已先重报的会话提前 NormalClose 逻辑释放，防止掩盖其他待重报会话的双 Modify 冲突。
 					rpc.SendResultCode(GcmReclaiming);
 					return 0;
 				} else if (alreadyExpired) {

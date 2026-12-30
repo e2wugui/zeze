@@ -1895,12 +1895,14 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			Assertions.assertEquals(0, rc1.getResultCode());
 
 			// 此时 epoch2 仍处于 RECLAIM_PENDING（全局 coord.isReclaiming() == true），
-			// 客户端 1 发起 Acquire(StateInvalid) 必须返回 GcmReclaiming，保留 sharedKey 以便后续冲突检测。
+			// 客户端 1 发起 Acquire(StateInvalid) 与 NormalClose 均必须返回 GcmReclaiming，保留 sharedKey 以便后续冲突检测。
 			var coord = java.util.Objects.requireNonNull(gcm.getLeaseCoordinatorOrNull());
 			Assertions.assertTrue(coord.isReclaiming());
 			var rel = client1.acquire(sharedKey, StateInvalid);
 			Assertions.assertEquals(GcmReclaiming, rel.getResultCode(),
 					"Acquire(StateInvalid) must be rejected while global RECLAIM is still active");
+			Assertions.assertEquals(GcmReclaiming, client1.normalClose(),
+					"NormalClose must be rejected while global RECLAIM is still active");
 			Assertions.assertEquals(StateModify, gcm.getKeyStateForTest(holderOf(gcm, 27721), sharedKey));
 			Assertions.assertTrue(epoch2 > 0);
 		} finally {
