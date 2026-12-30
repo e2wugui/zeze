@@ -284,6 +284,7 @@ public final class Schema {
 		private final boolean extensible;
 		private final DynamicKind kind;
 		private final List<Candidate> candidates;
+		private volatile @Nullable DynamicIndex staticIndex;
 
 		private DynamicDef(String name, boolean extensible, DynamicKind kind, List<Candidate> candidates) {
 			this.name = name;
@@ -303,6 +304,19 @@ public final class Schema {
 
 		public List<Candidate> candidates() {
 			return candidates;
+		}
+
+		// 仅缓存声明中的候选。类初始化可能重入注册，先在锁外解析，再发布完整索引。
+		DynamicIndex staticIndex() {
+			var index = staticIndex;
+			if (index != null)
+				return index;
+			var initial = new DynamicIndex(this);
+			synchronized (this) {
+				if (staticIndex == null)
+					staticIndex = initial;
+				return staticIndex;
+			}
 		}
 
 		boolean accepts(Factories factories) {

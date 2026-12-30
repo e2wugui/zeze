@@ -12,8 +12,6 @@ import Zeze.Metadata.Schema.Definition;
 import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Metadata.Schema.Extension;
 import Zeze.Metadata.Schema.GridRef;
-import Zeze.Metadata.Schema.HasBean;
-import Zeze.Metadata.Schema.HasData;
 import Zeze.Metadata.Schema.MapRef;
 import Zeze.Metadata.Schema.Ref;
 import Zeze.Metadata.Schema.Scalar;
@@ -143,19 +141,11 @@ public class SchemaBuilder {
 
 		private void visitDynamic(DynamicDef d, Schemas.Variable field) {
 			boolean first = mark(d);
-			var classes = first ? new IdentityHashMap<Class<?>, BeanDef>() : null;
-			for (var c : d.candidates()) {
-				var bean = Schema.requireStatic(c.target(), "SCHEMA", BeanDef.class);
-				if (field.dynamicBeans.putIfAbsent(c.wireId(), bean.name) != null)
-					throw new IllegalStateException("Duplicate candidate " + d.name());
-				if (classes != null) {
-					DynamicRegistry.validate(d, c.wireId(), bean);
-					if (bean.factories instanceof HasBean bf && classes.put(bf.bean().type(), bean) != null
-							|| bean.factories instanceof HasData df && classes.put(df.data().type(), bean) != null)
-						throw new IllegalStateException("Duplicate candidate " + bean.name + " in " + d.name());
+			d.staticIndex().forEach((wireId, bean) -> {
+				field.dynamicBeans.put(wireId, bean.name);
+				if (first)
 					visitBean(bean);
-				}
-			}
+			});
 			var candidates = extensions.get(d);
 			if (candidates != null) {
 				for (var bean : candidates) {

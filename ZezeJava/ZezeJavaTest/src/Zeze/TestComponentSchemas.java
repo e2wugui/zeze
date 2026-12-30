@@ -1,5 +1,6 @@
 package Zeze;
 
+import Zeze.Metadata.DynamicRegistry;
 import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaBuilder;
 import Zeze.Metadata.SchemaCompatibility;
@@ -146,10 +147,45 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void assemblyRejectsTwoWireIdsForOneCandidate() {
+	public void assemblyAndRuntimeRejectTwoWireIdsForOneCandidate() {
+		var registry = new DynamicRegistry(DuplicateWireIds.SCHEMA);
+		assertThrows(IllegalStateException.class, () -> registry.create(1));
 		assertThrows(IllegalStateException.class, () ->
 				new SchemaBuilder().openTable(new Schemas(), "duplicates", Schema.table("long", DuplicateOwner.class),
 						pending -> fail("invalid table reached open")));
+	}
+
+	public static final class SharedPayload {
+		public static final Schema.DynamicDef SCHEMA = Schema.dynamicBeanOnly("SharedPayload").extensible()
+				.candidate(BTimerPayload.TYPEID, BTimerPayload.class).build();
+	}
+
+	public static final class SharedOwner extends Zeze.Transaction.EmptyBean {
+		public static final Schema.BeanDef SCHEMA = Schema.bean(SharedOwner.class, 1, SharedOwner::new)
+				.field(1, "payload", SharedPayload.class).list(2, "items", SharedPayload.class).build();
+	}
+
+	@Test
+	public void sharedStaticCandidatesIsolateRuntimeExtensionsAndFieldMappings() throws Exception {
+		var first = new DynamicRegistry(SharedPayload.SCHEMA);
+		var second = new DynamicRegistry(SharedPayload.SCHEMA);
+		first.register(demo.Module1.BSimple.SCHEMA);
+		assertNotNull(first.create(demo.Module1.BSimple.TYPEID));
+		assertNull(second.create(demo.Module1.BSimple.TYPEID));
+		assertInstanceOf(BTimerPayload.class, second.create(BTimerPayload.TYPEID));
+
+		var schemas = new Schemas();
+		new SchemaBuilder().openTable(schemas, "shared", Schema.table("long", SharedOwner.class), pending -> {});
+		assertTrue(schemas.beans.containsKey(PAYLOAD));
+		assertFalse(schemas.beans.containsKey(demo.Module1.BSimple.class.getName()));
+		var fields = schemas.beans.get(SharedOwner.class.getName()).getVariables();
+		var payload = fields.get(1).dynamicBeans;
+		var items = fields.get(2).dynamicBeans;
+		assertEquals(1, payload.size());
+		assertEquals(payload, items);
+		payload.clear();
+		assertEquals(PAYLOAD, items.get(BTimerPayload.TYPEID));
+		assertInstanceOf(BTimerPayload.class, first.create(BTimerPayload.TYPEID));
 	}
 
 	@Test

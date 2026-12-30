@@ -1,5 +1,6 @@
 package Zeze.Metadata;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import Zeze.Metadata.Schema.BeanDef;
@@ -9,13 +10,12 @@ import Zeze.Metadata.Schema.HasData;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.TypedSerializable;
-import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** One runtime registry per generated wrapper, shared by Bean and Data. */
 public final class DynamicRegistry {
 	final DynamicDef schema;
-	private volatile @Nullable Index current;
+	private volatile @Nullable DynamicIndex current;
 
 	public DynamicRegistry(DynamicDef schema) {
 		this.schema = schema;
@@ -29,14 +29,12 @@ public final class DynamicRegistry {
 		return schema.extensible();
 	}
 
-	private Index index() {
+	private DynamicIndex index() {
 		var index = current;
 		if (index != null)
 			return index;
 		// Resolve class literals outside the writer lock. Never overwrite a concurrent extension.
-		var initial = new Index();
-		for (var c : schema.candidates())
-			initial.add(schema, c.wireId(), Schema.requireStatic(c.target(), "SCHEMA", BeanDef.class));
+		var initial = schema.staticIndex();
 		synchronized (DynamicRegistry.class) {
 			if (current == null)
 				current = initial;
@@ -53,13 +51,14 @@ public final class DynamicRegistry {
 	}
 
 	static void registerExtensions(List<Binding> definitions) {
+		var additions = new IdentityHashMap<DynamicRegistry, List<BeanDef>>();
 		// Class initialization and user factories can re-enter registration.
 		for (var extension : definitions) {
 			var target = extension.target();
 			if (!target.extensible())
 				throw new IllegalArgumentException("Closed dynamic " + target.name());
 			var b = extension.candidate();
-			var existing = target.index().byId.get(b.typeId);
+			var existing = target.index().find(b.typeId);
 			if (existing == b)
 				continue;
 			if (existing != null)
@@ -68,34 +67,29 @@ public final class DynamicRegistry {
 				f.bean().checked(b.typeId);
 			if (b.factories instanceof HasData f)
 				f.data().checked(b.typeId);
+			additions.computeIfAbsent(target, ignored -> new ArrayList<>()).add(b);
 		}
+		if (additions.isEmpty())
+			return;
 		synchronized (DynamicRegistry.class) {
-			var pending = new IdentityHashMap<DynamicRegistry, Index>();
-			for (var extension : definitions) {
-				var target = extension.target();
-				var b = extension.candidate();
-				var index = pending.getOrDefault(target, target.index());
-				if (index.byId.get(b.typeId) != b)
-					pending.computeIfAbsent(target, ignored -> new Index(index)).add(target.schema, b.typeId, b);
-			}
+			// 工厂重入或并发注册可能已更新索引。基于最新版本整批构建，全部成功后再发布。
+			var pending = new IdentityHashMap<DynamicRegistry, DynamicIndex>();
+			additions.forEach((target, beans) -> pending.put(target, new DynamicIndex(target.index(), beans)));
 			pending.forEach((target, index) -> target.current = index);
 		}
 	}
 
 	public long id(TypedSerializable value) {
-		var entry = index().byClass.get(value.getClass());
-		if (entry == null || entry.bean.typeId != value.typeId())
-			throw new IllegalArgumentException("Undeclared " + value.getClass().getName() + " in " + schema.name());
-		return entry.wireId;
+		return index().id(value);
 	}
 
 	public @Nullable Bean create(long id) {
-		var b = index().byId.get(id);
+		var b = index().find(id);
 		return b != null && b.factories instanceof HasBean f ? f.bean().checked(b.typeId) : null;
 	}
 
 	public @Nullable Data createData(long id) {
-		var b = index().byId.get(id);
+		var b = index().find(id);
 		return b != null && b.factories instanceof HasData f ? f.data().checked(b.typeId) : null;
 	}
 
@@ -114,44 +108,9 @@ public final class DynamicRegistry {
 	}
 
 	public Bean requireClassName(String className) {
-		for (var it = index().byId.iterator(); it.moveToNext(); ) {
-			var b = it.value();
-			if (b.factories instanceof HasBean f && f.bean().type().getName().equals(className))
-				return f.bean().checked(b.typeId);
-		}
+		var b = index().findBeanByClassName(className);
+		if (b != null && b.factories instanceof HasBean f)
+			return f.bean().checked(b.typeId);
 		throw new IllegalArgumentException(schema.name() + ": unknown class " + className);
-	}
-
-	static void validate(DynamicDef target, long id, BeanDef b) {
-		if (id == 0 || b.typeId == 0 || target.extensible() && id != b.typeId
-				|| !target.accepts(b.factories))
-			throw new IllegalArgumentException("Invalid candidate " + b.name + " in " + target.name());
-	}
-
-	private static final class Index {
-		record Entry(long wireId, BeanDef bean) {
-		}
-
-		final LongHashMap<BeanDef> byId;
-		final IdentityHashMap<Class<?>, Entry> byClass;
-
-		Index() {
-			byId = new LongHashMap<>();
-			byClass = new IdentityHashMap<>();
-		}
-
-		Index(Index other) {
-			byId = new LongHashMap<>(other.byId);
-			byClass = new IdentityHashMap<>(other.byClass);
-		}
-
-		void add(DynamicDef target, long id, BeanDef b) {
-			validate(target, id, b);
-			var entry = new Entry(id, b);
-			if (byId.putIfAbsent(id, b) != null
-					|| b.factories instanceof HasBean bf && byClass.putIfAbsent(bf.bean().type(), entry) != null
-					|| b.factories instanceof HasData df && byClass.putIfAbsent(df.data().type(), entry) != null)
-				throw new IllegalStateException("Duplicate candidate " + target.name() + " typeId=" + id);
-		}
 	}
 }
