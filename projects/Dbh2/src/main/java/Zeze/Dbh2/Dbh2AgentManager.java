@@ -130,9 +130,9 @@ public class Dbh2AgentManager extends ReentrantLock {
 	 * <ul>
 	 *   <li>绑定当前活跃 Master socket，丢弃 Master 重启前旧连接滞留的乱序高版本推送；</li>
 	 *   <li>按 Master 递增版本号单调演进，丢弃乱序到达的旧版本视图；</li>
-	 *   <li>非空时切换为 Master 权威动态列表，串行对齐连接器；</li>
-	 *   <li>为空且 {@code version == 0} 时（Master 刚重启、CommitServer 尚未重连注册）保留现有健康连接不断流；
-	 *       仅 {@code version > 0} 的真实摘除/排空空列表才清空。</li>
+	 *   <li>首次收到非空列表前保留静态地址，收到后以 Master 动态列表为准，串行对齐连接器。</li>
+	 *   <li>切换后，空列表在 {@code version > 0} 时立即清空候选。Master 重启后的版本 0 空列表
+	 *       仅在连接 Master 已满 30 秒且所有候选均断开时才清空候选。</li>
 	 * </ul>
 	 */
 	void onMasterCommitServers(@Nullable AsyncSocket source, BCommitServerList.Data list) {

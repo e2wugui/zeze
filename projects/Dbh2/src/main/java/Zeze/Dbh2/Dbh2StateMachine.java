@@ -40,7 +40,7 @@ import org.rocksdb.WriteOptions;
 /**
  * Dbh2 桶的 Raft 状态机：
  * <ul>
- *   <li>5 态单描述符生命周期（UNINITIALIZED / IMPORTING / SERVING / MIGRATING / FROZEN / DEAD）；</li>
+ *   <li>6 态单描述符生命周期（UNINITIALIZED / IMPORTING / SERVING / MIGRATING / FROZEN / DEAD）；</li>
  *   <li>纯终局 2PC（onTimer 调用协调者原子 Resolve，无 undonePending 墓碑复活中间态）；</li>
  *   <li>原子水位与去重存根同批提交。</li>
  * </ul>
@@ -376,8 +376,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	/**
-	 * 悬挂事务自愈定时器：调用协调者原子 Resolve(tid) 获取确定性终局（COMMIT 或 ABORT），
-	 * 彻底消除桶侧自主放锁与墓碑复活逻辑。
+	 * 悬挂事务自愈定时器。向原协调者调用 Resolve(tid)，根据 COMMIT 或 ABORT 追加对应的 Raft 日志。
+	 * PENDING 表示仍需等待有序投递，保留事务并重试。协调者不可达时退避重试，桶不自行放锁。
 	 */
 	private void onTimer() {
 		var raft = getRaft();

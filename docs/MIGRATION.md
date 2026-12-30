@@ -256,7 +256,7 @@ Remove 返回 null，Put 完整解码后替换，Edit 原位修改已有对象�
 - **`CheckpointPeriod` 必须 >0**（2.0.2，`31356d535`）：`<=0` 启动即抛 `IllegalStateException`（此前单核 100% 忙转）。各环境 zeze.xml 逐份检查。
 - **`FastRedoWhenConflict` 缺省统一 false**（2.0.2，`2f40e963a`）：此前"有 zeze.xml 但未写该属性"隐式为 true；依赖旧行为的部署需显式写 `FastRedoWhenConflict="true"`。
 - **`ServerVersion` 属性删除**（2.0.4）：SM Identify 上报、Takeover 梯队判据改用 `appVersion` 高 16 位，确保正确填写应用主版本。
-- **Dbh2 客户端提交模式已迁入 `Dbh2Config`**。删除 `<zeze>` 根节点上的 `Dbh2LocalCommit`。远程提交的客户端须在 `<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:7788"/>` 中填写实际服务地址。旧属性已不再读取，未设置 `LocalCommit` 时默认为本地提交。
+- **Dbh2 统一由 CommitServer 协调提交**。删除根节点的 `Dbh2LocalCommit` 和 `Dbh2Config` 中的 `LocalCommit`。先部署 CommitServer 并确认已在同一 Master 注册。客户端通过 Master 发现服务，也可用 `CommitServerAddress` 指定初始地址。已有协调器须保留原地址及配套的 CommitRocks 数据，详见 [Dbh2 部署与恢复](src/content/docs/database/dbh2.md)。
 - **`HotWorkingDir` / `HotDistributeDir` 属性删除**（2.1.0-SNAPSHOT）：`Config` 已移除相关字段与 getter/setter，zeze.xml 中可清理旧属性；solution.xml 中残留的 `hot` / `HotSrcDir` 属性将被 `Gen.exe` 静默忽略。
 
 新增可选项（按需）：`Config.EnableGlobalFastFail`（2.0.0，默认 false）、`zeze.collections.backend=pcollections|kt|ktt|myktt`（2.0.4 起，默认 2.0.5 起为 myktt；启动时定型）、旧版 Onz 协调决策 sync WAL 开关（2.0.6 默认开，组件移除后不再适用）。
@@ -320,7 +320,7 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 2. **替换依赖**：zeze-java 升到 2.0.6。
 3. **重新生成代码**：按仓库规则用 `Gen/PublishGen.bat` 构建 Gen.exe（如需），再跑根目录 `gen_use_publish.bat` 全量重生成。多个断点（Redirect 2.0.0、Meta sealed 2.0.2、JSpecify 2.0.4）都要求重生成，一次到位。
 4. **编译修复**：按 §3.2 表逐项处理编译错误；随后按 §3.1 把 @Deprecated 调用迁到 Spec 家族（可分批）。
-5. **配置检查**：按 §4 逐份检查各环境 zeze.xml（重点 CheckpointPeriod、FastRedoWhenConflict、ServerVersion、Dbh2 CommitServerAddress）。
+5. **配置检查**：按 §4 逐份检查各环境 zeze.xml（重点 CheckpointPeriod、FastRedoWhenConflict、ServerVersion、Dbh2 的 Master 地址、CommitServer 注册及持久化目录）。
 6. **运维工具适配**：RunClass/ReloadClass/DbWeb 的 token（§5）。
 7. **数据核对**：§7 第 3、4 项（超长 key、tbag 迁移）；如启用 gtable 按 §7 第 5 项整体切换。
 8. **发布方式**：涉及 Redirect 双端、SM Identify 或跨进程增量回放的，同版本整体发布，不做跨版本滚动混跑（§7 第 1、2、11 项）。

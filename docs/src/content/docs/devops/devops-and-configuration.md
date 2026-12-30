@@ -161,10 +161,10 @@ Arch.Provider熔断定义。即测试任务延迟了5000ms以后就会把服务�
 
 ## Dbh2 客户端提交模式
 
-Dbh2 默认在本地进程协调提交。需要独立提交服务时，在客户端配置中添加以下定制节。
+Dbh2 由 CommitServer 协调提交。客户端订阅 Master 发布的可用服务列表，`CommitServerAddress` 仅提供可选的初始地址。首次收到非空列表后，以 Master 为准。详见 [Dbh2 部署与恢复](/zeze/database/dbh2/)。
 
 ```xml
-<CustomizeConf Name="Dbh2Config" LocalCommit="false" CommitServerAddress="127.0.0.1:7788"/>
+<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:7788"/>
 ```
 
 ## DatabaseConf

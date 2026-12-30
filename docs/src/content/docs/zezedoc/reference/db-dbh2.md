@@ -36,10 +36,11 @@ Dbh2 是 Zeze **自研的分布式数据库抽象层**，内置**分桶（Bucket
 
 | 组件 | 职责 |
 |------|------|
-| `Dbh2` | 数据库实例，对外提供 `Database` 接口 |
-| `Dbh2Manager` | 管理**桶（Bucket）**的生命周期与分布（管桶，不是管多个 Dbh2 实例） |
-| `Master` | 桶的主节点，负责读写与 Raft 复制 |
-| `Commit` | 提交事务，`Dbh2Config.LocalCommit` 选择提交模式 |
+| `Database` | 应用访问 Dbh2 的数据库接口实现 |
+| `Dbh2` | 承载一个桶的本地 Raft 实例 |
+| `Dbh2Manager` | 启停本机桶副本，向 Master 注册并报告负载 |
+| `Master` | 维护表与桶的拓扑，分配事务 ID 号段，发布 CommitServer 列表 |
+| `CommitServer` | 协调两阶段提交，持久化事务决定并重试投递 |
 | `Bucket` | 分桶，按 key 顺序范围分段的数据分片 |
 
 ## 分桶（Bucket）机制
@@ -63,11 +64,11 @@ Dbh2 是 Zeze **自研的分布式数据库抽象层**，内置**分桶（Bucket
 | 高可用 | Leader 故障时从节点自动接管 |
 | 一致性 | Raft 保证桶内数据强一致 |
 
-Raft 实现细节参见 [./svc-raft.md](./svc-raft.md)。
+Raft 实现细节参见 [Raft 共识实现](/zeze/zezedoc/reference/svc-raft/)。
 
-## Dbh2Config.LocalCommit 配置
+## 提交服务配置
 
-`<CustomizeConf Name="Dbh2Config"/>` 的 `LocalCommit` 默认为 `false`，须在同一元素中设置 `CommitServerAddress` 指向独立的 `CommitServer` 服务（推荐用于多 GS 生产集群与范式 D 租约栅栏）。单机或测试场景如需客户端进程内协调提交，可显式设置 `LocalCommit="true"`。
+Dbh2 由 CommitServer 协调提交。客户端订阅 Master 发布的可用服务列表，`CommitServerAddress` 仅提供可选的初始地址。首次收到非空列表后，以 Master 为准。详见 [Dbh2 部署与恢复](/zeze/database/dbh2/)。
 
 ## 适用场景
 
@@ -79,5 +80,5 @@ Raft 实现细节参见 [./svc-raft.md](./svc-raft.md)。
 
 ## 相关文档
 
-- 数据库总览：[./db-overview.md](./db-overview.md)
-- Raft 共识实现：[./svc-raft.md](./svc-raft.md)
+- [数据库总览](/zeze/zezedoc/reference/db-overview/)
+- [Raft 共识实现](/zeze/zezedoc/reference/svc-raft/)

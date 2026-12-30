@@ -229,8 +229,10 @@ Arch Provider 负载控制。任务延迟超过 Threshold（默认 2000ms）标�
 
 <!-- Dbh2 -->
 <DatabaseConf DatabaseType="Dbh2" DatabaseUrl="dbh2://127.0.0.1:10999/dbh2_unittest"/>
-<CustomizeConf Name="Dbh2Config" LocalCommit="true"/>
+<CustomizeConf Name="Dbh2Config" CommitServerAddress="127.0.0.1:7788"/>
 ```
+
+Dbh2 由 CommitServer 协调提交。客户端订阅 Master 发布的可用服务列表，`CommitServerAddress` 仅提供可选的初始地址。首次收到非空列表后，以 Master 为准。详见 [Dbh2 部署与恢复](/zeze/database/dbh2/)。
 
 #### DatabaseName
 
