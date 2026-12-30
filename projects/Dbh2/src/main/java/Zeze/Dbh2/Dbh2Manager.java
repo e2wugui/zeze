@@ -72,6 +72,9 @@ public class Dbh2Manager {
 	private final ConcurrentHashMap<String, RefLock> bucketOpLocks = new ConcurrentHashMap<>();
 	// Raft 名由 Master 单调分配。旧连接上已排队的创建只可能在本进程内迟到。
 	private final Set<String> destroyedRafts = ConcurrentHashMap.newKeySet();
+	// close 失败后实例已摘账，dropTable 失败后列族也可能已从缓存移除。
+	// 此时空查不能证明已回收，等 Manager 重启重新打开共享库后再由 Master 重试。
+	private final Set<String> uncertainCleanupRafts = ConcurrentHashMap.newKeySet();
 	private final ConcurrentHashMap<String, Long> deadBucketFirstSeenNanos = new ConcurrentHashMap<>();
 	private final AtomicBoolean dbClosed = new AtomicBoolean();
 	private volatile boolean started;
@@ -122,6 +125,7 @@ public class Dbh2Manager {
 			try {
 				dbh2.close();
 			} catch (Throwable cleanup) {
+				uncertainCleanupRafts.add(Objects.requireNonNull(raftConfig.getName()));
 				ex.addSuppressed(cleanup);
 			}
 			throw ex;
@@ -158,6 +162,7 @@ public class Dbh2Manager {
 			try {
 				if (stopped)
 					throw new IllegalStateException("Dbh2Manager stopped.");
+				requireCleanupCertain(raftName);
 				if (destroyedRafts.contains(raftName))
 					throw new IOException("bucket already destroyed: " + raftName);
 				if (dbh2s.containsKey(sortedNames))
@@ -175,10 +180,6 @@ public class Dbh2Manager {
 				} catch (Throwable ex) {
 					try {
 						dropOrphanRaftTables(raftName);
-					} catch (Throwable cleanup) {
-						ex.addSuppressed(cleanup);
-					}
-					try {
 						LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
 					} catch (Throwable cleanup) {
 						ex.addSuppressed(cleanup);
@@ -231,15 +232,13 @@ public class Dbh2Manager {
 			try {
 				if (stopped)
 					throw new IllegalStateException("Dbh2Manager stopped.");
+				requireCleanupCertain(raftName);
 				destroyedRafts.add(raftName);
 				deadBucketFirstSeenNanos.remove(sortedNames);
 				var dbh2 = dbh2s.remove(sortedNames);
-				if (null != dbh2) {
-					proxyServer.removeRaft(dbh2.getRaft());
-					dbh2.close();
-				}
-				if (!dropOrphanRaftTables(raftName))
-					throw new IOException("raft cleanup incomplete: " + raftName);
+				if (dbh2 != null)
+					closeForCleanup(raftName, dbh2);
+				dropOrphanRaftTables(raftName);
 				LogSequence.deletedDirectoryAndCheck(bucketDir.toFile());
 			} finally {
 				releaseBucketOpLock(raftName, opLock);
@@ -249,9 +248,25 @@ public class Dbh2Manager {
 		}
 	}
 
-	private boolean dropOrphanRaftTables(String raftName) {
+	private void requireCleanupCertain(String raftName) throws IOException {
+		if (uncertainCleanupRafts.contains(raftName))
+			throw new IOException("raft cleanup uncertain until Manager restart: " + raftName);
+	}
+
+	private void closeForCleanup(String raftName, Dbh2 target) {
+		try {
+			proxyServer.removeRaft(target.getRaft());
+			target.close();
+		} catch (Throwable ex) {
+			uncertainCleanupRafts.add(raftName);
+			throw ex;
+		}
+	}
+
+	private void dropOrphanRaftTables(String raftName) throws IOException {
+		requireCleanupCertain(raftName);
 		if (hasLiveBucketWithRaftName(raftName))
-			return false;
+			throw new IOException("raft still active: " + raftName);
 		var raftsTable = raftName + ".rafts";
 		var logsTable = raftName + ".logs";
 		var uniquePrefix = raftName + ".unique.";
@@ -260,16 +275,16 @@ public class Dbh2Manager {
 			if (name.equals(raftsTable) || name.equals(logsTable) || name.startsWith(uniquePrefix))
 				toDrop.add(name);
 		}
-		boolean success = true;
 		for (var name : toDrop) {
 			try {
 				database.dropTable(name);
-			} catch (Exception ex) {
-				success = false;
-				logger.warn("dropOrphanRaftTables fail: table={}", name, ex);
+			} catch (Throwable ex) {
+				uncertainCleanupRafts.add(raftName);
+				if (ex instanceof Error error)
+					throw error;
+				throw new IOException("drop raft table failed: " + name, ex);
 			}
 		}
-		return success;
 	}
 
 	protected long ProcessDestroyBucketRequest(DestroyBucket r) throws Exception {
@@ -651,18 +666,14 @@ public class Dbh2Manager {
 					return false;
 				}
 				var deadMeta = bucket.getBucketMeta();
+				var safeDir = dbHome != null ? resolveSafeDeadBucketDeleteDir(home, dbHome, raftName, deadMeta) : null;
+				if (safeDir == null)
+					return false;
 				dbh2s.remove(sortedNames, target);
 				deadBucketFirstSeenNanos.remove(sortedNames);
-				proxyServer.removeRaft(target.getRaft());
-				target.close();
-				if (!hasLiveBucketWithRaftName(raftName)) {
-					dropOrphanRaftTables(raftName);
-					if (dbHome != null) {
-						var safeDir = resolveSafeDeadBucketDeleteDir(home, dbHome, raftName, deadMeta);
-						if (safeDir != null)
-							LogSequence.deletedDirectoryAndCheck(safeDir);
-					}
-				}
+				closeForCleanup(raftName, target);
+				dropOrphanRaftTables(raftName);
+				LogSequence.deletedDirectoryAndCheck(safeDir);
 				logger.info("reclaimDeadBucket reclaimed DEAD bucket raftName='{}'", raftName);
 				return true;
 			} catch (Throwable ex) {

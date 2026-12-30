@@ -2,13 +2,16 @@ package Zeze.Dbh2.Master;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -305,13 +308,102 @@ public class TestOrphanRecovery {
 		return requireNonNull(((Map<String, Dbh2>)field.get(manager)).get(names));
 	}
 
-	@Test
-	void committedMoveKeepsNewReplicasAndDeadSourceAfterRestart() throws Exception {
+	private BBucketMeta.Data populatedSource() throws Exception {
 		try (var tx = requireNonNull(env.database).beginTransaction()) {
 			env.tables.getFirst().replace(tx, ByteBuffer.Wrap(new byte[]{42}), env.value);
 			tx.commit();
 		}
-		var source = requireNonNull(db.locateBucket(TABLE, Binary.Empty));
+		return requireNonNull(db.locateBucket(TABLE, Binary.Empty));
+	}
+
+	private static boolean hasPhysicalTable(RocksDatabase database, String name) throws RocksDBException {
+		return RocksDatabase.getCfDescriptors(database.getHomePath()).stream()
+				.anyMatch(cf -> name.equals(new String(cf.getName(), StandardCharsets.UTF_8)));
+	}
+
+	@Test
+	void failedLocalDropCannotAcknowledgeMasterUntilManagerReopens() throws Exception {
+		var source = populatedSource();
+		var names = RaftConfig.loadFromString(source.getRaftConfig()).getSortedNames();
+		var replicas = new ArrayList<Dbh2>();
+		for (var manager : env.managers)
+			replicas.add(replica(manager, names));
+		var leader = replicas.stream().filter(b -> b.getRaft().isLeaderReady()).findFirst().orElseThrow();
+		int index = replicas.indexOf(leader);
+		var manager = requireNonNull(leader.getManager());
+		var dir = directory(index, source);
+		var otherDir = directory((index + 1) % 3, source);
+		var raftName = leader.getRaft().getName();
+		leader.tryStartMigration(true);
+		await(() -> requireNonNull(leader.getStateMachine().getBucket()).getState() == Bucket.State.DEAD);
+		var target = requireNonNull(db.locateBucket(TABLE, Binary.Empty));
+		assertNotEquals(source.getBucketId(), target.getBucketId());
+
+		// 模拟 RocksDatabase 已从缓存除名但最后一个列族物理删除失败。其余列族真实删除。
+		var field = Dbh2Manager.class.getDeclaredField("database");
+		field.setAccessible(true);
+		var real = (RocksDatabase)field.get(manager);
+		var view = new LinkedHashMap<>(real.getTableMap());
+		var failed = raftName + ".rafts";
+		view.put(failed, requireNonNull(view.remove(failed)));
+		var failing = mock(RocksDatabase.class);
+		when(failing.getTableMap()).thenReturn(view);
+		doAnswer(call -> {
+			String name = call.getArgument(0);
+			view.remove(name);
+			if (name.equals(failed))
+				throw new RocksDBException("injected drop failure");
+			real.dropTable(name);
+			return null;
+		}).when(failing).dropTable(anyString());
+		var reclaim = Dbh2Manager.class.getDeclaredMethod("reclaimDeadBucket", String.class, Dbh2.class);
+		reclaim.setAccessible(true);
+		var destroying = MasterDatabase.class.getDeclaredField("destroying");
+		destroying.setAccessible(true);
+		var active = (java.util.Set<?>)destroying.get(db);
+		field.set(manager, failing);
+		try {
+			assertEquals(false, reclaim.invoke(manager, names, leader));
+			assertFalse(view.containsKey(failed));
+			assertTrue(hasPhysicalTable(real, failed));
+			assertFalse(real.getTableMap().containsKey(raftName + ".logs"));
+			var create = Dbh2Manager.class.getDeclaredMethod("createBucket", String.class, String.class, String.class);
+			create.setAccessible(true);
+			var xml = source.getRaftConfig().replace("RaftName", raftName);
+			var rejected = assertThrows(InvocationTargetException.class, () -> create.invoke(manager, DB, TABLE, xml));
+			assertInstanceOf(IOException.class, rejected.getCause());
+			for (int i = 0; i < 2; i++) {
+				db.retryPendingDestroys(System.nanoTime() + TimeUnit.MINUTES.toNanos(31));
+				await(() -> !active.contains(source.getBucketId()));
+				assertTrue(retired(source.getBucketId()));
+				assertTrue(Files.exists(dir));
+				assertFalse(Files.exists(otherDir));
+			}
+		} finally {
+			field.set(manager, real);
+		}
+		manager.stop();
+		await(() -> master.shadowReadyManager().length == 2);
+		var replacement = new Dbh2Manager(env.managerHome(index).toString(), "zeze" + index + ".xml");
+		env.managers.set(index, replacement);
+		replacement.start();
+		await(() -> master.shadowReadyManager().length == 3);
+		var reopened = (RocksDatabase)field.get(replacement);
+		assertTrue(reopened.getTableMap().containsKey(failed));
+		db.retryPendingDestroys(System.nanoTime() + TimeUnit.MINUTES.toNanos(31));
+		await(() -> !active.contains(source.getBucketId()));
+		assertFalse(retired(source.getBucketId()));
+		assertFalse(hasPhysicalTable(reopened, failed));
+		assertFalse(Files.exists(dir));
+		directory(index, target);
+		// 测试只推进了回收时钟，客户端仍缓存旧路由，按新拓扑直接读目标桶。
+		assertEquals(env.value, requireNonNull(env.commitServer).openBucket(target.getRaftConfig())
+				.get(DB, TABLE, new Binary(new byte[]{42}), target.getBucketId(), target.getEpoch()).value());
+	}
+
+	@Test
+	void committedMoveKeepsNewReplicasAndDeadSourceAfterRestart() throws Exception {
+		var source = populatedSource();
 		var names = RaftConfig.loadFromString(source.getRaftConfig()).getSortedNames();
 		var replicas = new ArrayList<Dbh2>();
 		for (var manager : env.managers)

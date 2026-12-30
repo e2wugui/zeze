@@ -1,11 +1,21 @@
 package Zeze.Dbh2;
 
+import static org.mockito.Mockito.*;
+
+import Zeze.Raft.RaftConfig;
 import harness.Extra;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Map;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * DestroyBucket（建桶半失败回滚协议）的manager侧语义：对真实在册raft销毁——
@@ -16,6 +26,63 @@ import org.junit.jupiter.api.Test;
  */
 @Extra
 public class TestDbh2DestroyBucket {
+	@Test
+	@SuppressWarnings("unchecked")
+	void closeFailureCannotBecomeSuccessAfterRemoval() throws Exception {
+		var env = new Dbh2TestEnv();
+		env.prepareNewEnvironment();
+		try {
+			var manager = env.managers.getFirst();
+			var xmls = new ArrayList<File>();
+			collectRaftXmls(env.managerHome(0).toFile(), xmls);
+			var file = xmls.getFirst().toPath();
+			var xml = Files.readString(file);
+			var table = file.getParent().getParent().getParent();
+			var names = RaftConfig.loadFromString(xml).getSortedNames();
+			var field = Dbh2Manager.class.getDeclaredField("dbh2s");
+			field.setAccessible(true);
+			var buckets = (Map<String, Dbh2>)field.get(manager);
+			var real = buckets.get(names);
+			var failing = mock(Dbh2.class);
+			when(failing.getRaft()).thenReturn(real.getRaft());
+			doAnswer(call -> {
+				real.close();
+				throw new IllegalStateException("injected close failure");
+			}).when(failing).close();
+			buckets.put(names, failing);
+			var dbName = table.getParent().getFileName().toString();
+			var tableName = table.getFileName().toString();
+			Assertions.assertThrows(IllegalStateException.class, () -> manager.destroyBucket(dbName, tableName, xml));
+			Assertions.assertFalse(buckets.containsKey(names));
+			Assertions.assertThrows(IOException.class, () -> manager.destroyBucket(dbName, tableName, xml));
+			verify(failing).close();
+			Assertions.assertTrue(Files.exists(file));
+		} finally {
+			env.stopAll();
+		}
+	}
+
+	@Test
+	@EnabledOnOs(OS.WINDOWS)
+	void directoryFailureCanRetryWithoutRestart(@TempDir Path home) throws Exception {
+		var manager = new Dbh2Manager(home.toString(), "zeze0.xml");
+		try {
+			var xml = """
+					<raft Name="127.0.0.1_25501"><node Host="127.0.0.1" Port="25501"/></raft>
+					""";
+			var dir = Files.createDirectories(home.resolve("db1/t1/25501"));
+			var file = Files.createFile(dir.resolve("busy"));
+			try (var ignored = Files.newByteChannel(file, StandardOpenOption.READ,
+					com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE)) {
+				Assertions.assertThrows(IllegalStateException.class, () -> manager.destroyBucket("db1", "t1", xml));
+				Assertions.assertTrue(Files.exists(file));
+			}
+			manager.destroyBucket("db1", "t1", xml);
+			Assertions.assertFalse(Files.exists(dir));
+		} finally {
+			manager.stop();
+		}
+	}
 
 	@Test
 	public void testDestroyBucketRemovesDirAndIdempotent() throws Exception {
