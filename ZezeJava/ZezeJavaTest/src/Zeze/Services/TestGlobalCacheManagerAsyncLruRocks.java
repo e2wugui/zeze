@@ -277,17 +277,22 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 	@Test
 	public void testMalformedSpillCannotLoadOrSweep() {
 		var cs = new GlobalCacheManagerAsyncServer.CacheState(keyOf("bad", 1), new Zeze.Util.AsyncLock(Runnable::run));
-		var bb = Zeze.Serialize.ByteBuffer.Allocate(16);
+		var bb = Zeze.Serialize.ByteBuffer.Allocate(24);
 		bb.WriteByte(1);
 		bb.WriteLong8(256L);
+		bb.WriteLong8(1L);
 		var valid = bb.Copy();
 		Assertions.assertTrue(LruRocksGlobalStateStore.isAllHoldersReleased(valid, ep -> null));
 		var wrongFlag = valid.clone();
 		wrongFlag[0] = 0;
 		var unknown = valid.clone();
 		unknown[0] = 2;
-		for (var raw : new byte[][]{wrongFlag, unknown, {}, {0, 0}, {0, 1}, {1, 1},
-				{1, 0, 0, 0, 0, 0, 0, 0, 0}, java.util.Arrays.copyOf(valid, valid.length + 1)}) {
+		var negSeq = valid.clone();
+		negSeq[negSeq.length - 1] = (byte)0x80; // negative grantSeq in little-endian long
+		var missingSeq = java.util.Arrays.copyOf(valid, 9);
+		for (var raw : new byte[][]{wrongFlag, unknown, negSeq, missingSeq, {}, {0, 0}, {0, 1}, {1, 1},
+				{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+				java.util.Arrays.copyOf(valid, valid.length + 1)}) {
 			Assertions.assertThrows(IllegalStateException.class,
 					() -> LruRocksGlobalStateStore.decodeInto(cs, raw, ep -> null));
 			Assertions.assertThrows(IllegalStateException.class,
@@ -754,9 +759,10 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 
 				// 构造属于活跃会话 B 的 Modify 编码字节，并在盘上写入 kRevived -> Modify(B) 模拟快照后复活并溢写回盘
 				var holderB = holderOf(gcm, 27002);
-				var bb = Zeze.Serialize.ByteBuffer.Allocate(16);
+				var bb = Zeze.Serialize.ByteBuffer.Allocate(24);
 				bb.WriteByte((byte)1);
 				bb.WriteLong8(holderB.permissionEpoch);
+				bb.WriteLong8(1L);
 				byte[] revivedBytes = bb.CopyIf();
 
 				var seenCount = new AtomicInteger();
@@ -966,7 +972,7 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 
 				var state = new GlobalCacheManagerAsyncServer.CacheState(keyOf("enc", 1), new Zeze.Util.AsyncLock(Runnable::run));
 				for (var h : holders)
-					state.share.add(h);
+					state.putShare(h, 1L);
 
 				var leaseStateField = GlobalCacheManagerAsyncServer.CacheHolder.class.getDeclaredField("leaseState");
 				leaseStateField.setAccessible(true);
@@ -1087,6 +1093,184 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 				} finally {
 					store.loadReaderOverrideForTest = null;
 				}
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void testColdReleaseDoesNotRevokeNewerModifyOnSameConnection(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(4);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("cold_release_order"));
+		try {
+			int port = portOf(gcm);
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			try (var clientA = new TestClient("ColdRel.A", port, false);
+				 var clientB = new TestClient("ColdRel.B", port, false)) {
+				clientA.connectAndLogin(27601);
+				clientB.connectAndLogin(27602);
+
+				var targetKey = keyOf("cold-rel-target", 0);
+				var probeKey = keyOf("cold-rel-probe", 0);
+				Assertions.assertEquals(0, clientA.acquire(targetKey, StateModify).getResultCode());
+				for (int i = 0; i < 32; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("cold-rel-pad", i), StateModify).getResultCode());
+				store.triggerEvictNowForTest();
+				Assertions.assertTrue(store.hasSpilledToDb());
+				var table = store.getRocksTableForTest();
+				Assertions.assertNotNull(table.get(targetKey.bytesUnsafe(), targetKey.getOffset(), targetKey.size()));
+				Assertions.assertNull(store.getIfPresent(targetKey), "targetKey must be cold in RocksDB");
+
+				var loadEntered = new CountDownLatch(1);
+				var releaseLoad = new CountDownLatch(1);
+				store.loadReaderOverrideForTest = k -> {
+					if (k.equals(targetKey)) {
+						loadEntered.countDown();
+						try {
+							releaseLoad.await(10, TimeUnit.SECONDS);
+						} catch (InterruptedException ignored) {
+						}
+					}
+					try {
+						return table.get(k.bytesUnsafe(), k.getOffset(), k.size());
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+				};
+				try {
+					// 1. A 先发 StateInvalid 释放，挂起在冷加载 IO_LOADING 上
+					var oldRelease = new Acquire(targetKey, StateInvalid);
+					var oldRelFut = oldRelease.SendForWait(clientA.socket, 15_000);
+					Assertions.assertTrue(loadEntered.await(5, TimeUnit.SECONDS), "old release must enter cold load");
+
+					// 2. A 未换连接，对同一键重新申请 Modify，并用另一键确认服务端已处理同一连接上的后续流量
+					var newModify = new Acquire(targetKey, StateModify);
+					var newModFut = newModify.SendForWait(clientA.socket, 15_000);
+					Assertions.assertEquals(0, clientA.acquire(probeKey, StateModify).getResultCode());
+
+					// 3. 放行读盘，等待 A 的新 Modify 完成
+					releaseLoad.countDown();
+					Assertions.assertTrue(newModFut.await(10_000), "new modify must finish");
+					Assertions.assertTrue(oldRelFut.await(10_000), "old release must finish");
+					var acqRes = new Zeze.Transaction.IGlobalAgent.AcquireResult(
+							newModify.getResultCode(), newModify.Result.state, null);
+					Assertions.assertTrue(acqRes.isSuccess(),
+							"new Modify must succeed: rc=" + newModify.getResultCode() + " state=" + newModify.Result.state);
+					Assertions.assertEquals(StateModify, newModify.Result.state);
+
+					// 4. B 申请同一键 Modify 时，必须向 A 发起 Reduce 并等待 A 确认，绝不可直接成功
+					var bAcquire = new Acquire(targetKey, StateModify);
+					var bFut = bAcquire.SendForWait(clientB.socket, 10_000);
+					var reduceToA = clientA.reduces.poll(5, TimeUnit.SECONDS);
+					Assertions.assertNotNull(reduceToA, "B Modify must trigger Reduce to A (old release must not revoke new Modify)");
+					Assertions.assertEquals(targetKey, reduceToA.Argument.globalKey);
+					Assertions.assertFalse(bFut.isDone(), "B must wait for A Reduce response");
+
+					reduceToA.Result.globalKey = reduceToA.Argument.globalKey;
+					reduceToA.Result.state = StateInvalid;
+					reduceToA.SendResult();
+					Assertions.assertTrue(bFut.await(10_000));
+					Assertions.assertEquals(0, bAcquire.getResultCode());
+					Assertions.assertEquals(StateModify, bAcquire.Result.state);
+				} finally {
+					releaseLoad.countDown();
+					store.loadReaderOverrideForTest = null;
+				}
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(60)
+	public void testStaleReleaseSeqCannotRevokeGrantAfterSpillReloadOrDemote(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(4);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("stale_release_seq"));
+		try {
+			int port = portOf(gcm);
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			var releaseAsyncMethod = GlobalCacheManagerAsyncServer.class.getDeclaredMethod(
+					"releaseAsync", Acquire.class, GlobalCacheManagerAsyncServer.CacheHolder.class,
+					long.class, long.class, GlobalStateStore.class);
+			releaseAsyncMethod.setAccessible(true);
+
+			try (var clientA = new TestClient("SeqCheck.A", port, false);
+				 var clientB = new TestClient("SeqCheck.B", port, false)) {
+				clientA.connectAndLogin(27611);
+				clientB.connectAndLogin(27612);
+				var holderA = holderOf(gcm, 27611);
+
+				// 场景 1：Share -> 升级 Modify -> AlreadyIsModify -> 溢写 RocksDB 并重载 -> 乱序旧 seq 释放不可撤销 Modify
+				var key1 = keyOf("seq-mod-spill", 1);
+				Assertions.assertEquals(0, clientA.acquire(key1, StateShare).getResultCode());
+				Assertions.assertEquals(0, clientA.acquire(key1, StateModify).getResultCode());
+				var dupMod = clientA.acquire(key1, StateModify);
+				Assertions.assertEquals(AcquireModifyAlreadyIsModify, dupMod.getResultCode());
+				Assertions.assertEquals(StateModify, dupMod.Result.state);
+
+				for (int i = 0; i < 32; i++)
+					Assertions.assertEquals(0, clientA.acquire(keyOf("seq-pad", i), StateModify).getResultCode());
+				store.triggerEvictNowForTest();
+				Assertions.assertTrue(store.hasSpilledToDb());
+				Assertions.assertNull(store.getIfPresent(key1));
+
+				// 模拟跨队列/IO_REMOVED 重试导致更早序号（seq=1，小于最近一次 AlreadyIsModify seq=3）在落盘重载后执行
+				var relDone1 = new CountDownLatch(1);
+				var staleRelWrapper = new Acquire(key1, StateInvalid) {
+					@Override
+					protected boolean sendResultCode(long code, @Nullable Binary result) {
+						setResultCode(code);
+						relDone1.countDown();
+						return true;
+					}
+				};
+				staleRelWrapper.setSender(clientA.socket);
+				releaseAsyncMethod.invoke(gcm, staleRelWrapper, holderA, holderA.generation(), 1L, store);
+				Assertions.assertTrue(relDone1.await(5, TimeUnit.SECONDS));
+				Assertions.assertEquals(0, staleRelWrapper.getResultCode());
+				Assertions.assertEquals(StateModify, staleRelWrapper.Result.state,
+						"stale release seq must preserve Modify even after RocksDB spill & reload");
+				Assertions.assertEquals(StateModify, gcm.getKeyStateForTest(holderA, key1));
+
+				// 场景 2：Modify 被 B 申请 Share 降级为 Share 后，A 继承原 grantSeq，旧 seq 释放不可撤销降级后的 Share
+				var bShare = new Acquire(key1, StateShare);
+				var bShareFut = bShare.SendForWait(clientB.socket, 10_000);
+				var reduceToShare = clientA.reduces.poll(5, TimeUnit.SECONDS);
+				Assertions.assertNotNull(reduceToShare);
+				reduceToShare.Result.globalKey = reduceToShare.Argument.globalKey;
+				reduceToShare.Result.state = StateShare;
+				reduceToShare.SendResult();
+				Assertions.assertTrue(bShareFut.await(10_000));
+				Assertions.assertEquals(0, bShare.getResultCode());
+				Assertions.assertEquals(StateShare, gcm.getKeyStateForTest(holderA, key1));
+
+				var relDone2 = new CountDownLatch(1);
+				var staleRelShare = new Acquire(key1, StateInvalid) {
+					@Override
+					protected boolean sendResultCode(long code, @Nullable Binary result) {
+						setResultCode(code);
+						relDone2.countDown();
+						return true;
+					}
+				};
+				staleRelShare.setSender(clientA.socket);
+				releaseAsyncMethod.invoke(gcm, staleRelShare, holderA, holderA.generation(), 2L, store);
+				Assertions.assertTrue(relDone2.await(5, TimeUnit.SECONDS));
+				Assertions.assertEquals(0, staleRelShare.getResultCode());
+				Assertions.assertEquals(StateShare, staleRelShare.Result.state,
+						"stale release seq must not revoke demoted Share");
+				Assertions.assertEquals(StateShare, gcm.getKeyStateForTest(holderA, key1));
+
+				// 场景 3：正常高序号释放仍然生效
+				Assertions.assertEquals(0, clientA.acquire(key1, StateInvalid).getResultCode());
+				Assertions.assertEquals(StateInvalid, gcm.getKeyStateForTest(holderA, key1));
 			}
 		} finally {
 			gcm.stop();

@@ -106,7 +106,7 @@ public abstract class AbstractAsyncLock {
 		var queue = waitQueue;
 		if (queue == null)
 			waitQueue = queue = new ArrayDeque<>();
-		queue.addFirst(onReady); // 保持原有等待者后进先出的顺序。
+		queue.addLast(onReady); // 按等待顺序 FIFO 唤醒，避免后到请求在等待队列中反超先到请求。
 		leave();
 	}
 

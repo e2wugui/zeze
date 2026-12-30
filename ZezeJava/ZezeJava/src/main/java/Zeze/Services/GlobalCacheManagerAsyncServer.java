@@ -5,6 +5,7 @@ import java.lang.invoke.VarHandle;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -630,7 +631,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							logger.error("RECLAIM Modify conflict on key={}: existing modify={} shareSize={} vs incoming epoch={} serverId={}",
 									key, cs.modify, cs.share.size(), sender.permissionEpoch, sender.serverId);
 						} else {
-							cs.modify = sender;
+							cs.setModify(sender, 0L);
 							cs.dirty = true;
 							sender.everGranted = true;
 						}
@@ -692,6 +693,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		}
 
 		long fireGeneration;
+		long requestSeq = 0L;
 		boolean expired = false;
 		sender.lock();
 		try {
@@ -735,8 +737,9 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				expired = true;
 				fireGeneration = -1;
 			} else {
-				// 仅校验通过时捕获世代；活动时间推迟到锁内真正授权成功时刷新，防止失败/冻结路径误续约。
+				// 仅校验通过时捕获世代与请求序号；活动时间推迟到锁内真正授权成功时刷新，防止失败/冻结路径误续约。
 				fireGeneration = sender.generation;
+				requestSeq = ++sender.acquireSeq;
 			}
 		} finally {
 			sender.unlock();
@@ -754,13 +757,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		try {
 			switch (acquireState) {
 			case StateInvalid:
-				releaseAsync(rpc, sender, fireGeneration, getGlobal());
+				releaseAsync(rpc, sender, fireGeneration, requestSeq, getGlobal());
 				return 0;
 			case StateShare:
-				acquireShareAsync(rpc, sender, getGlobal());
+				acquireShareAsync(rpc, sender, requestSeq, getGlobal());
 				return 0;
 			case StateModify:
-				acquireModifyAsync(rpc, sender, getGlobal());
+				acquireModifyAsync(rpc, sender, requestSeq, getGlobal());
 				return 0;
 			default:
 				rpc.Result.state = StateInvalid;
@@ -890,10 +893,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						ownsRemoving = true;
 
 						if (cs.modify == sender) {
-							cs.modify = null;
+							cs.clearModify();
 							cs.dirty = true;
 						}
-						if (cs.share.remove(sender))
+						if (cs.share.remove(sender) != null)
 							cs.dirty = true;
 					}
 				} finally {
@@ -921,7 +924,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		});
 	}
 
-	private void releaseAsync(Acquire rpc, CacheHolder sender, long fireGeneration,
+	private void releaseAsync(Acquire rpc, CacheHolder sender, long fireGeneration, long requestSeq,
 			GlobalStateStore operationGlobal) {
 		//noinspection DataFlowIssue
 		var cs = operationGlobal.getOrCreate(rpc.Argument.globalKey);
@@ -932,7 +935,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			var ownsRemoving = false;
 			try {
 				int storeStatus = prepareStoreStateLocked(operationGlobal, cs,
-						() -> releaseAsync(rpc, sender, fireGeneration, operationGlobal));
+						() -> releaseAsync(rpc, sender, fireGeneration, requestSeq, operationGlobal));
 				if (storeStatus == STORE_DEFERRED)
 					return;
 				if (storeStatus == STORE_LOAD_FAILED) {
@@ -997,16 +1000,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 						expired = true;
 						rc = SessionRevoked;
 						resState = StateInvalid;
-					} else if (sender.generation != fireGeneration) {
+					} else if (sender.generation != fireGeneration || requestSeq <= cs.lastGrantSeq(sender)) {
 						resState = cs.getSenderCacheState(sender);
 					} else {
 						cs.acquireStatePending = StateRemoving;
 						ownsRemoving = true;
 						if (cs.modify == sender) {
-							cs.modify = null;
+							cs.clearModify();
 							cs.dirty = true;
 						}
-						if (cs.share.remove(sender))
+						if (cs.share.remove(sender) != null)
 							cs.dirty = true;
 					}
 				} finally {
@@ -1044,7 +1047,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		});
 	}
 
-	private void acquireShareAsync(Acquire rpc, CacheHolder sender,
+	private void acquireShareAsync(Acquire rpc, CacheHolder sender, long requestSeq,
 			GlobalStateStore operationGlobal) {
 		var reqSocket = rpc.getSender();
 		//noinspection DataFlowIssue
@@ -1060,7 +1063,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			try {
 				if (state.stage <= 1) {
 					int storeStatus = prepareStoreStateLocked(operationGlobal, cs,
-							() -> acquireShareAsync(rpc, sender, operationGlobal));
+							() -> acquireShareAsync(rpc, sender, requestSeq, operationGlobal));
 					if (storeStatus == STORE_DEFERRED)
 						return;
 					if (storeStatus == STORE_LOAD_FAILED) {
@@ -1104,7 +1107,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							}
 							break;
 						case StateModify:
-							if (cs.modify == sender || cs.share.contains(sender)) {
+							if (cs.modify == sender || cs.share.containsKey(sender)) {
 								rpc.Result.state = StateInvalid;
 								rpc.SendResultCode(AcquireShareDeadLockFound);
 								if (ENABLE_PERF)
@@ -1148,6 +1151,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								} else {
 									sender.everGranted = true;
 									sender.refreshActiveLocked(nowBoot);
+									if (cs.setModify(sender, requestSeq))
+										cs.dirty = true;
 									resCode = AcquireShareAlreadyIsModify;
 								}
 							} finally {
@@ -1237,7 +1242,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							resultCode = GcmNotLeader;
 						} else if (holder.isLogicallyReleased()) {
 							// 被降级方已在等待 Reduce 期间合法释放（CLOSED/REVOKED）：清空占位后允许评估授予 sender。
-							cs.modify = null;
+							cs.clearModify();
 							cs.dirty = true;
 							if (sender.leaseState != LeaseState.ACTIVE
 									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
@@ -1250,7 +1255,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							} else {
 								sender.everGranted = true;
 								sender.refreshActiveLocked(nowBoot);
-								cs.share.add(sender);
+								cs.putShare(sender, requestSeq);
 								cs.dirty = true;
 								resultState = StateShare;
 								resultCode = 0;
@@ -1266,13 +1271,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							boolean holderReduced = false;
 							switch (state.reduceResultState) {
 							case StateShare:
-								cs.share.add(holder);
-								cs.modify = null;
+								cs.demoteModifyToShare(holder);
 								cs.dirty = true;
 								holderReduced = true;
 								break;
 							case StateInvalid:
-								cs.modify = null;
+								cs.clearModify();
 								cs.dirty = true;
 								holderReduced = true;
 								break;
@@ -1296,7 +1300,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								} else {
 									sender.everGranted = true;
 									sender.refreshActiveLocked(nowBoot);
-									cs.share.add(sender);
+									cs.putShare(sender, requestSeq);
 									cs.dirty = true;
 									resultState = StateShare;
 									resultCode = 0;
@@ -1346,7 +1350,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					} else {
 						sender.everGranted = true;
 						sender.refreshActiveLocked(nowBoot);
-						if (cs.share.add(sender))
+						if (cs.putShare(sender, requestSeq))
 							cs.dirty = true;
 						resultState = StateShare;
 						resultCode = 0;
@@ -1383,7 +1387,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		});
 	}
 
-	private void acquireModifyAsync(Acquire rpc, CacheHolder sender,
+	private void acquireModifyAsync(Acquire rpc, CacheHolder sender, long requestSeq,
 			GlobalStateStore operationGlobal) {
 		var reqSocket = rpc.getSender();
 		//noinspection DataFlowIssue
@@ -1399,7 +1403,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			try {
 				if (state.stage <= 1) {
 					int storeStatus = prepareStoreStateLocked(operationGlobal, cs,
-							() -> acquireModifyAsync(rpc, sender, operationGlobal));
+							() -> acquireModifyAsync(rpc, sender, requestSeq, operationGlobal));
 					if (storeStatus == STORE_DEFERRED)
 						return;
 					if (storeStatus == STORE_LOAD_FAILED) {
@@ -1443,7 +1447,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							}
 							break;
 						case StateModify:
-							if (cs.modify == sender || cs.share.contains(sender)) {
+							if (cs.modify == sender || cs.share.containsKey(sender)) {
 								rpc.Result.state = StateInvalid;
 								rpc.SendResultCode(AcquireModifyDeadLockFound);
 								if (ENABLE_PERF)
@@ -1487,6 +1491,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								} else {
 									sender.everGranted = true;
 									sender.refreshActiveLocked(nowBoot);
+									if (cs.setModify(sender, requestSeq))
+										cs.dirty = true;
 									resCode = AcquireModifyAlreadyIsModify;
 								}
 							} finally {
@@ -1573,7 +1579,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							resultCode = GcmNotLeader;
 						} else if (holder.isLogicallyReleased()) {
 							// 被降级方已在等待 Reduce 期间合法释放（CLOSED/REVOKED）：清空占位后允许评估授予 sender。
-							cs.modify = null;
+							cs.clearModify();
 							cs.dirty = true;
 							if (sender.leaseState != LeaseState.ACTIVE
 									|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
@@ -1584,8 +1590,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								expiredSender = sender;
 								resultCode = SessionRevoked;
 							} else {
-								cs.modify = sender;
-								cs.share.remove(sender);
+								cs.setModify(sender, requestSeq);
 								cs.dirty = true;
 								sender.everGranted = true;
 								sender.refreshActiveLocked(nowBoot);
@@ -1602,7 +1607,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 							boolean holderReduced = false;
 							switch (state.reduceResultState) {
 							case StateInvalid:
-								cs.modify = null;
+								cs.clearModify();
 								cs.dirty = true;
 								holderReduced = true;
 								break;
@@ -1624,8 +1629,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 									expiredSender = sender;
 									resultCode = SessionRevoked;
 								} else {
-									cs.modify = sender;
-									cs.share.remove(sender);
+									cs.setModify(sender, requestSeq);
 									cs.dirty = true;
 									sender.everGranted = true;
 									sender.refreshActiveLocked(nowBoot);
@@ -1662,11 +1666,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				var reduceSucceed = new IdentityHashSet<CacheHolder>();
 				var allReduceFuture = new CountDownFuture();
 				// 预先检查 sender 是否已在 share 中，避免遇到 REVOKING 或 reduce 失败提前 break 后漏判 senderIsShare
-				boolean senderIsShare = cs.share.contains(sender);
+				boolean senderIsShare = cs.share.containsKey(sender);
 				if (senderIsShare)
 					reduceSucceed.add(sender);
-				for (var it = cs.share.iterator(); it.moveToNext(); ) {
-					CacheHolder c = it.value();
+				for (var c : cs.share.keySet()) {
 					if (c == sender)
 						continue;
 					if (c.leaseState != LeaseState.ACTIVE) {
@@ -1713,7 +1716,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
 									var succeed = it.value();
 									if (succeed != sender && succeed.leaseState == LeaseState.ACTIVE) {
-										if (cs.share.remove(succeed))
+										if (cs.share.remove(succeed) != null)
 											cs.dirty = true;
 									}
 								}
@@ -1726,11 +1729,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								} else if (sender.isExpired(nowBoot)) {
 									expiredSender = sender;
 									resultCode = SessionRevoked;
-								} else if (cs.share.isEmpty() || (cs.share.size() == 1 && cs.share.contains(sender))) {
-									cs.share.remove(sender);
+								} else if (cs.share.isEmpty() || (cs.share.size() == 1 && cs.share.containsKey(sender))) {
 									sender.everGranted = true;
 									sender.refreshActiveLocked(nowBoot);
-									cs.modify = sender;
+									cs.setModify(sender, requestSeq);
 									cs.dirty = true;
 									resultState = StateModify;
 									resultCode = 0;
@@ -1886,13 +1888,12 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	static boolean pruneReleasedHolders(CacheState cs) {
 		boolean pruned = false;
 		if (cs.modify != null && cs.modify.isLogicallyReleased()) {
-			cs.modify = null;
+			cs.clearModify();
 			pruned = true;
 		}
 		if (!cs.share.isEmpty()) {
 			ArrayList<CacheHolder> released = null;
-			for (var it = cs.share.iterator(); it.moveToNext(); ) {
-				var h = it.value();
+			for (var h : cs.share.keySet()) {
 				if (h.isLogicallyReleased()) {
 					if (released == null)
 						released = new ArrayList<>();
@@ -1939,9 +1940,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 
 	static final class CacheState {
 		final Binary globalKey;
-		final IdentityHashSet<CacheHolder> share = new IdentityHashSet<>();
+		final IdentityHashMap<CacheHolder, Long> share = new IdentityHashMap<>();
 		final AbstractAsyncLock lock;
 		@Nullable CacheHolder modify;
+		long modifyGrantSeq;
 		int acquireStatePending = StateInvalid;
 		byte ioState = IO_READY;
 		boolean persistedInDb;
@@ -1955,10 +1957,47 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			this.lock = lock;
 		}
 
+		long lastGrantSeq(CacheHolder sender) {
+			if (modify == sender)
+				return modifyGrantSeq;
+			Long seq = share.get(sender);
+			return seq != null ? seq : 0L;
+		}
+
+		boolean setModify(CacheHolder sender, long reqSeq) {
+			long prev = lastGrantSeq(sender);
+			long next = Math.max(prev, reqSeq);
+			boolean removedShare = share.remove(sender) != null;
+			boolean changed = modify != sender || modifyGrantSeq != next || removedShare;
+			modify = sender;
+			modifyGrantSeq = next;
+			return changed;
+		}
+
+		void clearModify() {
+			modify = null;
+			modifyGrantSeq = 0L;
+		}
+
+		boolean putShare(CacheHolder sender, long reqSeq) {
+			long prev = lastGrantSeq(sender);
+			long next = Math.max(prev, reqSeq);
+			Long old = share.put(sender, next);
+			return old == null || old != next;
+		}
+
+		void demoteModifyToShare(CacheHolder holder) {
+			long seq = modifyGrantSeq;
+			modify = null;
+			modifyGrantSeq = 0L;
+			Long old = share.get(holder);
+			share.put(holder, old != null ? Math.max(old, seq) : seq);
+		}
+
 		int getSenderCacheState(CacheHolder sender) {
 			if (modify == sender)
 				return StateModify;
-			if (share.contains(sender))
+			if (share.containsKey(sender))
 				return StateShare;
 			return StateInvalid;
 		}
@@ -1966,7 +2005,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		@Override
 		public String toString() {
 			StringBuilder sb = new StringBuilder();
-			ByteBuffer.BuildString(sb, share);
+			ByteBuffer.BuildString(sb, share.keySet());
 			return String.format("(P%d IO%d M%s S%s)", acquireStatePending, ioState, modify, sb);
 		}
 	}
@@ -1996,6 +2035,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		private volatile long lastErrorTime;
 		private volatile boolean debugMode;
 		private volatile long generation;
+		// 仅在持有本会话锁时递增：在首个入口按 TCP 到达序定序，防止旧释放撤销同一连接上更晚的授权。
+		private long acquireSeq;
 
 		CacheHolder(GlobalCacheManagerAsyncServer owner, int serverId, long instanceId,
 					long permissionEpoch, long gcmTerm, int globalCacheManagerHashIndex) {

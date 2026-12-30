@@ -357,7 +357,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				logger.error("LruRocksGlobalStateStore decode failed for key={}", cs.globalKey, decodeEx);
 				// 立即从 LRU 摘除中毒条目，避免热点并发重试下 hasWaiters() 恒为 true 造成永久活锁
 				lru.remove(cs.globalKey, cs);
-				cs.modify = null;
+				cs.clearModify();
 				cs.share.clear();
 				cs.persistedInDb = false;
 				cs.dirty = false;
@@ -746,7 +746,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 						}
 					} catch (Throwable decodeEx) {
 						logger.error("LruRocksGlobalStateStore sweep revived decode failed for key={}", cs.globalKey, decodeEx);
-						cs.modify = null;
+						cs.clearModify();
 						cs.share.clear();
 						cs.ioState = IO_REMOVED;
 						cs.acquireStatePending = StateRemoved;
@@ -840,26 +840,35 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		if (mod != null && !mod.isLogicallyReleased()) {
 			bb.WriteByte(FLAG_MODIFY);
 			bb.WriteLong8(mod.permissionEpoch);
+			bb.WriteLong8(cs.modifyGrantSeq);
 			return true;
 		}
 		if (!cs.share.isEmpty()) {
-			// 单遍快照活跃 epoch，彻底杜绝并发 NormalClose/Revoke 在两遍扫描间修改 volatile leaseState 导致写入截断损坏记录
-			long[] liveEpochs = new long[cs.share.size()];
+			// 单遍快照活跃 (epoch, grantSeq)，彻底杜绝并发 NormalClose/Revoke 在两遍扫描间修改 volatile leaseState 导致写入截断损坏记录
+			int cap = cs.share.size();
+			long[] liveEpochs = new long[cap];
+			long[] liveSeqs = new long[cap];
 			int validCount = 0;
-			for (var it = cs.share.iterator(); it.moveToNext(); ) {
-				var h = it.value();
+			for (var entry : cs.share.entrySet()) {
+				var h = entry.getKey();
 				if (!h.isLogicallyReleased()) {
-					if (validCount == liveEpochs.length)
+					if (validCount == liveEpochs.length) {
 						liveEpochs = Arrays.copyOf(liveEpochs, liveEpochs.length * 2);
-					liveEpochs[validCount++] = h.permissionEpoch;
+						liveSeqs = Arrays.copyOf(liveSeqs, liveSeqs.length * 2);
+					}
+					liveEpochs[validCount] = h.permissionEpoch;
+					liveSeqs[validCount] = entry.getValue() != null ? entry.getValue() : 0L;
+					validCount++;
 				}
 			}
 			if (validCount == 0)
 				return false;
 			bb.WriteByte(FLAG_SHARE);
 			bb.WriteUInt(validCount);
-			for (int i = 0; i < validCount; i++)
+			for (int i = 0; i < validCount; i++) {
 				bb.WriteLong8(liveEpochs[i]);
+				bb.WriteLong8(liveSeqs[i]);
+			}
 			return true;
 		}
 		return false;
@@ -878,12 +887,14 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				throw new IllegalStateException("invalid spill share count: " + count);
 		} else
 			throw new IllegalStateException("unknown spill flag: " + flag);
-		if (bb.size() != (long)count * Long.BYTES)
+		if (bb.size() != (long)count * (2L * Long.BYTES))
 			throw new IllegalStateException("spill holder count " + count + " mismatches payload bytes " + bb.size());
 		int start = bb.ReadIndex;
 		while (!bb.isEmpty()) {
 			if (bb.ReadLong8() <= 0)
 				throw new IllegalStateException("non-positive spill epoch");
+			if (bb.ReadLong8() < 0)
+				throw new IllegalStateException("negative spill grantSeq");
 		}
 		bb.ReadIndex = start;
 		return bb;
@@ -893,13 +904,15 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 		var bb = checkedRecord(raw);
 		boolean pruned = false;
 		while (!bb.isEmpty()) {
-			var h = epochLookup.apply(bb.ReadLong8());
+			long ep = bb.ReadLong8();
+			long grantSeq = bb.ReadLong8();
+			var h = epochLookup.apply(ep);
 			if (h == null || h.isLogicallyReleased())
 				pruned = true;
 			else if (raw[0] == FLAG_MODIFY)
-				cs.modify = h;
+				cs.setModify(h, grantSeq);
 			else
-				cs.share.add(h);
+				cs.putShare(h, grantSeq);
 		}
 		return pruned;
 	}
@@ -907,7 +920,9 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	static boolean isAllHoldersReleased(byte[] raw, LongFunction<@Nullable CacheHolder> epochLookup) {
 		var bb = checkedRecord(raw);
 		while (!bb.isEmpty()) {
-			var h = epochLookup.apply(bb.ReadLong8());
+			long ep = bb.ReadLong8();
+			bb.ReadLong8();
+			var h = epochLookup.apply(ep);
 			if (h != null && !h.isLogicallyReleased())
 				return false;
 		}
@@ -925,7 +940,9 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 	private static int inspectEncodedState(byte[] raw, long targetEpoch, LongFunction<@Nullable CacheHolder> epochLookup) {
 		var bb = checkedRecord(raw);
 		while (!bb.isEmpty()) {
-			if (bb.ReadLong8() == targetEpoch) {
+			long ep = bb.ReadLong8();
+			bb.ReadLong8();
+			if (ep == targetEpoch) {
 				var h = epochLookup.apply(targetEpoch);
 				if (h != null && !h.isLogicallyReleased())
 					return raw[0] == FLAG_MODIFY ? StateModify : StateShare;
