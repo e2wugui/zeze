@@ -265,15 +265,13 @@ public class Bucket {
 	}
 
 	void clearDirtyKeys() throws RocksDBException {
-		try (var it = meta.iterator()) {
-			it.seek(new byte[]{DIRTY_KEY_PREFIX});
-			for (; RocksDatabase.isValidOrThrow(it); it.next()) {
-				var k = it.key();
-				if (k.length < 1 || k[0] != DIRTY_KEY_PREFIX)
-					break;
-				delete(meta, k);
-			}
-		}
+		// 半开区间覆盖空业务键和任意二进制后缀，保留相邻的描述符和回滚记录。
+		var first = new byte[]{DIRTY_KEY_PREFIX};
+		var last = new byte[]{(byte)(DIRTY_KEY_PREFIX + 1)};
+		if (isApplying())
+			batch.getWriteBatch().deleteRange(meta.getCfHandle(), first, last);
+		else
+			meta.deleteRange(writeOptions, first, last);
 	}
 
 	/** 清空 data 列族全部记录（用于 IMPORTING 遇到更高 sourceTerm 重导，或 Move 收尾清源桶）。 */
