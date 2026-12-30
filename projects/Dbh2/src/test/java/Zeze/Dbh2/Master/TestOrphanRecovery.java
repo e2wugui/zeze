@@ -289,6 +289,39 @@ public class TestOrphanRecovery {
 	}
 
 	@Test
+	void orphanCleanupCompletesWithDifferentManagersOfflineAcrossRounds() throws Exception {
+		var bucket = stageCreation("rotating", 3);
+		long id = bucket.getBucketId();
+		var first = directory(0, bucket);
+		var second = directory(1, bucket);
+		var last = directory(2, bucket);
+		env.managers.get(2).stop();
+		restartMaster();
+		await(() -> master.shadowReadyManager().length == 2);
+		var field = MasterDatabase.class.getDeclaredField("destroying");
+		field.setAccessible(true);
+		var active = (java.util.Set<?>)field.get(db);
+		db.retryPendingDestroys();
+		await(() -> !active.contains(id));
+		assertTrue(Files.notExists(first));
+		assertTrue(Files.notExists(second));
+		assertTrue(Files.exists(last));
+		assertTrue(persisted(id));
+
+		// 第一份副本已确认，第二轮即使它离线也只需补齐第三份确认。
+		env.managers.getFirst().stop();
+		await(() -> master.shadowReadyManager().length == 1);
+		var replacement = new Dbh2Manager(env.managerHome(2).toString(), "zeze2.xml");
+		env.managers.set(2, replacement);
+		replacement.start();
+		await(() -> master.shadowReadyManager().length == 2);
+		db.retryPendingDestroys();
+		await(() -> !active.contains(id));
+		assertTrue(Files.notExists(last));
+		assertFalse(persisted(id));
+	}
+
+	@Test
 	void restartBeforeFirstPublicationCleansOnlyOldBucketOfSameName() throws Exception {
 		var bucket = stageCreation("recreated", 3);
 		var agent = new Dbh2Agent(bucket.getRaftConfig());

@@ -55,7 +55,12 @@ public class MasterDatabase {
 	private final RocksDatabase.Table rocksPendingDestroy;
 	private final RocksDatabase.Table rocksRetiredMoveSources;
 
-	record DestroyTask(BBucketMeta.Data bucket, boolean retired, long queuedNanos) {
+	// destroying 保证同桶串行执行。确认按 Manager 身份跨轮次保留，Master 重启后从空集合重新确认。
+	record DestroyTask(BBucketMeta.Data bucket, boolean retired, long queuedNanos, Set<String> confirmedManagers) {
+		DestroyTask(BBucketMeta.Data bucket, boolean retired, long queuedNanos) {
+			this(bucket, retired, queuedNanos, new HashSet<>());
+		}
+
 		boolean isDue(long nowNanos, long bucketMaxTimeMs) {
 			return !retired || nowNanos - queuedNanos >= TimeUnit.MILLISECONDS.toNanos(
 					Math.max(bucketMaxTimeMs, 30 * 60_000L));
@@ -661,14 +666,13 @@ public class MasterDatabase {
 	}
 
 	private void scheduleDestroy(DestroyTask task) {
-		var target = task.bucket();
-		long id = target.getBucketId();
+		long id = task.bucket().getBucketId();
 		if (closed || !destroying.add(id))
 			return;
 		try {
 			TaskSpec.ofAction(() -> {
 				try {
-					if (!closed && pendingDestroy.get(id) == task && destroyBucketReplicas(target) && !closed) {
+					if (!closed && pendingDestroy.get(id) == task && destroyBucketReplicas(task) && !closed) {
 						var records = task.retired() ? rocksRetiredMoveSources : rocksPendingDestroy;
 						records.delete(RocksDatabase.getSyncWriteOptions(), destroyKey(id));
 						pendingDestroy.remove(id, task);
@@ -685,10 +689,13 @@ public class MasterDatabase {
 		}
 	}
 
-	private boolean destroyBucketReplicas(BBucketMeta.Data bucket) {
+	private boolean destroyBucketReplicas(DestroyTask task) {
+		var bucket = task.bucket();
 		var tableName = bucket.getTableName();
 		boolean success = !bucket.getHost2Raft().isEmpty();
 		for (var e : bucket.getHost2Raft().entrySet()) {
+			if (task.confirmedManagers().contains(e.getKey()))
+				continue;
 			var manager = master.findManagerByIdentity(e.getKey());
 			if (manager == null) {
 				success = false;
@@ -699,7 +706,9 @@ public class MasterDatabase {
 			r.Argument.setRaftConfig(bucket.getRaftConfig().replace("RaftName", e.getValue()));
 			try {
 				r.SendForWait(manager.socket, 30_000).await();
-				if (r.getResultCode() != 0) {
+				if (r.getResultCode() == 0)
+					task.confirmedManagers().add(e.getKey());
+				else {
 					success = false;
 					logger.warn("destroyBucketReplicas fail. db={} table={} manager={} rc={}",
 							databaseName, tableName, e.getKey(), IModule.getErrorCode(r.getResultCode()));
