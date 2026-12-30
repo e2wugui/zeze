@@ -98,6 +98,39 @@ public class TestSchemasLifecycleAndRelationalKeys {
 	}
 
 	@Test
+	public void retainedTableProtectsSharedAndNestedKeys() {
+		for (var key : new String[]{"Inner", "Outer"}) {
+			var previous = nestedTable(true, 2);
+			previous.tables.get("nested").keyName = key;
+			var current = nestedTable(true, 1);
+			current.tables.clear();
+			current.beans.remove("Outer");
+			current.addTable(new Schemas.Table("other", "long", "Inner"));
+			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
+			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, true));
+		}
+	}
+
+	@Test
+	public void retainedValueProtectsItsMapKey() {
+		var previous = nestedTable(false, 2);
+		var map = previous.beans.get("Outer").getVariables().get(1);
+		map.typeName = "map";
+		map.keyName = "Inner";
+		map.valueName = "long";
+		var current = nestedTable(false, 1);
+		current.tables.clear();
+		current.beans.remove("Outer");
+		current.addTable(new Schemas.Table("other", "long", "Inner"));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, false));
+
+		// 原表重新声明且移除了 map，Inner 只作普通值使用。
+		current.addBean(new Schemas.Bean("Outer", false));
+		current.addTable(new Schemas.Table("nested", "long", "Outer"));
+		assertDoesNotThrow(() -> SchemaCompatibility.check(previous, current, false));
+	}
+
+	@Test
 	public void relationalTableCurrentKeyColumnsIsFinalAndComputedBeforeConstruction() throws Exception {
 		var field = Schemas.RelationalTable.class.getField("currentKeyColumns");
 		assertEquals(Modifier.PUBLIC | Modifier.FINAL, field.getModifiers());

@@ -35,8 +35,8 @@ public final class SchemaCompatibility {
 		this.previous = previous;
 		this.current = current;
 		this.allowReuse = allowReuse;
-		oldKeys = usedKeys(previous);
-		newKeys = usedKeys(current);
+		oldKeys = usedKeys(previous, null);
+		newKeys = usedKeys(current, previous);
 	}
 
 	/** 开表前校验全部变更及历史冲突，只返回备份计划。 */
@@ -76,27 +76,53 @@ public final class SchemaCompatibility {
 		return new IllegalStateException("Found Incompatible " + path + ": " + reason);
 	}
 
-	private static Set<String> usedKeys(Schemas schemas) {
+	private static Set<String> usedKeys(Schemas schemas, @Nullable Schemas history) {
 		var pending = new ArrayDeque<String>();
 		for (var table : schemas.tables.values())
 			pending.add(table.keyName);
-		for (var bean : schemas.beans.values()) {
-			for (var field : bean.getVariables().values()) {
-				if (!field.keyName.isEmpty())
-					pending.addAll(List.of(field.keyName.split(",")));
-				if (field.typeName.equals("set"))
-					pending.add(field.valueName);
+		for (var bean : schemas.beans.values())
+			enqueueContainerKeys(pending, bean);
+		// mergeHistory 会保留缺席表。只追踪这些表仍依赖的旧定义，同名定义以本次装配为准。
+		if (history != null) {
+			var retained = new ArrayDeque<String>();
+			for (var table : history.tables.values()) {
+				if (!schemas.tables.containsKey(table.name)) {
+					pending.add(table.keyName);
+					retained.add(table.keyName);
+					retained.add(table.valueName);
+				}
+			}
+			var seen = new HashSet<String>();
+			while (!retained.isEmpty()) {
+				var name = retained.remove();
+				var bean = history.beans.get(name);
+				if (bean != null && !schemas.beans.containsKey(name) && seen.add(name)) {
+					enqueueContainerKeys(pending, bean);
+					enqueueReferences(retained, bean);
+				}
 			}
 		}
 		var keys = new HashSet<String>();
 		while (!pending.isEmpty()) {
-			var bean = schemas.beans.get(pending.remove());
+			var name = pending.remove();
+			var bean = schemas.beans.get(name);
+			if (bean == null && history != null)
+				bean = history.beans.get(name);
 			if (bean != null && bean.isBeanKey && keys.add(bean.name)) {
 				for (var field : bean.getVariables().values())
 					pending.add(field.typeName);
 			}
 		}
 		return keys;
+	}
+
+	private static void enqueueContainerKeys(ArrayDeque<String> pending, Bean bean) {
+		for (var field : bean.getVariables().values()) {
+			if (!field.keyName.isEmpty())
+				pending.addAll(List.of(field.keyName.split(",")));
+			if (field.typeName.equals("set"))
+				pending.add(field.valueName);
+		}
 	}
 
 	private void checkType(String path, String old, String now) {
