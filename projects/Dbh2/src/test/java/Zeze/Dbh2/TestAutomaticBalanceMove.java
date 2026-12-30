@@ -114,6 +114,10 @@ public class TestAutomaticBalanceMove {
 	@Test
 	void balanceOnlyMovesToAnAdditionalManagerWithCapacity() throws Exception {
 		var sender = requireNonNull(leader.getManager()).getMasterAgent();
+		for (var manager : env.managers) {
+			if (manager != leader.getManager())
+				manager.getMasterAgent().reportLoad(12_000);
+		}
 		for (int i = 0; i < 2; i++) {
 			pollLoad();
 			assertNull(sender.beginBalanceMove(original, 3000));
@@ -123,11 +127,19 @@ public class TestAutomaticBalanceMove {
 				.filter(e -> e.getValue().equals(leader.getRaft().getName())).findFirst().orElseThrow().getKey();
 		int port = addFourthManager();
 		var fourth = env.managers.getLast().getMasterAgent();
+		assertNull(sender.beginBalanceMove(original, 3000));
 		fourth.reportLoad(9500);
 		pollLoad();
 		assertNotNull(topology().findByBucketId(original.getBucketId()));
 		assertTrue(buckets(env.managers.getLast()).isEmpty());
-		fourth.reportLoad(2000);
+		// 同一身份重注册后即便已 ready，也不能把默认的 0 当成新样本。
+		fourth.register("127.0.0.1", port, 0);
+		fourth.setDbh2Ready();
+		assertEquals(4, requireNonNull(env.master).getMaster().shadowReadyManager().length);
+		assertNull(sender.beginBalanceMove(original, 3000));
+		fourth.reportLoad(9500);
+		assertNull(sender.beginBalanceMove(original, 3000));
+		fourth.reportLoad(0);
 		pollLoad();
 		var target = topology().getBuckets().firstEntry().getValue();
 		assertNotEquals(original.getBucketId(), target.getBucketId());

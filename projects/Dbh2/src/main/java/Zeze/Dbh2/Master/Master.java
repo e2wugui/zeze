@@ -53,6 +53,8 @@ public class Master extends AbstractMaster {
 		public final AsyncSocket socket;
 		public final BRegister.Data data;
 		public double load;
+		// 仅自动 Move 要求本次注册后已收到有效负载，未上报和实际零负载需区分。
+		boolean loadReported;
 		public boolean ready;
 
 		public Manager(AsyncSocket socket, BRegister.Data data) {
@@ -441,14 +443,14 @@ public class Master extends AbstractMaster {
 		try {
 			var selected = new ArrayList<Manager>();
 			var source = sender != null ? findManager(sender) : null;
-			if (source == null || !source.ready || !replicas.contains(source.identity())
+			if (source == null || !source.ready || !source.loadReported || !replicas.contains(source.identity())
 					|| !Double.isFinite(source.load) || !Double.isFinite(bucketLoad) || bucketLoad <= 0)
 				return selected;
 			double limit = dbh2Config.getSplitMaxManagerLoad();
 			var candidates = shadowReadyManager();
 			Arrays.sort(candidates, new ManagerLoadComparator());
 			for (var candidate : candidates) {
-				if (candidate == source || !(candidate.load >= 0 && candidate.load < limit))
+				if (candidate == source || !candidate.loadReported || !(candidate.load >= 0 && candidate.load < limit))
 					continue;
 				if (!replicas.contains(candidate.identity())
 						&& candidate.load + bucketLoad >= Math.min(source.load, limit))
@@ -660,6 +662,7 @@ public class Master extends AbstractMaster {
 			if (null == manager)
 				return errorCode(eManagerNotFound);
 			manager.load = r.Argument.getLoad();
+			manager.loadReported = Double.isFinite(manager.load) && manager.load >= 0;
 			r.SendResult();
 			return 0;
 		} finally {

@@ -10,6 +10,7 @@ import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
 import Zeze.Builtin.Dbh2.Master.BRegister;
 import Zeze.Builtin.Dbh2.Master.BeginMigration;
+import Zeze.Builtin.Dbh2.Master.ReportLoad;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Binary;
@@ -34,6 +35,7 @@ public class TestBalanceMovePlacement {
 		data.setPort(7000 + managers.size());
 		var m = new Master.Manager(mock(AsyncSocket.class), data);
 		m.load = load;
+		m.loadReported = true;
 		m.ready = true;
 		managers.add(m);
 		if (replica)
@@ -81,6 +83,48 @@ public class TestBalanceMovePlacement {
 
 	private List<Master.Manager> choose() {
 		return master.choiceBalanceMoveManagers(sender.socket, source.getHost2Raft().keySet(), 3_000);
+	}
+
+	@Test
+	void unreportedLoadOnlyBlocksAutomaticPlacement() throws Exception {
+		var newcomer = add(0, false);
+		newcomer.loadReported = false;
+		assertFalse(choose().contains(newcomer));
+		assertEquals(master.errorCode(Master.eNoBalanceBenefit), db.beginMigration(request()));
+		assertTrue(table.activeMigrations.isEmpty());
+		assertEquals(1, master.nextBucketId());
+		assertEquals(1, master.nextMigrationId());
+
+		report(newcomer, 0);
+		assertTrue(choose().contains(newcomer));
+		var retained = managers.get(1);
+		retained.loadReported = false;
+		assertFalse(choose().contains(retained));
+		sender.loadReported = false;
+		assertTrue(choose().isEmpty());
+		for (var manager : managers)
+			manager.loadReported = false;
+		assertEquals(3, master.choiceManagers().size());
+		assertEquals(3, master.choiceSmallLoadManagers().size());
+	}
+
+	private void report(Master.Manager manager, double load) throws Exception {
+		var rpc = new ReportLoad();
+		rpc.setSender(manager.socket);
+		rpc.Argument.setLoad(load);
+		assertEquals(0, master.ProcessReportLoadRequest(rpc));
+	}
+
+	@Test
+	void invalidReportRevokesEligibilityUntilNextValidSample() throws Exception {
+		var newcomer = add(0, false);
+		for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+			report(newcomer, invalid);
+			assertFalse(newcomer.loadReported);
+			assertFalse(choose().contains(newcomer));
+			report(newcomer, 0);
+			assertTrue(choose().contains(newcomer));
+		}
 	}
 
 	@Test
