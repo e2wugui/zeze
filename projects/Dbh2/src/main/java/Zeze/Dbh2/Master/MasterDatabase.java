@@ -47,6 +47,8 @@ public class MasterDatabase {
 	private final ConcurrentHashMap<String, MasterTable.Data> tables = new ConcurrentHashMap<>();
 	// 按表名引用计数串行化首次建表流程（与 tables 隔离，成功/失败路径归零自动回收零泄漏）
 	private final ConcurrentHashMap<String, RefLock> creatingTableLocks = new ConcurrentHashMap<>();
+	// 发布异常且无法读回结果时，后续同名建表须在建表锁内先确认上次结果。
+	private final ConcurrentHashMap<String, BBucketMeta.Data> uncertainCreates = new ConcurrentHashMap<>();
 	private final RocksDatabase.Table rocksTables;
 	// 独立列族精确记录 (tableName, sourceBucketId, sourceEpoch) -> committedMigrationId（无淘汰上限，精确区分同 epoch 中止/提交）
 	private final RocksDatabase.Table rocksCommittedMigrations;
@@ -147,6 +149,7 @@ public class MasterDatabase {
 		});
 		createLock.lock();
 		try {
+			resolveUncertainCreate(tableName);
 			existing = tables.get(tableName);
 			if (existing != null && existing.created) {
 				logger.info("create table exist: {}.{}", databaseName, tableName);
@@ -171,20 +174,27 @@ public class MasterDatabase {
 
 			var raftNames = buildRaftConfig(bucket, managers);
 			table.buckets.put(bucket.getKeyFirst(), bucket);
+			saveDestroyIntent(bucket);
 			try {
 				createBucketRafts(managers, bucket, raftNames);
 				initBucket(bucket, 0L);
-				table.created = true;
-				saveTableRocks(tableName, table);
-				tables.put(tableName, table);
 			} catch (Throwable t) {
+				queueDestroy(bucket);
+				throw Task.forceThrow(t);
+			}
+			table.created = true;
+			try {
+				saveTableAndDestroyIntents(tableName, table, bucket, List.of());
+			} catch (Throwable t) {
+				uncertainCreates.put(tableName, bucket);
 				try {
-					destroyBucketRafts(managers, bucket, raftNames);
+					resolveUncertainCreate(tableName);
 				} catch (Throwable cleanup) {
 					t.addSuppressed(cleanup);
 				}
 				throw Task.forceThrow(t);
 			}
+			tables.put(tableName, table);
 			outIsNew.value = true;
 			logger.info("create table new: {}.{}", databaseName, tableName);
 			return table;
@@ -291,7 +301,7 @@ public class MasterDatabase {
 				var active = new ActiveMigration(plan, System.currentTimeMillis());
 				table.activeMigrations.put(srcNow.getBucketId(), active);
 				try {
-					saveMigrationChange(tableName, table, target, List.of());
+					saveTableAndDestroyIntents(tableName, table, target, List.of());
 				} catch (RocksDBException ex) {
 					table.activeMigrations.remove(srcNow.getBucketId());
 					throw ex;
@@ -431,7 +441,7 @@ public class MasterDatabase {
 			if (active != null && active.plan.getMigrationId() == arg.getMigrationId()) {
 				table.activeMigrations.remove(arg.getSourceBucketId());
 				try {
-					saveMigrationChange(tableName, table, null, List.of(active.plan.getTargetBucket()));
+					saveTableAndDestroyIntents(tableName, table, null, List.of(active.plan.getTargetBucket()));
 				} catch (RocksDBException ex) {
 					table.activeMigrations.put(arg.getSourceBucketId(), active);
 					throw ex;
@@ -500,7 +510,7 @@ public class MasterDatabase {
 					try {
 						for (var m : removed)
 							orphans.add(m.plan.getTargetBucket().copy());
-						saveMigrationChange(tableName, table, null, orphans);
+						saveTableAndDestroyIntents(tableName, table, null, orphans);
 					} catch (RocksDBException ex) {
 						for (var m : removed)
 							table.activeMigrations.put(m.plan.getSourceBucketId(), m);
@@ -578,37 +588,23 @@ public class MasterDatabase {
 			throw Task.forceThrow(firstError);
 	}
 
-	private static void destroyBucketRafts(ArrayList<Master.Manager> managers,
-										   BBucketMeta.Data bucket, ArrayList<String> raftNames) {
-		var rpcs = new ArrayList<DestroyBucket>();
-		var futures = new ArrayList<TaskCompletionSource<?>>();
-		var managerIndices = new ArrayList<Integer>();
-		for (var i = 0; i < managers.size(); ++i) {
-			var r = new DestroyBucket();
-			r.Argument.assign(bucket);
-			r.Argument.setRaftConfig(bucket.getRaftConfig().replace("RaftName", raftNames.get(i)));
-			try {
-				futures.add(r.SendForWait(managers.get(i).socket, 30_000));
-				rpcs.add(r);
-				managerIndices.add(i);
-			} catch (Throwable ex) {
-				logger.error("DestroyBucket send fail. manager={}",
-						managers.get(i).data.getDbh2RaftAcceptorName(), ex);
-			}
+	private void resolveUncertainCreate(String tableName) throws RocksDBException {
+		var bucket = uncertainCreates.get(tableName);
+		if (bucket == null)
+			return;
+		if (rocksPendingDestroy.get(destroyKey(bucket.getBucketId())) != null) {
+			queueDestroy(bucket);
+		} else {
+			// 发布和撤销意图同批提交。读回正式表，避免重试覆盖已发布的桶。
+			var raw = rocksTables.get(tableName.getBytes(StandardCharsets.UTF_8));
+			var table = new Data();
+			if (raw != null)
+				table.decodeFromRocks(ByteBuffer.Wrap(raw), System.currentTimeMillis());
+			if (!table.created || table.findByBucketId(bucket.getBucketId()) == null)
+				throw new IllegalStateException("Cannot confirm table publication: " + databaseName + "." + tableName);
+			tables.put(tableName, table);
 		}
-		for (var j = 0; j < futures.size(); ++j) {
-			int mgrIdx = managerIndices.get(j);
-			try {
-				futures.get(j).await();
-				var rc = rpcs.get(j).getResultCode();
-				if (rc != 0)
-					logger.error("DestroyBucket fail. manager={} rc={}",
-							managers.get(mgrIdx).data.getDbh2RaftAcceptorName(), IModule.getErrorCode(rc));
-			} catch (Throwable ex) {
-				logger.error("DestroyBucket await fail. manager={}",
-						managers.get(mgrIdx).data.getDbh2RaftAcceptorName(), ex);
-			}
-		}
+		uncertainCreates.remove(tableName);
 	}
 
 	private static byte[] destroyKey(long id) {
@@ -623,9 +619,9 @@ public class MasterDatabase {
 		rocksPendingDestroy.put(RocksDatabase.getSyncWriteOptions(), destroyKey(target.getBucketId()), value.Copy());
 	}
 
-	// Begin 持久化计划时撤销预写的清理记录；Abort（含批量超时）时原子加入清理记录。
-	private void saveMigrationChange(String tableName, Data table, BBucketMeta.@Nullable Data created,
-									 List<BBucketMeta.Data> aborted) throws RocksDBException {
+	// 首次建表或登记迁移计划时撤销预写的清理记录；中止迁移时原子加入清理记录。
+	void saveTableAndDestroyIntents(String tableName, Data table, BBucketMeta.@Nullable Data created,
+									List<BBucketMeta.Data> aborted) throws RocksDBException {
 		try (var batch = rocksDb.borrowBatch()) {
 			rocksTables.put(batch, tableName.getBytes(StandardCharsets.UTF_8), table.encodeForRocks().Copy());
 			if (created != null)
@@ -712,9 +708,7 @@ public class MasterDatabase {
 	}
 
 	private void saveTableRocks(String tableName, MasterTable.Data table) throws RocksDBException {
-		var bbValue = table.encodeForRocks();
-		var key = tableName.getBytes(StandardCharsets.UTF_8);
-		rocksTables.put(RocksDatabase.getSyncWriteOptions(), key, 0, key.length, bbValue.Bytes, 0, bbValue.WriteIndex);
+		saveTableAndDestroyIntents(tableName, table, null, List.of());
 	}
 
 	private void saveTableAndCommittedMigrationRocks(String tableName, MasterTable.Data table,

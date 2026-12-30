@@ -8,22 +8,28 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Dbh2.Bucket;
 import Zeze.Dbh2.Dbh2;
+import Zeze.Dbh2.Dbh2Agent;
 import Zeze.Dbh2.Dbh2Manager;
 import Zeze.Dbh2.Dbh2TestEnv;
 import Zeze.Net.Binary;
 import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.Database.AbstractKVTable;
+import Zeze.Util.OutObject;
 import Zeze.Util.RocksDatabase;
+import Zeze.Util.StableHash;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.rocksdb.RocksDBException;
 
 /** 真实三副本桶，手动触发与 Master 定时器相同的重试，不缩短生产超时。 */
 @Timeout(120)
@@ -48,12 +54,16 @@ public class TestOrphanRecovery {
 		env.stopAll();
 	}
 
-	@SuppressWarnings("unchecked")
 	private void bind(Main main) throws Exception {
 		master = main.getMaster();
+		db = database(DB);
+	}
+
+	@SuppressWarnings("unchecked")
+	private MasterDatabase database(String name) throws Exception {
 		var field = Master.class.getDeclaredField("databases");
 		field.setAccessible(true);
-		db = requireNonNull(((Map<String, MasterDatabase>)field.get(master)).get(DB));
+		return requireNonNull(((Map<String, MasterDatabase>)field.get(master)).get(name));
 	}
 
 	private void restartMaster() throws Exception {
@@ -73,15 +83,19 @@ public class TestOrphanRecovery {
 	}
 
 	private boolean persisted(long id) throws Exception {
+		return persisted(db, id);
+	}
+
+	private static boolean persisted(MasterDatabase database, long id) throws Exception {
 		var field = MasterDatabase.class.getDeclaredField("rocksPendingDestroy");
 		field.setAccessible(true);
 		var key = new byte[8];
 		ByteBuffer.longBeHandler.set(key, 0, id);
-		return ((RocksDatabase.Table)field.get(db)).get(key) != null;
+		return ((RocksDatabase.Table)field.get(database)).get(key) != null;
 	}
 
 	private Path directory(int index, BBucketMeta.Data target) {
-		var root = env.managerHome(index).resolve(DB).resolve(TABLE);
+		var root = env.managerHome(index).resolve(target.getDatabaseName()).resolve(target.getTableName());
 		for (var name : target.getHost2Raft().values()) {
 			var path = root.resolve(name.substring(name.lastIndexOf('_') + 1));
 			if (Files.isRegularFile(path.resolve(name).resolve("raft.xml")))
@@ -99,7 +113,178 @@ public class TestOrphanRecovery {
 		for (int i = 0; i < 100 && persisted(target.getBucketId()); i++)
 			Thread.sleep(50);
 		assertFalse(persisted(target.getBucketId()));
-		assertNotEquals(target.getBucketId(), requireNonNull(db.locateBucket(TABLE, Binary.Empty)).getBucketId());
+		if (TABLE.equals(target.getTableName()))
+			assertNotEquals(target.getBucketId(), requireNonNull(db.locateBucket(TABLE, Binary.Empty)).getBucketId());
+	}
+
+	// 在真实建表流程的同步批次前后注入异常，覆盖未提交、已提交但调用方收到异常两种结果。
+	private static final class FailingPublication extends MasterDatabase implements AutoCloseable {
+		boolean afterCommit;
+		boolean closeAfterCommit;
+		boolean stopped;
+		BBucketMeta.Data attempted;
+
+		FailingPublication(Master master) {
+			super(master, "publicationTest");
+		}
+
+		@Override
+		void saveTableAndDestroyIntents(String name, MasterTable.Data table, BBucketMeta.Data created,
+										List<BBucketMeta.Data> aborted) throws RocksDBException {
+			attempted = requireNonNull(created);
+			if (afterCommit)
+				super.saveTableAndDestroyIntents(name, table, created, aborted);
+			if (closeAfterCommit)
+				close();
+			throw new RocksDBException("injected publication failure");
+		}
+
+		@Override
+		public void close() {
+			if (!stopped) {
+				stopped = true;
+				super.close();
+			}
+		}
+	}
+
+	@Test
+	void publicationFailureCleansOnlyUnpublishedReplicas() throws Exception {
+		try (var database = new FailingPublication(master)) {
+			var isNew = new OutObject<Boolean>();
+			assertThrows(RocksDBException.class, () -> database.createTable(TABLE, isNew));
+			var old = requireNonNull(database.attempted);
+			assertNull(database.getTable(TABLE));
+			assertFalse(isNew.value);
+			database.afterCommit = true;
+			assertThrows(RocksDBException.class, () -> database.createTable(TABLE, isNew));
+			var created = database.attempted;
+			assertNotEquals(old.getBucketId(), created.getBucketId());
+			assertFalse(persisted(database, created.getBucketId()));
+			var existing = requireNonNull(database.createTable(TABLE, isNew));
+			assertFalse(isNew.value);
+			assertNotNull(existing.findByBucketId(created.getBucketId()));
+			for (int i = 0; i < 100 && persisted(database, old.getBucketId()); i++)
+				Thread.sleep(50);
+			assertFalse(persisted(database, old.getBucketId()));
+			for (int i = 0; i < 3; i++) {
+				directory(i, created);
+				var root = env.managerHome(i).resolve(old.getDatabaseName()).resolve(TABLE);
+				for (var name : old.getHost2Raft().values())
+					assertFalse(Files.exists(root.resolve(name.substring(name.lastIndexOf('_') + 1))));
+			}
+		}
+	}
+
+	@Test
+	void publishedFirstBucketSurvivesRestartBeforeMemoryPublication() throws Exception {
+		var isNew = new OutObject<Boolean>();
+		BBucketMeta.Data bucket;
+		try (var interrupted = new FailingPublication(master)) {
+			interrupted.afterCommit = true;
+			interrupted.closeAfterCommit = true;
+			var error = assertThrows(RocksDBException.class, () -> interrupted.createTable(TABLE, isNew));
+			assertEquals(1, error.getSuppressed().length);
+			bucket = requireNonNull(interrupted.attempted);
+			assertNull(interrupted.getTable(TABLE));
+			assertThrows(IllegalStateException.class, () -> interrupted.createTable(TABLE, isNew));
+			assertEquals(bucket.getBucketId() + 1, master.nextBucketId(), "结果未知时不得分配新桶");
+		}
+		restartMaster();
+		await(() -> master.shadowReadyManager().length == 3);
+		var recovered = database(bucket.getDatabaseName());
+		recovered.retryPendingDestroys();
+		assertFalse(persisted(recovered, bucket.getBucketId()));
+		assertNotNull(requireNonNull(recovered.createTable(TABLE, isNew)).findByBucketId(bucket.getBucketId()));
+		assertFalse(isNew.value);
+		for (int i = 0; i < 3; i++)
+			directory(i, bucket);
+	}
+
+	private BBucketMeta.Data stageCreation(String table, int replicas) throws Exception {
+		var managers = master.choiceManagers();
+		var bucket = new BBucketMeta.Data();
+		bucket.setDatabaseName(DB);
+		bucket.setTableName(table);
+		bucket.setBucketId(master.nextBucketId());
+		bucket.setEpoch(1);
+		var build = MasterDatabase.class.getDeclaredMethod("buildRaftConfig", BBucketMeta.Data.class, ArrayList.class);
+		build.setAccessible(true);
+		var names = build.invoke(db, bucket, managers);
+		db.saveDestroyIntent(bucket);
+		managers.subList(replicas, managers.size()).clear();
+		var create = MasterDatabase.class.getDeclaredMethod("createBucketRafts", ArrayList.class,
+				BBucketMeta.Data.class, ArrayList.class);
+		create.setAccessible(true);
+		create.invoke(null, managers, bucket, names);
+		return bucket;
+	}
+
+	@Test
+	void restartCleansIntentsWithNoOrPartialReplicas() throws Exception {
+		var empty = stageCreation("empty", 0);
+		var partial = stageCreation("partial", 2);
+		var dirs = new ArrayList<Path>();
+		for (int i = 0; i < 3; i++) {
+			var root = env.managerHome(i).resolve(DB).resolve("partial");
+			if (Files.isDirectory(root))
+				dirs.add(directory(i, partial));
+		}
+		assertEquals(2, dirs.size());
+		assertTrue(persisted(empty.getBucketId()));
+		assertTrue(persisted(partial.getBucketId()));
+		restartMaster();
+		retryAndCheck(empty);
+		retryAndCheck(partial, dirs.toArray(Path[]::new));
+		assertNull(db.getTable("empty"));
+		assertNull(db.getTable("partial"));
+	}
+
+	@Test
+	void restartBeforeFirstPublicationCleansOnlyOldBucketOfSameName() throws Exception {
+		var bucket = stageCreation("recreated", 3);
+		var agent = new Dbh2Agent(bucket.getRaftConfig());
+		try {
+			agent.initBucket(bucket, 0L);
+		} finally {
+			agent.close();
+		}
+		var first = directory(0, bucket);
+		var second = directory(1, bucket);
+		var last = directory(2, bucket);
+		env.managers.get(2).stop();
+		restartMaster();
+		await(() -> master.shadowReadyManager().length == 2);
+		assertNull(db.getTable(bucket.getTableName()));
+		db.retryPendingDestroys();
+		await(() -> !Files.exists(first) && !Files.exists(second));
+		assertTrue(Files.exists(last));
+		assertTrue(persisted(bucket.getBucketId()));
+		var replacement = new Dbh2Manager(env.managerHome(2).toString(), "zeze2.xml");
+		env.managers.set(2, replacement);
+		replacement.start();
+		await(() -> master.shadowReadyManager().length == 3);
+		var database = requireNonNull(env.database);
+		var name = bucket.getTableName();
+		var table = (AbstractKVTable)database.openTable(name, StableHash.hash32(name));
+		try {
+			table.waitReady();
+			var current = requireNonNull(db.locateBucket(name, Binary.Empty));
+			assertNotEquals(bucket.getBucketId(), current.getBucketId());
+			assertFalse(persisted(current.getBucketId()));
+			var key = ByteBuffer.Wrap(new byte[]{42});
+			try (var tx = database.beginTransaction()) {
+				table.replace(tx, key, env.value);
+				tx.commit();
+			}
+			retryAndCheck(bucket, last);
+			assertEquals(current.getBucketId(), requireNonNull(db.locateBucket(name, Binary.Empty)).getBucketId());
+			assertEquals(env.value, table.find(key));
+			for (int i = 0; i < 3; i++)
+				directory(i, current);
+		} finally {
+			table.close();
+		}
 	}
 
 	@Test
@@ -184,19 +369,7 @@ public class TestOrphanRecovery {
 
 	@Test
 	void restartBetweenCreateAndPlanCleansReplicasAndRejectsLateCreate() throws Exception {
-		var managers = master.choiceSmallLoadManagers();
-		var target = new BBucketMeta.Data();
-		target.setDatabaseName(DB);
-		target.setTableName(TABLE);
-		target.setBucketId(master.nextBucketId());
-		var build = MasterDatabase.class.getDeclaredMethod("buildRaftConfig", BBucketMeta.Data.class, ArrayList.class);
-		build.setAccessible(true);
-		var names = build.invoke(db, target, managers);
-		db.saveDestroyIntent(target);
-		var create = MasterDatabase.class.getDeclaredMethod("createBucketRafts", ArrayList.class,
-				BBucketMeta.Data.class, ArrayList.class);
-		create.setAccessible(true);
-		create.invoke(null, managers, target, names);
+		var target = stageCreation(TABLE, 3);
 		var first = directory(0, target);
 		var second = directory(1, target);
 		var last = directory(2, target);
