@@ -541,6 +541,7 @@ public final class GcmLeaseCoordinator {
 			return false;
 		TermPreemptedException preemptedToDepose = null;
 		boolean committed = false;
+		boolean needKick = false;
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
@@ -561,6 +562,7 @@ public final class GcmLeaseCoordinator {
 					return new EpochEntry(ep, existing != null ? existing.reclaimRecord : null,
 							EpochStage.CLEAN_CLOSING, false, 0L, null);
 				});
+				needKick = true;
 			}
 			logger.error("markClosedCleanlySync failed, queued in reconciler: epoch={}", permissionEpoch, ex);
 		} finally {
@@ -568,6 +570,8 @@ public final class GcmLeaseCoordinator {
 		}
 		if (preemptedToDepose != null && !closed.get())
 			markDeposed(preemptedToDepose.getMessage());
+		else if (needKick && !closed.get() && !deposed.get())
+			kickReconciler();
 		return committed;
 	}
 
@@ -1248,18 +1252,30 @@ public final class GcmLeaseCoordinator {
 		if (!closed.compareAndSet(false, true))
 			return;
 		trackedEpochs.clear();
+		boolean interrupted = Thread.interrupted();
 		boolean locked = false;
 		try {
-			locked = dbOpLock.writeLock().tryLock(5, TimeUnit.SECONDS);
-		} catch (InterruptedException ie) {
-			Thread.currentThread().interrupt();
-		}
-		try {
+			// 覆盖 revokeWithRetry/revokeSyncForRaft 16 次重试（~6.8s + DB I/O）窗口，避免在途写库未退出即提前关库。
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+			while (!locked) {
+				long remainNanos = deadline - System.nanoTime();
+				if (remainNanos <= 0L)
+					break;
+				try {
+					locked = dbOpLock.writeLock().tryLock(remainNanos, TimeUnit.NANOSECONDS);
+				} catch (InterruptedException ie) {
+					interrupted = true;
+				}
+			}
+			if (!locked)
+				logger.warn("GcmLeaseCoordinator.close timed out waiting for dbOpLock writeLock, proceeding with shutdown");
 			LeaseControlPlaneFactory.closeQuietly(ownedDatabases);
 			LeaseControlPlaneFactory.stopProvidersQuietly(ownedProviders);
 		} finally {
 			if (locked)
 				dbOpLock.writeLock().unlock();
+			if (interrupted)
+				Thread.currentThread().interrupt();
 		}
 	}
 
