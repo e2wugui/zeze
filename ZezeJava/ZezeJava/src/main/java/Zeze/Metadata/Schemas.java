@@ -35,6 +35,12 @@ public class Schemas implements Serializable {
 		// 错误检查定义：1. 旧的映射不能被删除；2. typeId映射的className不能改变；
 		public final LongHashMap<String> dynamicBeans = new LongHashMap<>();
 
+		boolean sameDefinition(Variable other) {
+			return id == other.id && name.equals(other.name) && typeName.equals(other.typeName)
+					&& keyName.equals(other.keyName) && valueName.equals(other.valueName)
+					&& dynamicBeans.equals(other.dynamicBeans);
+		}
+
 		Variable copy() {
 			var result = new Variable();
 			result.id = id;

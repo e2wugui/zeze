@@ -270,6 +270,40 @@ public class TestComponentSchemas {
 	}
 
 	@Test
+	public void mergedDynamicHistoryIgnoresInsertionOrderButRejectsRemaps() {
+		var previous = new Schemas();
+		var current = new Schemas();
+		current.addBean(new Schemas.Bean("Merged", false));
+		for (var name : List.of("First", "Second")) {
+			var bean = new Schemas.Bean(name, false);
+			var field = new Schemas.Variable();
+			field.id = 1;
+			field.name = "payload";
+			field.typeName = "dynamic";
+			// 1 和 6 在默认 LongHashMap 中冲突，逆序插入会改变迭代顺序。
+			if (name.equals("First")) {
+				field.dynamicBeans.put(1, "A");
+				field.dynamicBeans.put(6, "B");
+			} else {
+				field.dynamicBeans.put(6, "B");
+				field.dynamicBeans.put(1, "A");
+			}
+			bean.addVariable(field);
+			previous.addBean(bean);
+			previous.addTable(new Schemas.Table(name, "long", name));
+			current.addTable(new Schemas.Table(name, "long", "Merged"));
+		}
+		SchemaCompatibility.precheck(previous, current, false);
+		var snapshot = SchemaCompatibility.check(previous, current, false).snapshot();
+		var candidates = snapshot.beans.get("Merged").getDeletedVars().get(1).dynamicBeans;
+		assertEquals("A", candidates.get(1));
+		assertEquals("B", candidates.get(6));
+		previous.beans.get("Second").getVariables().get(1).dynamicBeans.put(6, "C");
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, false));
+	}
+
+	@Test
 	public void additionsAreCompatibleButWireRemapsAndNestedChangesAreNot() throws Exception {
 		var base = new SchemaBuilder().assemble(List.of(new tNodes()));
 		var extended = new demo.Schemas().assemble(List.of(new tNodes()));

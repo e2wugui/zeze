@@ -163,7 +163,7 @@ public final class SchemaCompatibility {
 		var existing = now.getDeletedVars().get(field.id);
 		if (existing == null)
 			existing = removed.computeIfAbsent(now.name, ignored -> new HashMap<>()).putIfAbsent(field.id, field);
-		if (existing != null && !ByteBuffer.encode(existing).equals(ByteBuffer.encode(field)))
+		if (existing != null && !existing.sameDefinition(field))
 			throw incompatible(now.name, "conflicting history for field " + field.id);
 	}
 
