@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BBatchTid extends Zeze.Transaction.Bean implements BBatchTidReadOnly {
     public static final long TYPEID = -8862994320894252651L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBatchTid.class, TYPEID, BBatchTid::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBatchTid.class, TYPEID, BBatchTid::new, Data.class, Data::new)
             .field(1, "Tid", "long")
             .build();
 

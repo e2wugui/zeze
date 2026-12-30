@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BReadWriteLock extends Zeze.Transaction.Bean implements BReadWriteLockReadOnly {
     public static final long TYPEID = 5310988726582781550L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BReadWriteLock.class, TYPEID, BReadWriteLock::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BReadWriteLock.class, TYPEID, BReadWriteLock::new, Data.class, Data::new)
             .field(1, "LockName", BLockName.class)
             .field(2, "OperateType", "int")
             .field(3, "TimeoutMs", "int")

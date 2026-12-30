@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BServerLoad extends Zeze.Transaction.Bean implements BServerLoadReadOnly {
     public static final long TYPEID = 721066858319381566L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BServerLoad.class, TYPEID, BServerLoad::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BServerLoad.class, TYPEID, BServerLoad::new, Data.class, Data::new)
             .field(1, "ServerId", "int")
             .field(2, "ServiceIp", "string")
             .field(3, "ServicePort", "int")

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BGetDataWithVersionResult extends Zeze.Transaction.Bean implements BGetDataWithVersionResultReadOnly {
     public static final long TYPEID = -8130963699390036945L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BGetDataWithVersionResult.class, TYPEID, BGetDataWithVersionResult::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BGetDataWithVersionResult.class, TYPEID, BGetDataWithVersionResult::new, Data.class, Data::new)
             .field(1, "Data", "binary")
             .field(2, "Version", "long")
             .build();

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSetUserState extends Zeze.Transaction.Bean implements BSetUserStateReadOnly {
     public static final long TYPEID = -4860388989628287875L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSetUserState.class, TYPEID, BSetUserState::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSetUserState.class, TYPEID, BSetUserState::new, Data.class, Data::new)
             .field(1, "linkSid", "long")
             .field(2, "userState", BUserState.class)
             .build();

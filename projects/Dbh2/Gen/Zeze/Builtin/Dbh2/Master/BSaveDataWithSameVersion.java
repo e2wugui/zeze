@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSaveDataWithSameVersion extends Zeze.Transaction.Bean implements BSaveDataWithSameVersionReadOnly {
     public static final long TYPEID = -2351623358007351459L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSaveDataWithSameVersion.class, TYPEID, BSaveDataWithSameVersion::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSaveDataWithSameVersion.class, TYPEID, BSaveDataWithSameVersion::new, Data.class, Data::new)
             .field(1, "Key", "binary")
             .field(2, "Data", "binary")
             .field(3, "Version", "long")

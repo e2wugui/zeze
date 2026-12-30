@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BModule extends Zeze.Transaction.Collections.MapValueBean implements BModuleReadOnly {
     public static final long TYPEID = 5883923521926593765L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BModule.class, TYPEID, BModule::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BModule.class, TYPEID, BModule::new, Data.class, Data::new)
             .field(1, "ChoiceType", "int")
             .field(2, "Dynamic", "bool")
             .build();

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BModuleRedirectAllRequest extends Zeze.Transaction.Bean implements BModuleRedirectAllRequestReadOnly {
     public static final long TYPEID = -1938324199607833342L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BModuleRedirectAllRequest.class, TYPEID, BModuleRedirectAllRequest::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BModuleRedirectAllRequest.class, TYPEID, BModuleRedirectAllRequest::new, Data.class, Data::new)
             .field(1, "ModuleId", "int")
             .field(2, "HashCodeConcurrentLevel", "int")
             .set(3, "HashCodes", "int")

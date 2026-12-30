@@ -12,6 +12,8 @@ import Zeze.Metadata.Schema.Definition;
 import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Metadata.Schema.Extension;
 import Zeze.Metadata.Schema.GridRef;
+import Zeze.Metadata.Schema.HasBean;
+import Zeze.Metadata.Schema.HasData;
 import Zeze.Metadata.Schema.MapRef;
 import Zeze.Metadata.Schema.Ref;
 import Zeze.Metadata.Schema.Scalar;
@@ -154,8 +156,8 @@ public class SchemaBuilder {
 					throw new IllegalStateException("Duplicate candidate " + d.name());
 				if (classes != null) {
 					DynamicRegistry.validate(d, c.wireId(), bean);
-					if (bean.bean != null && classes.put(bean.bean.type(), bean) != null
-							|| bean.data != null && classes.put(bean.data.type(), bean) != null)
+					if (bean.factories instanceof HasBean bf && classes.put(bf.bean().type(), bean) != null
+							|| bean.factories instanceof HasData df && classes.put(df.data().type(), bean) != null)
 						throw new IllegalStateException("Duplicate candidate " + bean.name + " in " + d.name());
 					visitBean(bean);
 				}
@@ -182,9 +184,10 @@ public class SchemaBuilder {
 		private void visitBean(BeanDef b) {
 			if (!mark(b))
 				return;
-			if (!b.key && ids.putIfAbsent(b.typeId, b) != null)
+			boolean key = b.factories instanceof Schema.Key;
+			if (!key && ids.putIfAbsent(b.typeId, b) != null)
 				throw new IllegalStateException("Conflicting typeId " + b.typeId + " for " + b.name);
-			var bean = new Schemas.Bean(b.name, b.key);
+			var bean = new Schemas.Bean(b.name, key);
 			schemas.addBean(bean);
 			for (var f : b.fields) {
 				var v = new Schemas.Variable();

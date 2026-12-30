@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BUserState extends Zeze.Transaction.Bean implements BUserStateReadOnly {
     public static final long TYPEID = 5802054934505091577L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BUserState.class, TYPEID, BUserState::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BUserState.class, TYPEID, BUserState::new, Data.class, Data::new)
             .field(1, "context", "string")
             .field(2, "contextx", "binary")
             .field(3, "onlineSetName", "string")

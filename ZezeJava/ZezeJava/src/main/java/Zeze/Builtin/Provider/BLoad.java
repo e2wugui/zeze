@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BLoad extends Zeze.Transaction.Bean implements BLoadReadOnly {
     public static final long TYPEID = 8972064501607813483L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLoad.class, TYPEID, BLoad::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLoad.class, TYPEID, BLoad::new, Data.class, Data::new)
             .field(1, "Online", "int")
             .field(2, "ProposeMaxOnline", "int")
             .field(3, "OnlineNew", "int")

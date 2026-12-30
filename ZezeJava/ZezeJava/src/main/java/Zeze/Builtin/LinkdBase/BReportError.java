@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public final class BReportError extends Zeze.Transaction.Bean implements BReportErrorReadOnly {
     public static final long TYPEID = -947669033141460287L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BReportError.class, TYPEID, BReportError::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BReportError.class, TYPEID, BReportError::new, Data.class, Data::new)
             .field(1, "from", "int")
             .field(2, "code", "int")
             .field(3, "desc", "string")

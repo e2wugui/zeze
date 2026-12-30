@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BClearInUse extends Zeze.Transaction.Bean implements BClearInUseReadOnly {
     public static final long TYPEID = -5497586704851966855L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BClearInUse.class, TYPEID, BClearInUse::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BClearInUse.class, TYPEID, BClearInUse::new, Data.class, Data::new)
             .field(1, "LocalId", "int")
             .field(2, "Global", "string")
             .build();

@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BBatch extends Zeze.Transaction.Bean implements BBatchReadOnly {
     public static final long TYPEID = -2614323448581124612L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBatch.class, TYPEID, BBatch::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBatch.class, TYPEID, BBatch::new, Data.class, Data::new)
             .map(1, "Puts", "binary", "binary")
             .set(2, "Deletes", "binary")
             .field(3, "QueryIp", "string")

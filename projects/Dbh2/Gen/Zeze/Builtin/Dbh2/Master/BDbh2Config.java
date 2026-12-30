@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BDbh2Config extends Zeze.Transaction.Bean implements BDbh2ConfigReadOnly {
     public static final long TYPEID = 1761638729449220740L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BDbh2Config.class, TYPEID, BDbh2Config::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BDbh2Config.class, TYPEID, BDbh2Config::new, Data.class, Data::new)
             .field(1, "Database", "string")
             .field(2, "Table", "string")
             .field(3, "RaftConfig", "string")

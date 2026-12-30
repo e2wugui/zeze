@@ -32,9 +32,8 @@ namespace Zeze.Gen.java
                 head = $"Zeze.Metadata.Schema.dataBean({bean.Name}.class, TYPEID, {bean.Name}::new)";
             else
             {
-                head = $"Zeze.Metadata.Schema.bean({bean.Name}.class, TYPEID, {bean.Name}::new)";
-                if (Program.isData(bean))
-                    head += ".data(Data.class, Data::new)";
+                var data = Program.isData(bean) ? ", Data.class, Data::new" : "";
+                head = $"Zeze.Metadata.Schema.bean({bean.Name}.class, TYPEID, {bean.Name}::new{data})";
             }
             WriteBuilderFields(sw, head, bean.Space, bean.Variables);
         }

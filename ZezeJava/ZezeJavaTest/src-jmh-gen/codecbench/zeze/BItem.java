@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BItem extends Zeze.Transaction.Bean implements BItemReadOnly {
     public static final long TYPEID = 6775335958846869096L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BItem.class, TYPEID, BItem::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BItem.class, TYPEID, BItem::new, Data.class, Data::new)
             .field(1, "id", "long")
             .field(2, "templateId", "int")
             .field(3, "count", "int")

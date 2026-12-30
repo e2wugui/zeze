@@ -4,6 +4,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.DynamicDef;
+import Zeze.Metadata.Schema.HasBean;
+import Zeze.Metadata.Schema.HasData;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.TypedSerializable;
@@ -62,10 +64,10 @@ public final class DynamicRegistry {
 				continue;
 			if (existing != null)
 				throw new IllegalStateException("Duplicate candidate " + target.name() + " typeId=" + b.typeId);
-			if (b.bean != null)
-				Bean.class.cast(b.bean.checked(b.typeId));
-			if (b.data != null)
-				Data.class.cast(b.data.checked(b.typeId));
+			if (b.factories instanceof HasBean f)
+				f.bean().checked(b.typeId);
+			if (b.factories instanceof HasData f)
+				f.data().checked(b.typeId);
 		}
 		synchronized (DynamicRegistry.class) {
 			var pending = new IdentityHashMap<DynamicRegistry, Index>();
@@ -89,12 +91,12 @@ public final class DynamicRegistry {
 
 	public @Nullable Bean create(long id) {
 		var b = index().byId.get(id);
-		return b != null && b.bean != null ? (Bean)b.bean.checked(b.typeId) : null;
+		return b != null && b.factories instanceof HasBean f ? f.bean().checked(b.typeId) : null;
 	}
 
 	public @Nullable Data createData(long id) {
 		var b = index().byId.get(id);
-		return b != null && b.data != null ? (Data)b.data.checked(b.typeId) : null;
+		return b != null && b.factories instanceof HasData f ? f.data().checked(b.typeId) : null;
 	}
 
 	public Bean require(long id) {
@@ -114,15 +116,15 @@ public final class DynamicRegistry {
 	public Bean requireClassName(String className) {
 		for (var it = index().byId.iterator(); it.moveToNext(); ) {
 			var b = it.value();
-			if (b.bean != null && b.bean.type().getName().equals(className))
-				return (Bean)b.bean.checked(b.typeId);
+			if (b.factories instanceof HasBean f && f.bean().type().getName().equals(className))
+				return f.bean().checked(b.typeId);
 		}
 		throw new IllegalArgumentException(schema.name() + ": unknown class " + className);
 	}
 
 	static void validate(DynamicDef target, long id, BeanDef b) {
 		if (id == 0 || b.typeId == 0 || target.extensible() && id != b.typeId
-				|| !target.accepts(b))
+				|| !target.accepts(b.factories))
 			throw new IllegalArgumentException("Invalid candidate " + b.name + " in " + target.name());
 	}
 
@@ -147,8 +149,8 @@ public final class DynamicRegistry {
 			validate(target, id, b);
 			var entry = new Entry(id, b);
 			if (byId.putIfAbsent(id, b) != null
-					|| b.bean != null && byClass.putIfAbsent(b.bean.type(), entry) != null
-					|| b.data != null && byClass.putIfAbsent(b.data.type(), entry) != null)
+					|| b.factories instanceof HasBean bf && byClass.putIfAbsent(bf.bean().type(), entry) != null
+					|| b.factories instanceof HasData df && byClass.putIfAbsent(df.data().type(), entry) != null)
 				throw new IllegalStateException("Duplicate candidate " + target.name() + " typeId=" + id);
 		}
 	}

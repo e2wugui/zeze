@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BBucketCount extends Zeze.Transaction.Bean implements BBucketCountReadOnly {
     public static final long TYPEID = 2147869342393134029L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBucketCount.class, TYPEID, BBucketCount::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBucketCount.class, TYPEID, BBucketCount::new, Data.class, Data::new)
             .field(1, "Count", "int")
             .build();
 

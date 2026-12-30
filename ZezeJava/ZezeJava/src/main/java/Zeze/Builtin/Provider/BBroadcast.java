@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BBroadcast extends Zeze.Transaction.Bean implements BBroadcastReadOnly {
     public static final long TYPEID = -6926497733546172658L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBroadcast.class, TYPEID, BBroadcast::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBroadcast.class, TYPEID, BBroadcast::new, Data.class, Data::new)
             .field(1, "protocolType", "long")
             .field(2, "protocolWholeData", "binary")
             .field(3, "time", "int")

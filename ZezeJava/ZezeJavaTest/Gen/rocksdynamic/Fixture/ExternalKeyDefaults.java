@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class ExternalKeyDefaults extends Zeze.Transaction.Bean implements ExternalKeyDefaultsReadOnly {
     public static final long TYPEID = -8694629119398866989L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(ExternalKeyDefaults.class, TYPEID, ExternalKeyDefaults::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(ExternalKeyDefaults.class, TYPEID, ExternalKeyDefaults::new, Data.class, Data::new)
             .field(1, "KeyValue", "Zeze.Util.Id128")
             .build();
 

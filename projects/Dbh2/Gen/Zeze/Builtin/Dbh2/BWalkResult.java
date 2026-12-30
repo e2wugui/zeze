@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BWalkResult extends Zeze.Transaction.Bean implements BWalkResultReadOnly {
     public static final long TYPEID = -5849543620068480348L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BWalkResult.class, TYPEID, BWalkResult::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BWalkResult.class, TYPEID, BWalkResult::new, Data.class, Data::new)
             .list(1, "KeyValues", BWalkKeyValue.class)
             .field(2, "BucketEnd", "bool")
             .build();

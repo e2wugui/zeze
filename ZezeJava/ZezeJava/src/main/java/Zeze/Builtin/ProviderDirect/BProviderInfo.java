@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BProviderInfo extends Zeze.Transaction.Bean implements BProviderInfoReadOnly {
     public static final long TYPEID = 858135112612157161L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BProviderInfo.class, TYPEID, BProviderInfo::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BProviderInfo.class, TYPEID, BProviderInfo::new, Data.class, Data::new)
             .field(1, "Ip", "string")
             .field(2, "Port", "int")
             .field(3, "ServerId", "int")

@@ -19,15 +19,21 @@ public final class Schema {
 	// ---- Public static entry points ----
 
 	public static <T extends Bean> BeanBuilder bean(Class<T> type, long typeId, Supplier<T> create) {
-		return new BeanBuilder(type.getName(), false, typeId, new Factory(type, create), null);
+		return new BeanBuilder(type.getName(), typeId, new BeanOnly(new Factory<>(type, create)));
+	}
+
+	public static <T extends Bean, D extends Data> BeanBuilder bean(
+			Class<T> type, long typeId, Supplier<T> create, Class<D> dataType, Supplier<D> dataCreate) {
+		return new BeanBuilder(type.getName(), typeId,
+				new BeanData(new Factory<>(type, create), new Factory<>(dataType, dataCreate)));
 	}
 
 	public static <D extends Data> BeanBuilder dataBean(Class<D> type, long typeId, Supplier<D> create) {
-		return new BeanBuilder(type.getName(), false, typeId, null, new Factory(type, create));
+		return new BeanBuilder(type.getName(), typeId, new DataOnly(new Factory<>(type, create)));
 	}
 
 	public static BeanBuilder key(Class<?> type) {
-		return new BeanBuilder(type.getName(), true, 0L, null, null);
+		return new BeanBuilder(type.getName(), 0L, Key.INSTANCE);
 	}
 
 	public static DynamicBuilder dynamicBeanOnly(String name) {
@@ -102,23 +108,14 @@ public final class Schema {
 
 	public static final class BeanBuilder {
 		private final String name;
-		private final boolean key;
 		private final long typeId;
-		private final @Nullable Factory bean;
-		private @Nullable Factory data;
+		private final Factories factories;
 		private final ArrayList<FieldDef> fields = new ArrayList<>();
 
-		private BeanBuilder(String name, boolean key, long typeId, @Nullable Factory bean, @Nullable Factory data) {
+		private BeanBuilder(String name, long typeId, Factories factories) {
 			this.name = name;
-			this.key = key;
 			this.typeId = typeId;
-			this.bean = bean;
-			this.data = data;
-		}
-
-		public <D extends Data> BeanBuilder data(Class<D> type, Supplier<D> create) {
-			data = new Factory(type, create);
-			return this;
+			this.factories = factories;
 		}
 
 		public BeanBuilder field(int id, String name, String scalarType) {
@@ -219,18 +216,18 @@ public final class Schema {
 		}
 
 		public BeanDef build() {
-			return new BeanDef(name, key, typeId, bean, data, fields);
+			return new BeanDef(name, typeId, factories, fields);
 		}
 	}
 
 	private enum DynamicKind {
 		BEAN, DATA, BEAN_DATA;
 
-		boolean accepts(BeanDef candidate) {
+		boolean accepts(Factories factories) {
 			return switch (this) {
-				case BEAN -> candidate.bean != null;
-				case DATA -> candidate.data != null;
-				case BEAN_DATA -> candidate.bean != null && candidate.data != null;
+				case BEAN -> factories instanceof HasBean;
+				case DATA -> factories instanceof HasData;
+				case BEAN_DATA -> factories instanceof BeanData;
 			};
 		}
 	}
@@ -265,19 +262,14 @@ public final class Schema {
 
 	public static final class BeanDef implements Definition {
 		final String name;
-		final boolean key;
 		final long typeId;
-		final @Nullable Factory bean;
-		final @Nullable Factory data;
+		final Factories factories;
 		final List<FieldDef> fields;
 
-		BeanDef(String name, boolean key, long typeId, @Nullable Factory bean,
-				@Nullable Factory data, List<FieldDef> fields) {
+		BeanDef(String name, long typeId, Factories factories, List<FieldDef> fields) {
 			this.name = name;
-			this.key = key;
 			this.typeId = typeId;
-			this.bean = bean;
-			this.data = data;
+			this.factories = factories;
 			this.fields = List.copyOf(fields);
 		}
 
@@ -313,8 +305,8 @@ public final class Schema {
 			return candidates;
 		}
 
-		boolean accepts(BeanDef candidate) {
-			return kind.accepts(candidate);
+		boolean accepts(Factories factories) {
+			return kind.accepts(factories);
 		}
 	}
 
@@ -348,8 +340,32 @@ public final class Schema {
 	record FieldDef(int id, String name, TypeRef type) {
 	}
 
-	record Factory(Class<? extends TypedSerializable> type, Supplier<? extends TypedSerializable> create) {
-		TypedSerializable checked(long id) {
+	sealed interface Factories {
+	}
+
+	sealed interface HasBean extends Factories {
+		Factory<? extends Bean> bean();
+	}
+
+	sealed interface HasData extends Factories {
+		Factory<? extends Data> data();
+	}
+
+	enum Key implements Factories {
+		INSTANCE
+	}
+
+	record BeanOnly(Factory<? extends Bean> bean) implements HasBean {
+	}
+
+	record DataOnly(Factory<? extends Data> data) implements HasData {
+	}
+
+	record BeanData(Factory<? extends Bean> bean, Factory<? extends Data> data) implements HasBean, HasData {
+	}
+
+	record Factory<T extends TypedSerializable>(Class<T> type, Supplier<T> create) {
+		T checked(long id) {
 			var value = create.get();
 			if (value.getClass() != type || value.typeId() != id)
 				throw new IllegalStateException("Invalid dynamic factory " + type + " typeId=" + id);

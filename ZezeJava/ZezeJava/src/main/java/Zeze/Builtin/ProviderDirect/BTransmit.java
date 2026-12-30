@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BTransmit extends Zeze.Transaction.Bean implements BTransmitReadOnly {
     public static final long TYPEID = 7395081565293443928L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTransmit.class, TYPEID, BTransmit::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BTransmit.class, TYPEID, BTransmit::new, Data.class, Data::new)
             .field(1, "ActionName", "string")
             .set(2, "Roles", "long")
             .field(3, "Sender", "long")

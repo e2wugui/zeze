@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BBind extends Zeze.Transaction.Bean implements BBindReadOnly {
     public static final long TYPEID = 318036402741860020L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBind.class, TYPEID, BBind::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBind.class, TYPEID, BBind::new, Data.class, Data::new)
             .map(1, "modules", "int", BModule.class)
             .set(2, "linkSids", "long")
             .build();

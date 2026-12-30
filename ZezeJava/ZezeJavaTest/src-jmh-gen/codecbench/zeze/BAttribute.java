@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BAttribute extends Zeze.Transaction.Bean implements BAttributeReadOnly {
     public static final long TYPEID = -6402285475101947031L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAttribute.class, TYPEID, BAttribute::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAttribute.class, TYPEID, BAttribute::new, Data.class, Data::new)
             .field(1, "type", "int")
             .field(2, "value", "long")
             .build();

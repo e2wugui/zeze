@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 public final class BSimple extends Zeze.Transaction.Collections.MapValueBean implements BSimpleReadOnly {
     public static final long TYPEID = 4513771153805810055L;
 
-    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSimple.class, TYPEID, BSimple::new).data(Data.class, Data::new)
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSimple.class, TYPEID, BSimple::new, Data.class, Data::new)
             .field(1, "int_1", "int")
             .field(2, "long2", "long")
             .field(3, "string3", "string")
