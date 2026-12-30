@@ -520,6 +520,12 @@ public class Dbh2Manager {
 		}
 	}
 
+	private boolean isCurrentLoadRegistration(@Nullable AsyncSocket socket) {
+		return !stopped && masterRegisterReady && registeredMasterSocket == socket
+				&& (socket != null ? !socket.isClosed() : masterAgent.getService().getConfig().connectorCount() == 0)
+				&& masterAgent.getService().GetSocket() == socket;
+	}
+
 	private void loadMonitor() throws Exception {
 		if (stopped)
 			return;
@@ -528,7 +534,11 @@ public class Dbh2Manager {
 			if (!masterRegisterReady || stopped)
 				return;
 		}
+		var reportSocket = registeredMasterSocket;
+		if (!isCurrentLoadRegistration(reportSocket))
+			return;
 		var loadManager = 0.0;
+		boolean loadComplete = true;
 		var willSplit = new ArrayList<Dbh2>();
 		var deadToReclaim = new ArrayList<KVNotNull<String, Dbh2>>();
 		Dbh2 maxLoadDbh2 = null;
@@ -541,18 +551,29 @@ public class Dbh2Manager {
 			var sortedNames = entry.getKey();
 			var dbh2 = entry.getValue();
 			try {
-				var bucket = dbh2.getStateMachine().getBucket();
-				if (null == bucket)
+				var sm = dbh2.getStateMachine();
+				var bucket = sm.getBucket();
+				if (null == bucket) {
+					loadComplete = false;
 					continue;
+				}
 				var state = bucket.getState();
-				if (state == Bucket.State.DEAD && dbh2.getStateMachine().getTransactions().isEmpty()) {
+				if (state == Bucket.State.DEAD && sm.getTransactions().isEmpty()) {
 					long firstSeen = deadBucketFirstSeenNanos.computeIfAbsent(sortedNames, __ -> nowNanos);
 					if ((nowNanos - firstSeen) >= deadGraceNanos)
 						deadToReclaim.add(KVNotNull.create(sortedNames, dbh2));
 					continue;
 				}
 				deadBucketFirstSeenNanos.remove(sortedNames);
-				var load = dbh2.getStateMachine().load();
+				var sample = sm.sampleLoad();
+				if (sample.bucket() != bucket) {
+					loadComplete = false;
+					continue;
+				}
+				if (!sample.enabled() && (state == Bucket.State.SERVING || state == Bucket.State.MIGRATING
+						|| state == Bucket.State.FROZEN))
+					loadComplete = false;
+				var load = sample.load();
 				loadManager += load;
 				if (!dbh2.getRaft().isLeaderReady())
 					continue;
@@ -570,6 +591,7 @@ public class Dbh2Manager {
 					maxLoadDbh2 = dbh2;
 				}
 			} catch (Exception ex) {
+				loadComplete = false;
 				logger.warn("loadMonitor inspect bucket fail. raft={}", dbh2.getRaft().getName(), ex);
 			}
 		}
@@ -582,14 +604,17 @@ public class Dbh2Manager {
 			if (reclaimedAny)
 				reportBucketCountQuietly();
 		}
-		logger.info("loadMonitor manager={} load={} destroyedRafts={} uncertainCleanupRafts={}",
-				home, loadManager, destroyedRafts.size(), uncertainCleanupRafts.size());
-		var reportSocket = masterAgent.getService().GetSocket();
+		logger.info("loadMonitor manager={} load={} complete={} destroyedRafts={} uncertainCleanupRafts={}",
+				home, loadManager, loadComplete, destroyedRafts.size(), uncertainCleanupRafts.size());
+		// 注册期间可能补建桶，不能把旧窗口的统计作为新连接的首次报告。
+		if (!isCurrentLoadRegistration(reportSocket))
+			return;
 		try {
+			double reportedLoad = loadComplete ? loadManager : -1.0;
 			if (reportSocket != null)
-				masterAgent.reportLoad(reportSocket, loadManager);
+				masterAgent.reportLoad(reportSocket, reportedLoad);
 			else
-				masterAgent.reportLoad(loadManager);
+				masterAgent.reportLoad(reportedLoad);
 		} catch (Exception ex) {
 			// 仅复位出错的对应 Master 连接，避免误清并发刚就绪的新连接
 			if (reportSocket != null) {
@@ -609,7 +634,7 @@ public class Dbh2Manager {
 		if (!willSplit.isEmpty()) {
 			for (var split : willSplit)
 				split.tryStartMigration(false);
-		} else if (!hasMigrating && null != maxLoadDbh2
+		} else if (loadComplete && !hasMigrating && null != maxLoadDbh2 && isCurrentLoadRegistration(reportSocket)
 				&& loadManager > maxLoadDbh2.getDbh2Config().getSplitMaxManagerLoad() * 0.6) {
 			maxLoadDbh2.tryStartBalanceMove(maxLoad);
 		}

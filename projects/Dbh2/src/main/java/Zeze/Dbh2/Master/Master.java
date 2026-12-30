@@ -55,7 +55,7 @@ public class Master extends AbstractMaster {
 		public double load;
 		// 仅自动 Move 要求本次注册后已收到有效负载，未上报和实际零负载需区分。
 		boolean loadReported;
-		// 仅用于自动 Move。自上次报告起选中的新增副本，即使迁移失败也等下一次报告清零。
+		// 仅用于自动 Move。自上次有效报告起选中的新增副本，即使迁移失败也等下一次有效报告清零。
 		private double estimatedIncomingLoad;
 		public boolean ready;
 
@@ -673,9 +673,13 @@ public class Master extends AbstractMaster {
 			var manager = findManager(Objects.requireNonNull(r.getSender()));
 			if (null == manager)
 				return errorCode(eManagerNotFound);
-			manager.load = r.Argument.getLoad();
-			manager.loadReported = Double.isFinite(manager.load) && manager.load >= 0;
-			manager.estimatedIncomingLoad = 0;
+			var load = r.Argument.getLoad();
+			manager.loadReported = Double.isFinite(load) && load >= 0;
+			// 不完整报告只撤销自动 Move 资格，不能替代上次实测值或清除预计新增负载。
+			if (manager.loadReported) {
+				manager.load = load;
+				manager.estimatedIncomingLoad = 0;
+			}
 			r.SendResult();
 			return 0;
 		} finally {

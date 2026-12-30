@@ -2,6 +2,7 @@ package Zeze.Dbh2;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 import java.net.ServerSocket;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.Dbh2.BBucketMeta;
+import Zeze.Dbh2.Master.Master;
 import Zeze.Dbh2.Master.MasterTable;
 import Zeze.Raft.Raft;
 import Zeze.Raft.RaftConfig;
@@ -114,6 +116,67 @@ public class TestAutomaticBalanceMove {
 		monitor.setAccessible(true);
 		monitor.invoke(manager);
 		waitForWorker();
+	}
+
+	@Test
+	void incompleteSamplesRevokeBalanceOnlyUntilNextValidReport() throws Exception {
+		int port = addFourthManager();
+		var manager = env.managers.getLast();
+		var replicas = buckets(manager);
+		var entry = java.util.Arrays.stream(requireNonNull(env.master).getMaster().shadowReadyManager())
+				.filter(m -> m.data.getPort() == port).findFirst().orElseThrow();
+		var reported = Master.Manager.class.getDeclaredField("loadReported");
+		reported.setAccessible(true);
+		var monitor = Dbh2Manager.class.getDeclaredMethod("loadMonitor");
+		monitor.setAccessible(true);
+		monitor.invoke(manager);
+		assertTrue(reported.getBoolean(entry));
+		assertEquals(0, entry.load);
+
+		// 用真实的注册连接上报，固定桶的状态和样本，避免心跳改变测试中的统计开关。
+		var replica = mock(Dbh2.class);
+		var sm = mock(Dbh2StateMachine.class);
+		var bucket = mock(Bucket.class);
+		when(replica.getRaft()).thenReturn(leader.getRaft());
+		when(replica.getStateMachine()).thenReturn(sm);
+		when(replica.getDbh2Config()).thenReturn(new Dbh2Config());
+		when(sm.getBucket()).thenReturn(bucket);
+		when(sm.getTransactions()).thenReturn(new java.util.concurrent.ConcurrentHashMap<>());
+		when(sm.sampleLoad()).thenReturn(new Dbh2StateMachine.LoadSample(bucket, false, 0));
+		replicas.put("sample", replica);
+		try {
+			for (var state : Bucket.State.values()) {
+				when(bucket.getState()).thenReturn(state);
+				monitor.invoke(manager);
+				boolean inactive = state == Bucket.State.UNINITIALIZED || state == Bucket.State.IMPORTING
+						|| state == Bucket.State.DEAD;
+				assertEquals(inactive, reported.getBoolean(entry), state.name());
+			}
+			verify(replica, times(2)).resumeMigrationIfNeeded();
+			when(bucket.getState()).thenReturn(Bucket.State.SERVING);
+			when(sm.sampleLoad()).thenReturn(new Dbh2StateMachine.LoadSample(bucket, true, 100));
+			monitor.invoke(manager);
+			assertTrue(reported.getBoolean(entry));
+			assertEquals(100, entry.load);
+
+			var broken = mock(Dbh2.class);
+			when(broken.getRaft()).thenReturn(leader.getRaft());
+			when(broken.getStateMachine()).thenThrow(new IllegalStateException("sample failed"));
+			replicas.put("broken", broken);
+			when(sm.sampleLoad()).thenReturn(new Dbh2StateMachine.LoadSample(bucket, true, 5_000));
+			monitor.invoke(manager);
+			assertFalse(reported.getBoolean(entry));
+			assertEquals(100, entry.load);
+			verify(replica).tryStartMigration(false);
+			replicas.remove("broken");
+			when(sm.sampleLoad()).thenReturn(new Dbh2StateMachine.LoadSample(bucket, true, 0));
+			monitor.invoke(manager);
+			assertTrue(reported.getBoolean(entry));
+			assertEquals(0, entry.load);
+		} finally {
+			replicas.remove("broken");
+			replicas.remove("sample");
+		}
 	}
 
 	@Test

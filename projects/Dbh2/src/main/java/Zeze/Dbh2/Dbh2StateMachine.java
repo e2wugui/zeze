@@ -176,11 +176,19 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public double load() {
+		return sampleLoad().load();
+	}
+
+	record LoadSample(@Nullable Bucket bucket, boolean enabled, double load) {
+	}
+
+	// 同一统计窗口内读取开关和计数，避免刚启用统计时把上一窗口的零值当成有效样本。
+	LoadSample sampleLoad() {
 		loadLock.lock();
 		try {
 			var b = bucket;
 			if (b == null)
-				return 0.0;
+				return new LoadSample(null, false, 0.0);
 			var now = System.currentTimeMillis();
 			var elapse = Math.max((now - lastReportTime) / 1000.0f, 0.001f);
 			lastReportTime = now;
@@ -221,9 +229,9 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 						Dbh2.formatMeta(b.getBucketMeta()), avgGet, avgPut,
 						diffSizeGet / elapse, diffSizePut / elapse, avgDelete,
 						diffPrepareBatch / elapse, diffCommitBatch / elapse, diffUndoBatch / elapse);
-				return loadSwitch ? (avgPut + avgDelete) + avgGet * 0.01 : 0.0;
+				return new LoadSample(b, loadSwitch, loadSwitch ? (avgPut + avgDelete) + avgGet * 0.01 : 0.0);
 			}
-			return 0.0;
+			return new LoadSample(b, loadSwitch, 0.0);
 		} finally {
 			loadLock.unlock();
 		}

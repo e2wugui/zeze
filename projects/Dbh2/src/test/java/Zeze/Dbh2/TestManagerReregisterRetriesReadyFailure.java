@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import Zeze.Builtin.Dbh2.Master.BRegisterResult;
 import Zeze.Config;
 import Zeze.Dbh2.Master.MasterAgent;
+import Zeze.Net.AsyncSocket;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
 
 @Fast
 @Extra
@@ -45,6 +47,52 @@ public class TestManagerReregisterRetriesReadyFailure {
 		public void reportLoad(double load) {
 			if (failReportLoad)
 				throw new RuntimeException("reportLoad error=eManagerNotFound");
+		}
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void reconnectDuringCollectionDiscardsOldSample(@TempDir Path tempDir) throws Exception {
+		var config = Files.writeString(tempDir.resolve("manager.xml"), "<zeze/>");
+		var manager = new Dbh2Manager(tempDir.resolve("home").toString(), config.toString());
+		var original = manager.getMasterAgent();
+		var field = Dbh2Manager.class.getDeclaredField("masterAgent");
+		field.setAccessible(true);
+		try {
+			var agent = mock(MasterAgent.class);
+			var service = mock(MasterAgent.Service.class);
+			var oldSocket = mock(AsyncSocket.class);
+			var newSocket = mock(AsyncSocket.class);
+			when(agent.getService()).thenReturn(service);
+			when(service.GetSocket()).thenReturn(oldSocket);
+			field.set(manager, agent);
+			var registered = Dbh2Manager.class.getDeclaredField("registeredMasterSocket");
+			registered.setAccessible(true);
+			registered.set(manager, oldSocket);
+			var ready = Dbh2Manager.class.getDeclaredField("masterRegisterReady");
+			ready.setAccessible(true);
+			ready.setBoolean(manager, true);
+			var buckets = Dbh2Manager.class.getDeclaredField("dbh2s");
+			buckets.setAccessible(true);
+			var replicas = (java.util.Map<String, Dbh2>)buckets.get(manager);
+			var replica = mock(Dbh2.class);
+			when(replica.getStateMachine()).thenAnswer(call -> {
+				registered.set(manager, newSocket);
+				when(service.GetSocket()).thenReturn(newSocket);
+				return new Dbh2StateMachine(null);
+			});
+			replicas.put("changing", replica);
+			var monitor = Dbh2Manager.class.getDeclaredMethod("loadMonitor");
+			monitor.setAccessible(true);
+			monitor.invoke(manager);
+			verify(agent, never()).reportLoad(any(), anyDouble());
+			verify(agent, never()).reportLoad(anyDouble());
+			replicas.clear();
+			monitor.invoke(manager);
+			verify(agent).reportLoad(newSocket, 0);
+		} finally {
+			field.set(manager, original);
+			manager.stop();
 		}
 	}
 

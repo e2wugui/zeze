@@ -19,6 +19,22 @@ public class TestLoadSwitch {
 	}
 
 	@Test
+	void disabledAndIdleSamplesHaveDifferentReadiness() {
+		sm.counterGet.incrementAndGet();
+		var disabled = sm.sampleLoad();
+		assertFalse(disabled.enabled());
+		assertEquals(0, disabled.load());
+		sm.setLoadSwitch(true);
+		var idle = sm.sampleLoad();
+		assertTrue(idle.enabled());
+		assertSame(sm.getBucket(), idle.bucket());
+		assertEquals(0, idle.load());
+		sm.counterGet.incrementAndGet();
+		assertTrue(sm.sampleLoad().load() > 0);
+		assertEquals(0, sm.load());
+	}
+
+	@Test
 	void repeatedEnablePreservesTimeAndCountersUntilSampled() throws Exception {
 		sm.setLoadSwitch(true);
 		var time = Dbh2StateMachine.class.getDeclaredField("lastReportTime");

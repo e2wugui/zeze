@@ -131,6 +131,24 @@ public class TestBalanceMovePlacement {
 	}
 
 	@Test
+	void incompleteReportKeepsMeasuredAndIncomingLoadUntilValidReport() throws Exception {
+		var target = add(7_000, false);
+		assertTrue(choose().contains(target));
+		var incoming = Master.Manager.class.getDeclaredField("estimatedIncomingLoad");
+		incoming.setAccessible(true);
+		assertEquals(3_000, incoming.getDouble(target));
+		report(target, -1);
+		assertFalse(target.loadReported);
+		assertEquals(7_000, target.load);
+		assertEquals(3_000, incoming.getDouble(target));
+		assertFalse(choose().contains(target));
+		assertTrue(master.choiceSmallLoadManagers().contains(target));
+		report(target, 0);
+		assertEquals(0, incoming.getDouble(target));
+		assertTrue(choose().contains(target));
+	}
+
+	@Test
 	void repeatedSkipsDoNotAllocateOrReserve() throws Exception {
 		for (int i = 0; i < 3; i++) {
 			assertEquals(master.errorCode(Master.eNoBalanceBenefit), db.beginMigration(request()));
