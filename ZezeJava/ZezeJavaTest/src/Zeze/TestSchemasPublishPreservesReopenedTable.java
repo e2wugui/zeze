@@ -1,6 +1,6 @@
 package Zeze;
 
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import java.util.HashMap;
 import java.util.UUID;
 import Zeze.Serialize.ByteBuffer;
@@ -18,10 +18,10 @@ public class TestSchemasPublishPreservesReopenedTable {
 	private static final String TABLE = "PublishGeneration";
 	private static final String BACKUP = "zeze_backup_" + TABLE + "_0";
 
-	private static Schemas schemas(int version) {
-		var schemas = new Schemas();
-		schemas.addBean(new Schemas.Bean("PublishGenerationValue", false));
-		schemas.addTable(new Schemas.Table(TABLE, "long", "PublishGenerationValue", version));
+	private static SchemaSnapshot schemas(int version) {
+		var schemas = new SchemaSnapshot();
+		schemas.addBean(new SchemaSnapshot.Bean("PublishGenerationValue", false));
+		schemas.addTable(new SchemaSnapshot.Table(TABLE, "long", "PublishGenerationValue", version));
 		return schemas;
 	}
 
@@ -80,9 +80,9 @@ public class TestSchemasPublishPreservesReopenedTable {
 			if (conflictNextSave) {
 				conflictNextSave = false;
 				var concurrent = requireNonNull(metadata.getDataWithVersion(key));
-				var updated = new Schemas();
+				var updated = new SchemaSnapshot();
 				updated.decode(requireNonNull(concurrent.data));
-				updated.addTable(new Schemas.Table("ConcurrentTable", "long", "PublishGenerationValue"));
+				updated.addTable(new SchemaSnapshot.Table("ConcurrentTable", "long", "PublishGenerationValue"));
 				metadata.saveDataWithSameVersion(key, ByteBuffer.encode(updated), concurrent.version);
 				return KV.create(0L, false);
 			}
@@ -126,7 +126,7 @@ public class TestSchemasPublishPreservesReopenedTable {
 			assertEquals("previous generation rows", db.physicalTables.get(BACKUP));
 			assertEquals("current generation rows", db.physicalTables.get(TABLE));
 			assertEquals(conflict ? 2 : 1, db.publishAttempts);
-			var saved = new Schemas();
+			var saved = new SchemaSnapshot();
 			saved.decode(requireNonNull(requireNonNull(db.getDataWithVersion(key)).data));
 			assertEquals(1, requireNonNull(saved.tables.get(TABLE)).version);
 			assertEquals(conflict, saved.tables.containsKey("ConcurrentTable"));

@@ -32,9 +32,9 @@ import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
 import Zeze.Metadata.Schema;
-import Zeze.Metadata.SchemaBuilder;
+import Zeze.Metadata.SchemaAssembler;
 import Zeze.Metadata.SchemaCompatibility;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCoordinatorWithRaftAgent;
@@ -129,9 +129,9 @@ public final class Application extends ReentrantLock {
 	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
 	private volatile @Nullable Checkpoint checkpoint;
 	private @Nullable Future<?> flushWhenReduceTimerTask;
-	private @Nullable SchemaBuilder schemaBuilder;
-	private volatile @Nullable Schemas schemas;
-	private @Nullable Schemas schemasPrevious;
+	private @Nullable SchemaAssembler schemaAssembler;
+	private volatile @Nullable SchemaSnapshot schemas;
+	private @Nullable SchemaSnapshot schemasPrevious;
 	private final ProcedureLockWatcher procedureLockWatcher;
 
 	public enum StartState {
@@ -326,11 +326,11 @@ public final class Application extends ReentrantLock {
 		return locks;
 	}
 
-	public @Nullable Schemas getSchemas() {
+	public @Nullable SchemaSnapshot getSchemas() {
 		return schemas;
 	}
 
-	public @Nullable Schemas getSchemasPrevious() {
+	public @Nullable SchemaSnapshot getSchemasPrevious() {
 		return schemasPrevious;
 	}
 
@@ -339,23 +339,23 @@ public final class Application extends ReentrantLock {
 	public synchronized void registerExtensions(java.util.List<Schema.Extension> definitions) {
 		if (isStart())
 			throw new IllegalStateException("Register dynamic extensions before startup");
-		var target = schemaBuilder != null ? schemaBuilder : new SchemaBuilder();
+		var target = schemaAssembler != null ? schemaAssembler : new SchemaAssembler();
 		target.registerExtensions(definitions);
 		componentExtensions.addAll(definitions);
-		schemaBuilder = target;
+		schemaAssembler = target;
 	}
 
-	public void setSchemas(Schemas manual) {
-		setSchemas(new SchemaBuilder(manual));
+	public void setSchemas(SchemaSnapshot manual) {
+		setSchemas(new SchemaAssembler(manual));
 	}
 
-	public synchronized void setSchemas(SchemaBuilder builder) {
-		if (builder == schemaBuilder)
+	public synchronized void setSchemas(SchemaAssembler assembler) {
+		if (assembler == schemaAssembler)
 			return;
 		if (!componentExtensions.isEmpty())
-			builder.registerExtensions(componentExtensions);
-		schemaBuilder = builder;
-		schemas = builder.assemble(java.util.List.of());
+			assembler.registerExtensions(componentExtensions);
+		schemaAssembler = assembler;
+		schemas = assembler.assemble(java.util.List.of());
 	}
 
 	public String getProjectName() {
@@ -482,7 +482,7 @@ public final class Application extends ReentrantLock {
 				Thread.sleep(1000);
 			try {
 				var current = java.util.Objects.requireNonNull(schemas);
-				java.util.Objects.requireNonNull(schemaBuilder).openTable(current, table.getName(), definition, pending -> {
+				java.util.Objects.requireNonNull(schemaAssembler).openTable(current, table.getName(), definition, pending -> {
 					checkSchemas(pending);
 					database.openDynamicTable(this, table, pending);
 					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
@@ -516,10 +516,10 @@ public final class Application extends ReentrantLock {
 				if (definition == null || table.isMemory())
 					database.openDynamicTable(this, table);
 				else {
-					if (schemaBuilder == null)
-						schemaBuilder = new SchemaBuilder();
+					if (schemaAssembler == null)
+						schemaAssembler = new SchemaAssembler();
 					if (schemas == null)
-						schemas = new Schemas();
+						schemas = new SchemaSnapshot();
 					openCheckedTable(database, table, definition);
 				}
 			} catch (Throwable failure) {
@@ -665,10 +665,10 @@ public final class Application extends ReentrantLock {
 	// 检查数据库元数据兼容性，暂不发布新元数据。
 	void schemasCompatible() throws Exception {
 		// A hand-written application can register generated components without a project subclass.
-		if (schemaBuilder == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
-			schemaBuilder = new SchemaBuilder();
-		if (schemaBuilder != null) {
-			schemas = schemaBuilder.assemble(tableNameMap.values());
+		if (schemaAssembler == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
+			schemaAssembler = new SchemaAssembler();
+		if (schemaAssembler != null) {
+			schemas = schemaAssembler.assemble(tableNameMap.values());
 			checkSchemas(schemas);
 		}
 	}
@@ -684,7 +684,7 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
-	private record StoredSchemas(@Nullable Schemas snapshot, long version) {
+	private record StoredSchemas(@Nullable SchemaSnapshot snapshot, long version) {
 	}
 
 	private ByteBuffer schemasKey() {
@@ -696,7 +696,7 @@ public final class Application extends ReentrantLock {
 		var stored = operations.getDataWithVersion(key);
 		if (stored == null || stored.data == null)
 			return new StoredSchemas(null, 0);
-		var previous = new Schemas();
+		var previous = new SchemaSnapshot();
 		try {
 			previous.decode(stored.data);
 		} catch (Exception ex) {
@@ -706,14 +706,14 @@ public final class Application extends ReentrantLock {
 		return new StoredSchemas(previous, stored.version);
 	}
 
-	private static boolean olderAppVersion(Schemas current, @Nullable Schemas previous) {
+	private static boolean olderAppVersion(SchemaSnapshot current, @Nullable SchemaSnapshot previous) {
 		if (previous == null || Long.compareUnsigned(current.getAppVersion(), previous.getAppVersion()) >= 0)
 			return false;
 		logger.info("Skipping schema upgrade for older app version");
 		return true;
 	}
 
-	private void checkSchemas(Schemas schemas) throws Exception {
+	private void checkSchemas(SchemaSnapshot schemas) throws Exception {
 		schemas.setAppVersion(conf.getAppVersion());
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
 		var previous = readSchemas(operations, schemasKey()).snapshot();
@@ -731,7 +731,7 @@ public final class Application extends ReentrantLock {
 			publishSchemas(schemas);
 	}
 
-	private void publishSchemas(Schemas schemas) throws Exception {
+	private void publishSchemas(SchemaSnapshot schemas) throws Exception {
 		if (olderAppVersion(schemas, schemasPrevious))
 			return;
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();

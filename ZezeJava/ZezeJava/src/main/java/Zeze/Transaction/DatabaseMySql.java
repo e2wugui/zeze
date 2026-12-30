@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.RelationalSchema;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Action1;
@@ -816,7 +816,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			if (r == null)
 				throw new IllegalStateException("relational table metadata missing: " + name);
 			keyColumns = r.currentKeyColumns;
-			// Schemas 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
+			// RelationalSchema 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
 			var stringKeys = r.current.stream().filter(c -> KEY_STRING_TYPE.equals(c.sqlType)).toList();
 			try (var conn = dataSource.getConnection()) {
 				if (!stringKeys.isEmpty())
@@ -845,7 +845,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						+ MIN_STRING_KEY_VERSION + " or later, found " + version);
 		}
 
-		private void checkStringKeys(Connection conn, Schemas.RelationalTable r, List<Schemas.Column> keys)
+		private void checkStringKeys(Connection conn, RelationalSchema.RelationalTable r, List<RelationalSchema.Column> keys)
 				throws SQLException {
 			record Column(String type, @Nullable String collation, boolean primary) {}
 			var columns = new TreeMap<String, Column>(String.CASE_INSENSITIVE_ORDER);
@@ -855,10 +855,10 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 							rs.getString("Collation"), "PRI".equals(rs.getString("Key"))));
 			}
 			for (var key : keys) {
-				// tryAlter 尚未执行。重命名可能尚未发生，也可能已执行但尚未发布 Schemas。
+				// tryAlter 尚未执行。重命名可能尚未发生，也可能已执行但尚未发布 SchemaSnapshot。
 				var columnName = key.name;
-				if (!columns.containsKey(columnName) && key.change != null)
-					columnName = key.change.name;
+				if (!columns.containsKey(columnName))
+					columnName = r.previousName(key);
 				var column = columns.get(columnName);
 				if (column == null && !isNew && r.add.contains(key))
 					continue; // 新增的键分量将由 tryAlter 按新类型创建。
@@ -975,12 +975,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				var physical = getPhysicalColumns();
 				r.add.removeIf(c -> physical.contains(c.name));
 				r.remove.removeIf(c -> !physical.contains(c.name));
-				r.change.removeIf(c -> {
-					var prev = c.change;
-					if (prev == null)
-						throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
-					return !physical.contains(prev.name);
-				});
+				r.change.removeIf(pair -> !physical.contains(pair.previous().name));
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}
@@ -1006,14 +1001,13 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 					sb.append(", ");
 				sb.append(" DROP COLUMN ").append(c.name);
 			}
-			for (var c : r.change) {
+			for (var pair : r.change) {
 				if (first)
 					first = false;
 				else
 					sb.append(", ");
-				var prev = c.change;
-				if (prev == null)
-					throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
+				var prev = pair.previous();
+				var c = pair.current();
 				sb.append(" CHANGE COLUMN ").append(prev.name).append(' ')
 						.append(c.name).append(' ').append(c.sqlType);
 			}
@@ -1115,7 +1109,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		public TableMysql(String name) {
 			this.name = name;
-			// isNew 仅用来在Schemas比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
+			// isNew 仅用来在SchemaSnapshot比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
 			// create table if not exists 在表已存在时返回warning，由此检测isNew（原子性由数据库保证）。
 			var isNew = true;
 			try (var conn = dataSource.getConnection()) {

@@ -5,7 +5,7 @@ import java.util.ArrayList;
 
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableDynamic;
@@ -81,14 +81,14 @@ public class TestRenameTableAfterCompatCheck {
 			app.stop();
 	}
 
-	private static Schemas schemas(int upgradeVersion, String breakValueType) {
-		var s = new Schemas();
-		s.addTable(new Schemas.Table(T_UPGRADE, "long", "int", upgradeVersion));
-		s.addTable(new Schemas.Table(T_BREAK, "long", breakValueType, 0));
+	private static SchemaSnapshot schemas(int upgradeVersion, String breakValueType) {
+		var s = new SchemaSnapshot();
+		s.addTable(new SchemaSnapshot.Table(T_UPGRADE, "long", "int", upgradeVersion));
+		s.addTable(new SchemaSnapshot.Table(T_BREAK, "long", breakValueType, 0));
 		return s;
 	}
 
-	private void checkUpgrade(Schemas previous, Schemas current) throws Exception {
+	private void checkUpgrade(SchemaSnapshot previous, SchemaSnapshot current) throws Exception {
 		app.setSchemas(previous);
 		app.schemasCompatible();
 		app.publishSchemas();
@@ -113,17 +113,17 @@ public class TestRenameTableAfterCompatCheck {
 	public void conflictingDeletedFieldsPreventBackup() {
 		var previous = schemas(0, "int");
 		var current = schemas(1, "int");
-		current.addBean(new Schemas.Bean("Merged", false));
+		current.addBean(new SchemaSnapshot.Bean("Merged", false));
 		for (var type : java.util.List.of("int", "string")) {
-			var old = new Schemas.Bean("Old_" + type, false);
-			var field = new Schemas.Variable();
+			var old = new SchemaSnapshot.Bean("Old_" + type, false);
+			var field = new SchemaSnapshot.Variable();
 			field.id = 1;
 			field.name = "removed";
 			field.typeName = type;
 			old.addVariable(field);
 			previous.addBean(old);
-			previous.addTable(new Schemas.Table("History_" + type, "long", old.name));
-			current.addTable(new Schemas.Table("History_" + type, "long", "Merged"));
+			previous.addTable(new SchemaSnapshot.Table("History_" + type, "long", old.name));
+			current.addTable(new SchemaSnapshot.Table("History_" + type, "long", "Merged"));
 		}
 		var ex = assertThrows(IllegalStateException.class, () -> checkUpgrade(previous, current));
 		assertTrue(ex.getMessage().contains("conflicting history for field 1"), ex::getMessage);

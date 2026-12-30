@@ -21,7 +21,8 @@ import java.util.logging.Logger;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.Binary;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.RelationalSchema;
+import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SQLStatement;
@@ -189,22 +190,22 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		}
 	}
 
-	private static Schemas.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName,
+	private static RelationalSchema.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName,
 			String keyType, String fieldType) {
 		var schemas = buildSchemas(tableName, keyType, fieldType);
 		return schemas.newRelationalTable(mapping, tableName, null);
 	}
 
-	private static Schemas buildSchemas(String tableName, String keyType, String fieldType) {
-		var schemas = new Schemas();
-		var bean = new Schemas.Bean("WalkBean", false);
-		var v = new Schemas.Variable();
+	private static SchemaSnapshot buildSchemas(String tableName, String keyType, String fieldType) {
+		var schemas = new SchemaSnapshot();
+		var bean = new SchemaSnapshot.Bean("WalkBean", false);
+		var v = new SchemaSnapshot.Variable();
 		v.id = 1;
 		v.name = "val";
 		v.typeName = fieldType;
 		bean.getVariables().put(v.id, v);
 		schemas.addBean(bean);
-		var st = new Schemas.Table(tableName, keyType, "WalkBean");
+		var st = new SchemaSnapshot.Table(tableName, keyType, "WalkBean");
 		schemas.addTable(st);
 		return schemas;
 	}
@@ -232,7 +233,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 				current.beans.get("WalkBean").getVariables().get(1).name = "renamed";
 				var renamed = current.newRelationalTable(mapping, "amount", previous);
 				Assertions.assertEquals(1, renamed.change.size());
-				Assertions.assertEquals("renamed", renamed.change.getFirst().name);
+				Assertions.assertEquals("renamed", renamed.change.getFirst().current().name);
 				var text = buildSchemas("amount", "long", "string");
 				Assertions.assertThrows(IllegalStateException.class, () -> text.newRelationalTable(mapping, "amount", previous));
 			} finally {

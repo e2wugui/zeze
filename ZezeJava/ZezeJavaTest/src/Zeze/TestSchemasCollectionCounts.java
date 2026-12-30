@@ -1,6 +1,6 @@
 package Zeze;
 
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import java.util.function.Consumer;
 import java.util.ArrayList;
 import Zeze.Serialize.ByteBuffer;
@@ -41,22 +41,22 @@ public class TestSchemasCollectionCounts {
 			var tables = ByteBuffer.Allocate();
 			tables.WriteInt(count);
 			tables.WriteInt(0);
-			cases.add(() -> rejects(bb -> new Schemas().decode(bb), tables));
+			cases.add(() -> rejects(bb -> new SchemaSnapshot().decode(bb), tables));
 			var beans = ByteBuffer.Allocate();
 			beans.WriteInt(0);
 			beans.WriteInt(count);
-			cases.add(() -> rejects(bb -> new Schemas().decode(bb), beans));
+			cases.add(() -> rejects(bb -> new SchemaSnapshot().decode(bb), beans));
 			var variables = beanPrefix();
 			variables.WriteInt(count);
 			variables.WriteInt(0);
-			cases.add(() -> rejects(bb -> new Schemas.Bean().decode(bb), variables));
+			cases.add(() -> rejects(bb -> new SchemaSnapshot.Bean().decode(bb), variables));
 			var deleted = beanPrefix();
 			deleted.WriteInt(0);
 			deleted.WriteInt(count);
-			cases.add(() -> rejects(bb -> new Schemas.Bean().decode(bb), deleted));
+			cases.add(() -> rejects(bb -> new SchemaSnapshot.Bean().decode(bb), deleted));
 			var dynamics = variablePrefix();
 			dynamics.WriteInt(count);
-			cases.add(() -> rejects(bb -> new Schemas.Variable().decode(bb), dynamics));
+			cases.add(() -> rejects(bb -> new SchemaSnapshot.Variable().decode(bb), dynamics));
 		}
 		assertAll(cases);
 	}
@@ -66,31 +66,31 @@ public class TestSchemasCollectionCounts {
 		var legacy = ByteBuffer.Allocate();
 		legacy.WriteInt(0);
 		legacy.WriteInt(0); // 旧格式没有 appVersion 尾部。
-		var empty = new Schemas();
+		var empty = new SchemaSnapshot();
 		empty.decode(legacy);
 		assertEquals(0, empty.getAppVersion());
 
-		var schema = new Schemas();
-		var bean = new Schemas.Bean("Bean", false);
-		var variable = new Schemas.Variable();
+		var schema = new SchemaSnapshot();
+		var bean = new SchemaSnapshot.Bean("Bean", false);
+		var variable = new SchemaSnapshot.Variable();
 		variable.id = 1;
 		variable.name = "field";
 		variable.typeName = "dynamic";
 		variable.dynamicBeans.put(7, "Payload");
 		bean.addVariable(variable);
-		var deleted = new Schemas.Variable();
+		var deleted = new SchemaSnapshot.Variable();
 		deleted.id = 2;
 		deleted.name = "old";
 		deleted.typeName = "long";
 		bean.getDeletedVars().put(2, deleted);
 		schema.addBean(bean);
-		schema.addTable(new Schemas.Table("Table", "long", "Bean"));
+		schema.addTable(new SchemaSnapshot.Table("Table", "long", "Bean"));
 		schema.setAppVersion(123);
 		var bytes = ByteBuffer.Allocate();
 		schema.encode(bytes);
 		for (IByteBuffer input : new IByteBuffer[]{ByteBuffer.Wrap(bytes.Copy()),
 				NioByteBuffer.Wrap(bytes.Copy())}) {
-			var decoded = new Schemas();
+			var decoded = new SchemaSnapshot();
 			decoded.decode(input);
 			assertEquals(123, decoded.getAppVersion());
 			assertEquals("Bean", decoded.tables.get("Table").valueName);

@@ -170,7 +170,7 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void repeatedRegistrationAndFailedBatches() {
-		var project = new Zeze.Metadata.SchemaBuilder();
+		var project = new Zeze.Metadata.SchemaAssembler();
 		var extension = new Zeze.Metadata.Schema.Extension(Open.class, BTimerPayload.class);
 		assertThrows(IllegalArgumentException.class, () -> project.registerExtensions(List.of(
 				extension, new Zeze.Metadata.Schema.Extension(demo.Module1.ValuePayload.class, BTimerPayload.class))));

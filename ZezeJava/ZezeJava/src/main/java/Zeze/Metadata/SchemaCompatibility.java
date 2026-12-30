@@ -7,8 +7,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import Zeze.Metadata.Schemas.Bean;
-import Zeze.Metadata.Schemas.Variable;
+import Zeze.Metadata.SchemaSnapshot.Bean;
+import Zeze.Metadata.SchemaSnapshot.Variable;
 import org.jspecify.annotations.Nullable;
 
 /** 一次升级只读两个输入。重试时从新读到的 V4 历史重新计算。 */
@@ -16,21 +16,21 @@ public final class SchemaCompatibility {
 	public record Backup(String tableName, int previousVersion) {
 	}
 
-	public record Result(Schemas snapshot, List<Backup> backups) {
+	public record Result(SchemaSnapshot snapshot, List<Backup> backups) {
 	}
 
 	private record Pair(Bean old, Bean now) {
 	}
 
-	private final Schemas previous;
-	private final Schemas current;
+	private final SchemaSnapshot previous;
+	private final SchemaSnapshot current;
 	private final boolean allowReuse;
 	private final Set<String> oldKeys;
 	private final Set<String> newKeys;
 	private final Set<Pair> visited = new HashSet<>();
 	private final Map<String, Map<Integer, Variable>> removed = new HashMap<>();
 
-	private SchemaCompatibility(Schemas previous, Schemas current, boolean allowReuse) {
+	private SchemaCompatibility(SchemaSnapshot previous, SchemaSnapshot current, boolean allowReuse) {
 		this.previous = previous;
 		this.current = current;
 		this.allowReuse = allowReuse;
@@ -39,12 +39,12 @@ public final class SchemaCompatibility {
 	}
 
 	/** 开表前校验全部变更及历史冲突，只返回备份计划。 */
-	public static List<Backup> precheck(Schemas previous, Schemas current, boolean allowReuse) {
+	public static List<Backup> precheck(SchemaSnapshot previous, SchemaSnapshot current, boolean allowReuse) {
 		return new SchemaCompatibility(previous, current, allowReuse).validate();
 	}
 
-	public static Result check(@Nullable Schemas previous, Schemas current, boolean allowReuse) {
-		var comparison = new SchemaCompatibility(previous != null ? previous : new Schemas(), current, allowReuse);
+	public static Result check(@Nullable SchemaSnapshot previous, SchemaSnapshot current, boolean allowReuse) {
+		var comparison = new SchemaCompatibility(previous != null ? previous : new SchemaSnapshot(), current, allowReuse);
 		var backups = comparison.validate();
 		return new Result(comparison.mergeHistory(), backups);
 	}
@@ -75,7 +75,7 @@ public final class SchemaCompatibility {
 		return new IllegalStateException("Found Incompatible " + path + ": " + reason);
 	}
 
-	private static Set<String> usedKeys(Schemas schemas, @Nullable Schemas history) {
+	private static Set<String> usedKeys(SchemaSnapshot schemas, @Nullable SchemaSnapshot history) {
 		var pending = new ArrayDeque<String>();
 		for (var table : schemas.tables.values())
 			pending.add(table.keyName);
@@ -186,7 +186,7 @@ public final class SchemaCompatibility {
 		}
 	}
 
-	private Schemas mergeHistory() {
+	private SchemaSnapshot mergeHistory() {
 		var result = current.copy();
 		var pending = new ArrayDeque<String>();
 		for (var table : previous.tables.values()) {

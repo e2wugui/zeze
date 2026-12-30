@@ -1,6 +1,6 @@
 package Zeze;
 
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import static java.util.Objects.requireNonNull;
 
 import java.util.Map;
@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Schemas元数据的发布必须晚于物理DDL：兼容检查阶段保存新版Schemas会把
+ * SchemaSnapshot元数据的发布必须晚于物理DDL：兼容检查阶段保存新版SchemaSnapshot会把
  * 目标状态提前当成"已完成"——其后开表或ALTER临时失败、进程退出，重启读取
  * 的previous已是新版结构，newRelationalTable差分为空，升级被静默跳过
  * （物理表仍旧结构，代码按新列读写持续失败；多表时只有部分表实际升级而
@@ -31,18 +31,18 @@ public class TestSchemasPublishAfterAlter {
 
 
 
-	private static Schemas schemas(int variableCount) {
-		var s = new Schemas();
-		var bean = new Schemas.Bean("PublishDeferredBean", false);
+	private static SchemaSnapshot schemas(int variableCount) {
+		var s = new SchemaSnapshot();
+		var bean = new SchemaSnapshot.Bean("PublishDeferredBean", false);
 		for (int i = 1; i <= variableCount; i++) {
-			var v = new Schemas.Variable();
+			var v = new SchemaSnapshot.Variable();
 			v.id = i;
 			v.name = "v" + i;
 			v.typeName = "long";
 			bean.addVariable(v);
 		}
 		s.addBean(bean);
-		s.addTable(new Schemas.Table("PublishDeferredTable", "long", "PublishDeferredBean"));
+		s.addTable(new SchemaSnapshot.Table("PublishDeferredTable", "long", "PublishDeferredBean"));
 		return s;
 	}
 
@@ -130,7 +130,7 @@ public class TestSchemasPublishAfterAlter {
 		// DDL全部成功后发布：重启（从库重读元数据）差分清零
 		app.publishSchemas();
 		var saved = db.getDirectOperates().getDataWithVersion(key);
-		var restartPrevious = new Schemas();
+		var restartPrevious = new SchemaSnapshot();
 		restartPrevious.decode(requireNonNull(requireNonNull(saved).data));
 		var afterPublish = current.newRelationalTable(mapping(), "PublishDeferredTable", restartPrevious);
 		assertEquals(0, afterPublish.add.size(), "发布后重启差分应为空");

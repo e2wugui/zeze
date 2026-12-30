@@ -77,7 +77,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaAssembler;
 import Zeze.Serialize.ByteBuffer;
 
 public class Upgrade {
@@ -99,7 +99,7 @@ public class Upgrade {
         boolean hasOriginal = !version.equals("after") && !version.equals("partial");
         boolean hasSecond = !first && !version.equals("after");
         var type = Class.forName("demo.Schemas");
-        var schemas = (Schemas)type.getConstructor().newInstance();
+        var assembler = (SchemaAssembler)type.getConstructor().newInstance();
         var conf = new Config();
         conf.setServiceManager("disable");
         conf.setServerId(timer ? 711 : 712);
@@ -110,7 +110,7 @@ public class Upgrade {
         var app = new Application("Upgrade", conf);
         if (stored != null)
             app.getDatabase("").requireDirectOperates().saveDataWithSameVersion(key(app), ByteBuffer.Wrap(stored), 0);
-        app.setSchemas(schemas);
+        app.setSchemas(assembler);
         Zeze.Transaction.Table table = timer ? new Zeze.Builtin.Timer.tNodes() : new store.Store.tRows();
         app.addTable("", table);
         try {
@@ -123,6 +123,7 @@ public class Upgrade {
                     throw ex;
                 assert Arrays.equals(stored, snapshot(app));
             }
+            var schemas = app.getSchemas();
             assert schemas.tables.containsKey(table.getName());
             assert !timer || schemas.beans.containsKey("Zeze.Builtin.Timer.BNode");
             var bean = schemas.beans.get(timer ? "Zeze.Builtin.Timer.BTimer" : "store.Store.Row");

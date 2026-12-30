@@ -1,7 +1,7 @@
 package Zeze;
 
 import Zeze.Metadata.SchemaCompatibility;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
 
@@ -28,16 +28,16 @@ public class TestSchemasCompatibleCheckRetryKeepsRejecting {
 		assertTrue(ex2.getMessage().contains("Incompatible"), "重试必须重新执行判定并再次拒绝: " + ex2.getMessage());
 	}
 
-	private static Schemas schemas(String beanVarType) {
-		var s = new Schemas();
-		var bean = new Schemas.Bean("CompatRetryBean", false);
-		var variable = new Schemas.Variable();
+	private static SchemaSnapshot schemas(String beanVarType) {
+		var s = new SchemaSnapshot();
+		var bean = new SchemaSnapshot.Bean("CompatRetryBean", false);
+		var variable = new SchemaSnapshot.Variable();
 		variable.id = 1;
 		variable.name = "x";
 		variable.typeName = beanVarType;
 		bean.addVariable(variable);
 		s.addBean(bean);
-		s.addTable(new Schemas.Table("CompatRetryTable", "long", "CompatRetryBean"));
+		s.addTable(new SchemaSnapshot.Table("CompatRetryTable", "long", "CompatRetryBean"));
 		return s;
 	}
 }

@@ -2,9 +2,9 @@ package Zeze;
 
 import Zeze.Metadata.DynamicRegistry;
 import Zeze.Metadata.Schema;
-import Zeze.Metadata.SchemaBuilder;
+import Zeze.Metadata.SchemaAssembler;
 import Zeze.Metadata.SchemaCompatibility;
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import java.util.List;
 import Zeze.Builtin.Timer.BNode;
 import Zeze.Builtin.Timer.BOfflineRoleCustom;
@@ -42,7 +42,7 @@ public class TestComponentSchemas {
 			app.publishSchemas();
 
 			// A fresh project with no extensions, in the same JVM as the old registry.
-			app.setSchemas(new Schemas());
+			app.setSchemas(new SchemaSnapshot());
 			var failure = assertThrows(IllegalStateException.class, app::schemasCompatible);
 			assertTrue(failure.getMessage().contains("Found Incompatible"), failure::getMessage);
 			var current = app.getSchemas();
@@ -75,16 +75,16 @@ public class TestComponentSchemas {
 		assertFalse(schemas.tables.containsKey("Zeze_Builtin_Timer_tIndexs"));
 		assertFalse(schemas.tables.containsKey("Zeze_Builtin_Collections_Queue_tQueueNodes"));
 		assertTrue(schemas.beans.containsKey(PAYLOAD));
-		assertThrows(IllegalStateException.class, () -> schemas.addBean(new Schemas.Bean(TIMER, false)));
+		assertThrows(IllegalStateException.class, () -> schemas.addBean(new SchemaSnapshot.Bean(TIMER, false)));
 		assertThrows(IllegalStateException.class, () ->
-				schemas.addTable(new Schemas.Table(nodes.getName(), "int", TIMER)));
+				schemas.addTable(new SchemaSnapshot.Table(nodes.getName(), "int", TIMER)));
 	}
 
 	@Test
 	public void reassemblyKeepsManualDefinitionsAndIsolatesSnapshots() {
 		var manual = playerSchema("int");
 		manual.setAppVersion(7);
-		var builder = new SchemaBuilder(manual);
+		var builder = new SchemaAssembler(manual);
 		var nodes = new tNodes();
 		var first = builder.assemble(List.of(nodes));
 		assertTrue(first.tables.containsKey(nodes.getName()));
@@ -98,7 +98,7 @@ public class TestComponentSchemas {
 		assertEquals(manual.beans.keySet(), next.beans.keySet());
 		assertNotSame(original, next.beans.get("Player").getVariables().get(4));
 		assertTrue(first.tables.containsKey(nodes.getName()));
-		manual.addTable(new Schemas.Table(nodes.getName(), "long", "Player"));
+		manual.addTable(new SchemaSnapshot.Table(nodes.getName(), "long", "Player"));
 		assertThrows(IllegalStateException.class, () -> builder.assemble(List.of(nodes)));
 		assertTrue(first.beans.containsKey(TIMER));
 	}
@@ -124,7 +124,7 @@ public class TestComponentSchemas {
 		app.schemasCompatible();
 		assertFalse(app.getSchemas().beans.containsKey(TIMER));
 		app.publishSchemas();
-		app.setSchemas(new Schemas());
+		app.setSchemas(new SchemaSnapshot());
 		var failure = assertThrows(IllegalStateException.class, () -> app.openDynamicTable("", nodes));
 		assertTrue(failure.getMessage().contains("Found Incompatible"), failure::getMessage);
 		assertNull(app.getTable(nodes.getName()));
@@ -152,7 +152,7 @@ public class TestComponentSchemas {
 		var registry = new DynamicRegistry(DuplicateWireIds.SCHEMA);
 		assertThrows(IllegalStateException.class, () -> registry.create(1));
 		assertThrows(IllegalStateException.class, () ->
-				new SchemaBuilder().openTable(new Schemas(), "duplicates", Schema.table("long", DuplicateOwner.class),
+				new SchemaAssembler().openTable(new SchemaSnapshot(), "duplicates", Schema.table("long", DuplicateOwner.class),
 						pending -> fail("invalid table reached open")));
 	}
 
@@ -175,8 +175,8 @@ public class TestComponentSchemas {
 		assertNull(second.create(demo.Module1.BSimple.TYPEID));
 		assertInstanceOf(BTimerPayload.class, second.create(BTimerPayload.TYPEID));
 
-		var schemas = new Schemas();
-		new SchemaBuilder().openTable(schemas, "shared", Schema.table("long", SharedOwner.class), pending -> {});
+		var schemas = new SchemaSnapshot();
+		new SchemaAssembler().openTable(schemas, "shared", Schema.table("long", SharedOwner.class), pending -> {});
 		assertTrue(schemas.beans.containsKey(PAYLOAD));
 		assertFalse(schemas.beans.containsKey(demo.Module1.BSimple.class.getName()));
 		var fields = schemas.beans.get(SharedOwner.class.getName()).getVariables();
@@ -200,7 +200,7 @@ public class TestComponentSchemas {
 
 	@Test
 	public void lateTablesCheckTheDefinitionsOfTheirOwnAssembly() throws Exception {
-		var builder = new SchemaBuilder();
+		var builder = new SchemaAssembler();
 		var current = builder.assemble(List.of(new tNodes()));
 		var independent = builder.assemble(List.of());
 		var conflict = Schema.table("long", ConflictingNode.class);
@@ -218,9 +218,9 @@ public class TestComponentSchemas {
 
 	@Test
 	public void lateTablesPreserveManualDefinitionsAndAllowIdenticalReopens() throws Exception {
-		var manual = new Schemas();
-		manual.addBean(new Schemas.Bean(PAYLOAD, false));
-		var builder = new SchemaBuilder(manual);
+		var manual = new SchemaSnapshot();
+		manual.addBean(new SchemaSnapshot.Bean(PAYLOAD, false));
+		var builder = new SchemaAssembler(manual);
 		var current = builder.assemble(List.of());
 		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "manual",
 				Schema.table("long", BTimerPayload.class), pending -> fail("manual conflict reached open")));
@@ -233,8 +233,8 @@ public class TestComponentSchemas {
 
 	@Test
 	public void failedPublicationDoesNotReserveDefinitions() throws Exception {
-		var builder = new SchemaBuilder();
-		var current = new Schemas();
+		var builder = new SchemaAssembler();
+		var current = new SchemaSnapshot();
 		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "failed", tNodes.SCHEMA,
 				pending -> { throw new IllegalStateException("publish failed"); }));
 		builder.openTable(current, "replacement", Schema.table("long", ConflictingNode.class), pending -> {});
@@ -243,8 +243,8 @@ public class TestComponentSchemas {
 
 	@Test
 	public void pendingTableIsInstalledOnlyAfterSuccessfulPublication() throws Exception {
-		var schemas = new Schemas();
-		var builder = new SchemaBuilder();
+		var schemas = new SchemaSnapshot();
+		var builder = new SchemaAssembler();
 		var name = "pending";
 		var definition = Schema.table("long", BTimerPayload.class);
 		assertThrows(IllegalStateException.class, () -> builder.openTable(schemas, name, definition, pending -> {
@@ -277,7 +277,7 @@ public class TestComponentSchemas {
 				new Schema.Extension(String.class, BOfflineRoleCustom.class)), module.extensions());
 		assertThrows(UnsupportedOperationException.class, () -> module.extensions().clear());
 		assertThrows(IllegalArgumentException.class, () -> builder.extend(String.class));
-		assertThrows(IllegalStateException.class, () -> new SchemaBuilder().registerExtensions(module.extensions()));
+		assertThrows(IllegalStateException.class, () -> new SchemaAssembler().registerExtensions(module.extensions()));
 	}
 
 	@Test
@@ -298,7 +298,7 @@ public class TestComponentSchemas {
 			for (int i = 0; i < 40; i++) {
 				boolean demo = (i & 1) == 0;
 				jobs.add(pool.submit(() -> {
-					var builder = demo ? new demo.Schemas() : new SchemaBuilder();
+					var builder = demo ? new demo.Schemas() : new SchemaAssembler();
 					var project = builder.assemble(List.of(new tNodes(), new tNodes("_other")));
 					assertEquals(demo, project.beans.containsKey(PAYLOAD));
 					assertTrue(Zeze.Builtin.Timer.TimerCustomData.REGISTRY
@@ -315,20 +315,20 @@ public class TestComponentSchemas {
 		}
 	}
 
-	private static Schemas playerSchema(String payloadType) {
-		var schemas = new Schemas();
-		schemas.addTable(new Schemas.Table("players", "long", "Player"));
-		var player = new Schemas.Bean("Player", false);
+	private static SchemaSnapshot playerSchema(String payloadType) {
+		var schemas = new SchemaSnapshot();
+		schemas.addTable(new SchemaSnapshot.Table("players", "long", "Player"));
+		var player = new SchemaSnapshot.Bean("Player", false);
 		schemas.addBean(player);
 		if (!payloadType.isEmpty()) {
-			var field = new Schemas.Variable();
+			var field = new SchemaSnapshot.Variable();
 			field.id = 4;
 			field.name = "item";
 			field.typeName = "dynamic";
 			field.dynamicBeans.put(100, "Weapon");
 			player.addVariable(field);
-			var weapon = new Schemas.Bean("Weapon", false);
-			var damage = new Schemas.Variable();
+			var weapon = new SchemaSnapshot.Bean("Weapon", false);
+			var damage = new SchemaSnapshot.Variable();
 			damage.id = 1;
 			damage.name = "damage";
 			damage.typeName = payloadType;
@@ -341,19 +341,19 @@ public class TestComponentSchemas {
 	@Test
 	public void mergedSnapshotOwnsCurrentAndRetainedDefinitions() {
 		var previous = playerSchema("int");
-		previous.addTable(new Schemas.Table("legacy", "long", "Weapon", 3));
+		previous.addTable(new SchemaSnapshot.Table("legacy", "long", "Weapon", 3));
 		var current = playerSchema("");
 		current.setAppVersion(7);
 		current.tables.get("players").version = 2;
 		var player = current.beans.get("Player");
-		var field = new Schemas.Variable();
+		var field = new SchemaSnapshot.Variable();
 		field.id = 5;
 		field.name = "items";
 		field.typeName = "map";
 		field.keyName = "long";
 		field.valueName = "dynamic";
 		field.dynamicBeans.put(101, "Shield");
-		current.addBean(new Schemas.Bean("Shield", false));
+		current.addBean(new SchemaSnapshot.Bean("Shield", false));
 		player.addVariable(field);
 
 		var merged = SchemaCompatibility.check(previous, current, false).snapshot();
@@ -397,7 +397,7 @@ public class TestComponentSchemas {
 		assertFalse(second.beans.containsKey("Weapon"));
 		assertTrue(snapshot.beans.get("Player").getDeletedVars().containsKey(4));
 		assertTrue(snapshot.beans.containsKey("Weapon"));
-		var stored = new Schemas();
+		var stored = new SchemaSnapshot();
 		stored.decode(Zeze.Serialize.ByteBuffer.encode(snapshot));
 		var third = playerSchema("int");
 		SchemaCompatibility.check(stored, third, true);
@@ -410,12 +410,12 @@ public class TestComponentSchemas {
 
 	@Test
 	public void mergedDynamicHistoryIgnoresInsertionOrderButRejectsRemaps() {
-		var previous = new Schemas();
-		var current = new Schemas();
-		current.addBean(new Schemas.Bean("Merged", false));
+		var previous = new SchemaSnapshot();
+		var current = new SchemaSnapshot();
+		current.addBean(new SchemaSnapshot.Bean("Merged", false));
 		for (var name : List.of("First", "Second")) {
-			var bean = new Schemas.Bean(name, false);
-			var field = new Schemas.Variable();
+			var bean = new SchemaSnapshot.Bean(name, false);
+			var field = new SchemaSnapshot.Variable();
 			field.id = 1;
 			field.name = "payload";
 			field.typeName = "dynamic";
@@ -429,8 +429,8 @@ public class TestComponentSchemas {
 			}
 			bean.addVariable(field);
 			previous.addBean(bean);
-			previous.addTable(new Schemas.Table(name, "long", name));
-			current.addTable(new Schemas.Table(name, "long", "Merged"));
+			previous.addTable(new SchemaSnapshot.Table(name, "long", name));
+			current.addTable(new SchemaSnapshot.Table(name, "long", "Merged"));
 		}
 		SchemaCompatibility.precheck(previous, current, false);
 		var snapshot = SchemaCompatibility.check(previous, current, false).snapshot();
@@ -444,11 +444,11 @@ public class TestComponentSchemas {
 
 	@Test
 	public void additionsAreCompatibleButWireRemapsAndNestedChangesAreNot() throws Exception {
-		var base = new SchemaBuilder().assemble(List.of(new tNodes()));
+		var base = new SchemaAssembler().assemble(List.of(new tNodes()));
 		var extended = new demo.Schemas().assemble(List.of(new tNodes()));
 		SchemaCompatibility.check(base, extended, false);
 		var snapshot = Zeze.Serialize.ByteBuffer.encode(extended);
-		var stored = new Schemas();
+		var stored = new SchemaSnapshot();
 		stored.decode(snapshot);
 		SchemaCompatibility.check(stored, extended, false);
 		var candidates = stored.beans.get(TIMER).getVariables().get(4).dynamicBeans;
@@ -489,7 +489,7 @@ public class TestComponentSchemas {
 			assertTrue(app.getSchemas().tables.containsKey(table.getName()));
 			var key = Zeze.Serialize.ByteBuffer.Allocate();
 			key.WriteString("zeze.Schemas.V4." + conf.getServerId());
-			var snapshot = new Schemas();
+			var snapshot = new SchemaSnapshot();
 			snapshot.decode(app.getDatabase("").requireDirectOperates().getDataWithVersion(key).data);
 			assertTrue(snapshot.tables.containsKey(template.getName()));
 			assertTrue(snapshot.tables.containsKey(table.getName()));

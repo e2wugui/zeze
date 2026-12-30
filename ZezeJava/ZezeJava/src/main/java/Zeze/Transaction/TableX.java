@@ -27,7 +27,8 @@ import static Zeze.Services.GlobalCoordinatorConst.StateModify;
 import static Zeze.Services.GlobalCoordinatorConst.StateRemoved;
 import static Zeze.Services.GlobalCoordinatorConst.StateShare;
 
-import Zeze.Metadata.Schemas.RelationalTable;
+import Zeze.Metadata.RelationalSchema;
+import Zeze.Metadata.RelationalSchema.RelationalTable;
 
 /**
  * 强类型泛型表：管理记录缓存（TableCache）与后台 Storage，
@@ -726,7 +727,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		return open(app, database, app.getSchemas());
 	}
 
-	final Storage<?, ?> open(Application app, Database database, Zeze.Metadata.@Nullable Schemas schemas) {
+	final Storage<?, ?> open(Application app, Database database, Zeze.Metadata.@Nullable SchemaSnapshot schemas) {
 		if (cache != null)
 			throw new IllegalStateException("table has opened: " + getName());
 
@@ -741,7 +742,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (isRelationalMapping()) {
 			if (schemas == null)
 				throw new IllegalStateException("Application schemas not initialized for relational table: " + getName());
-			relationalTable = schemas.newRelationalTable(app.getSchemasPrevious(), this);
+			relationalTable = RelationalSchema.build(schemas, app.getSchemasPrevious(), this);
 		} else {
 			relationalTable = null;
 		}

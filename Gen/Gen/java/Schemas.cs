@@ -156,7 +156,7 @@ namespace Zeze.Gen.java
             sw.WriteLine("// auto-generated @formatter:off");
             sw.WriteLine("package " + project.Solution.Path() + ";");
             sw.WriteLine();
-            sw.WriteLine("public final class Schemas extends Zeze.Metadata.SchemaBuilder {");
+            sw.WriteLine("public final class Schemas extends Zeze.Metadata.SchemaAssembler {");
             if (project.Extensions.Count != 0)
             {
                 var sources = project.AllOrderDefineModules.Where(m => m.Extensions.Count != 0)

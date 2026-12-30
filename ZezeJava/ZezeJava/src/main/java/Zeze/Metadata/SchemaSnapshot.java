@@ -1,23 +1,17 @@
 package Zeze.Metadata;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import Zeze.Metadata.RelationalSchema.RelationalTable;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
 import Zeze.Transaction.DatabaseRelationalMapping;
 import Zeze.Util.LongHashMap;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
 
 /** V4 数据库结构快照。兼容性和历史合并见 {@link SchemaCompatibility}。 */
-public class Schemas implements Serializable {
-	private static final Logger logger = LogManager.getLogger(Schemas.class);
-
+public class SchemaSnapshot implements Serializable {
 	private static int readCount(IByteBuffer bb) {
 		int count = bb.ReadInt(); // Schema 既有格式使用有符号整数，不能改成 ReadUInt。
 		if (count < 0)
@@ -64,7 +58,8 @@ public class Schemas implements Serializable {
 			for (var count = readCount(bb); count > 0; --count) {
 				var typeId = bb.ReadLong();
 				var className = bb.ReadString();
-				dynamicBeans.put(typeId, className);
+				if (dynamicBeans.putIfAbsent(typeId, className) != null)
+					throw new IllegalStateException("Duplicate dynamic wireId " + typeId + " in " + name);
 			}
 		}
 
@@ -124,12 +119,13 @@ public class Schemas implements Serializable {
 			for (int count = readCount(bb); count > 0; --count) {
 				var v = new Variable();
 				v.decode(bb);
-				getVariables().put(v.id, v);
+				addVariable(v);
 			}
 			for (int count = readCount(bb); count > 0; --count) {
 				var v = new Variable();
 				v.decode(bb);
-				deletedVars.put(v.id, v);
+				if (variables.containsKey(v.id) || deletedVars.putIfAbsent(v.id, v) != null)
+					throw new IllegalStateException("Duplicate deleted field " + name + "." + v.id);
 			}
 		}
 
@@ -146,7 +142,8 @@ public class Schemas implements Serializable {
 		}
 
 		public final void addVariable(Variable var) {
-			getVariables().put(var.id, var);
+			if (deletedVars.containsKey(var.id) || variables.putIfAbsent(var.id, var) != null)
+				throw new IllegalStateException("Duplicate field " + name + "." + var.id);
 		}
 	}
 
@@ -200,7 +197,7 @@ public class Schemas implements Serializable {
 	// 仅运行中的装配结果需要定义身份和 typeId。V4 编解码、历史合并和 copy 不携带这些引用。
 	static final class Definitions {
 		final HashMap<String, Schema.Definition> byName = new HashMap<>();
-		final LongHashMap<Schema.BeanDef> byId = new LongHashMap<>();
+		final LongHashMap<Schema.BeanDef> beansByTypeId = new LongHashMap<>();
 	}
 
 	@Nullable Definitions definitions;
@@ -213,14 +210,14 @@ public class Schemas implements Serializable {
 		appVersion = version;
 	}
 
-	Schemas copy() {
-		var result = new Schemas();
+	SchemaSnapshot copy() {
+		var result = new SchemaSnapshot();
 		copyTo(result);
 		return result;
 	}
 
 	/** 深复制 V4 持久化字段，追加到装配结果时仍检查同名冲突。 */
-	void copyTo(Schemas result) {
+	void copyTo(SchemaSnapshot result) {
 		result.appVersion = appVersion;
 		for (var table : tables.values())
 			result.addTable(table.copy());
@@ -233,14 +230,12 @@ public class Schemas implements Serializable {
 		for (int count = readCount(bb); count > 0; --count) {
 			var table = new Table();
 			table.decode(bb);
-			if (tables.put(table.name, table) != null)
-				throw new IllegalStateException("duplicate table=" + table.name);
+			addTable(table);
 		}
 		for (int count = readCount(bb); count > 0; --count) {
 			var bean = new Bean();
 			bean.decode(bb);
-			if (beans.put(bean.name, bean) != null)
-				throw new IllegalStateException("duplicate bean=" + bean.name);
+			addBean(bean);
 		}
 		// 新增的appPublishVersion在旧版里面可能没有。
 		if (bb.getWriteIndex() > bb.getReadIndex())
@@ -268,119 +263,7 @@ public class Schemas implements Serializable {
 			throw new IllegalStateException("AddTable duplicate=" + table.name);
 	}
 
-	public static class Column {
-		public final String name;
-		public final int [] varIds;
-		public final String sqlType;
-
-		// 辅助信息
-		public final int variableId;
-		public final String variableTypeName;
-
-		// diff 时设置，可能。
-		public @Nullable Column change;
-
-		@Override
-		public String toString() {
-			return name + ':' + variableId + ":" + sqlType;
-		}
-
-		public Column(String name, int [] varIds, Variable variable,
-					  String sqlType) {
-			this.name = name;
-			this.varIds = varIds;
-			this.variableId = variable.id;
-			this.variableTypeName = variable.typeName;
-			this.sqlType = sqlType;
-		}
-	}
-
-	public static class ColumnComparator implements Comparator<Column> {
-		@Override
-		public int compare(Column o1, Column o2) {
-			return Arrays.compare(o1.varIds, o2.varIds);
-		}
-	}
-
-	public static class RelationalTable {
-		public final String tableName;
-		public final ArrayList<Column> current;
-		public final String currentKeyColumns;
-		private @Nullable String previousKeyColumns; // 旧key列序（主键未变时不重建，避免InnoDB整表拷贝）
-		public final ArrayList<Column> previous = new ArrayList<>();
-
-		public @Nullable String getPreviousKeyColumns() {
-			return previousKeyColumns;
-		}
-
-		// diff 结果
-		public final ArrayList<Column> change = new ArrayList<>();
-		public final ArrayList<Column> add = new ArrayList<>();
-		public final ArrayList<Column> remove = new ArrayList<>();
-
-		@Override
-		public String toString() {
-			return tableName +
-					" add:" + add +
-					" change:" + change +
-					" remove:" + remove;
-		}
-
-		public RelationalTable(String name) {
-			this(name, new ArrayList<>(), "");
-		}
-
-		public RelationalTable(String name, ArrayList<Column> current, String currentKeyColumns) {
-			tableName = name;
-			this.current = current;
-			this.currentKeyColumns = currentKeyColumns;
-		}
-
-		public String createTableSql() {
-			return createTableSql(true);
-		}
-
-		public String createTableSql(boolean ifNotExists) {
-			if (current.isEmpty())
-				throw new IllegalStateException("no column");
-			var sb = new StringBuilder();
-			sb.append(ifNotExists ? "CREATE TABLE IF NOT EXISTS " : "CREATE TABLE ").append(tableName).append('(');
-			for (var c : current)
-				sb.append(c.name).append(' ').append(c.sqlType).append(',');
-			sb.append("PRIMARY KEY(");
-			sb.append(currentKeyColumns);
-			sb.append("))"); // end table
-			return sb.toString();
-		}
-
-		public void diff() {
-			RelationalSchema.diff(this);
-		}
-	}
-
-	/** 按表名分别从当前和历史快照展开列，历史中缺席的表按新表处理。 */
-	public RelationalTable newRelationalTable(DatabaseRelationalMapping mapping, String name, @Nullable Schemas previous) {
-		var table = tables.get(name);
-		if (table == null)
-			throw new IllegalStateException("schema table not found: " + name);
-		var current = new ArrayList<Column>();
-		var keys = RelationalSchema.build(this, table, current, mapping);
-		var relational = new RelationalTable(name, current, keys);
-		logger.info("current.columns={}", current);
-		if (previous != null) {
-			var old = previous.tables.get(name);
-			if (old != null) {
-				relational.previousKeyColumns = RelationalSchema.build(previous, old, relational.previous, mapping);
-				logger.info("previous.columns={}", relational.previous);
-				relational.diff();
-			}
-		}
-		logger.info("current={}", relational);
-		return relational;
-	}
-
-	public @Nullable RelationalTable newRelationalTable(@Nullable Schemas previous, Zeze.Transaction.Table table) {
-		return table.getDatabase() instanceof DatabaseRelationalMapping mapping
-				? newRelationalTable(mapping, table.getName(), previous) : null;
+	public RelationalTable newRelationalTable(DatabaseRelationalMapping mapping, String name, @Nullable SchemaSnapshot previous) {
+		return RelationalSchema.build(this, previous, mapping, name);
 	}
 }

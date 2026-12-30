@@ -2,7 +2,7 @@ package Zeze;
 
 import java.util.Map;
 
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseRelationalMapping;
 import harness.Fast;
@@ -39,15 +39,15 @@ public class TestRelationalDuplicateColumn {
 	/** 顶层int a_b 与 Bean a{int b}：两条路径生成同名列a_b，必须fail-fast并给出varIds。 */
 	@Test
 	public void testDuplicateColumnNameFailFast() {
-		var s = new Schemas();
-		var beanA = new Schemas.Bean("Z2F4A1", false);
+		var s = new SchemaSnapshot();
+		var beanA = new SchemaSnapshot.Bean("Z2F4A1", false);
 		beanA.addVariable(variable(1, "b", "int"));
-		var beanV = new Schemas.Bean("Z2F4Value1", false);
+		var beanV = new SchemaSnapshot.Bean("Z2F4Value1", false);
 		beanV.addVariable(variable(1, "a_b", "int"));
 		beanV.addVariable(variable(2, "a", "Z2F4A1"));
 		s.addBean(beanA);
 		s.addBean(beanV);
-		s.addTable(new Schemas.Table("Z2F4Table1", "long", "Z2F4Value1"));
+		s.addTable(new SchemaSnapshot.Table("Z2F4Table1", "long", "Z2F4Value1"));
 
 		var ex = assertThrows(IllegalStateException.class,
 				() -> s.newRelationalTable(MAPPING, "Z2F4Table1", null));
@@ -61,23 +61,23 @@ public class TestRelationalDuplicateColumn {
 	/** 护栏：无撞名时正常构建（含嵌套Bean展开），不误伤既有路径。 */
 	@Test
 	public void testDistinctColumnsStillBuild() {
-		var s = new Schemas();
-		var beanA = new Schemas.Bean("Z2F4A2", false);
+		var s = new SchemaSnapshot();
+		var beanA = new SchemaSnapshot.Bean("Z2F4A2", false);
 		beanA.addVariable(variable(1, "y", "int"));
-		var beanV = new Schemas.Bean("Z2F4Value2", false);
+		var beanV = new SchemaSnapshot.Bean("Z2F4Value2", false);
 		beanV.addVariable(variable(1, "x", "int"));
 		beanV.addVariable(variable(2, "a", "Z2F4A2"));
 		s.addBean(beanA);
 		s.addBean(beanV);
-		s.addTable(new Schemas.Table("Z2F4Table2", "long", "Z2F4Value2"));
+		s.addTable(new SchemaSnapshot.Table("Z2F4Table2", "long", "Z2F4Value2"));
 
 		var table = assertDoesNotThrow(() -> s.newRelationalTable(MAPPING, "Z2F4Table2", null));
 		// __key + x + a_y
 		assertEquals(3, table.current.size(), "无撞名时列数正确");
 	}
 
-	private static Schemas.Variable variable(int id, String name, String typeName) {
-		var v = new Schemas.Variable();
+	private static SchemaSnapshot.Variable variable(int id, String name, String typeName) {
+		var v = new SchemaSnapshot.Variable();
 		v.id = id;
 		v.name = name;
 		v.typeName = typeName;

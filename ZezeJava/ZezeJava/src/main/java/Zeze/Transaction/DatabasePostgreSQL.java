@@ -738,12 +738,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				var physical = getPhysicalColumns();
 				r.add.removeIf(c -> physical.contains(c.name.toLowerCase(java.util.Locale.ROOT)));
 				r.remove.removeIf(c -> !physical.contains(c.name.toLowerCase(java.util.Locale.ROOT)));
-				r.change.removeIf(c -> {
-					var prev = c.change;
-					if (prev == null)
-						throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
-					return !physical.contains(prev.name.toLowerCase(java.util.Locale.ROOT));
-				});
+				r.change.removeIf(pair -> !physical.contains(pair.previous().name.toLowerCase(java.util.Locale.ROOT)));
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}
@@ -771,15 +766,14 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 					sb.append(", ");
 				sb.append(" DROP COLUMN ").append(c.name);
 			}
-			for (var c : r.change) {
+			for (var pair : r.change) {
 				if (first)
 					first = false;
 				else
 					sb.append(", ");
 				// 先改类型
-				var prev = c.change;
-				if (prev == null)
-					throw new IllegalStateException("changed column missing previous metadata: " + name + "." + c.name);
+				var prev = pair.previous();
+				var c = pair.current();
 				sb.append(" ALTER COLUMN ").append(prev.name).append(" TYPE ").append(c.sqlType);
 				// 再rename（mysql可以一起修改）
 				if (!prev.name.equals(c.name)) {

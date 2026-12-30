@@ -1,6 +1,6 @@
 package Zeze;
 
-import Zeze.Metadata.Schemas;
+import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DatabaseMemory;
 import harness.Fast;
@@ -26,8 +26,8 @@ public class TestMemorySchemaUpgradeRetry {
 		dbConf.setDatabaseUrl(url);
 		conf.getDatabaseConfMap().put("", dbConf);
 		var app = new Application("TestMemorySchemaUpgradeRetry@" + serverId, conf);
-		var schemas = new Schemas();
-		schemas.addTable(new Schemas.Table(TABLE, "long", "int", version));
+		var schemas = new SchemaSnapshot();
+		schemas.addTable(new SchemaSnapshot.Table(TABLE, "long", "int", version));
 		app.setSchemas(schemas);
 		return app;
 	}
@@ -56,7 +56,7 @@ public class TestMemorySchemaUpgradeRetry {
 		var key = ByteBuffer.Allocate();
 		key.WriteString("zeze.Schemas.V4." + app.getConfig().getServerId());
 		var metadata = requireNonNull(database(app).getDataWithVersion(key));
-		var schemas = new Schemas();
+		var schemas = new SchemaSnapshot();
 		schemas.decode(requireNonNull(metadata.data));
 		return requireNonNull(schemas.tables.get(TABLE)).version;
 	}
