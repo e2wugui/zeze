@@ -12,6 +12,7 @@ public class CommitService extends Zeze.Net.Service {
 
 	public CommitService(Config config) {
 		super("Zeze.Dbh2.Commit", config);
+		enableNoDelayByDefault(config);
 		setNoProcedure(true);
 		var socketOptions = getConfig().getSocketOptions();
 		if (socketOptions.getInputBufferMaxProtocolSize() < MIN_COMMIT_BUFFER_SIZE)

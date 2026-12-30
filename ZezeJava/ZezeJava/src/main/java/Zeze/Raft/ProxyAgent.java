@@ -25,7 +25,16 @@ public class ProxyAgent extends Service {
 	private final int rpcTimeout;
 
 	public ProxyAgent(int rpcTimeout) {
+		this(rpcTimeout, null);
+	}
+
+	/** 多个连接池可共用配置，只读取 NoDelay，不共享动态连接和缓冲区配置。 */
+	public ProxyAgent(int rpcTimeout, @Nullable Config config) {
 		super(eProxyAgentName, (Config)null);
+		var sc = config != null ? config.getServiceConf(eProxyAgentName) : null;
+		if (sc != null)
+			getSocketOptions().setNoDelay(sc.getSocketOptions().getNoDelay());
+		enableNoDelayByDefault(config);
 		this.rpcTimeout = rpcTimeout;
 		getSocketOptions().setOutputBufferMaxSize(100 * 1024 * 1024);
 		getSocketOptions().setInputBufferMaxProtocolSize(100 * 1024 * 1024);

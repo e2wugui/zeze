@@ -142,7 +142,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 		config.parseCustomize(this.dbh2Config);
 
 		try {
-			stateMachine = new Dbh2StateMachine(this);
+			stateMachine = new Dbh2StateMachine(this, CommitAgent.configuredNoDelay(config));
 			var writeOptions = raftConf.isSyncWrite()
 					? RocksDatabase.getSyncWriteOptions() : RocksDatabase.getDefaultWriteOptions();
 			stateMachine.setWriteOptions(writeOptions);

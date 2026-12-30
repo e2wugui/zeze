@@ -8,6 +8,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Supplier;
+import Zeze.Config;
 import Zeze.Raft.ProxyAgent;
 import Zeze.Util.TaskSpec;
 import org.apache.logging.log4j.LogManager;
@@ -41,10 +42,15 @@ public final class BucketClientPool extends ReentrantLock {
 
 	public BucketClientPool(Dbh2Config dbh2Config, long idleTimeoutMs,
 							Supplier<Set<String>> activeMainRaftsSupplier) {
+		this(dbh2Config, idleTimeoutMs, activeMainRaftsSupplier, null);
+	}
+
+	BucketClientPool(Dbh2Config dbh2Config, long idleTimeoutMs,
+					 Supplier<Set<String>> activeMainRaftsSupplier, @Nullable Config config) {
 		this.dbh2Config = dbh2Config;
 		this.idleTimeoutMs = idleTimeoutMs;
 		this.activeMainRaftsSupplier = activeMainRaftsSupplier;
-		this.proxyAgent = new ProxyAgent(dbh2Config.getRpcTimeout());
+		this.proxyAgent = new ProxyAgent(dbh2Config.getRpcTimeout(), config);
 	}
 
 	public BucketClientPool(Dbh2Config dbh2Config, long idleTimeoutMs) {

@@ -335,11 +335,18 @@ public class Dbh2Manager {
 		this.configXml = configXml;
 		var config = Config.load(configXml);
 		config.parseCustomize(this.dbh2Config);
-		proxyServer = new ProxyServer(config, dbh2Config.getRpcTimeout());
+		proxyServer = createProxyServer(config, dbh2Config.getRpcTimeout());
 		masterService = new Service(config, proxyServer);
 		masterService.setManager(this);
 		masterAgent = new MasterAgent(config, this::ProcessCreateBucketRequest, this::ProcessDestroyBucketRequest, masterService);
 		database = new RocksDatabase(Paths.get(home, "db").toString());
+	}
+
+	static ProxyServer createProxyServer(Config config, int rpcTimeout) {
+		var server = new ProxyServer(config, rpcTimeout);
+		// 多个桶共用一个代理连接，避免连续的 Prepare 响应等待前一个小包的 ACK。
+		server.enableNoDelayByDefault(config);
+		return server;
 	}
 
 	private static void listRaftXmlFiles(File dir, ArrayList<File> out) {

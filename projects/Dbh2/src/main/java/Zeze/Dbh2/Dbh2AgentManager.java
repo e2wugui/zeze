@@ -97,8 +97,10 @@ public class Dbh2AgentManager extends ReentrantLock {
 			config = Config.load();
 		config.parseCustomize(dbh2Config);
 		this.commitServers = List.copyOf(dbh2Config.getCommitServers());
-		this.commitAgent = new CommitAgent(true, dbh2Config.getCommitConnectTimeoutMs());
-		this.bucketPool = new BucketClientPool(dbh2Config, IDLE_AGENT_RECLAIM_TIMEOUT_MS, this::collectMainTableRafts);
+		this.commitAgent = new CommitAgent(true, dbh2Config.getCommitConnectTimeoutMs(),
+				CommitAgent.configuredNoDelay(config));
+		this.bucketPool = new BucketClientPool(dbh2Config, IDLE_AGENT_RECLAIM_TIMEOUT_MS,
+				this::collectMainTableRafts, config);
 	}
 
 	private Set<String> collectMainTableRafts() {

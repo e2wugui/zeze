@@ -62,6 +62,7 @@ public class Server extends HandshakeBoth {
 	// 仅多 Raft 实例部署时需要自定义配置名。
 	public Server(Raft raft, String name, Config config) {
 		super(name, config);
+		enableNoDelayByDefault(config);
 		this.raft = raft;
 		setNoProcedure(true);
 	}

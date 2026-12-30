@@ -81,6 +81,7 @@ public class CommitAgent extends AbstractCommitAgent {
 	public static class Service extends Zeze.Net.Service {
 		public Service(Config config) {
 			super(eServiceName, config);
+			enableNoDelayByDefault(config);
 			setNoProcedure(true);
 		}
 
@@ -104,9 +105,22 @@ public class CommitAgent extends AbstractCommitAgent {
 	}
 
 	public CommitAgent(boolean autoReconnect, int connectTimeoutMs) {
+		this(autoReconnect, connectTimeoutMs, null);
+	}
+
+	// 各桶独立管理动态连接，不能将多个 Service 绑定到同一个 ServiceConf。
+	static @Nullable Boolean configuredNoDelay(Config config) {
+		var sc = config.getServiceConf(eServiceName);
+		var value = sc != null ? sc.getSocketOptions().getNoDelay() : null;
+		return value != null ? value : config.getDefaultServiceConf().getSocketOptions().getNoDelay();
+	}
+
+	CommitAgent(boolean autoReconnect, int connectTimeoutMs, @Nullable Boolean noDelay) {
 		this.autoReconnect = autoReconnect;
 		this.connectTimeoutMs = Math.max(500, connectTimeoutMs);
-		service = new Service(new Config());
+		var config = new Config();
+		config.getDefaultServiceConf().getSocketOptions().setNoDelay(noDelay);
+		service = new Service(config);
 		var socketOptions = service.getConfig().getSocketOptions();
 		if (socketOptions.getInputBufferMaxProtocolSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
 			socketOptions.setInputBufferMaxProtocolSize(CommitService.MIN_COMMIT_BUFFER_SIZE);

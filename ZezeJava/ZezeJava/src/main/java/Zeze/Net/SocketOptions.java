@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * socket 与网络相关的可配置选项（系统层与应用层）。
  */
-public final class SocketOptions {
+public final class SocketOptions implements Cloneable {
 	// 系统选项
 	private @Nullable Boolean noDelay; // 不指定的话由系统提供默认值
 	private @Nullable Integer sendBuffer; // 不指定的话由系统提供默认值
@@ -24,6 +24,15 @@ public final class SocketOptions {
 	private double overBandwidthFusingRate = 1.0;
 	private double overBandwidthNormalRate = 0.7;
 	private boolean closeWhenMissHandle = false;
+
+	/** 供服务在共享配置的基础上单独调整选项。 */
+	public SocketOptions copy() {
+		try {
+			return (SocketOptions)super.clone();
+		} catch (CloneNotSupportedException e) {
+			throw new AssertionError(e);
+		}
+	}
 
 	public boolean isCloseWhenMissHandle() {
 		return closeWhenMissHandle;

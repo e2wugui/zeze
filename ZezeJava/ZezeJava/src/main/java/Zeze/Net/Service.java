@@ -204,6 +204,18 @@ public class Service extends ReentrantLock {
 			socketOptions = ops;
 	}
 
+	/** 在服务启动前设置默认值，优先使用服务及全局配置，避免修改其他服务共享的选项。 */
+	public final void enableNoDelayByDefault(@Nullable Config config) {
+		if (socketOptions.getNoDelay() != null)
+			return;
+		var defaults = config != null ? config.getDefaultServiceConf().getSocketOptions() : null;
+		if (socketOptions == defaults) {
+			socketOptions = socketOptions.copy();
+			this.config.setSocketOptions(socketOptions);
+		}
+		socketOptions.setNoDelay(defaults == null || !Boolean.FALSE.equals(defaults.getNoDelay()));
+	}
+
 	public ServiceConf getConfig() {
 		return config;
 	}

@@ -1,5 +1,6 @@
 package Zeze.Dbh2;
 
+import java.util.Collections;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -61,7 +62,7 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 		config.parseCustomize(dbh2Config);
 		if (serverId != -1)
 			config.setServerId(serverId);
-		this.bucketPool = new BucketClientPool(dbh2Config, IDLE_AGENT_TIMEOUT_MS);
+		this.bucketPool = new BucketClientPool(dbh2Config, IDLE_AGENT_TIMEOUT_MS, Collections::emptySet, config);
 		this.commit = new Commit(this, config);
 		try {
 			// 先启 ProxyAgent，再启 CommitService 监听与异步 redo

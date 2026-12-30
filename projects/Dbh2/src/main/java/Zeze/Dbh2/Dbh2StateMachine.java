@@ -73,6 +73,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private volatile @Nullable Future<?> timer;
 	private volatile @Nullable CommitAgent commitAgent;
 	private final @Nullable Dbh2 dbh2;
+	private final @Nullable Boolean commitAgentNoDelay;
 
 	final AtomicLong counterGet = new AtomicLong();
 	private final AtomicLong counterPut = new AtomicLong();
@@ -96,7 +97,12 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	private final ReentrantLock loadLock = new ReentrantLock();
 
 	public Dbh2StateMachine(@Nullable Dbh2 dbh2) {
+		this(dbh2, null);
+	}
+
+	Dbh2StateMachine(@Nullable Dbh2 dbh2, @Nullable Boolean commitAgentNoDelay) {
 		this.dbh2 = dbh2;
+		this.commitAgentNoDelay = commitAgentNoDelay;
 
 		super.addFactory(LogPrepareBatch.TypeId_, LogPrepareBatch::new);
 		super.addFactory(LogCommitBatch.TypeId_, LogCommitBatch::new);
@@ -251,7 +257,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 				loadAbortedTids(openingBucket);
 				loadTransactions(openingBucket, openingTransactions);
 				if (commitAgent == null)
-					openingCommitAgent = new CommitAgent(false);
+					openingCommitAgent = new CommitAgent(false, CommitAgent.DEFAULT_CONNECT_TIMEOUT_MS, commitAgentNoDelay);
 			} catch (Throwable ex) {
 				for (var tran : openingTransactions.values()) {
 					try {
