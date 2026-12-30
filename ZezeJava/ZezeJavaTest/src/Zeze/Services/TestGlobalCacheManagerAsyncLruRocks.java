@@ -1809,7 +1809,13 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 				var oldServerSocket = gcmServer.GetSocket(holderA.sessionId());
 				Assertions.assertNotNull(oldServerSocket);
 
-				// A 通过 ReLogin 换绑健康新连接 S2
+				// 模拟旧连接 S1 上已有在途单 Modify Reduce（挂在 stage=2），随后 A 通过 ReLogin 换绑健康新连接 S2
+				// 关闭 S1 触发真实 OnSocketDisposed -> stage=2 唤醒走 default 分支，绝不可再无参置错禁言 S2！
+				var bFirst = new Acquire(key, StateModify);
+				var bFirstFut = bFirst.SendForWait(clientB.socket, 5000);
+				var reduceOnS1 = clientA1.reduces.poll(3, TimeUnit.SECONDS);
+				Assertions.assertNotNull(reduceOnS1, "first B Modify must send Reduce on S1");
+
 				var conn2 = new Connector("127.0.0.1", port, false);
 				clientA2.getConfig().addConnector(conn2);
 				clientA2.start();
@@ -1822,15 +1828,19 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 				Assertions.assertTrue(relogin.SendForWait(so2, 5000).await(5000));
 				Assertions.assertEquals(0, relogin.getResultCode());
 
-				// 模拟旧连接 S1 的异步 OnSocketDisposed/超时回调调用 holderA.setError(oldServerSocket)
+				// S1 被 tryRebindSocketLocked 关闭，bFirst 因旧连接断开返回 AcquireModifyFailed
+				Assertions.assertTrue(bFirstFut.await(5000));
+				Assertions.assertEquals(AcquireModifyFailed, bFirst.getResultCode());
+
+				// 额外验证直接调 holderA.setError(oldServerSocket) 同样不污染 S2
 				holderA.setError(oldServerSocket);
 
-				// B 立即申请同一键 Modify，必须直接向健康新连接 S2 发 Reduce，不得被旧连接误禁言 4 秒
+				// B 立即再次申请同一键 Modify，必须直接向健康新连接 S2 发 Reduce，不得被旧连接误禁言 4 秒
 				var bAcq = new Acquire(key, StateModify);
 				var bFut = bAcq.SendForWait(clientB.socket, 5000);
 				var reduceOnS2 = clientA2.reduces.poll(3, TimeUnit.SECONDS);
 				Assertions.assertNotNull(reduceOnS2,
-						"stale socket setError must NOT poison rebound healthy socket S2");
+						"stale socket Reduce disposal/stage=2 wake must NOT poison rebound healthy socket S2");
 				reduceOnS2.Result.globalKey = reduceOnS2.Argument.globalKey;
 				reduceOnS2.Result.state = StateInvalid;
 				reduceOnS2.SendResult();

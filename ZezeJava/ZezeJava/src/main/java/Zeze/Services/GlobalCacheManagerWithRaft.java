@@ -1240,7 +1240,10 @@ public class GlobalCacheManagerWithRaft
 						targetHolder.setError(r.getSender());
 						reduceResultState.value = StateReduceNetError;
 					} else {
-						reduceResultState.value = r.Result.getState();
+						int rs = r.Result.getState();
+						if (rs != StateShare && rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
+							targetHolder.setError(r.getSender());
+						reduceResultState.value = rs;
 						reduceTid[0] = r.Result.getReduceTid();
 					}
 					lockey.enter();
@@ -1291,7 +1294,7 @@ public class GlobalCacheManagerWithRaft
 						return StateReduceErrorFreshAcquire;
 					}
 					if (reduceResultState.value != StateShare && reduceResultState.value != StateInvalid) {
-						targetHolder.setError();
+						// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错。
 						cs.setAcquireStatePending(StateInvalid);
 						if (ENABLE_PERF)
 							perf.onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
@@ -1466,7 +1469,10 @@ public class GlobalCacheManagerWithRaft
 						targetHolder.setError(r.getSender());
 						reduceResultState.value = StateReduceNetError;
 					} else {
-						reduceResultState.value = r.Result.getState();
+						int rs = r.Result.getState();
+						if (rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
+							targetHolder.setError(r.getSender());
+						reduceResultState.value = rs;
 						reduceTid[0] = r.Result.getReduceTid();
 					}
 					lockey.enter();
@@ -1516,7 +1522,7 @@ public class GlobalCacheManagerWithRaft
 						return StateReduceErrorFreshAcquire;
 					}
 					if (reduceResultState.value != StateInvalid) {
-						targetHolder.setError();
+						// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错。
 						cs.setAcquireStatePending(StateInvalid);
 						if (ENABLE_PERF)
 							perf.onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
@@ -3039,10 +3045,21 @@ public class GlobalCacheManagerWithRaft
 				lastErrorTime = now;
 		}
 
+		void setErrorIfSession(long expectedSessionId) {
+			lock();
+			try {
+				if (sessionId != expectedSessionId)
+					return;
+				setError();
+			} finally {
+				unlock();
+			}
+		}
+
 		void setError(@Nullable AsyncSocket failedSocket) {
-			if (failedSocket != null && sessionId != failedSocket.getSessionId())
+			if (failedSocket == null)
 				return;
-			setError();
+			setErrorIfSession(failedSocket.getSessionId());
 		}
 
 		static boolean reduce(LongConcurrentHashMap<CacheHolder> sessions, int serverId, Binary gkey, long fresh,
@@ -3068,13 +3085,14 @@ public class GlobalCacheManagerWithRaft
 
 		boolean reduce(Binary gkey, long fresh, ProtocolHandle<Rpc<BReduceParam, BReduceParam>> response) {
 			Reduce reduce = null;
+			long targetSid = sessionId;
 			try {
 				if (leaseState != LeaseState.ACTIVE || leaderTerm != globalRaft.activeLeaderTerm)
 					return false;
 				long last = lastErrorTime;
 				if (last != 0L && BootClock.bootTimeMillis() - last < globalRaft.achillesHeelConfig.globalForbidPeriod)
 					return false;
-				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(sessionId);
+				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(targetSid);
 				if (peer != null) {
 					reduce = new Reduce();
 					reduce.setResultCode(fresh);
@@ -3095,19 +3113,20 @@ public class GlobalCacheManagerWithRaft
 					globalRaft.perf.onReduceCancel(reduce);
 				logger.error("Reduce Exception: {} gkey={}", this, gkey, ex);
 			}
-			setError();
+			setErrorIfSession(targetSid);
 			return false;
 		}
 
 		@Nullable Reduce reduceWaitLater(Binary gkey, long fresh) {
 			Reduce reduce = null;
+			long targetSid = sessionId;
 			try {
 				if (leaseState != LeaseState.ACTIVE || leaderTerm != globalRaft.activeLeaderTerm)
 					return null;
 				long last = lastErrorTime;
 				if (last != 0L && BootClock.bootTimeMillis() - last < globalRaft.achillesHeelConfig.globalForbidPeriod)
 					return null;
-				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(sessionId);
+				AsyncSocket peer = globalRaft.getRocks().requireRaft().getServer().GetSocket(targetSid);
 				if (peer != null) {
 					reduce = new Reduce();
 					reduce.setResultCode(fresh);
@@ -3124,7 +3143,7 @@ public class GlobalCacheManagerWithRaft
 					globalRaft.perf.onReduceCancel(reduce);
 				logger.error("ReduceWaitLater Exception: {} gkey={}", this, gkey, ex);
 			}
-			setError();
+			setErrorIfSession(targetSid);
 			return null;
 		}
 

@@ -1217,7 +1217,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								holder.setError(r.getSender());
 								state.reduceResultState = StateReduceNetError;
 							} else {
-								state.reduceResultState = r.Result.state;
+								int rs = r.Result.state;
+								if (rs != StateShare && rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
+									holder.setError(r.getSender());
+								state.reduceResultState = rs;
 								state.reduceTid = r.Result.reducedTid;
 							}
 							cs.lock.enter(cs.lock::notifyAllWait);
@@ -1297,7 +1300,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								resultCode = StateReduceErrorFreshAcquire;
 								break;
 							default:
-								holder.setError();
+								// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错以免污染重绑新连接。
 								resultCode = AcquireShareFailed;
 								break;
 							}
@@ -1555,7 +1558,10 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								holder.setError(r.getSender());
 								state.reduceResultState = StateReduceNetError;
 							} else {
-								state.reduceResultState = r.Result.state;
+								int rs = r.Result.state;
+								if (rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
+									holder.setError(r.getSender());
+								state.reduceResultState = rs;
 								state.reduceTid = r.Result.reducedTid;
 							}
 							cs.lock.enter(cs.lock::notifyAllWait);
@@ -1628,7 +1634,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 								resultCode = StateReduceErrorFreshAcquire;
 								break;
 							default:
-								holder.setError();
+								// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错以免污染重绑新连接。
 								resultCode = AcquireModifyFailed;
 								break;
 							}
@@ -2276,23 +2282,36 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				lastErrorTime = now;
 		}
 
+		// 在会话锁内校验当前 sessionId，彻底消除与 tryRebindSocketLocked 清零 lastErrorTime 的 TOCTOU 窗口。
+		void setErrorIfSession(long expectedSessionId) {
+			lock();
+			try {
+				if (sessionId != expectedSessionId)
+					return;
+				setError();
+			} finally {
+				unlock();
+			}
+		}
+
 		// 旧连接的异步 OnSocketDisposed/超时回调不得污染已通过 ReLogin 重绑的健康新连接。
 		void setError(@Nullable AsyncSocket failedSocket) {
-			if (failedSocket != null && sessionId != failedSocket.getSessionId())
+			if (failedSocket == null)
 				return;
-			setError();
+			setErrorIfSession(failedSocket.getSessionId());
 		}
 
 		@Nullable Reduce reduceWaitLater(Binary gkey, long fresh,
 										 ProtocolHandle<Rpc<BGlobalKeyState, BGlobalKeyState>> handle) {
 			Reduce reduce = null;
+			long targetSid = sessionId;
 			try {
 				if (leaseState != LeaseState.ACTIVE)
 					return null;
 				long last = lastErrorTime;
 				if (last != 0L && BootClock.bootTimeMillis() - last < owner.getAchillesHeelConfig().globalForbidPeriod)
 					return null;
-				AsyncSocket peer = owner.getServer().GetSocket(sessionId);
+				AsyncSocket peer = owner.getServer().GetSocket(targetSid);
 				if (peer != null) {
 					reduce = new Reduce(gkey, StateInvalid);
 					reduce.setResultCode(fresh);
@@ -2303,13 +2322,13 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					if (ENABLE_PERF)
 						owner.getPerf().onReduceCancel(reduce);
 				}
-				logger.warn("Send Reduce failed. SessionId={}, peer={}, gkey={}", sessionId, peer, gkey);
+				logger.warn("Send Reduce failed. SessionId={}, peer={}, gkey={}", targetSid, peer, gkey);
 			} catch (Throwable ex) {
 				if (ENABLE_PERF && reduce != null)
 					owner.getPerf().onReduceCancel(reduce);
 				logger.error("ReduceWaitLater Exception {}", gkey, ex);
 			}
-			setError();
+			setErrorIfSession(targetSid);
 			return null;
 		}
 	}
