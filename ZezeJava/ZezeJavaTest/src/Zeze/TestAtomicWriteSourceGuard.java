@@ -38,6 +38,13 @@ public class TestAtomicWriteSourceGuard {
 			"Zeze/Util/AtomicOutputFile.java: FileChannel.open(temp, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)", // 临时文件
 			"Zeze/Raft/LogSequence.java: FileChannel.open(path, StandardOpenOption.WRITE)", // 快照 fsync
 			"Zeze/Raft/ReceiveSnapshotting.java: new RandomAccessFile(path.toFile(), \"rw\")", // 分块接收
+			// 根锁和实例所有权标记需要可写通道来获取排他锁，不截断或覆写文件内容。
+			"Zeze/Services/GlobalSpillDirectory.java: FileChannel.open(dir.resolveSibling(ROOT_LOCK), "
+					+ "StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)",
+			"Zeze/Services/GlobalSpillDirectory.java: FileChannel.open(ownerFile(dir), "
+					+ "StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)",
+			"Zeze/Services/GlobalSpillDirectory.java: FileChannel.open(marker, "
+					+ "StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)",
 			"Zeze/Util/FileMutex.java: new RandomAccessFile(lockPath, \"rw\")", // 互斥锁
 			"Zeze/Util/FileBin.java: new RandomAccessFile(canonicalFile, \"rw\")", // 断点续传
 			"Zeze/Util/FileBin.java: new FileOutputStream(openRandFile.getFD())",
