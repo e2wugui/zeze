@@ -19,7 +19,6 @@ import Zeze.Services.GlobalCoordinator.Reduce;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
-import Zeze.Util.IdentityHashSet;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
@@ -62,7 +61,6 @@ public class TestReduceReplyAdmission {
 		assertEquals(0, r.getResultCode());
 	}
 
-	@SuppressWarnings("unchecked")
 	private static void exchange(int ownerState, int requestedState, long replyCode) throws Exception {
 		Task.tryInitThreadPool();
 		var global = new GlobalCoordinatorServer();
@@ -111,11 +109,12 @@ public class TestReduceReplyAdmission {
 				var modify = state.getClass().getDeclaredField("modify");
 				modify.setAccessible(true);
 				assertFalse(candidate == modify.get(state));
-				assertFalse(((IdentityHashSet<Object>)field(state, "share")).contains(candidate));
+				var share = (Map<?, ?>)field(state, "share");
+				assertFalse(share.containsKey(candidate));
 				if (ownerState == GlobalCoordinatorConst.StateModify)
 					assertSame(ownerHolder, field(state, "modify"));
 				else
-					assertTrue(((IdentityHashSet<Object>)field(state, "share")).contains(ownerHolder));
+					assertTrue(share.containsKey(ownerHolder));
 			} else {
 				assertEquals(0, requested.getResultCode(), "already-invalid is a valid release acknowledgement");
 				assertEquals(requestedState, requested.Result.state);

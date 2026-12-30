@@ -16,12 +16,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @Fast
 public class TestAsyncLockContract {
 	@Test
-	void asyncNotificationReplaysWaitingCallbacksInExistingOrder() throws Exception {
+	void asyncNotificationReplaysWaitingCallbacksInFifoOrder() throws Exception {
 		verifyNotification(false);
 	}
 
 	@Test
-	void inlineNotificationReplaysWaitingCallbacksInExistingOrder() throws Exception {
+	void inlineNotificationReplaysWaitingCallbacksInFifoOrder() throws Exception {
 		verifyNotification(true);
 	}
 
@@ -55,7 +55,7 @@ public class TestAsyncLockContract {
 			assertTrue(finished.await(5, TimeUnit.SECONDS));
 			awaitUnlocked(lock);
 			assertEquals(4, attempts.get());
-			assertEquals(List.of(1, 0), order, "保持原有等待者后进先出语义");
+			assertEquals(List.of(0, 1), order, "等待回调应按进入等待队列的顺序执行");
 		}
 	}
 
