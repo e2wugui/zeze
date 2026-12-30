@@ -52,10 +52,11 @@ CommitServer 通过 `MasterAgent` 申请 `Dbh2.TransactionId` 号段，再逐个
 
 #### Master 元数据发布结果未决时的恢复
 
-首次建表或登记迁移计划（`BeginMigration`）时，如果元数据写入报错，当前 RocksDB 实例读到的状态可能与重启后回放预写日志（WAL）的结果不同。为避免误删已发布的桶或覆盖迁移计划，Master 会暂停该表的相关拓扑变更。后续请求若报 `Publication uncertain until Master restart`，可从异常信息中确认受影响的数据库和表。定时巡检和重复请求都不会解除未决状态。
+首次建表、登记迁移计划（`BeginMigration`）、提交迁移或中止迁移（包括超时中止）时，如果元数据写入报错，当前 RocksDB 实例读到的状态可能与重启后回放预写日志（WAL）的结果不同。为避免误删已发布的桶或覆盖迁移计划，Master 会暂停该表的相关拓扑变更。后续请求若报 `Publication uncertain until Master restart`，可从异常信息中确认受影响的数据库和表。定时巡检和重复请求都不会解除未决状态。
 
 1. 检查 Master 的写入异常并排除存储故障。**保留原 Master 数据目录，使用该目录重启 Master。** 不要手动删除目标桶、修改拓扑元数据或清空回收记录。
-2. 重启后核对该表的拓扑或迁移计划。若发布已生效，Master 会加载正式表或在途迁移计划并保留目标桶。若发布未生效，Master 会从 `pending_destroy_buckets` 加载回收任务，按原有机制重试清理未发布的副本，无需再次发起建表或迁移请求来触发回收。
+2. 重启后核对该表的拓扑或迁移计划。首次建表或登记计划已生效时，Master 会加载正式表或在途迁移计划并保留目标桶。若未生效，Master 会从 `pending_destroy_buckets` 加载回收任务，无需再次发起建表或迁移请求。
+3. 对于提交或中止结果未决的迁移，重启前查询到的「进行中」仅表示 Master 保留了原计划。重启后，已提交的迁移按新拓扑收尾，Move 的旧源桶按 `retired_move_sources` 回收。已中止的迁移按 `pending_destroy_buckets` 回收目标桶。若提交或中止未生效，原计划继续按在途迁移恢复。
 
 ### Dbh2Manager
 

@@ -397,35 +397,35 @@ public class MasterDatabase {
 			var retired = plan.isIsMove() ? src.copy() : null;
 			var oldAtSrcKey = table.buckets.get(src.getKeyFirst());
 			var target = plan.getTargetBucket();
-			BBucketMeta.Data oldAtTargetKey = null;
-			if (plan.isIsMove()) {
-				table.buckets.put(src.getKeyFirst(), target);
-			} else {
-				var newSrc = src.copy();
-				newSrc.setKeyLast(plan.getSplitKey());
-				newSrc.setEpoch(plan.getNewSourceEpoch());
-				table.buckets.put(newSrc.getKeyFirst(), newSrc);
-				oldAtTargetKey = table.buckets.put(target.getKeyFirst(), target);
-			}
-			table.activeMigrations.remove(plan.getSourceBucketId());
-
+			var oldAtTargetKey = table.buckets.get(target.getKeyFirst());
+			var write = new MigrationWrite();
 			try {
-				saveTableAndCommittedMigrationRocks(tableName, table, plan, retired);
-			} catch (RocksDBException ex) {
-				if (oldAtSrcKey != null)
-					table.buckets.put(src.getKeyFirst(), oldAtSrcKey);
-				if (!plan.isIsMove()) {
-					if (oldAtTargetKey != null)
-						table.buckets.put(target.getKeyFirst(), oldAtTargetKey);
-					else
-						table.buckets.remove(target.getKeyFirst());
+				if (plan.isIsMove()) {
+					table.buckets.put(src.getKeyFirst(), target);
+				} else {
+					var newSrc = src.copy();
+					newSrc.setKeyLast(plan.getSplitKey());
+					newSrc.setEpoch(plan.getNewSourceEpoch());
+					table.buckets.put(newSrc.getKeyFirst(), newSrc);
+					table.buckets.put(target.getKeyFirst(), target);
 				}
-				table.activeMigrations.put(plan.getSourceBucketId(), active);
-				throw ex;
+				table.activeMigrations.remove(plan.getSourceBucketId());
+				saveTableAndCommittedMigrationRocks(tableName, table, plan, retired, write);
+			} finally {
+				if (!write.committed) {
+					if (oldAtSrcKey != null)
+						table.buckets.put(src.getKeyFirst(), oldAtSrcKey);
+					if (!plan.isIsMove()) {
+						if (oldAtTargetKey != null)
+							table.buckets.put(target.getKeyFirst(), oldAtTargetKey);
+						else
+							table.buckets.remove(target.getKeyFirst());
+					}
+					table.activeMigrations.put(plan.getSourceBucketId(), active);
+				} else if (retired != null)
+					pendingDestroy.put(retired.getBucketId(), new DestroyTask(retired, true, System.nanoTime()));
 			}
 
-			if (retired != null)
-				pendingDestroy.put(retired.getBucketId(), new DestroyTask(retired, true, System.nanoTime()));
 			logger.info("commitMigration ok: {}.{} migrationId={} isMove={} srcBucket={} targetBucket={} newEpoch={}",
 					databaseName, tableName, plan.getMigrationId(), plan.isIsMove(),
 					plan.getSourceBucketId(), target.getBucketId(), plan.getNewSourceEpoch());
@@ -446,28 +446,37 @@ public class MasterDatabase {
 		if (null == table)
 			return master.errorCode(Master.eTableNotFound);
 
+		var write = new MigrationWrite();
 		BBucketMeta.Data orphanTarget = null;
 		table.lock();
 		try {
 			requirePublicationCertain(tableName);
 			var active = table.activeMigrations.get(arg.getSourceBucketId());
 			if (active != null && active.plan.getMigrationId() == arg.getMigrationId()) {
-				table.activeMigrations.remove(arg.getSourceBucketId());
-				try {
-					saveTableAndDestroyIntents(tableName, table, null, List.of(active.plan.getTargetBucket()));
-				} catch (RocksDBException ex) {
-					table.activeMigrations.put(arg.getSourceBucketId(), active);
-					throw ex;
-				}
 				orphanTarget = active.plan.getTargetBucket().copy();
+				abortPlans(tableName, table, List.of(active), List.of(orphanTarget), write);
 			}
 		} finally {
 			table.unlock();
+			if (write.committed && orphanTarget != null)
+				queueDestroy(orphanTarget);
 		}
-		if (orphanTarget != null)
-			queueDestroy(orphanTarget);
 		r.SendResult();
 		return 0;
+	}
+
+	private void abortPlans(String tableName, Data table, List<ActiveMigration> plans,
+							List<BBucketMeta.Data> orphans, MigrationWrite write) throws RocksDBException {
+		try {
+			for (var m : plans)
+				table.activeMigrations.remove(m.plan.getSourceBucketId());
+			saveTableAndDestroyIntents(tableName, table, null, orphans, write);
+		} finally {
+			if (!write.committed) {
+				for (var m : plans)
+					table.activeMigrations.put(m.plan.getSourceBucketId(), m);
+			}
+		}
 	}
 
 	/** 供源桶换主/重启后查询迁移终态（IN_PROGRESS / COMMITTED / ABORTED）。 */
@@ -506,45 +515,37 @@ public class MasterDatabase {
 			var tableName = e.getKey();
 			var table = e.getValue();
 			var orphans = new ArrayList<BBucketMeta.Data>();
+			var write = new MigrationWrite();
 			table.lock();
 			try {
 				if (uncertainPublications.contains(tableName))
 					continue;
-				var staleIds = new ArrayList<Long>();
-				for (var me : table.activeMigrations.entrySet()) {
-					if ((nowNanos - me.getValue().lastProgressNanos) >= timeoutNanos)
-						staleIds.add(me.getKey());
+				var stale = new ArrayList<ActiveMigration>();
+				for (var m : table.activeMigrations.values()) {
+					if ((nowNanos - m.lastProgressNanos) >= timeoutNanos) {
+						stale.add(m);
+						orphans.add(m.plan.getTargetBucket().copy());
+					}
 				}
-				if (!staleIds.isEmpty()) {
-					var removed = new ArrayList<ActiveMigration>();
-					for (var id : staleIds) {
-						var m = table.activeMigrations.remove(id);
-						if (m != null)
-							removed.add(m);
-					}
-					try {
-						for (var m : removed)
-							orphans.add(m.plan.getTargetBucket().copy());
-						saveTableAndDestroyIntents(tableName, table, null, orphans);
-					} catch (RocksDBException ex) {
-						for (var m : removed)
-							table.activeMigrations.put(m.plan.getSourceBucketId(), m);
-						logger.error("abortStaleMigrations saveRocks fail: {}.{}", databaseName, tableName, ex);
-						continue;
-					}
-					for (var m : removed) {
+				if (!stale.isEmpty()) {
+					abortPlans(tableName, table, stale, orphans, write);
+					for (var m : stale) {
 						logger.warn("abortStaleMigrations aborted stale migrationId={} table={}.{} ageMs={} idleMs={}",
 								m.plan.getMigrationId(), databaseName, tableName,
 								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.createTimeNanos),
 								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.lastProgressNanos));
-						aborted++;
 					}
 				}
+			} catch (Exception ex) {
+				logger.error("abortStaleMigrations failed: {}.{} committed={}", databaseName, tableName, write.committed, ex);
 			} finally {
 				table.unlock();
+				if (write.committed) {
+					aborted += orphans.size();
+					for (var orphan : orphans)
+						queueDestroy(orphan);
+				}
 			}
-			for (var orphan : orphans)
-				queueDestroy(orphan);
 		}
 		return aborted;
 	}
@@ -620,10 +621,35 @@ public class MasterDatabase {
 		rocksPendingDestroy.put(RocksDatabase.getSyncWriteOptions(), destroyKey(target.getBucketId()), value.Copy());
 	}
 
+	// 仅 commit 调用本身抛出异常时结果未决。写前失败可重试，写后归还 Batch 失败仍须完成回收登记。
+	private final class MigrationWrite {
+		boolean committed;
+
+		void commit(String tableName, RocksDatabase.Batch batch) throws RocksDBException {
+			var options = RocksDatabase.getSyncWriteOptions();
+			try {
+				batch.commit(options);
+			} catch (Throwable ex) {
+				uncertainPublications.add(tableName);
+				throw ex;
+			}
+			committed = true;
+		}
+	}
+
+	RocksDatabase.Batch borrowMetadataBatch() throws RocksDBException {
+		return rocksDb.borrowBatch();
+	}
+
 	// 首次建表或登记迁移计划时撤销预写的清理记录；中止迁移时原子加入清理记录。
 	void saveTableAndDestroyIntents(String tableName, Data table, BBucketMeta.@Nullable Data created,
 									List<BBucketMeta.Data> aborted) throws RocksDBException {
-		try (var batch = rocksDb.borrowBatch()) {
+		saveTableAndDestroyIntents(tableName, table, created, aborted, new MigrationWrite());
+	}
+
+	private void saveTableAndDestroyIntents(String tableName, Data table, BBucketMeta.@Nullable Data created,
+											List<BBucketMeta.Data> aborted, MigrationWrite write) throws RocksDBException {
+		try (var batch = borrowMetadataBatch()) {
 			rocksTables.put(batch, tableName.getBytes(StandardCharsets.UTF_8), table.encodeForRocks().Copy());
 			if (created != null)
 				rocksPendingDestroy.delete(batch, destroyKey(created.getBucketId()));
@@ -632,7 +658,7 @@ public class MasterDatabase {
 				target.encode(value);
 				rocksPendingDestroy.put(batch, destroyKey(target.getBucketId()), value.Copy());
 			}
-			batch.commit(RocksDatabase.getSyncWriteOptions());
+			write.commit(tableName, batch);
 		}
 	}
 
@@ -737,15 +763,15 @@ public class MasterDatabase {
 		saveTableAndDestroyIntents(tableName, table, null, List.of());
 	}
 
-	void saveTableAndCommittedMigrationRocks(String tableName, MasterTable.Data table,
-											 BMigrationPlan.Data plan, BBucketMeta.@Nullable Data retired)
+	private void saveTableAndCommittedMigrationRocks(String tableName, MasterTable.Data table,
+											BMigrationPlan.Data plan, BBucketMeta.@Nullable Data retired, MigrationWrite write)
 			throws RocksDBException {
 		var bbValue = table.encodeForRocks();
 		var key = tableName.getBytes(StandardCharsets.UTF_8);
 		var migKey = committedMigrationKey(tableName, plan.getSourceBucketId(), plan.getSourceEpoch());
 		var migVal = new byte[8];
 		ByteBuffer.longBeHandler.set(migVal, 0, plan.getMigrationId());
-		try (var batch = rocksDb.borrowBatch()) {
+		try (var batch = borrowMetadataBatch()) {
 			rocksTables.put(batch, key, 0, key.length, bbValue.Bytes, 0, bbValue.WriteIndex);
 			rocksCommittedMigrations.put(batch, migKey, 0, migKey.length, migVal, 0, migVal.length);
 			if (retired != null) {
@@ -753,7 +779,7 @@ public class MasterDatabase {
 				retired.encode(value);
 				rocksRetiredMoveSources.put(batch, destroyKey(retired.getBucketId()), value.Copy());
 			}
-			batch.commit(RocksDatabase.getSyncWriteOptions());
+			write.commit(tableName, batch);
 		}
 	}
 }
