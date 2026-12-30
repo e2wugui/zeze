@@ -688,6 +688,10 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	@Override
 	public void channelRead(ChannelHandlerContext ctx, @Nullable Object msg) {
 		try {
+			// 停读前解码器可能已经产出了同一批请求的后续帧。
+			var seq = ctx.channel().attr(HttpExchange.responseOrderKey).get();
+			if (seq != null && seq.drainingAfterReject)
+				return;
 			var channelId = ctx.channel().id();
 			// 拦截解码失败的 HttpObject（Netty 解码失败不抛异常，仅置 DecoderResult）
 			if (msg instanceof HttpObject httpObj && httpObj.decoderResult().isFailure()) {
@@ -724,10 +728,13 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		var ch = ctx.channel();
 		var seq = ch.attr(HttpExchange.responseOrderKey).get();
 		var head = seq != null ? seq.entries.get(seq.writingOrderId) : null;
-		if (head != null && head.started) {
+		if (seq != null && head != null && head.started) {
 			Netty.logger.warn("suppress {} rejection to {}: response already streaming on connection, close only",
 					status, ch.remoteAddress());
-			ctx.close();
+			// io_uring 的 writeAndFlush 返回时流块可能尚未发出。等待已提交的写完成，不补发拒绝响应或流尾。
+			seq.drainingAfterReject = true;
+			ch.config().setAutoRead(false);
+			ctx.writeAndFlush(Unpooled.EMPTY_BUFFER).addListener(ChannelFutureListener.CLOSE);
 			return;
 		}
 		ch.attr(HttpExchange.responseOrderBypassKey).set(Boolean.TRUE);

@@ -11,8 +11,15 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Task;
 import harness.Fast;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.handler.codec.http.DefaultFullHttpRequest;
 import io.netty.handler.codec.http.DefaultHttpHeaders;
+import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import io.netty.handler.codec.http.HttpVersion;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +44,46 @@ public class TestRejectNoSplice {
 
 	private static int openPort(HttpServer server, Netty netty) throws Exception {
 		return ((InetSocketAddress)server.start(netty, 0).sync().channel().localAddress()).getPort();
+	}
+
+	@Test
+	void rejectionWaitsForSubmittedChunksAndIgnoresLaterRequests() throws Exception {
+		var server = new HttpServer() {
+			int requests;
+
+			@Override
+			public @Nullable HttpExchange createHttpExchange(ChannelHandlerContext ctx) {
+				requests++;
+				return null;
+			}
+		};
+		var transport = new ChannelOutboundHandlerAdapter() {
+			@Override
+			public void flush(ChannelHandlerContext ctx) {
+				// 模拟写入未完成，等测试显式放行。
+			}
+		};
+		var channel = new EmbeddedChannel(transport, server);
+		try {
+			var head = new HttpExchange(server, channel.pipeline().context(server));
+			Assertions.assertTrue(head.registerResponseOrder());
+			head.beginStream(HttpResponseStatus.OK, new DefaultHttpHeaders());
+			var chunk = head.sendStream("partial".getBytes(StandardCharsets.ISO_8859_1));
+			channel.writeInbound(new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/reject"));
+			Assertions.assertTrue(channel.isOpen());
+			Assertions.assertFalse(chunk.isDone());
+			var later = new DefaultFullHttpRequest(HttpVersion.HTTP_1_1, HttpMethod.GET, "/later");
+			channel.writeInbound(later);
+			Assertions.assertEquals(0, later.refCnt());
+			Assertions.assertEquals(1, server.requests);
+			channel.pipeline().context(transport).flush();
+			channel.runPendingTasks();
+			Assertions.assertTrue(chunk.isSuccess());
+			Assertions.assertFalse(channel.isOpen());
+		} finally {
+			channel.finishAndReleaseAll();
+			server.close();
+		}
 	}
 
 	// Direct派发保证序化器head的started先于畸形请求的解码失败处理（同EL任务序）：

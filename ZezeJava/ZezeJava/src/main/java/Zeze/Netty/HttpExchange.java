@@ -896,6 +896,7 @@ public class HttpExchange {
 	static final class ResponseSequencer {
 		long nextOrderId = 1;
 		long writingOrderId = 1;
+		boolean drainingAfterReject;
 		final LongObjectHashMap<@Nullable OrderEntry> entries = new LongObjectHashMap<>();
 	}
 
