@@ -18,6 +18,7 @@ import Zeze.Transaction.LeaseFence;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.rocksdb.WriteOptions;
 
 /** 两个独立的协调器共享 Master 和三副本桶。用 Decide/Deliver 边界控制交错，不依赖 RPC 耗时。 */
 public class TestTransactionOrdering {
@@ -210,6 +211,33 @@ public class TestTransactionOrdering {
 			restartAndRedo(won ? first : second, won ? 100 : 102);
 			check(0, 1, won ? 10 : 20);
 		}
+	}
+
+	@Test
+	void deliveredCommitSurvivesCleanupFailureAndRestart() throws Exception {
+		int port = first.getAcceptorAddress().getValue();
+		var rocks = requireNonNull(first.getRocks());
+		var decision = decide(first, write(1, 10, 0));
+		// 决策已落盘。同步写和禁用 WAL 互斥，让 RocksDB 拒绝后续的本地清理批次。
+		try (var invalid = new WriteOptions().setSync(true).setDisableWAL(true)) {
+			rocks.setWriteOptions(invalid);
+			try {
+				assertDoesNotThrow(() -> rocks.commitDeliver(decision));
+				assertEquals(0, rocks.getInFlightCount());
+				assertEquals(Commit.eCommitting, requireNonNull(rocks.queryForTest(decision.tid)).getState());
+				assertEquals(1, first.countPendingCommits());
+				check(0, 1, 10);
+				assertFalse(first.drain(150));
+			} finally {
+				first.close();
+			}
+		}
+		try (var restarted = new CommitServer(config(port), 100)) {
+			assertTrue(restarted.drain(30_000));
+			assertEquals(0, restarted.countPendingCommits());
+			assertNull(requireNonNull(restarted.getRocks()).queryForTest(decision.tid));
+		}
+		check(0, 1, 10);
 	}
 
 	@Test

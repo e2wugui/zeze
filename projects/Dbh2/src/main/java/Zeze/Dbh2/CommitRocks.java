@@ -114,7 +114,8 @@ public class CommitRocks {
 	private enum RedoOutcome {
 		DONE,
 		FAILED_COMMITTING,
-		FAILED_ABORTED
+		FAILED_ABORTED,
+		FAILED_CLEANUP
 	}
 
 	private final ConcurrentHashMap<Long, RedoBackoff> redoBackoffs = new ConcurrentHashMap<>();
@@ -418,8 +419,7 @@ public class CommitRocks {
 				return true;
 			if (cur.getState() != Commit.eAborted)
 				return false; // 严禁清理 eCommitting
-			removeTransactionRecord(key);
-			return true;
+			return removeTransactionRecord(key);
 		} finally {
 			lock.unlock();
 		}
@@ -460,8 +460,7 @@ public class CommitRocks {
 			} else {
 				undoAll(tid, key, state, NO_DEADLINE);
 			}
-			removeTransactionRecord(key);
-			return RedoOutcome.DONE;
+			return removeTransactionRecord(key) ? RedoOutcome.DONE : RedoOutcome.FAILED_CLEANUP;
 		} catch (Throwable ex) {
 			logger.error("redo failed, will retry with backoff. tid={} state={}", tid, state.getState(), ex);
 			return state.getState() == Commit.eCommitting
@@ -824,13 +823,13 @@ public class CommitRocks {
 		var cfg = host.getDbh2Config();
 		long deliverBudgetMs = Math.max(500L, cfg.getRpcTimeout() / 2L);
 		long totalBudgetMs = Math.max(deliverBudgetMs, cfg.getCommitRpcTimeout() - rpcAwaitTimeoutMs());
-		boolean delivered = false;
+		boolean needRedo = true;
 		try {
 			for (int attempt = 1; attempt <= 3; attempt++) {
 				try {
 					deliverCommitsOrdered(decision.tid, decision.tidBytes, decision.state, deadline);
-					removeTransactionRecord(decision.tidBytes);
-					delivered = true;
+					// 已确认交付，清理失败只触发后台重试，不改变业务提交结果。
+					needRedo = !removeTransactionRecord(decision.tidBytes);
 					return;
 				} catch (Throwable ex) {
 					last = ex;
@@ -854,11 +853,10 @@ public class CommitRocks {
 			}
 		} finally {
 			inFlightTids.remove(decision.tid);
+			if (needRedo)
+				scheduleFastRedo(REDO_BACKOFF_MIN_MS);
 		}
-		if (!delivered) {
-			scheduleFastRedo(1_000L);
-			throw new RuntimeException("commitDeliver failed for tid=" + decision.tid + " (queued for fast redo)", last);
-		}
+		throw new RuntimeException("commitDeliver failed for tid=" + decision.tid + " (queued for fast redo)", last);
 	}
 
 	private record BucketCommitFuture(String bucket,
@@ -1049,6 +1047,7 @@ public class CommitRocks {
 
 	private boolean rollbackPrepare(long tid, byte[] tidBytes, BTransactionState.Data state, Throwable failure,
 									long foreground) {
+		boolean retryCleanup = false;
 		try {
 			var lock = tidLock(tid);
 			lock.lock();
@@ -1065,13 +1064,16 @@ public class CommitRocks {
 			}
 			// 无论 Prepare 是否超时都向全部参与桶发 Undo，共享独立的一轮等待预算。
 			undoAll(tid, tidBytes, state, roundDeadline(foreground));
-			removeTransactionRecord(tidBytes);
+			// Undo 已全部确认，清理失败不影响原有冲突和重试语义。
+			retryCleanup = !removeTransactionRecord(tidBytes);
 			return true;
 		} catch (Throwable undoError) {
 			failure.addSuppressed(undoError);
 			return false;
 		} finally {
 			inFlightTids.remove(tid);
+			if (retryCleanup)
+				scheduleFastRedo(REDO_BACKOFF_MIN_MS);
 		}
 	}
 
@@ -1124,22 +1126,24 @@ public class CommitRocks {
 		}
 	}
 
-	private void removeTransactionRecord(byte[] tidBytes) {
+	private boolean removeTransactionRecord(byte[] tidBytes) {
 		try {
 			dbCloseLock.readLock().lock();
 			try {
 				if (closed)
-					return;
+					return false;
 				try (var batch = database.borrowBatch()) {
 					commitIndex.delete(batch, tidBytes);
 					commitPoint.delete(batch, tidBytes);
 					batch.commit(writeOptions);
 				}
+				return true;
 			} finally {
 				dbCloseLock.readLock().unlock();
 			}
-		} catch (RocksDBException e) {
-			logger.error("", e);
+		} catch (RocksDBException | RuntimeException e) {
+			logger.error("removeTransactionRecord failed. tid={}", ByteBuffer.ToLongBE(tidBytes, 0), e);
+			return false;
 		}
 	}
 }
