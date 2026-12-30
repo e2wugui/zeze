@@ -1,9 +1,13 @@
 package Zeze.Services;
 
 import java.net.InetAddress;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -11,6 +15,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import Zeze.Config;
@@ -313,6 +318,13 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 	public static final class SpillChild {
 		public static void main(String[] args) throws Exception {
 			Task.tryInitThreadPool();
+			if (args[0].equals("reuse")) {
+				Files.createFile(Path.of("starting"));
+				try (var scan = GcmSpillDirectory.open(Path.of("spill"), 0, 0)) {
+					Files.writeString(Path.of("reuse"), scan.path().getFileName().toString());
+				}
+				System.exit(0);
+			}
 			var gcm = startSpill(Path.of("spill"));
 			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
 			Files.writeString(Path.of(args[0]), store.getInstanceDir().getFileName().toString());
@@ -390,7 +402,122 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			live.stop();
 		}
 		try (var entries = Files.list(root)) {
-			Assertions.assertEquals(0, entries.count(), "all instance directories and owner files should be gone");
+			Assertions.assertEquals(java.util.List.of(root.resolve(GcmSpillDirectory.ROOT_LOCK)), entries.toList());
+		}
+	}
+
+	@Test
+	@Regression
+	@Timeout(60)
+	public void testScanWaitsForSameNameReplacement(@TempDir Path work) throws Exception {
+		var root = Files.createDirectory(work.resolve("spill"));
+		var dir = Files.createDirectory(root.resolve("gcm-s0-p0-123-1-0123456789abcdef0123456789abcdef"));
+		var marker = Files.createFile(root.resolve(dir.getFileName() + ".owner"));
+		var lockPath = root.resolve(GcmSpillDirectory.ROOT_LOCK);
+		try (var pool = Executors.newSingleThreadExecutor();
+			 var channel = FileChannel.open(lockPath, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+			var rootLock = channel.lock();
+			var scanner = pool.submit(() -> runSpillChild(work, "reuse"));
+			try {
+				while (!Files.exists(work.resolve("starting"))) {
+					if (scanner.isDone())
+						Assertions.fail("child exited before startup: " + scanner.get());
+					Thread.sleep(10);
+				}
+				// 模拟删除旧 owner 后、同名目录重新发布前的窗口。扫描必须在打开旧 owner 前等待。
+				Assertions.assertThrows(TimeoutException.class, () -> scanner.get(500, TimeUnit.MILLISECONDS));
+				Assertions.assertTrue(Files.isDirectory(dir));
+				Files.delete(dir);
+				Files.delete(marker);
+				try (var owner = FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+					 var ignored = owner.lock()) {
+					Files.createDirectory(dir);
+					var sentinel = Files.writeString(dir.resolve("CURRENT"), "new generation");
+					rootLock.release();
+					Assertions.assertFalse(Files.exists(scanner.get(30, TimeUnit.SECONDS)));
+					Assertions.assertEquals("new generation", Files.readString(sentinel));
+					Assertions.assertTrue(Files.isRegularFile(marker));
+				}
+			} finally {
+				if (rootLock.isValid())
+					rootLock.release();
+			}
+		}
+		try (var next = GcmSpillDirectory.open(root, 0, 0)) {
+			Assertions.assertFalse(Files.exists(dir), "unlocked replacement must be reclaimable");
+			Assertions.assertFalse(Files.exists(marker));
+		}
+	}
+
+	// 只隔离目录管理类及其匿名 FileVisitor，避免重复加载 RocksDB native 库。
+	private static URLClassLoader isolatedDirectoryLoader() {
+		var type = GcmSpillDirectory.class;
+		return new URLClassLoader(new URL[]{type.getProtectionDomain().getCodeSource().getLocation()},
+				type.getClassLoader()) {
+			@Override
+			protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+				if (!name.equals(type.getName()) && !name.startsWith(type.getName() + "$"))
+					return super.loadClass(name, resolve);
+				synchronized (getClassLoadingLock(name)) {
+					var loaded = findLoadedClass(name);
+					if (loaded == null)
+						loaded = findClass(name);
+					if (resolve)
+						resolveClass(loaded);
+					return loaded;
+				}
+			}
+		};
+	}
+
+	@Test
+	@Regression
+	@Timeout(60)
+	public void testConcurrentClassLoadersPreserveProcessLock(@TempDir Path work) throws Exception {
+		var root = work.resolve("spill");
+		var live = startSpill(root);
+		try (var loader = isolatedDirectoryLoader(); var pool = Executors.newFixedThreadPool(2)) {
+			var store = (LruRocksGlobalStateStore)live.getGlobalStoreForTest();
+			var dir = store.getInstanceDir();
+			var isolated = loader.loadClass(GcmSpillDirectory.class.getName());
+			Assertions.assertNotSame(GcmSpillDirectory.class, isolated);
+			var foreign = isolated.getDeclaredMethod("isForeignInstance", String.class);
+			foreign.setAccessible(true);
+			Assertions.assertEquals(false, foreign.invoke(null, dir.getFileName().toString()));
+			var open = isolated.getDeclaredMethod("open", Path.class, int.class, int.class);
+			open.setAccessible(true);
+			var start = new CountDownLatch(1);
+			var other = pool.submit(() -> {
+				start.await();
+				for (int i = 0; i < 30; i++) {
+					try (var ignored = (AutoCloseable)open.invoke(null, root, 0, 0)) {
+						Assertions.assertTrue(Files.isRegularFile(dir.resolve("CURRENT")));
+					}
+				}
+				return null;
+			});
+			var local = pool.submit(() -> {
+				start.await();
+				for (int i = 0; i < 30; i++) {
+					try (var temp = GcmSpillDirectory.open(root, 0, 0)) {
+						Assertions.assertTrue(Files.isDirectory(temp.path()));
+					}
+				}
+				return null;
+			});
+			start.countDown();
+			other.get(20, TimeUnit.SECONDS);
+			local.get(20, TimeUnit.SECONDS);
+			// 由另一进程验证 OS 锁仍然有效，不能只依赖本 JVM 的 OverlappingFileLockException。
+			runSpillChild(work, "normal");
+			Assertions.assertTrue(Files.isRegularFile(dir.resolve("CURRENT")));
+			var table = store.getRocksTableForTest();
+			byte[] key = {3}, value = {4};
+			table.put(key, value);
+			Assertions.assertArrayEquals(value, table.get(key));
+			table.delete(key);
+		} finally {
+			live.stop();
 		}
 	}
 
