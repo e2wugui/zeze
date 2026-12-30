@@ -171,6 +171,10 @@ public class Schemas implements Serializable {
 			this.version = version;
 		}
 
+		Table copy() {
+			return new Table(name, keyName, valueName, version);
+		}
+
 		@Override
 		public void decode(IByteBuffer bb) {
 			name = bb.ReadString();
@@ -198,6 +202,21 @@ public class Schemas implements Serializable {
 
 	public void setAppVersion(long version) {
 		appVersion = version;
+	}
+
+	Schemas copy() {
+		var result = new Schemas();
+		copyTo(result);
+		return result;
+	}
+
+	/** 深复制 V4 持久化字段，追加到装配结果时仍检查同名冲突。 */
+	void copyTo(Schemas result) {
+		result.appVersion = appVersion;
+		for (var table : tables.values())
+			result.addTable(table.copy());
+		for (var bean : beans.values())
+			result.addBean(bean.copy());
 	}
 
 	@Override

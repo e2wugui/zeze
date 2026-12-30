@@ -73,15 +73,9 @@ public class SchemaBuilder {
 					graph.add(table.getName(), def);
 			}
 		}
-		var result = graph.schemas;
-		if (manual != null) {
-			result.setAppVersion(manual.getAppVersion());
-			for (var table : manual.tables.values())
-				result.addTable(new Schemas.Table(table.name, table.keyName, table.valueName, table.version));
-			for (var bean : manual.beans.values())
-				result.addBean(bean.copy());
-		}
-		return result;
+		if (manual != null)
+			manual.copyTo(graph.schemas);
+		return graph.schemas;
 	}
 
 	/** Application 在开表锁内调用。检查、开表及发布全部成功后才合入当前快照。 */

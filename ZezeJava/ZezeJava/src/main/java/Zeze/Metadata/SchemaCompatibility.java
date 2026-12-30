@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import Zeze.Metadata.Schemas.Bean;
 import Zeze.Metadata.Schemas.Variable;
-import Zeze.Serialize.ByteBuffer;
 import org.jspecify.annotations.Nullable;
 
 /** 一次升级只读两个输入。重试时从新读到的 V4 历史重新计算。 */
@@ -187,14 +186,12 @@ public final class SchemaCompatibility {
 		}
 	}
 
-	// V4 编解码仅复制持久化字段，不把临时类型引用或项目注册状态带入新快照。
 	private Schemas mergeHistory() {
-		var result = new Schemas();
-		result.decode(ByteBuffer.encode(current));
+		var result = current.copy();
 		var pending = new ArrayDeque<String>();
 		for (var table : previous.tables.values()) {
 			if (!result.tables.containsKey(table.name)) {
-				result.addTable(new Schemas.Table(table.name, table.keyName, table.valueName, table.version));
+				result.addTable(table.copy());
 				pending.add(table.keyName);
 				pending.add(table.valueName);
 			}
@@ -210,8 +207,7 @@ public final class SchemaCompatibility {
 			var old = previous.beans.get(name);
 			if (old == null || result.beans.containsKey(name))
 				continue;
-			var copy = new Bean();
-			copy.decode(ByteBuffer.encode(old));
+			var copy = old.copy();
 			result.addBean(copy);
 			enqueueReferences(pending, copy);
 		}

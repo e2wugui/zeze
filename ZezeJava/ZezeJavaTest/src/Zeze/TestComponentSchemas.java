@@ -250,6 +250,56 @@ public class TestComponentSchemas {
 	}
 
 	@Test
+	public void mergedSnapshotOwnsCurrentAndRetainedDefinitions() {
+		var previous = playerSchema("int");
+		previous.addTable(new Schemas.Table("legacy", "long", "Weapon", 3));
+		var current = playerSchema("");
+		current.setAppVersion(7);
+		current.tables.get("players").version = 2;
+		var player = current.beans.get("Player");
+		var field = new Schemas.Variable();
+		field.id = 5;
+		field.name = "items";
+		field.typeName = "map";
+		field.keyName = "long";
+		field.valueName = "dynamic";
+		field.dynamicBeans.put(101, "Shield");
+		current.addBean(new Schemas.Bean("Shield", false));
+		player.addVariable(field);
+
+		var merged = SchemaCompatibility.check(previous, current, false).snapshot();
+		var copy = SchemaCompatibility.check(null, merged, false).snapshot();
+		assertEquals(7, copy.getAppVersion());
+		assertEquals(2, copy.tables.get("players").version);
+		assertEquals(3, copy.tables.get("legacy").version);
+		var copiedPlayer = copy.beans.get("Player");
+		var items = copiedPlayer.getVariables().get(5);
+		assertEquals("items", items.name);
+		assertEquals("map", items.typeName);
+		assertEquals("long", items.keyName);
+		assertEquals("dynamic", items.valueName);
+		assertEquals("Shield", items.dynamicBeans.get(101));
+		assertEquals("Weapon", copiedPlayer.getDeletedVars().get(4).dynamicBeans.get(100));
+
+		copy.tables.get("players").version++;
+		items.dynamicBeans.clear();
+		copiedPlayer.getDeletedVars().get(4).dynamicBeans.clear();
+		assertEquals(2, merged.tables.get("players").version);
+		var mergedPlayer = merged.beans.get("Player");
+		assertEquals("Shield", mergedPlayer.getVariables().get(5).dynamicBeans.get(101));
+		assertEquals("Weapon", mergedPlayer.getDeletedVars().get(4).dynamicBeans.get(100));
+
+		merged.tables.get("legacy").version++;
+		merged.beans.get("Weapon").getVariables().get(1).typeName = "string";
+		mergedPlayer.getVariables().get(5).dynamicBeans.clear();
+		mergedPlayer.getDeletedVars().get(4).dynamicBeans.clear();
+		assertEquals(3, previous.tables.get("legacy").version);
+		assertEquals("int", previous.beans.get("Weapon").getVariables().get(1).typeName);
+		assertEquals("Shield", field.dynamicBeans.get(101));
+		assertEquals("Weapon", previous.beans.get("Player").getVariables().get(4).dynamicBeans.get(100));
+	}
+
+	@Test
 	public void deletedDynamicFieldKeepsCandidateHistoryWithoutChangingInputs() {
 		var first = playerSchema("int");
 		var second = playerSchema("");
