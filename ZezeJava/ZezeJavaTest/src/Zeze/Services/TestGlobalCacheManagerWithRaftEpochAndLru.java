@@ -991,4 +991,42 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 			}
 		}
 	}
+
+	@Test
+	@Timeout(90)
+	public void testEpochScopedClientIdPreventsStubCollisionAcrossRestart(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("epoch_client_id", tempDir, null)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			int port = cluster.ports[leaderIdx];
+			var key = new Binary("epoch-cid-key".getBytes(StandardCharsets.UTF_8));
+
+			// 第一代 GS（serverId=36401, epoch1）以 requestId=1 提交 Modify 写入 UniqueApplied("36401." + epoch1, 1)
+			long inst1 = 36401_0001L;
+			long epoch1;
+			long reqTime = System.currentTimeMillis();
+			try (var gs1 = new RawRaftClient("EpochCid.GS1", port)) {
+				epoch1 = gs1.connectAndLogin(36401, inst1, 0L);
+				var first = gs1.acquireOnce(key, StateModify, "36401." + epoch1, 1L, reqTime);
+				Assertions.assertEquals(0L, first.getResultCode());
+				Assertions.assertEquals(StateModify, first.Result.getState());
+				Assertions.assertEquals(0L, gs1.normalClose());
+			}
+
+			// 第二代 GS（同 serverId=36401，无 .zeze.pal 重启从 requestId=1 发号，获得新 epoch2）：
+			// clientId 携带新 epoch2，不得与 epoch1 的 ("36401." + epoch1, 1) 存根碰撞；
+			// 同代重发 ("36401." + epoch2, 1) 仍被拦截。
+			try (var gs2 = new RawRaftClient("EpochCid.GS2", port)) {
+				long epoch2 = gs2.connectAndLogin(36401, 36401_0002L, inst1);
+				Assertions.assertNotEquals(epoch1, epoch2);
+				var second = gs2.acquireOnce(key, StateModify, "36401." + epoch2, 1L, reqTime);
+				Assertions.assertEquals(0L, second.getResultCode(),
+						"new epoch starting at requestId=1 must not collide with previous epoch's UniqueApplied stub");
+				Assertions.assertEquals(StateModify, second.Result.getState());
+
+				var sameEpochDup = gs2.acquireOnce(key, StateModify, "36401." + epoch2, 1L, reqTime);
+				Assertions.assertEquals(AcquireModifyFailed, sameEpochDup.getResultCode(),
+						"duplicate Acquire within same epoch must still be rejected");
+			}
+		}
+	}
 }

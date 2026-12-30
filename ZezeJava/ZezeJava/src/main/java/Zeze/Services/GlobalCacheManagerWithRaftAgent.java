@@ -280,7 +280,12 @@ public class GlobalCacheManagerWithRaftAgent extends AbstractGlobalCacheManagerW
 			rpc.setResultCode(GlobalCacheManagerConst.AcquireFreshSource);
 		rpc.Argument.setGlobalKey(gkey);
 		rpc.Argument.setState(state);
-		rpc.getUnique().setClientId(String.valueOf(getZeze().getConfig().getServerId()));
+		// 将全局单调 permissionEpoch 编入 clientId：同一代次内断线重连/切主重发仍保持去重，
+		// 无 .zeze.pal 重启换代时自动隔离，避免与前代持久化在 Raft UniqueApplied 中的旧存根碰撞。
+		long ep = agent.getPermissionEpoch();
+		rpc.getUnique().setClientId(ep > 0L
+				? getZeze().getConfig().getServerId() + "." + ep
+				: String.valueOf(getZeze().getConfig().getServerId()));
 		rpc.setTimeout(agent.getConfig().acquireTimeout);
 		try {
 			var future = agent.raftClient.sendForWait(rpc);
