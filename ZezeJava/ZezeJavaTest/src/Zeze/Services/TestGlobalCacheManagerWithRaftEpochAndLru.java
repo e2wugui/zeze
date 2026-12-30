@@ -1088,6 +1088,20 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 				leaseStateField.set(holderC, closingEnum);
 				everGrantedField.setBoolean(holderC, false);
 				sessions.remove(36303, holderC);
+				// 先验证 ProcessReLoginRequest 按需重建路径不得复活同任期滞留的 CLOSING 句柄
+				try (var cRelogin = new RawRaftClient("StrandedRev.CRelogin", port)) {
+					long reloginRc = cRelogin.connectAndReLogin(36303, 36303 * 1000L + 1L, epochC);
+					Assertions.assertEquals(SessionRevoked, reloginRc,
+							"ProcessReLoginRequest must reject stranded same-term CLOSING holder with SessionRevoked");
+				}
+				Assertions.assertSame(holderC, sessionsByEpoch.get(epochC),
+						"ProcessReLoginRequest must NOT overwrite stranded CLOSING holder in sessionsByEpoch");
+				Assertions.assertEquals(closingEnum, leaseStateField.get(holderC),
+						"ProcessReLoginRequest must NOT resurrect CLOSING holder back to ACTIVE");
+				Assertions.assertFalse(everGrantedField.getBoolean(holderC));
+
+				// 再验证 rebuildSessionsFromStorage 同样复用同任期 CLOSING 句柄
+				sessions.remove(36303, holderC);
 				Assertions.assertEquals(Boolean.TRUE, rebuildMethod.invoke(gcm, liveTerm, false));
 				Assertions.assertSame(holderC, sessions.get(36303));
 				Assertions.assertSame(holderC, sessionsByEpoch.get(epochC));

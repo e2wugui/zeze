@@ -2568,9 +2568,16 @@ public class GlobalCacheManagerWithRaft
 						rpc.SendResultCode(EpochMismatch);
 						return 0;
 					}
-					active = new CacheHolder(this, serverId, stored.getInstanceId(), storedEpoch, curTerm);
-					active.everGranted = true;
-					registerSessionLocked(active);
+					var existingEp = sessionsByEpoch.get(storedEpoch);
+					if (existingEp != null && existingEp.leaderTerm == curTerm && existingEp.serverId == serverId) {
+						// 复用同任期已存在的 CLOSING/REVOKING/ACTIVE 句柄，严禁新建 ACTIVE(everGranted=true) 复活已冻结会话。
+						active = existingEp;
+						sessions.putIfAbsent(serverId, existingEp);
+					} else {
+						active = new CacheHolder(this, serverId, stored.getInstanceId(), storedEpoch, curTerm);
+						active.everGranted = true;
+						registerSessionLocked(active);
+					}
 				}
 			}
 			if (active == null) {
