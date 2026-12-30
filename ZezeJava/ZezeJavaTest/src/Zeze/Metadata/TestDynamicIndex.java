@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import Zeze.Metadata.DynamicRegistry.Binding;
+import Zeze.Metadata.Schema.Extension;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -23,7 +23,7 @@ public class TestDynamicIndex {
 		var other = Schema.bean(BSimple.class, BSimple.TYPEID, BSimple::new).build();
 		// 两个工厂都有效，直到构建同一批索引时才发现 typeId 冲突。
 		assertThrows(IllegalStateException.class, () -> DynamicRegistry.registerExtensions(List.of(
-				new Binding(second, BValue.SCHEMA), new Binding(first, BSimple.SCHEMA), new Binding(first, other))));
+				new Extension(second, BValue.SCHEMA), new Extension(first, BSimple.SCHEMA), new Extension(first, other))));
 		assertInstanceOf(BValue.class, first.require(BValue.TYPEID));
 		assertNull(first.create(BSimple.TYPEID));
 		assertNull(second.create(BValue.TYPEID));

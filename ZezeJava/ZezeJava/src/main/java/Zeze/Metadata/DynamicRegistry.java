@@ -44,13 +44,10 @@ public final class DynamicRegistry {
 
 	/** Runtime only. Persistent extensions must also be declared by the project. */
 	public void register(BeanDef candidate) {
-		registerExtensions(List.of(new Binding(this, candidate)));
+		registerExtensions(List.of(new Schema.Extension(this, candidate)));
 	}
 
-	record Binding(DynamicRegistry target, BeanDef candidate) {
-	}
-
-	static void registerExtensions(List<Binding> definitions) {
+	public static void registerExtensions(List<Schema.Extension> definitions) {
 		var additions = new IdentityHashMap<DynamicRegistry, List<BeanDef>>();
 		// Class initialization and user factories can re-enter registration.
 		for (var extension : definitions) {

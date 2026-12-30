@@ -16,6 +16,7 @@ import Zeze.Arch.ProviderModuleBinds;
 import Zeze.Arch.ProviderService;
 import Zeze.Collections.BoolList;
 import Zeze.Collections.LinkedMap;
+import Zeze.Component.TestBean;
 import Zeze.Config;
 import Zeze.Game.Bag;
 import Zeze.Game.ProviderDirectWithTransmit;
@@ -130,8 +131,8 @@ public class App extends Zeze.AppBase {
 		createModules();
 		DynamicFixtures.collections(getZeze());
 		getZeze().registerExtensions(Schema.module()
-				.extend(TimerCustomData.class, Zeze.Component.TestBean.class)
-				.extend(OnlineTimerData.class, Zeze.Component.TestBean.class)
+				.extend(TimerCustomData.REGISTRY, TestBean.SCHEMA)
+				.extend(OnlineTimerData.REGISTRY, TestBean.SCHEMA)
 				.build().extensions());
 		HttpServer.enableHttpSession(); // 点亮 Netty.HttpSession Cookie 会话（含表注册）；需在 initialize 之后、start 之前
 		LinkedMapModule = new LinkedMap.Module(getZeze());

@@ -177,15 +177,15 @@ public class TestDynamicRegistry {
 	@Test
 	public void repeatedRegistrationAndFailedBatches() {
 		var project = new Zeze.Metadata.SchemaAssembler();
-		var extension = new Zeze.Metadata.Schema.Extension(Open.class, BTimerPayload.class);
+		var extension = new Zeze.Metadata.Schema.Extension(Open.REGISTRY, BTimerPayload.SCHEMA);
 		assertThrows(IllegalArgumentException.class, () -> project.registerExtensions(List.of(
-				extension, new Zeze.Metadata.Schema.Extension(demo.Module1.ValuePayload.class, BTimerPayload.class))));
+				extension, new Zeze.Metadata.Schema.Extension(demo.Module1.ValuePayload.REGISTRY, BTimerPayload.SCHEMA))));
 		assertNull(Open.REGISTRY.create(BTimerPayload.TYPEID));
 		project.registerExtensions(List.of(extension, extension));
 		project.registerExtensions(List.of(extension));
 		assertThrows(IllegalStateException.class, () -> project.registerExtensions(Zeze.Metadata.Schema.module()
-				.extend(Another.class, BSimple.class)
-				.extend(Open.class, Conflict.class)
+				.extend(Another.REGISTRY, BSimple.SCHEMA)
+				.extend(Open.REGISTRY, Conflict.SCHEMA)
 				.build().extensions()));
 		assertNull(Another.REGISTRY.create(BSimple.TYPEID));
 		assertInstanceOf(BTimerPayload.class, Open.REGISTRY.requireClassName(BTimerPayload.class.getName()));

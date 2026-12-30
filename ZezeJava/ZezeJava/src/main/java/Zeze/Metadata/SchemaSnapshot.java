@@ -1,6 +1,5 @@
 package Zeze.Metadata;
 
-import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Metadata.RelationalSchema.RelationalTable;
 import Zeze.Serialize.ByteBuffer;
@@ -12,13 +11,6 @@ import org.jspecify.annotations.Nullable;
 
 /** V4 数据库结构快照。兼容性和历史合并见 {@link SchemaCompatibility}。 */
 public class SchemaSnapshot implements Serializable {
-	private static int readCount(IByteBuffer bb) {
-		int count = bb.ReadInt(); // Schema 既有格式使用有符号整数，不能改成 ReadUInt。
-		if (count < 0)
-			throw new IllegalArgumentException("negative schema collection count: " + count);
-		return count;
-	}
-
 	public static class Variable implements Serializable {
 		public int id;
 		public String name = "";
@@ -72,7 +64,7 @@ public class SchemaSnapshot implements Serializable {
 			bb.WriteString(valueName);
 
 			bb.WriteInt(dynamicBeans.size()); // size
-			for (var it = dynamicBeans.iterator(); it.moveToNext(); ) {
+			for (var it = dynamicBeans.iterator(); it.moveToNext();) {
 				bb.WriteLong(it.key());
 				bb.WriteString(it.value());
 			}
@@ -190,17 +182,16 @@ public class SchemaSnapshot implements Serializable {
 		}
 	}
 
+	private static int readCount(IByteBuffer bb) {
+		int count = bb.ReadInt(); // Schema 既有格式使用有符号整数，不能改成 ReadUInt。
+		if (count < 0)
+			throw new IllegalArgumentException("negative schema collection count: " + count);
+		return count;
+	}
+
 	public final ConcurrentHashMap<String, Table> tables = new ConcurrentHashMap<>();
 	public final ConcurrentHashMap<String, Bean> beans = new ConcurrentHashMap<>();
 	private long appVersion;
-
-	// 仅运行中的装配结果需要定义身份和 typeId。V4 编解码、历史合并和 copy 不携带这些引用。
-	static final class Definitions {
-		final HashMap<String, Schema.Definition> byName = new HashMap<>();
-		final LongHashMap<Schema.BeanDef> beansByTypeId = new LongHashMap<>();
-	}
-
-	@Nullable Definitions definitions;
 
 	public long getAppVersion() {
 		return appVersion;

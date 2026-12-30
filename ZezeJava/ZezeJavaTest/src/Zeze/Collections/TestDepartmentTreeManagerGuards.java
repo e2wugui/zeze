@@ -108,10 +108,10 @@ public class TestDepartmentTreeManagerGuards {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeManagerGuards" + conf.getServerId(), conf);
 		app.registerExtensions(Zeze.Metadata.Schema.module()
-				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.class,
-						Manager.class, GroupData.class, DepartmentData.class)
-				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.class,
-						Member.class, DepartmentMember.class)
+				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
+						Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
+				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
+						Member.SCHEMA, DepartmentMember.SCHEMA)
 				.build().extensions());
 		// 模块必须在start之前注册（demo.App同序）
 		var linkedMapModule = new LinkedMap.Module(app);

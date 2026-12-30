@@ -211,69 +211,26 @@ public final class RelationalSchema {
 			return;
 		}
 		var sql = mapping.getSqlTypeMap().get(type);
-		if (sql == null && !key && type.equals("decimal"))
+		if (sql == null && !key && BuiltinType.DECIMAL.wireName.equals(type))
 			sql = mapping.getDecimalValueSqlType();
 		if (sql == null)
 			throw new UnsupportedOperationException("unknown sql type=" + type);
-		if (key && type.equals("string"))
+		if (key && BuiltinType.STRING.wireName.equals(type))
 			sql = mapping.getKeyStringType();
-		int dimensions = switch (type) {
-			case "vector2", "vector2int" -> 2;
-			case "vector3", "vector3int" -> 3;
-			case "vector4", "quaternion" -> 4;
-			default -> 0;
-		};
+		var builtin = BuiltinType.find(type);
+		int dimensions = builtin != null ? builtin.vectorDimensions : 0;
 		if (dimensions == 0)
 			columns.add(new Column(name, path, variable, sql));
 		for (int i = 0; i < dimensions; i++)
 			columns.add(new Column(name + "_" + "xyzw".charAt(i), append(path, i + 1), variable, sql));
 	}
 
-	private enum SqlFamily {
-		NUMBER, BYTES, INT_VECTOR, FLOAT_VECTOR, JSON, GRID, DECIMAL
-	}
-
-	private enum SqlType {
-		BYTE(SqlFamily.NUMBER, 1), SHORT(SqlFamily.NUMBER, 2), INT(SqlFamily.NUMBER, 3),
-		LONG(SqlFamily.NUMBER, 4), FLOAT(SqlFamily.NUMBER, 5), DOUBLE(SqlFamily.NUMBER, 6),
-		STRING(SqlFamily.BYTES, 1), BINARY(SqlFamily.BYTES, 2),
-		INT_VECTOR(SqlFamily.INT_VECTOR, 1), FLOAT_VECTOR(SqlFamily.FLOAT_VECTOR, 1),
-		JSON(SqlFamily.JSON, 1), GRID(SqlFamily.GRID, 1), DECIMAL(SqlFamily.DECIMAL, 1);
-
-		final SqlFamily family;
-		final int rank;
-
-		SqlType(SqlFamily family, int rank) {
-			this.family = family;
-			this.rank = rank;
-		}
-
-		static SqlType of(String type) {
-			return switch (type) {
-				case "bool", "byte" -> BYTE;
-				case "short" -> SHORT;
-				case "int" -> INT;
-				case "long" -> LONG;
-				case "float" -> FLOAT;
-				case "double" -> DOUBLE;
-				case "string" -> STRING;
-				case "binary" -> BINARY;
-				case "vector2int", "vector3int" -> INT_VECTOR;
-				case "vector2", "vector3", "vector4", "quaternion" -> FLOAT_VECTOR;
-				case "dynamic", "list", "array", "set", "map", "sortedmap" -> JSON;
-				case "gtable" -> GRID;
-				case "decimal" -> DECIMAL;
-				default -> throw new UnsupportedOperationException("unknown type=" + type);
-			};
-		}
-	}
-
 	private static boolean needsChange(String table, Column previous, Column current) {
-		var from = SqlType.of(previous.variableTypeName);
-		var to = SqlType.of(current.variableTypeName);
-		if (from.family != to.family || from.rank > to.rank)
+		var from = BuiltinType.require(previous.variableTypeName);
+		var to = BuiltinType.require(current.variableTypeName);
+		if (from.sqlFamily != to.sqlFamily || from.sqlRank > to.sqlRank)
 			throw new IllegalStateException("Incompatible column " + table + "." + previous.name
 					+ " (" + previous.variableTypeName + ") -> " + current.name + " (" + current.variableTypeName + ")");
-		return from != to || !previous.name.equals(current.name);
+		return from.sqlRank != to.sqlRank || !previous.name.equals(current.name);
 	}
 }

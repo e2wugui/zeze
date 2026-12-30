@@ -68,7 +68,7 @@ public final class Schema {
 		return new ModuleBuilder();
 	}
 
-	public record Extension(Class<?> target, Class<? extends TypedSerializable> candidate) {
+	public record Extension(DynamicRegistry target, BeanDef candidate) {
 	}
 
 	public record ModuleDef(List<Extension> extensions) {
@@ -85,10 +85,9 @@ public final class Schema {
 		private ModuleBuilder() {
 		}
 
-		@SafeVarargs
-		public final ModuleBuilder extend(Class<?> target, Class<? extends TypedSerializable>... candidates) {
+		public ModuleBuilder extend(DynamicRegistry target, BeanDef... candidates) {
 			if (candidates.length == 0)
-				throw new IllegalArgumentException("Empty extension of " + target.getName());
+				throw new IllegalArgumentException("Empty extension of " + target.name());
 			for (var candidate : candidates)
 				extensions.add(new Extension(target, candidate));
 			return this;
@@ -125,55 +124,55 @@ public final class Schema {
 		}
 
 		public BeanBuilder list(int id, String name, String value) {
-			return field(id, name, new CollectionRef("list", new Scalar(value)));
+			return field(id, name, new CollectionRef(BuiltinType.LIST.wireName, new Scalar(value)));
 		}
 
 		public BeanBuilder list(int id, String name, Class<?> value) {
-			return field(id, name, new CollectionRef("list", new Ref(value)));
+			return field(id, name, new CollectionRef(BuiltinType.LIST.wireName, new Ref(value)));
 		}
 
 		public BeanBuilder set(int id, String name, String value) {
-			return field(id, name, new CollectionRef("set", new Scalar(value)));
+			return field(id, name, new CollectionRef(BuiltinType.SET.wireName, new Scalar(value)));
 		}
 
 		public BeanBuilder set(int id, String name, Class<?> value) {
-			return field(id, name, new CollectionRef("set", new Ref(value)));
+			return field(id, name, new CollectionRef(BuiltinType.SET.wireName, new Ref(value)));
 		}
 
 		public BeanBuilder array(int id, String name, String value) {
-			return field(id, name, new CollectionRef("array", new Scalar(value)));
+			return field(id, name, new CollectionRef(BuiltinType.ARRAY.wireName, new Scalar(value)));
 		}
 
 		public BeanBuilder map(int id, String name, String key, String value) {
-			return field(id, name, new MapRef("map", new Scalar(key), new Scalar(value)));
+			return field(id, name, new MapRef(BuiltinType.MAP.wireName, new Scalar(key), new Scalar(value)));
 		}
 
 		public BeanBuilder map(int id, String name, String key, Class<?> value) {
-			return field(id, name, new MapRef("map", new Scalar(key), new Ref(value)));
+			return field(id, name, new MapRef(BuiltinType.MAP.wireName, new Scalar(key), new Ref(value)));
 		}
 
 		public BeanBuilder map(int id, String name, Class<?> key, String value) {
-			return field(id, name, new MapRef("map", new Ref(key), new Scalar(value)));
+			return field(id, name, new MapRef(BuiltinType.MAP.wireName, new Ref(key), new Scalar(value)));
 		}
 
 		public BeanBuilder map(int id, String name, Class<?> key, Class<?> value) {
-			return field(id, name, new MapRef("map", new Ref(key), new Ref(value)));
+			return field(id, name, new MapRef(BuiltinType.MAP.wireName, new Ref(key), new Ref(value)));
 		}
 
 		public BeanBuilder sortedMap(int id, String name, String key, String value) {
-			return field(id, name, new MapRef("sortedmap", new Scalar(key), new Scalar(value)));
+			return field(id, name, new MapRef(BuiltinType.SORTED_MAP.wireName, new Scalar(key), new Scalar(value)));
 		}
 
 		public BeanBuilder sortedMap(int id, String name, String key, Class<?> value) {
-			return field(id, name, new MapRef("sortedmap", new Scalar(key), new Ref(value)));
+			return field(id, name, new MapRef(BuiltinType.SORTED_MAP.wireName, new Scalar(key), new Ref(value)));
 		}
 
 		public BeanBuilder sortedMap(int id, String name, Class<?> key, String value) {
-			return field(id, name, new MapRef("sortedmap", new Ref(key), new Scalar(value)));
+			return field(id, name, new MapRef(BuiltinType.SORTED_MAP.wireName, new Ref(key), new Scalar(value)));
 		}
 
 		public BeanBuilder sortedMap(int id, String name, Class<?> key, Class<?> value) {
-			return field(id, name, new MapRef("sortedmap", new Ref(key), new Ref(value)));
+			return field(id, name, new MapRef(BuiltinType.SORTED_MAP.wireName, new Ref(key), new Ref(value)));
 		}
 
 		public BeanBuilder gtable(int id, String name, String rowKey, String colKey, String value) {

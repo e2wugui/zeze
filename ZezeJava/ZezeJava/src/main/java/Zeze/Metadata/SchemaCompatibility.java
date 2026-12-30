@@ -119,7 +119,7 @@ public final class SchemaCompatibility {
 		for (var field : bean.getVariables().values()) {
 			if (!field.keyName.isEmpty())
 				pending.addAll(List.of(field.keyName.split(",")));
-			if (field.typeName.equals("set"))
+			if (BuiltinType.SET.wireName.equals(field.typeName))
 				pending.add(field.valueName);
 		}
 	}
@@ -227,38 +227,11 @@ public final class SchemaCompatibility {
 		}
 	}
 
-	private static final Map<String, Integer> compatibleTable = new HashMap<>();
-
-	static {
-		compatibleTable.put("bool", 1);
-		compatibleTable.put("boolean", 1);
-		compatibleTable.put("byte", 1);
-		compatibleTable.put("short", 1);
-		compatibleTable.put("int", 1);
-		compatibleTable.put("long", 1);
-		compatibleTable.put("float", 1);
-		compatibleTable.put("double", 1);
-		compatibleTable.put("binary", 2);
-		compatibleTable.put("string", 2);
-		compatibleTable.put("decimal", 2);
-		compatibleTable.put("list", 3);
-		compatibleTable.put("array", 3);
-		compatibleTable.put("set", 4);
-		compatibleTable.put("map", 5);
-		compatibleTable.put("vector2", 6);
-		compatibleTable.put("vector2int", 6);
-		compatibleTable.put("vector3", 6);
-		compatibleTable.put("vector3int", 6);
-		compatibleTable.put("vector4", 6);
-		compatibleTable.put("quaternion", 6);
-		compatibleTable.put("gtable", 7);
-	}
-
 	private static boolean isTypeNameCompatible(String typeName0, String typeName1) {
 		if (typeName0.equals(typeName1))
 			return true;
-		var t0 = compatibleTable.get(typeName0);
-		var t1 = compatibleTable.get(typeName1);
-		return t0 != null && t0.equals(t1);
+		var t0 = BuiltinType.find(typeName0);
+		var t1 = BuiltinType.find(typeName1);
+		return t0 != null && t1 != null && t0.compatGroup == t1.compatGroup;
 	}
 }

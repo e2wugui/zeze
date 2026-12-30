@@ -15,9 +15,9 @@ public final class DynamicFixtures {
 
 	public static void collections(Application app) {
 		app.registerExtensions(Schema.module()
-				.extend(Zeze.Builtin.Collections.Queue.QueueValue.class, BMyBean.class)
-				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.class, BMyBean.class)
-				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.class, BMyBean.class)
+				.extend(Zeze.Builtin.Collections.Queue.QueueValue.REGISTRY, BMyBean.SCHEMA)
+				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY, BMyBean.SCHEMA)
+				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY, BMyBean.SCHEMA)
 				.build().extensions());
 	}
 }

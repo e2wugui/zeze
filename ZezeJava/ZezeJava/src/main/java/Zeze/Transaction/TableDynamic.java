@@ -3,7 +3,6 @@ package Zeze.Transaction;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import Zeze.Application;
-import Zeze.Metadata.Schema;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.StableHash;
@@ -18,7 +17,7 @@ public class TableDynamic<K extends Comparable<K>, V extends Bean> extends Table
 		super(StableHash.hash32(tableName), tableName, null, template.getKeyCheckMode());
 		this.template = template;
 		var dbName = zeze.getConfig().getTableConf(template.getName()).getDatabaseName();
-		zeze.openDynamicTable(dbName, this, Schema.tableDefOf(template));
+		zeze.openDynamicTable(dbName, this);
 	}
 
 	public final TableX<K, V> getTemplate() {

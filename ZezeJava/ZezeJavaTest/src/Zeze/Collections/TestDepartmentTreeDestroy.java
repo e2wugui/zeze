@@ -104,10 +104,10 @@ public class TestDepartmentTreeDestroy {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeDestroy" + conf.getServerId(), conf);
 		app.registerExtensions(Zeze.Metadata.Schema.module()
-				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.class,
-						Manager.class, GroupData.class, DepartmentData.class)
-				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.class,
-						Member.class, DepartmentMember.class, CustomMember.class)
+				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
+						Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
+				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
+						Member.SCHEMA, DepartmentMember.SCHEMA, CustomMember.SCHEMA)
 				.build().extensions());
 		var linkedMapModule = new LinkedMap.Module(app);
 		departmentTreeModule = new DepartmentTree.Module(app, linkedMapModule);

@@ -264,24 +264,24 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void moduleDeclarationsReferToGeneratedClasses() {
+	public void moduleDeclarationsReferToGeneratedDefinitions() {
 		var module = demo.Game.AbstractModule.SCHEMA;
 		assertTrue(module.extensions().stream().anyMatch(e ->
-				e.target() == Zeze.Builtin.Timer.TimerCustomData.class
-						&& e.candidate() == BTimerPayload.class));
+				e.target() == Zeze.Builtin.Timer.TimerCustomData.REGISTRY
+						&& e.candidate() == BTimerPayload.SCHEMA));
 	}
 
 	@Test
-	public void moduleBuilderSnapshotsClassLiteralsWithoutResolvingThem() {
+	public void moduleBuilderSnapshotsTypedExtensions() {
 		var builder = Schema.module();
 		var empty = builder.build();
-		var module = builder.extend(String.class, BTimerPayload.class, BOfflineRoleCustom.class).build();
+		var target = new DynamicRegistry(Schema.dynamicBeanOnly("test.moduleBuilder").extensible().build());
+		var module = builder.extend(target, BTimerPayload.SCHEMA, BOfflineRoleCustom.SCHEMA).build();
 		assertTrue(empty.extensions().isEmpty());
-		assertEquals(List.of(new Schema.Extension(String.class, BTimerPayload.class),
-				new Schema.Extension(String.class, BOfflineRoleCustom.class)), module.extensions());
+		assertEquals(List.of(new Schema.Extension(target, BTimerPayload.SCHEMA),
+				new Schema.Extension(target, BOfflineRoleCustom.SCHEMA)), module.extensions());
 		assertThrows(UnsupportedOperationException.class, () -> module.extensions().clear());
-		assertThrows(IllegalArgumentException.class, () -> builder.extend(String.class));
-		assertThrows(IllegalStateException.class, () -> new SchemaAssembler().registerExtensions(module.extensions()));
+		assertThrows(IllegalArgumentException.class, () -> builder.extend(target));
 	}
 
 	@Test
@@ -289,6 +289,9 @@ public class TestComponentSchemas {
 		var checked = new demo.Module1.Table1();
 		var ignored = new demo.Module1.Table5();
 		var memory = new demo.Module1.tMemorySize();
+		assertSame(demo.Module1.Table1.SCHEMA, Schema.tableDefOf(checked));
+		assertNull(Schema.tableDefOf(ignored));
+		assertNull(Schema.tableDefOf(memory));
 		var schema = demoAssembler().assemble(List.of(checked, ignored, memory));
 		assertEquals(java.util.Set.of(checked.getName()), schema.tables.keySet());
 		assertFalse(schema.beans.containsKey(TIMER));
@@ -479,10 +482,6 @@ public class TestComponentSchemas {
 		try {
 			app.start();
 			assertTrue(app.getSchemas().beans.containsKey(TIMER));
-			var wrong = new tNodes("_wrong");
-			assertThrows(IllegalArgumentException.class, () -> app.openDynamicTable("", wrong, null));
-			assertThrows(IllegalArgumentException.class, () -> app.openDynamicTable("", wrong, demo.Game.tMail.SCHEMA));
-			assertNull(app.getTable(wrong.getName()));
 			var table = new Zeze.Transaction.TableDynamic<>(app, "LateNodes", template);
 			assertSame(template, table.getTemplate());
 			assertSame(tNodes.SCHEMA, Schema.tableDefOf(table));
@@ -505,7 +504,7 @@ public class TestComponentSchemas {
 
 	public static abstract class AbstractExtensionModule implements IModule {
 		public static final Schema.ModuleDef SCHEMA = Schema.module()
-				.extend(Zeze.Builtin.Timer.TimerCustomData.class, BTimerPayload.class)
+				.extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, BTimerPayload.SCHEMA)
 				.build();
 
 		@Override public String getFullName() { return "test.Ext"; }
@@ -518,6 +517,69 @@ public class TestComponentSchemas {
 			// 构造期间扩展应已注册，可直接校验动态编解码。
 			assertNotNull(Zeze.Builtin.Timer.TimerCustomData.REGISTRY.create(BTimerPayload.TYPEID));
 		}
+	}
+
+	public static final DynamicRegistry CLIENT_ONLY_REGISTRY =
+			new DynamicRegistry(Schema.dynamicBeanOnly("test.clientOnly").extensible().build());
+
+	public static abstract class AbstractClientExtensionModule implements IModule {
+		public static final Schema.ModuleDef SCHEMA = Schema.module()
+				.extend(CLIENT_ONLY_REGISTRY, BTimerPayload.SCHEMA)
+				.build();
+
+		@Override public String getFullName() { return "test.ClientExt"; }
+		@Override public String getName() { return "ClientExt"; }
+		@Override public int getId() { return 9998; }
+	}
+
+	public static class ConcreteClientExtensionModule extends AbstractClientExtensionModule {
+		public ConcreteClientExtensionModule(AppBase app) {
+			assertNotNull(CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+		}
+	}
+
+	@Test
+	public void appBaseCreateModulesRegistersRuntimeExtensionsWithoutZeze() {
+		var appBase = new AppBase() {
+			@Override
+			public @org.jspecify.annotations.Nullable Application getZeze() {
+				return null;
+			}
+		};
+		var created = appBase.createModules(new Class<?>[]{ConcreteClientExtensionModule.class});
+		assertEquals(1, created.length);
+		assertInstanceOf(ConcreteClientExtensionModule.class, created[0]);
+		assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+	}
+
+	@Test
+	public void mapAndSortedMapAreCompatibleInBothDirections() {
+		var asMap = new SchemaSnapshot();
+		var mapBean = new SchemaSnapshot.Bean("Container", false);
+		var mapVar = new SchemaSnapshot.Variable();
+		mapVar.id = 1;
+		mapVar.name = "entries";
+		mapVar.typeName = "map";
+		mapVar.keyName = "long";
+		mapVar.valueName = "string";
+		mapBean.addVariable(mapVar);
+		asMap.addBean(mapBean);
+		asMap.addTable(new SchemaSnapshot.Table("t_container", "long", "Container"));
+
+		var asSorted = new SchemaSnapshot();
+		var sortedBean = new SchemaSnapshot.Bean("Container", false);
+		var sortedVar = new SchemaSnapshot.Variable();
+		sortedVar.id = 1;
+		sortedVar.name = "entries";
+		sortedVar.typeName = "sortedmap";
+		sortedVar.keyName = "long";
+		sortedVar.valueName = "string";
+		sortedBean.addVariable(sortedVar);
+		asSorted.addBean(sortedBean);
+		asSorted.addTable(new SchemaSnapshot.Table("t_container", "long", "Container"));
+
+		assertDoesNotThrow(() -> SchemaCompatibility.check(asMap, asSorted, false));
+		assertDoesNotThrow(() -> SchemaCompatibility.check(asSorted, asMap, false));
 	}
 
 	@Test

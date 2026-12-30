@@ -43,6 +43,8 @@ public class TestRelationalTableDiff {
 		addColumn(table.current, 2, "payload", "binary");
 		addColumn(table.previous, 3, "flag", "bool");
 		addColumn(table.current, 3, "flag", "byte");
+		addColumn(table.previous, 4, "entries", "map");
+		addColumn(table.current, 4, "entries", "sortedmap");
 		table.diff();
 		Assertions.assertEquals(2, table.change.size());
 		for (var type : new String[]{"short", "string"}) {

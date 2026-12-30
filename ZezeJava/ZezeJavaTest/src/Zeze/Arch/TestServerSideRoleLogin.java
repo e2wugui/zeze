@@ -465,7 +465,7 @@ public class TestServerSideRoleLogin {
 				return Procedure.Success;
 			});
 			zeze.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
-					Zeze.Builtin.Game.Online.OnlineUserData.class, Zeze.Builtin.Game.Online.BNotify.class)));
+					Zeze.Builtin.Game.Online.OnlineUserData.REGISTRY, Zeze.Builtin.Game.Online.BNotify.SCHEMA)));
 			zeze.start();
 			zeze.getTimer().start();
 		}

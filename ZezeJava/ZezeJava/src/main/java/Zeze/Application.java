@@ -490,13 +490,7 @@ public final class Application extends ReentrantLock {
 	}
 
 	public void openDynamicTable(String dbName, Table table) {
-		openDynamicTable(dbName, table, Schema.tableDefOf(table));
-	}
-
-	public void openDynamicTable(String dbName, Table table, Schema.@Nullable TableDef definition) {
-		// This overload is public across packages. A caller must not bypass or substitute the template schema.
-		if (definition != Schema.tableDefOf(table))
-			throw new IllegalArgumentException("Mismatched schema for " + table.getName());
+		var definition = Schema.tableDefOf(table);
 		lock();
 		try {
 			var previousName = TableKey.tables.get(table.getId());
@@ -681,7 +675,6 @@ public final class Application extends ReentrantLock {
 	}
 
 	private StoredSchemas readSchemas(Database.Operates operations, ByteBuffer key) {
-		schemasPrevious = null;
 		var stored = operations.getDataWithVersion(key);
 		if (stored == null || stored.data == null)
 			return new StoredSchemas(null, 0);
@@ -691,7 +684,6 @@ public final class Application extends ReentrantLock {
 		} catch (Exception ex) {
 			throw new IllegalStateException("Cannot decode V4 schemas for serverId=" + conf.getServerId(), ex);
 		}
-		schemasPrevious = previous;
 		return new StoredSchemas(previous, stored.version);
 	}
 
@@ -705,7 +697,9 @@ public final class Application extends ReentrantLock {
 	private void checkSchemas(SchemaSnapshot schemas) throws Exception {
 		schemas.setAppVersion(conf.getAppVersion());
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
+		schemasPrevious = null;
 		var previous = readSchemas(operations, schemasKey()).snapshot();
+		schemasPrevious = previous;
 		if (previous == null || olderAppVersion(schemas, previous))
 			return;
 		backupTables(SchemaCompatibility.precheck(previous, schemas, conf.getAllowSchemasReuseVariableIdWithSameType()));
@@ -721,12 +715,12 @@ public final class Application extends ReentrantLock {
 	}
 
 	private void publishSchemas(SchemaSnapshot schemas) throws Exception {
-		if (olderAppVersion(schemas, schemasPrevious))
-			return;
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
 		var key = schemasKey();
 		while (true) {
+			schemasPrevious = null;
 			var stored = readSchemas(operations, key);
+			schemasPrevious = stored.snapshot();
 			if (olderAppVersion(schemas, stored.snapshot()))
 				return;
 			// CAS 冲突后重新读取并合并历史，不重复备份已打开的表。

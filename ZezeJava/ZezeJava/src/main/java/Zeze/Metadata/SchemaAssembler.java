@@ -1,11 +1,10 @@
 package Zeze.Metadata;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import Zeze.Metadata.DynamicRegistry.Binding;
+import java.util.WeakHashMap;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.CollectionRef;
 import Zeze.Metadata.Schema.Definition;
@@ -18,13 +17,20 @@ import Zeze.Metadata.Schema.Scalar;
 import Zeze.Metadata.Schema.TableDef;
 import Zeze.Metadata.Schema.TypeRef;
 import Zeze.Util.Action1;
+import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** 项目声明与装配入口。每次装配独立遍历，不从上一次的结果推断手写定义。 */
 public final class SchemaAssembler {
+	private static final class Definitions {
+		final HashMap<String, Definition> byName = new HashMap<>();
+		final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
+	}
+
 	private final @Nullable SchemaSnapshot manual;
 	private final IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>> extensions = new IdentityHashMap<>();
 	private final HashMap<String, Definition> definitionsByName = new HashMap<>();
+	private final WeakHashMap<SchemaSnapshot, Definitions> assembled = new WeakHashMap<>();
 
 	public SchemaAssembler() {
 		manual = null;
@@ -37,21 +43,16 @@ public final class SchemaAssembler {
 
 	/** 持久化只采用显式声明，不能受同一进程内其他应用的注册顺序影响。 */
 	public synchronized void registerExtensions(List<Extension> registrations) {
-		var definitions = new ArrayList<Binding>(registrations.size());
 		var names = new HashMap<>(definitionsByName);
-		for (var registration : registrations) {
-			var extension = new Binding(
-					Schema.requireStatic(registration.target(), "REGISTRY", DynamicRegistry.class),
-					Schema.requireStatic(registration.candidate(), "SCHEMA", BeanDef.class));
-			definitions.add(extension);
+		for (var extension : registrations) {
 			for (Definition def : List.of(extension.target().schema, extension.candidate())) {
 				if (names.computeIfAbsent(def.name(), ignored -> def) != def)
 					throw new IllegalStateException("Conflicting schema definition " + def.name());
 			}
 		}
-		DynamicRegistry.registerExtensions(definitions);
+		DynamicRegistry.registerExtensions(registrations);
 		definitionsByName.putAll(names);
-		for (var extension : definitions)
+		for (var extension : registrations)
 			extensions.computeIfAbsent(extension.target().schema, ignored -> new LinkedHashSet<>())
 					.add(extension.candidate());
 	}
@@ -67,7 +68,7 @@ public final class SchemaAssembler {
 		}
 		if (manual != null)
 			manual.copyTo(graph.schemas);
-		graph.schemas.definitions = graph.definitions;
+		assembled.put(graph.schemas, graph.definitions);
 		return graph.schemas;
 	}
 
@@ -77,16 +78,18 @@ public final class SchemaAssembler {
 		var graph = new Graph();
 		synchronized (this) {
 			graph.add(name, definition);
+			graph.checkAgainst(current, assembled.get(current), name);
 		}
-		graph.checkAgainst(current, name);
 		var pending = graph.schemas;
 		openAndPublish.run(pending);
-		var installed = current.definitions;
-		if (installed == null)
-			current.definitions = graph.definitions;
-		else {
-			installed.byName.putAll(graph.definitions.byName);
-			installed.beansByTypeId.putAll(graph.definitions.beansByTypeId);
+		synchronized (this) {
+			var installed = assembled.get(current);
+			if (installed == null)
+				assembled.put(current, graph.definitions);
+			else {
+				installed.byName.putAll(graph.definitions.byName);
+				installed.beansByTypeId.putAll(graph.definitions.beansByTypeId);
+			}
 		}
 		pending.beans.forEach(current.beans::putIfAbsent);
 		current.tables.putAll(pending.tables);
@@ -95,9 +98,9 @@ public final class SchemaAssembler {
 	/** Mark each definition before following recursive edges. */
 	private final class Graph {
 		private final SchemaSnapshot schemas = new SchemaSnapshot();
-		private final SchemaSnapshot.Definitions definitions = new SchemaSnapshot.Definitions();
+		private final Definitions definitions = new Definitions();
 
-		void checkAgainst(SchemaSnapshot current, String name) {
+		void checkAgainst(SchemaSnapshot current, @Nullable Definitions installed, String name) {
 			var table = current.tables.get(name);
 			if (table != null) {
 				// 已关闭的表可以按原定义重新打开，不能借此替换同名表。
@@ -106,7 +109,6 @@ public final class SchemaAssembler {
 						|| !table.valueName.equals(next.valueName))
 					throw new IllegalStateException("Conflicting schema table " + name);
 			}
-			var installed = current.definitions;
 			for (var def : definitions.byName.values()) {
 				var old = installed != null ? installed.byName.get(def.name()) : null;
 				if (old == def)
@@ -142,7 +144,7 @@ public final class SchemaAssembler {
 						if (field == null)
 							throw new IllegalStateException("Invalid dynamic field " + d.name());
 						visitDynamic(d, field);
-						yield "dynamic";
+						yield BuiltinType.DYNAMIC.wireName;
 					}
 				};
 				case CollectionRef(var name, var value) -> {
@@ -162,7 +164,7 @@ public final class SchemaAssembler {
 						field.keyName = visit(rowKey, null) + "," + visit(colKey, null);
 						field.valueName = visit(value, field);
 					}
-					yield "gtable";
+					yield BuiltinType.GTABLE.wireName;
 				}
 			};
 		}
