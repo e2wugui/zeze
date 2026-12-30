@@ -3,6 +3,8 @@ package Zeze;
 import harness.FastServerIds;
 import java.util.ArrayList;
 
+import Zeze.Builtin.Timer.tNodes;
+import Zeze.Metadata.SchemaAssembler;
 import Zeze.Metadata.SchemaCodecV4;
 import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Serialize.ByteBuffer;
@@ -103,6 +105,21 @@ public class TestRenameTableAfterCompatCheck {
 		var stored = java.util.Objects.requireNonNull(ops.getDataWithVersion(key));
 		assertTrue(ops.saveDataWithSameVersion(key, SchemaCodecV4.encode(previous), stored.version).getValue());
 		app.assembleAndPrecheckSchema();
+	}
+
+	@Test
+	public void backupUsesRegisteredDatabaseBeforeTableOpen() throws Exception {
+		startWith(new SchemaSnapshot.Builder().build());
+		var other = new RecordingDb(app, db.getConf());
+		app.getDatabases().put("other", other);
+		var table = new tNodes("_backup_route");
+		app.addTable("other", table);
+		var snapshot = new SchemaAssembler().assemble(java.util.List.of(table));
+		var def = snapshot.tables().get(table.getName());
+		var old = new SchemaSnapshot.Table(def.name(), def.keyName(), def.valueName(), def.version() - 1);
+		checkAgainst(new SchemaSnapshot(0, java.util.Map.of(old.name(), old), snapshot.beans()));
+		assertTrue(db.renames.isEmpty(), "默认库不应备份注册在其他库的表");
+		assertEquals(java.util.List.of(old.name() + "->zeze_backup_" + old.name() + "_" + old.version()), other.renames);
 	}
 
 	/** 兼容检查失败时：异常抛出且renameTable一次都不能执行（副作用不得先于失败的检查提交）。 */

@@ -91,9 +91,19 @@ public final class SchemaManager {
 			var table = app.getTable(name);
 			if (table != null && table.isMemory())
 				continue;
-			var db = app.getDatabase(conf.getTableConf(name).getDatabaseName());
+			var db = table != null ? registeredDatabase(table)
+					: app.getDatabase(conf.getTableConf(name).getDatabaseName());
 			db.renameTable(name, "zeze_backup_" + name + "_" + backup.previousVersion());
 		}
+	}
+
+	// 预检早于 Table.open()，此时 Table.getDatabase() 尚不可用。动态表也可能沿用模板的选库配置。
+	private Database registeredDatabase(Table table) {
+		for (var db : app.getDatabases().values()) {
+			if (db.getTable(table.getName()) == table)
+				return db;
+		}
+		throw new IllegalStateException("No registered database for table " + table.getName());
 	}
 
 	private record StoredSchema(@Nullable SchemaSnapshot snapshot, long version) {

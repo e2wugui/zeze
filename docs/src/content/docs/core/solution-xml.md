@@ -199,7 +199,7 @@ var restored = SchemaCodecV4.decode(bytes);
 var table = RelationalSchema.build(current, previous, mapping, tableName);
 ```
 
-应用只需在启动前注册表和扩展。`Application` 持有默认数据库锁，`SchemaManager` 在开表前预检并备份。DDL 成功后再合并历史并发布。发布结果可包含当前应用没有打开的表。`result.changed()` 表示合并后的完整内容是否与数据库记录不同。内容相同会跳过写入，CAS 冲突时重新读取、校验和合并。
+应用只需在启动前注册表和扩展。`Application` 持有默认数据库锁，`SchemaManager` 在开表前预检并备份。已注册的持久化表在实际注册库中备份，内存表跳过备份。DDL 成功后再合并历史并发布。发布结果可包含当前应用没有打开的表。`result.changed()` 表示合并后的完整内容是否与数据库记录不同。内容相同会跳过写入，CAS 冲突时重新读取、校验和合并。
 
 框架开表时用 `getSchemaSnapshot()` 读取当前装配，用 `getStoredSchema()` 读取最近一次预检或发布时读到的历史结构。两者都可能为 `null`。已移除旧别名 `getSchemas()`。
 
