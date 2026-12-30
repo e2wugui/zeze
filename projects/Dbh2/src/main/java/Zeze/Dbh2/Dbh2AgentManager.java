@@ -971,6 +971,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 		return agent.walkKey(exclusive, limit, desc, prefix, bucket.getBucketId(), bucket.getEpoch());
 	}
 
+	/** 全表遍历。回调收到的键值数组只读，修改键可能导致内部分页漏读或重复读取。 */
 	public long walk(@Nullable MasterAgent masterAgent,
 					 String masterName, String databaseName, String tableName,
 					 TableWalkHandleRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
@@ -993,6 +994,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 		}
 	}
 
+	/** 分页遍历。回调收到的键值数组只读，最后投递的键可能与返回的游标共享数组。 */
 	public @Nullable ByteBuffer walk(@Nullable MasterAgent masterAgent,
 									 String masterName, String databaseName, String tableName,
 									 @Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
@@ -1004,6 +1006,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 				r -> deliverWalkPage(r, callback, Binary::copyIf));
 	}
 
+	/** 全表遍历键。回调收到的键数组只读，修改键可能导致内部分页漏读或重复读取。 */
 	public long walkKey(@Nullable MasterAgent masterAgent,
 						String masterName, String databaseName, String tableName,
 						TableWalkKeyRaw callback, boolean desc, byte @Nullable [] prefix) throws Exception {
@@ -1026,6 +1029,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 		}
 	}
 
+	/** 分页遍历键。回调收到的键数组只读，最后投递的键可能与返回的游标共享数组。 */
 	public @Nullable ByteBuffer walkKey(@Nullable MasterAgent masterAgent,
 										String masterName, String databaseName, String tableName,
 										@Nullable ByteBuffer exclusiveStartKey, int proposeLimit,
