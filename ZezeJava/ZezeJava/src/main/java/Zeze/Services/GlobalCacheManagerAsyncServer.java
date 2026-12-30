@@ -689,7 +689,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				getPerf().onAcquireEnd(rpc, acquireState);
 			return 0;
 		}
-		if (coord.isReclaiming() && acquireState != StateInvalid) {
+		// 全局 RECLAIM 门禁期间拒绝全部 Acquire（含 StateInvalid），防止已先完成重报的会话提前释放掩盖双 Modify 冲突。
+		if (coord.isReclaiming()) {
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(GcmReclaiming);
 			if (ENABLE_PERF)
@@ -1782,32 +1783,37 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					ownsPending = false;
 					allReduceFuture.then(__ -> {
 						var freshAcquire = false;
-						for (var e : reducePending) {
-							var cacheHolder = e.getKey();
-							var reduce = e.getValue();
-							if (reduce.isTimeout()) {
-								cacheHolder.setError(reduce.getSender());
-								logger.warn("reduce timeout {} AcquireState={} key={} arg={}",
-										rpc.getSender(), StateModify, gKey, reduce.Argument);
-							} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
-								cacheHolder.setError(reduce.getSender());
-							} else {
-								switch (reduce.Result.state) {
-								case StateInvalid:
-									reduceSucceed.add(cacheHolder);
-									break;
-								case StateReduceErrorFreshAcquire:
-									freshAcquire = true;
-									break;
-								default:
+						try {
+							for (var e : reducePending) {
+								var cacheHolder = e.getKey();
+								var reduce = e.getValue();
+								if (reduce.isTimeout()) {
 									cacheHolder.setError(reduce.getSender());
-									logger.error("Reduce result state={}", reduce.Result.state);
-									break;
+									logger.warn("reduce timeout {} AcquireState={} key={} arg={}",
+											rpc.getSender(), StateModify, gKey, reduce.Argument);
+								} else if (!GlobalCacheManagerConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
+									cacheHolder.setError(reduce.getSender());
+								} else {
+									switch (reduce.Result.state) {
+									case StateInvalid:
+										reduceSucceed.add(cacheHolder);
+										break;
+									case StateReduceErrorFreshAcquire:
+										freshAcquire = true;
+										break;
+									default:
+										cacheHolder.setError(reduce.getSender());
+										logger.error("Reduce result state={}", reduce.Result.state);
+										break;
+									}
 								}
 							}
+						} catch (Throwable ex) {
+							logger.error("AcquireModifyAsync.allReduceFuture key={}", gKey, ex);
+						} finally {
+							errorFreshAcquire.value = freshAcquire;
+							cs.lock.enter(lastStage);
 						}
-						errorFreshAcquire.value = freshAcquire;
-						cs.lock.enter(lastStage);
 					});
 				} else {
 					ownsPending = false;

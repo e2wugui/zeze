@@ -1622,6 +1622,62 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 	}
 
 	@Test
+	@Timeout(45)
+	public void testGlobalReclaimRejectsStateInvalidUntilAllPendingComplete() throws Exception {
+		var config = isolatedMemoryDbConfig("reclaim_reject_invalid");
+		String dep = "reclaim_rej_inv_" + UUID.randomUUID();
+		var seed = GcmLeaseCoordinator.open(config, null, null, dep, 0, 1, "local", 30000, 35000, 4);
+		long epoch1;
+		long epoch2;
+		try {
+			epoch1 = seed.allocateEpochAndRegister(27721, 9201L);
+			epoch2 = seed.allocateEpochAndRegister(27722, 9202L);
+		} finally {
+			seed.close();
+		}
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta(dep, 0, 1, "local");
+		gcm.setLeaseTimeouts(30000, 35000);
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, config);
+		try (var client1 = new TestClient("ReclaimInv.1", portOf(gcm), true)) {
+			var sharedKey = keyOf("reclaim-inv-key", 1);
+			var conn1 = new Connector("127.0.0.1", portOf(gcm), false);
+			client1.getConfig().addConnector(conn1);
+			client1.start();
+			var so1 = conn1.WaitReady();
+			client1.socket = so1;
+			var rl1 = new ReLogin();
+			rl1.Argument.serverId = 27721;
+			rl1.Argument.instanceId = 9201L;
+			rl1.Argument.permissionEpoch = epoch1;
+			Assertions.assertTrue(rl1.SendForWait(so1, 5000).await(5000));
+			Assertions.assertEquals(0, rl1.getResultCode());
+
+			var rc1 = new Reclaim();
+			rc1.Argument.serverId = 27721;
+			rc1.Argument.instanceId = 9201L;
+			rc1.Argument.permissionEpoch = epoch1;
+			rc1.Argument.gcmTerm = rl1.Result.gcmTerm;
+			rc1.Argument.fillBatch(java.util.List.of(sharedKey), 0, 4096);
+			Assertions.assertTrue(rc1.SendForWait(so1, 5000).await(5000));
+			Assertions.assertEquals(0, rc1.getResultCode());
+
+			// 此时 epoch2 仍处于 RECLAIM_PENDING（全局 coord.isReclaiming() == true），
+			// 客户端 1 发起 Acquire(StateInvalid) 必须返回 GcmReclaiming，保留 sharedKey 以便后续冲突检测。
+			var coord = java.util.Objects.requireNonNull(gcm.getLeaseCoordinatorOrNull());
+			Assertions.assertTrue(coord.isReclaiming());
+			var rel = client1.acquire(sharedKey, StateInvalid);
+			Assertions.assertEquals(GcmReclaiming, rel.getResultCode(),
+					"Acquire(StateInvalid) must be rejected while global RECLAIM is still active");
+			Assertions.assertEquals(StateModify, gcm.getKeyStateForTest(holderOf(gcm, 27721), sharedKey));
+			Assertions.assertTrue(epoch2 > 0);
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
 	@Timeout(60)
 	public void testEvictCommittingReleasedHolderRepublishesRetireSignal(@TempDir Path tempDir) throws Exception {
 		var gcm = new GlobalCacheManagerAsyncServer();
