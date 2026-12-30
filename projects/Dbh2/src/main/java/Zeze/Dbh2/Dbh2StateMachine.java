@@ -933,7 +933,7 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	}
 
 	public void close() throws Exception {
-		CommitAgent ca;
+		CommitAgent ca = null;
 		applyLock.lock();
 		try {
 			var t = timer;
@@ -967,21 +967,17 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 			bucket = null;
 			if (closingBucket != null) {
 				writeOptions = closingBucket.getWriteOptions();
-				try {
-					closingBucket.close();
-				} catch (Exception e) {
-					logger.error("", e);
-				}
+				closingBucket.close();
 			}
 		} finally {
 			applyLock.unlock();
-		}
-
-		if (null != ca) {
-			try {
-				ca.stop();
-			} catch (Exception e) {
-				logger.error("", e);
+			// Bucket 关闭异常须传给回收方，仍在锁外停止协调客户端。
+			if (null != ca) {
+				try {
+					ca.stop();
+				} catch (Exception e) {
+					logger.error("", e);
+				}
 			}
 		}
 	}

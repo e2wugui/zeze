@@ -321,7 +321,8 @@ public class Bucket {
 	}
 
 	public void close() {
-		batch.close();
-		db.close();
+		try (db; batch) {
+			// 逆序关闭，Batch 失败时仍关闭数据库并保留两者的异常。
+		}
 	}
 }

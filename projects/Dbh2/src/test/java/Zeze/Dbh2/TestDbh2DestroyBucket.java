@@ -28,7 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 public class TestDbh2DestroyBucket {
 	@Test
 	@SuppressWarnings("unchecked")
-	void closeFailureCannotBecomeSuccessAfterRemoval() throws Exception {
+	void bucketCloseFailureCannotBecomeSuccessAfterRemoval() throws Exception {
 		var env = new Dbh2TestEnv();
 		env.prepareNewEnvironment();
 		try {
@@ -42,17 +42,22 @@ public class TestDbh2DestroyBucket {
 			var field = Dbh2Manager.class.getDeclaredField("dbh2s");
 			field.setAccessible(true);
 			var buckets = (Map<String, Dbh2>)field.get(manager);
-			var real = buckets.get(names);
-			var failing = mock(Dbh2.class);
-			when(failing.getRaft()).thenReturn(real.getRaft());
+			var state = buckets.get(names).getStateMachine();
+			var real = java.util.Objects.requireNonNull(state.getBucket());
+			var failing = mock(Bucket.class, org.mockito.AdditionalAnswers.delegatesTo(real));
+			var failure = new IllegalStateException("injected bucket close failure");
 			doAnswer(call -> {
 				real.close();
-				throw new IllegalStateException("injected close failure");
+				throw failure;
 			}).when(failing).close();
-			buckets.put(names, failing);
+			var bucketField = Dbh2StateMachine.class.getDeclaredField("bucket");
+			bucketField.setAccessible(true);
+			bucketField.set(state, failing);
 			var dbName = table.getParent().getFileName().toString();
 			var tableName = table.getFileName().toString();
-			Assertions.assertThrows(IllegalStateException.class, () -> manager.destroyBucket(dbName, tableName, xml));
+			var error = Assertions.assertThrows(RuntimeException.class, () -> manager.destroyBucket(dbName, tableName, xml));
+			Assertions.assertSame(failure, error.getCause());
+			Assertions.assertNull(state.getBucket());
 			Assertions.assertFalse(buckets.containsKey(names));
 			Assertions.assertThrows(IOException.class, () -> manager.destroyBucket(dbName, tableName, xml));
 			verify(failing).close();
