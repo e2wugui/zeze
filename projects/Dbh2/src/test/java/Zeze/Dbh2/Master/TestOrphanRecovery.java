@@ -19,6 +19,9 @@ import java.util.function.BooleanSupplier;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Builtin.Dbh2.BPrepareBatch;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
+import Zeze.Builtin.Dbh2.Master.AbortMigration;
+import Zeze.Builtin.Dbh2.Master.BeginMigration;
+import Zeze.Builtin.Dbh2.Master.CommitMigration;
 import Zeze.Dbh2.Bucket;
 import Zeze.Dbh2.Dbh2;
 import Zeze.Dbh2.Dbh2Agent;
@@ -35,6 +38,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.rocksdb.RocksDBException;
 
 /** 真实三副本桶，手动触发与 Master 定时器相同的重试，不缩短生产超时。 */
@@ -131,12 +136,15 @@ public class TestOrphanRecovery {
 			assertNotEquals(target.getBucketId(), requireNonNull(db.locateBucket(TABLE, Binary.Empty)).getBucketId());
 	}
 
-	// 在真实建表流程的同步批次前后注入异常，覆盖未提交、已提交但调用方收到异常两种结果。
+	private enum PublicationFailure {
+		BEFORE_WRITE, WAL_REPLAY, AFTER_COMMIT
+	}
+
+	// WAL_REPLAY 在异常后仍读到旧状态，关闭前补写原批次，模拟重启回放完整 WAL。
 	private static final class FailingPublication extends MasterDatabase implements AutoCloseable {
-		boolean afterCommit;
-		boolean closeAfterCommit;
-		boolean stopped;
+		PublicationFailure failure;
 		BBucketMeta.Data attempted;
+		MasterTable.Data snapshot;
 
 		FailingPublication(Master master) {
 			super(master, "publicationTest");
@@ -145,74 +153,100 @@ public class TestOrphanRecovery {
 		@Override
 		void saveTableAndDestroyIntents(String name, MasterTable.Data table, BBucketMeta.Data created,
 										List<BBucketMeta.Data> aborted) throws RocksDBException {
-			attempted = requireNonNull(created);
-			if (afterCommit)
+			if (failure == null) {
 				super.saveTableAndDestroyIntents(name, table, created, aborted);
-			if (closeAfterCommit)
-				close();
+				return;
+			}
+			attempted = requireNonNull(created);
+			snapshot = new MasterTable.Data();
+			snapshot.decodeFromRocks(table.encodeForRocks(), System.currentTimeMillis());
+			if (failure == PublicationFailure.AFTER_COMMIT)
+				replayPublication();
 			throw new RocksDBException("injected publication failure");
 		}
 
-		@Override
-		public void close() {
-			if (!stopped) {
-				stopped = true;
-				super.close();
-			}
+		void replayPublication() throws RocksDBException {
+			super.saveTableAndDestroyIntents(TABLE, snapshot, attempted, List.of());
 		}
 	}
 
-	@Test
-	void publicationFailureCleansOnlyUnpublishedReplicas() throws Exception {
-		try (var database = new FailingPublication(master)) {
-			var isNew = new OutObject<Boolean>();
-			assertThrows(RocksDBException.class, () -> database.createTable(TABLE, isNew));
-			var old = requireNonNull(database.attempted);
-			assertNull(database.getTable(TABLE));
-			assertFalse(isNew.value);
-			database.afterCommit = true;
-			assertThrows(RocksDBException.class, () -> database.createTable(TABLE, isNew));
-			var created = database.attempted;
-			assertNotEquals(old.getBucketId(), created.getBucketId());
-			assertFalse(persisted(database, created.getBucketId()));
-			var existing = requireNonNull(database.createTable(TABLE, isNew));
-			assertFalse(isNew.value);
-			assertNotNull(existing.findByBucketId(created.getBucketId()));
-			for (int i = 0; i < 100 && persisted(database, old.getBucketId()); i++)
-				Thread.sleep(50);
-			assertFalse(persisted(database, old.getBucketId()));
-			for (int i = 0; i < 3; i++) {
-				directory(i, created);
-				var root = env.managerHome(i).resolve(old.getDatabaseName()).resolve(TABLE);
-				for (var name : old.getHost2Raft().values())
-					assertFalse(Files.exists(root.resolve(name.substring(name.lastIndexOf('_') + 1))));
-			}
-		}
-	}
-
-	@Test
-	void publishedFirstBucketSurvivesRestartBeforeMemoryPublication() throws Exception {
+	@ParameterizedTest
+	@CsvSource({"false,BEFORE_WRITE", "false,WAL_REPLAY", "false,AFTER_COMMIT",
+			"true,BEFORE_WRITE", "true,WAL_REPLAY", "true,AFTER_COMMIT"})
+	void uncertainPublicationWaitsForRecovery(boolean migration, PublicationFailure failure) throws Exception {
+		boolean published = failure != PublicationFailure.BEFORE_WRITE;
 		var isNew = new OutObject<Boolean>();
-		BBucketMeta.Data bucket;
+		BBucketMeta.Data target;
+		long sourceId = 0;
+		var dirs = new Path[3];
 		try (var interrupted = new FailingPublication(master)) {
-			interrupted.afterCommit = true;
-			interrupted.closeAfterCommit = true;
-			var error = assertThrows(RocksDBException.class, () -> interrupted.createTable(TABLE, isNew));
-			assertEquals(1, error.getSuppressed().length);
-			bucket = requireNonNull(interrupted.attempted);
-			assertNull(interrupted.getTable(TABLE));
-			assertThrows(IllegalStateException.class, () -> interrupted.createTable(TABLE, isNew));
-			assertEquals(bucket.getBucketId() + 1, master.nextBucketId(), "结果未知时不得分配新桶");
+			if (migration) {
+				interrupted.createTable(TABLE, isNew);
+				var source = requireNonNull(interrupted.locateBucket(TABLE, Binary.Empty));
+				sourceId = source.getBucketId();
+				var rpc = new BeginMigration();
+				rpc.Argument.setDatabaseName(source.getDatabaseName());
+				rpc.Argument.setTableName(TABLE);
+				rpc.Argument.setSourceBucketId(sourceId);
+				rpc.Argument.setSourceEpoch(source.getEpoch());
+				rpc.Argument.setIsMove(true);
+				interrupted.failure = failure;
+				assertThrows(RocksDBException.class, () -> interrupted.beginMigration(rpc));
+				assertTrue(requireNonNull(interrupted.getTable(TABLE)).activeMigrations.isEmpty());
+				assertThrows(IllegalStateException.class, () -> interrupted.beginMigration(rpc));
+				var commit = new CommitMigration();
+				commit.Argument.setTableName(TABLE);
+				commit.Argument.setSourceBucketId(sourceId);
+				assertThrows(IllegalStateException.class, () -> interrupted.commitMigration(commit));
+				var abort = new AbortMigration();
+				abort.Argument.setTableName(TABLE);
+				abort.Argument.setSourceBucketId(sourceId);
+				assertThrows(IllegalStateException.class, () -> interrupted.abortMigration(abort));
+			} else {
+				interrupted.failure = failure;
+				assertThrows(RocksDBException.class, () -> interrupted.createTable(TABLE, isNew));
+				assertFalse(isNew.value);
+				assertNull(interrupted.getTable(TABLE));
+				assertThrows(IllegalStateException.class, () -> interrupted.createTable(TABLE, isNew));
+			}
+			target = requireNonNull(interrupted.attempted);
+			assertEquals(target.getBucketId() + 1, master.nextBucketId(), "结果未知时不得分配新桶");
+			assertEquals(failure != PublicationFailure.AFTER_COMMIT, persisted(interrupted, target.getBucketId()));
+			interrupted.retryPendingDestroys();
+			var field = MasterDatabase.class.getDeclaredField("pendingDestroy");
+			field.setAccessible(true);
+			assertFalse(((Map<?, ?>)field.get(interrupted)).containsKey(target.getBucketId()));
+			for (int i = 0; i < dirs.length; i++)
+				dirs[i] = directory(i, target);
+			if (failure == PublicationFailure.WAL_REPLAY)
+				interrupted.replayPublication();
 		}
 		restartMaster();
 		await(() -> master.shadowReadyManager().length == 3);
-		var recovered = database(bucket.getDatabaseName());
+		var recovered = database(target.getDatabaseName());
 		recovered.retryPendingDestroys();
-		assertFalse(persisted(recovered, bucket.getBucketId()));
-		assertNotNull(requireNonNull(recovered.createTable(TABLE, isNew)).findByBucketId(bucket.getBucketId()));
-		assertFalse(isNew.value);
-		for (int i = 0; i < 3; i++)
-			directory(i, bucket);
+		if (migration) {
+			assertEquals(sourceId, requireNonNull(recovered.locateBucket(TABLE, Binary.Empty)).getBucketId());
+			var active = requireNonNull(recovered.getTable(TABLE)).activeMigrations.get(sourceId);
+			if (published)
+				assertEquals(target.getBucketId(), requireNonNull(active).plan.getTargetBucket().getBucketId());
+			else
+				assertNull(active);
+		} else if (published) {
+			assertNotNull(requireNonNull(recovered.createTable(TABLE, isNew)).findByBucketId(target.getBucketId()));
+			assertFalse(isNew.value);
+		} else
+			assertNull(recovered.getTable(TABLE));
+		if (published) {
+			for (int i = 0; i < dirs.length; i++)
+				directory(i, target);
+		} else {
+			for (var dir : dirs)
+				await(() -> !Files.exists(dir));
+			for (int i = 0; i < 100 && persisted(recovered, target.getBucketId()); i++)
+				Thread.sleep(50);
+		}
+		assertFalse(persisted(recovered, target.getBucketId()));
 	}
 
 	private BBucketMeta.Data stageCreation(String table, int replicas) throws Exception {

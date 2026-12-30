@@ -47,8 +47,8 @@ public class MasterDatabase {
 	private final ConcurrentHashMap<String, MasterTable.Data> tables = new ConcurrentHashMap<>();
 	// 按表名引用计数串行化首次建表流程（与 tables 隔离，成功/失败路径归零自动回收零泄漏）
 	private final ConcurrentHashMap<String, RefLock> creatingTableLocks = new ConcurrentHashMap<>();
-	// 发布异常且无法读回结果时，后续同名建表须在建表锁内先确认上次结果。
-	private final ConcurrentHashMap<String, BBucketMeta.Data> uncertainCreates = new ConcurrentHashMap<>();
+	// WAL 同步失败时，本实例仍可能读到旧值。重新打开数据库前禁止覆盖该表的发布结果。
+	private final Set<String> uncertainPublications = ConcurrentHashMap.newKeySet();
 	private final RocksDatabase.Table rocksTables;
 	// 独立列族精确记录 (tableName, sourceBucketId, sourceEpoch) -> committedMigrationId（无淘汰上限，精确区分同 epoch 中止/提交）
 	private final RocksDatabase.Table rocksCommittedMigrations;
@@ -154,7 +154,7 @@ public class MasterDatabase {
 		});
 		createLock.lock();
 		try {
-			resolveUncertainCreate(tableName);
+			requirePublicationCertain(tableName);
 			existing = tables.get(tableName);
 			if (existing != null && existing.created) {
 				logger.info("create table exist: {}.{}", databaseName, tableName);
@@ -191,12 +191,7 @@ public class MasterDatabase {
 			try {
 				saveTableAndDestroyIntents(tableName, table, bucket, List.of());
 			} catch (Throwable t) {
-				uncertainCreates.put(tableName, bucket);
-				try {
-					resolveUncertainCreate(tableName);
-				} catch (Throwable cleanup) {
-					t.addSuppressed(cleanup);
-				}
+				uncertainPublications.add(tableName);
 				throw Task.forceThrow(t);
 			}
 			tables.put(tableName, table);
@@ -224,6 +219,7 @@ public class MasterDatabase {
 		BBucketMeta.Data srcSnapshot;
 		table.lock();
 		try {
+			requirePublicationCertain(tableName);
 			var src = table.findByBucketId(arg.getSourceBucketId());
 			if (src == null)
 				return master.errorCode(Master.eEpochMismatch);
@@ -297,6 +293,7 @@ public class MasterDatabase {
 
 			table.lock();
 			try {
+				requirePublicationCertain(tableName);
 				var srcNow = table.findByBucketId(srcSnapshot.getBucketId());
 				if (srcNow == null || srcNow.getEpoch() != srcSnapshot.getEpoch())
 					return master.errorCode(Master.eEpochMismatch);
@@ -305,13 +302,15 @@ public class MasterDatabase {
 
 				var active = new ActiveMigration(plan, System.currentTimeMillis());
 				table.activeMigrations.put(srcNow.getBucketId(), active);
+				// 从尝试发布开始，只能由重启恢复后的持久化意图决定失败时是否回收。
+				pending = null;
 				try {
 					saveTableAndDestroyIntents(tableName, table, target, List.of());
-				} catch (RocksDBException ex) {
+				} catch (Throwable ex) {
+					uncertainPublications.add(tableName);
 					table.activeMigrations.remove(srcNow.getBucketId());
 					throw ex;
 				}
-				pending = null;
 			} finally {
 				table.unlock();
 			}
@@ -371,6 +370,7 @@ public class MasterDatabase {
 
 		table.lock();
 		try {
+			requirePublicationCertain(tableName);
 			var active = table.activeMigrations.get(arg.getSourceBucketId());
 			if (active == null || active.plan.getMigrationId() != arg.getMigrationId()) {
 				r.Result.setStatus(resolveInactiveMigrationStatus(
@@ -444,6 +444,7 @@ public class MasterDatabase {
 		BBucketMeta.Data orphanTarget = null;
 		table.lock();
 		try {
+			requirePublicationCertain(tableName);
 			var active = table.activeMigrations.get(arg.getSourceBucketId());
 			if (active != null && active.plan.getMigrationId() == arg.getMigrationId()) {
 				table.activeMigrations.remove(arg.getSourceBucketId());
@@ -502,6 +503,8 @@ public class MasterDatabase {
 			var orphans = new ArrayList<BBucketMeta.Data>();
 			table.lock();
 			try {
+				if (uncertainPublications.contains(tableName))
+					continue;
 				var staleIds = new ArrayList<Long>();
 				for (var me : table.activeMigrations.entrySet()) {
 					if ((nowNanos - me.getValue().lastProgressNanos) >= timeoutNanos)
@@ -595,23 +598,9 @@ public class MasterDatabase {
 			throw Task.forceThrow(firstError);
 	}
 
-	private void resolveUncertainCreate(String tableName) throws RocksDBException {
-		var bucket = uncertainCreates.get(tableName);
-		if (bucket == null)
-			return;
-		if (rocksPendingDestroy.get(destroyKey(bucket.getBucketId())) != null) {
-			queueDestroy(bucket);
-		} else {
-			// 发布和撤销意图同批提交。读回正式表，避免重试覆盖已发布的桶。
-			var raw = rocksTables.get(tableName.getBytes(StandardCharsets.UTF_8));
-			var table = new Data();
-			if (raw != null)
-				table.decodeFromRocks(ByteBuffer.Wrap(raw), System.currentTimeMillis());
-			if (!table.created || table.findByBucketId(bucket.getBucketId()) == null)
-				throw new IllegalStateException("Cannot confirm table publication: " + databaseName + "." + tableName);
-			tables.put(tableName, table);
-		}
-		uncertainCreates.remove(tableName);
+	private void requirePublicationCertain(String tableName) {
+		if (uncertainPublications.contains(tableName))
+			throw new IllegalStateException("Publication uncertain until Master restart: " + databaseName + "." + tableName);
 	}
 
 	private static byte[] destroyKey(long id) {
