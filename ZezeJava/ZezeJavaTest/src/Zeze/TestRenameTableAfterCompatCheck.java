@@ -3,9 +3,9 @@ package Zeze;
 import harness.FastServerIds;
 import java.util.ArrayList;
 
-import Zeze.Application;
-import Zeze.Config;
+import Zeze.Metadata.SchemaCodecV4;
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableDynamic;
@@ -59,19 +59,23 @@ public class TestRenameTableAfterCompatCheck {
 	}
 
 	@BeforeEach
-	public void setUp() throws Exception {
+	public void setUp(org.junit.jupiter.api.TestInfo test) throws Exception {
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(FastServerIds.TEST_RENAME_TABLE_AFTER_COMPAT_CHECK);
 		conf.setDefaultTableConf(new Config.TableConf());
 		var dbConf = new Config.DatabaseConf();
 		dbConf.setDatabaseType(Config.DbType.Memory);
-		dbConf.setDatabaseUrl(FastServerIds.URL_TEST_RENAME_TABLE);
+		dbConf.setDatabaseUrl(FastServerIds.URL_TEST_RENAME_TABLE + "_" + test.getTestMethod().orElseThrow().getName());
 		conf.getDatabaseConfMap().put("", dbConf);
 		app = new Application("TestRenameTableAfterCompatCheck", conf);
+	}
+
+	private void startWith(SchemaSnapshot current) throws Exception {
+		app.setSchemas(current);
 		app.start();
 		// 替换默认库为记录型：应用按TableConf的databaseName("")取库。
-		db = new RecordingDb(app, dbConf);
+		db = new RecordingDb(app, app.getDatabase("").getConf());
 		app.getDatabases().put("", db);
 	}
 
@@ -89,10 +93,15 @@ public class TestRenameTableAfterCompatCheck {
 	}
 
 	private void checkUpgrade(SchemaSnapshot previous, SchemaSnapshot current) throws Exception {
-		app.setSchemas(previous);
-		app.assembleAndPrecheckSchema();
-		app.publishSchema();
-		app.setSchemas(current);
+		startWith(current);
+		checkAgainst(previous);
+	}
+
+	private void checkAgainst(SchemaSnapshot previous) throws Exception {
+		var key = ByteBuffer.encodeString("zeze.Schemas.V4." + app.getConfig().getServerId());
+		var ops = db.requireDirectOperates();
+		var stored = java.util.Objects.requireNonNull(ops.getDataWithVersion(key));
+		assertTrue(ops.saveDataWithSameVersion(key, SchemaCodecV4.encode(previous), stored.version).getValue());
 		app.assembleAndPrecheckSchema();
 	}
 
@@ -139,6 +148,7 @@ public class TestRenameTableAfterCompatCheck {
 
 	@Test
 	public void testMemoryTableChecksCompatibilityWithoutRenamingStorage() throws Exception {
+		startWith(schemas(1, "int"));
 		var table = new TableDynamic<>(app, T_UPGRADE, new tMemorySize());
 		assertEquals(Procedure.Success, app.newProcedure(() -> {
 			table.getOrAdd(1L).setV1(42);
@@ -146,7 +156,7 @@ public class TestRenameTableAfterCompatCheck {
 		}, "memory-schema.seed").call());
 		app.checkpointRun();
 
-		checkUpgrade(schemas(0, "int"), schemas(1, "int"));
+		checkAgainst(schemas(0, "int"));
 		assertTrue(db.renames.isEmpty());
 		assertEquals(42, table.selectFromDatabase(1L).getV1());
 	}

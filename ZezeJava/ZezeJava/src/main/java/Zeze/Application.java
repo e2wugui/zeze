@@ -32,11 +32,8 @@ import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
 import Zeze.Metadata.Schema;
-import Zeze.Metadata.SchemaAssembler;
-import Zeze.Metadata.SchemaCompatibility;
+import Zeze.Metadata.SchemaManager;
 import Zeze.Metadata.SchemaSnapshot;
-import Zeze.Metadata.SchemaCodecV4;
-import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCoordinatorWithRaftAgent;
 import Zeze.Services.ServiceManager.AbstractAgent;
@@ -130,9 +127,7 @@ public final class Application extends ReentrantLock {
 	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
 	private volatile @Nullable Checkpoint checkpoint;
 	private @Nullable Future<?> flushWhenReduceTimerTask;
-	private volatile @Nullable SchemaAssembler schemaAssembler;
-	private volatile SchemaAssembler.@Nullable Assembly schemaAssembly;
-	private volatile @Nullable SchemaSnapshot storedSchema;
+	private final SchemaManager schemas;
 	private final ProcedureLockWatcher procedureLockWatcher;
 
 	public enum StartState {
@@ -204,6 +199,7 @@ public final class Application extends ReentrantLock {
 	public Application(String projectName, @Nullable Config config) throws Exception {
 		this.projectName = projectName;
 		conf = config != null ? config : Config.load();
+		schemas = new SchemaManager(this);
 		if (conf.getServerId() > 0x3FFF) // 16383 encoded size = 2 bytes
 			throw new IllegalStateException("serverId too big. > 16383.");
 		long propInstanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
@@ -327,23 +323,14 @@ public final class Application extends ReentrantLock {
 		return locks;
 	}
 
-	/** @deprecated 使用 {@link #getSchemaSnapshot()}。 */
-	@Deprecated
-	public @Nullable SchemaSnapshot getSchemas() {
-		return getSchemaSnapshot();
-	}
-
+	/** 当前装配的只读快照，供开表使用。 */
 	public @Nullable SchemaSnapshot getSchemaSnapshot() {
-		var assembly = schemaAssembly;
-		if (assembly != null)
-			return assembly.snapshot();
-		var assembler = schemaAssembler;
-		return assembler != null ? assembler.manual() : null;
+		return schemas.current();
 	}
 
 	/** 最近一次预检或发布读到的数据库快照，可能包含本次未装配的表。 */
 	public @Nullable SchemaSnapshot getStoredSchema() {
-		return storedSchema;
+		return schemas.stored();
 	}
 
 	public void registerExtensions(java.util.List<Schema.Extension> definitions) {
@@ -351,22 +338,19 @@ public final class Application extends ReentrantLock {
 		try {
 			if (startState == StartState.eStarting || isStart())
 				throw new IllegalStateException("Register dynamic extensions before startup");
-			if (schemaAssembler == null)
-				schemaAssembler = new SchemaAssembler();
-			schemaAssembler.registerExtensions(definitions);
+			schemas.registerExtensions(definitions);
 		} finally {
 			unlock();
 		}
 	}
 
-	/** 替换手写输入，保留已注册扩展。完整装配在下次预检时执行。 */
-	public void setSchemas(SchemaSnapshot manual) {
+	/** 供框架测试在启动前注入手写结构。 */
+	void setSchemas(SchemaSnapshot manual) {
 		lock();
 		try {
-			if (manual.appVersion() != conf.getAppVersion())
-				manual = manual.toBuilder().appVersion(conf.getAppVersion()).build();
-			schemaAssembler = schemaAssembler != null ? schemaAssembler.withManual(manual) : new SchemaAssembler(manual);
-			schemaAssembly = null;
+			if (startState != StartState.eUninitialized)
+				throw new IllegalStateException("Set manual schemas before startup");
+			schemas.setManual(manual);
 		} finally {
 			unlock();
 		}
@@ -490,18 +474,13 @@ public final class Application extends ReentrantLock {
 	}
 
 	private void openCheckedTable(Database database, Table table, Schema.TableDef definition) {
-		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
 		try {
-			while (!operations.tryLock())
-				Thread.sleep(1000);
+			var operations = lockDefaultDatabase();
 			try {
-				var current = java.util.Objects.requireNonNull(schemaAssembly);
-				current.openTable(table.getName(), definition, pending -> {
-					precheckSchema(pending);
+				schemas.openTable(table.getName(), definition, pending -> {
 					database.openDynamicTable(this, table, pending);
 					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
 						table.tryAlter();
-					publishSchema(pending);
 				});
 			} finally {
 				operations.unlock();
@@ -523,13 +502,8 @@ public final class Application extends ReentrantLock {
 			try {
 				if (definition == null || table.isMemory())
 					database.openDynamicTable(this, table);
-				else {
-					if (schemaAssembler == null)
-						schemaAssembler = new SchemaAssembler();
-					if (schemaAssembly == null)
-						schemaAssembly = schemaAssembler.assembleRuntime(java.util.List.of(), conf.getAppVersion());
+				else
 					openCheckedTable(database, table, definition);
-				}
 			} catch (Throwable failure) {
 				tables.remove(table.getId(), table);
 				tableNameMap.remove(table.getName(), table);
@@ -672,129 +646,54 @@ public final class Application extends ReentrantLock {
 
 	// 检查数据库元数据兼容性，暂不发布新元数据。
 	void assembleAndPrecheckSchema() throws Exception {
-		// A hand-written application can register generated components without a project subclass.
-		if (schemaAssembler == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
-			schemaAssembler = new SchemaAssembler();
-		if (schemaAssembler != null) {
-			schemaAssembly = schemaAssembler.assembleRuntime(tableNameMap.values(), conf.getAppVersion());
-			precheckSchema(schemaAssembly.snapshot());
-		}
+		schemas.prepare(tableNameMap.values());
 	}
 
-	private void backupTables(java.util.List<SchemaCompatibility.Backup> backups) throws Exception {
-		for (var backup : backups) {
-			var name = backup.tableName();
-			var table = getTable(name);
-			if (table != null && table.isMemory())
-				continue;
-			var db = getDatabase(conf.getTableConf(name).getDatabaseName());
-			db.renameTable(name, "zeze_backup_" + name + "_" + backup.previousVersion());
-		}
-	}
-
-	private record StoredSchema(@Nullable SchemaSnapshot snapshot, long version) {
-	}
-
-	private ByteBuffer schemasKey() {
-		return ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
-	}
-
-	private StoredSchema readSchema(Database.Operates operations, ByteBuffer key) {
-		var stored = operations.getDataWithVersion(key);
-		if (stored == null || stored.data == null)
-			return new StoredSchema(null, 0);
-		SchemaSnapshot previous;
-		try {
-			previous = SchemaCodecV4.decode(stored.data);
-		} catch (Exception ex) {
-			throw new IllegalStateException("Cannot decode V4 schemas for serverId=" + conf.getServerId(), ex);
-		}
-		return new StoredSchema(previous, stored.version);
-	}
-
-	private static boolean olderAppVersion(SchemaSnapshot current, @Nullable SchemaSnapshot previous) {
-		if (previous == null || Long.compareUnsigned(current.appVersion(), previous.appVersion()) >= 0)
-			return false;
-		logger.info("Skipping schema upgrade for older app version");
-		return true;
-	}
-
-	private void precheckSchema(SchemaSnapshot schemas) throws Exception {
-		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
-		storedSchema = null;
-		var previous = readSchema(operations, schemasKey()).snapshot();
-		storedSchema = previous;
-		if (previous == null || olderAppVersion(schemas, previous))
-			return;
-		backupTables(SchemaCompatibility.precheck(previous, schemas, conf.getAllowSchemasReuseVariableIdWithSameType()));
-	}
-
-	/**
-	 * DDL 全部成功后以 CAS 发布元数据，与 assembleAndPrecheckSchema 共用启动锁。
-	 * DDL 成功但发布前崩溃时，tryAlter 根据物理列目录幂等重放。
-	 */
 	void publishSchema() throws Exception {
-		var current = getSchemaSnapshot();
-		if (current != null)
-			publishSchema(current);
+		schemas.publish();
 	}
 
-	private void publishSchema(SchemaSnapshot schemas) throws Exception {
+	private Database.Operates lockDefaultDatabase() throws InterruptedException {
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
-		var key = schemasKey();
-		while (true) {
-			storedSchema = null;
-			var stored = readSchema(operations, key);
-			storedSchema = stored.snapshot();
-			if (olderAppVersion(schemas, stored.snapshot()))
-				return;
-			// CAS 冲突后重新读取并合并历史，不重复备份已打开的表。
-			var result = SchemaCompatibility.check(stored.snapshot(), schemas,
-					conf.getAllowSchemasReuseVariableIdWithSameType());
-			if (!result.changed())
-				return;
-			var newData = SchemaCodecV4.encode(result.snapshot());
-			var versionRc = operations.saveDataWithSameVersion(key, newData, stored.version());
-			if (versionRc == null || versionRc.getValue())
-				return;
+		while (!operations.tryLock()) {
+			logger.info("lock default database fail. sleep and try again...");
+			//noinspection BusyWait
+			Thread.sleep(1000);
 		}
+		return operations;
 	}
 
 	private void atomicOpenDatabase() throws Exception {
-		var defaultDb = getDatabase(conf.getDefaultTableConf().getDatabaseName());
-		while (true) {
-			if (!defaultDb.requireDirectOperates().tryLock()) {
-				logger.info("lock default database fail. sleep and try again...");
-				//noinspection BusyWait
-				Thread.sleep(1000);
+		var operations = lockDefaultDatabase();
+		try {
+			assembleAndPrecheckSchema();
+			openDatabases();
+			alterRelationalTables();
+			publishSchema();
+		} finally {
+			operations.unlock();
+		}
+	}
+
+	private void openDatabases() throws Exception {
+		for (var e : databases.entrySet()) {
+			var timeBegin = System.nanoTime();
+			var db = e.getValue();
+			db.open(this);
+			logger.info("open {} tables from database '{}' ({} ms)",
+				db.getTables().size(), e.getKey(), (System.nanoTime() - timeBegin) / 1_000_000);
+		}
+	}
+
+	private void alterRelationalTables() {
+		for (var db : databases.values()) {
+			if (!(db instanceof DatabaseRelationalMapping))
 				continue;
+			for (var table : db.getTables()) {
+				if (!table.isRelationalMapping())
+					continue;
+				table.tryAlter();
 			}
-			try {
-				assembleAndPrecheckSchema();
-
-				for (var e : databases.entrySet()) {
-					var timeBegin = System.nanoTime();
-					var db = e.getValue();
-					db.open(this);
-					logger.info("open {} tables from database '{}' ({} ms)",
-						db.getTables().size(), e.getKey(), (System.nanoTime() - timeBegin) / 1_000_000);
-				}
-
-				for (var db : getDatabases().values()) {
-					if (!(db instanceof DatabaseRelationalMapping))
-						continue;
-					for (var table : db.getTables()) {
-						if (!table.isRelationalMapping())
-							continue;
-						table.tryAlter();
-					}
-				}
-
-				publishSchema();
-			} finally {
-				defaultDb.requireDirectOperates().unlock();
-			}
-			break;
 		}
 	}
 

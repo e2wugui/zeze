@@ -177,7 +177,7 @@ DynamicRegistry.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions())
 timer.decode(bytes);
 ```
 
-V4 快照只收集本项目和组件显式声明且从持久化表可达的候选。共享同一数据空间的应用应声明完整一致的候选集合，不能依赖其他应用恰好注册的类型写入数据库。离线检查可调用 `SchemaCompatibility.check(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
+V4 快照只收集本项目和组件显式声明且从持久化表可达的候选。共享同一数据空间的应用应声明完整一致的候选集合，不能依赖其他应用恰好注册的类型写入数据库。离线检查可调用 `SchemaCompatibility.checkAndMerge(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
 
 删除 XML 的 `preserveUnknown` 属性。原来显式设置为 `false` 的开放类型也会保留未知值。Java 的 Bean 和 Data 在完整二进制读取或整体替换时保留未知编号和原始内容，支持复制、互转和原样编码。用 `isUnknown()` 和 `getTypeId()` 判断状态。访问未知内容会抛出 `UnknownDynamicTypeException`，不能主动写入未知编号或 `RawBean`。无法解释的增量编辑需要重新加载完整值。封闭类型拒绝未知编号。JSON 和 SQL 的 JSON 字段不能透明转发未知二进制内容，遇到未知类型会失败。此二进制保留约定仅适用于 Java 普通事务 Bean 及其 Data。C++、TypeScript、Python 和 confcs 读取未声明的非零编号时会报错，调用方应保留原始消息，升级后再读取。
 
@@ -193,21 +193,25 @@ Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未�
 var assembler = new SchemaAssembler();
 assembler.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 var current = assembler.assemble(zeze.getTables().values());
-var result = SchemaCompatibility.check(previous, current, allowReuse);
+var result = SchemaCompatibility.checkAndMerge(previous, current, allowReuse);
 var bytes = SchemaCodecV4.encode(result.snapshot());
 var restored = SchemaCodecV4.decode(bytes);
 var table = RelationalSchema.build(current, previous, mapping, tableName);
 ```
 
-应用使用 `zeze.getSchemaSnapshot()` 读取当前结构，使用 `zeze.getStoredSchema()` 读取最近一次预检或发布时读到的历史结构。两者都可能为 `null`。启动时由 `Application` 在开表前预检和备份，DDL 成功后再合并历史并发布。发布结果可包含当前应用没有打开的表。`result.changed()` 表示合并后的完整内容是否与数据库记录不同。内容相同会跳过写入，CAS 冲突时重新读取、校验和合并。
+应用只需在启动前注册表和扩展。`Application` 持有默认数据库锁，`SchemaManager` 在开表前预检并备份。DDL 成功后再合并历史并发布。发布结果可包含当前应用没有打开的表。`result.changed()` 表示合并后的完整内容是否与数据库记录不同。内容相同会跳过写入，CAS 冲突时重新读取、校验和合并。
+
+框架开表时用 `getSchemaSnapshot()` 读取当前装配，用 `getStoredSchema()` 读取最近一次预检或发布时读到的历史结构。两者都可能为 `null`。已移除旧别名 `getSchemas()`。
 
 检查主键兼容性时，框架会追踪表主键、容器键和嵌套字段。历史表暂时缺席时，其仍在使用的键也受保护。仍承担键角色的类型不能删除字段或改变 BeanKey 标记。仅作为普通值使用的 BeanKey 遵循值字段的兼容规则。
 
-动态开表请调用 `zeze.openDynamicTable(...)`。框架使用 `assembler.assembleRuntime(tables, appVersion)` 创建独立的 `SchemaAssembler.Assembly`，保留定义索引并缓存 `snapshot()`。每个装配固定使用创建时的扩展集合。此后向装配器注册的扩展仅影响新装配。同一个 `Assembly` 若有开表操作正在进行，并发或重入的 `openTable` 会抛出 `IllegalStateException`。开表回调收到本次增量，回调成功后才安装它。之前取得的快照始终保持原样，需要新表时请重新取得快照。
+动态开表请调用 `zeze.openDynamicTable(...)`。每个 `SchemaRuntime` 保留独立的定义索引和快照缓存，固定使用创建时的扩展集合。此后向装配器注册的扩展仅影响新装配。同一运行时若有开表操作正在进行，并发或重入的 `openTable` 会抛出 `IllegalStateException`。开表回调收到本次增量，回调成功后才安装它。之前取得的快照始终保持原样，需要新表时请重新取得快照。
 
 #### 手写结构迁移
 
-用 `SchemaSnapshot.Builder` 构造手写定义。字段、Bean、表和所有索引均只读。用 `snapshot.toBuilder()` 追加定义不会改变原快照。启动前可按任意顺序调用 `zeze.setSchemas(manual)` 和 `zeze.registerExtensions(...)`。替换手写输入会保留已注册扩展，并重置当前装配。要验证移除扩展的升级，请使用未注册该扩展的新应用读取同一数据库。离线装配可用 `new SchemaAssembler(manual)`。
+`Application.setSchemas` 已收为包内测试入口。旧工程升级时请重新生成代码，移除应用中的 `setSchemas` 调用。手写持久化表需声明静态 `SCHEMA`，在启动前注册表和所需扩展。验证移除扩展的升级时，请使用未注册该扩展的新应用读取同一数据库。
+
+离线装配可用 `SchemaSnapshot.Builder` 构造手写定义，再传给 `new SchemaAssembler(manual)`。字段、Bean、表和所有索引均只读。用 `snapshot.toBuilder()` 追加定义不会改变原快照。
 
 ```java
 var amount = new SchemaSnapshot.Field(1, "amount", "long");
@@ -223,6 +227,7 @@ var type = value.fields().get(1).typeName();
 
 | 原调用 | 迁移方式 |
 | --- | --- |
+| `SchemaAssembler.Assembly` | `assembleRuntime(...)` 直接返回 `SchemaRuntime`，请更新显式类型并重新编译调用方 |
 | `SchemaSnapshot.Variable`、`addVariable` | 构造 `SchemaSnapshot.Field`，传入 Bean 构造器 |
 | `snapshot.tables`、`snapshot.beans`、`getAppVersion()` | `snapshot.tables()`、`snapshot.beans()`、`snapshot.appVersion()` |
 | `getVariables()`、`getDeletedVars()` | 读取 `bean.fields()`、`bean.deletedFields()`。动态映射键为 `Long`，例如 `field.dynamicBeans().get(7L)` |

@@ -62,10 +62,10 @@ public class TestDynamicRegistry {
 	public void removingAnExtensionBreaksCompatibilityWithStoredSchema() {
 		var previous = demoAssembler().assemble(List.of(new tNodes()));
 		var current = demoAssembler().assemble(List.of(new tNodes()));
-		Zeze.Metadata.SchemaCompatibility.check(previous, current, true);
+		Zeze.Metadata.SchemaCompatibility.checkAndMerge(previous, current, true);
 		var withoutExtension = new Zeze.Metadata.SchemaAssembler().assemble(List.of(new tNodes()));
 		assertThrows(IllegalStateException.class, () ->
-				Zeze.Metadata.SchemaCompatibility.check(previous, withoutExtension, true));
+				Zeze.Metadata.SchemaCompatibility.checkAndMerge(previous, withoutExtension, true));
 	}
 
 	@Test

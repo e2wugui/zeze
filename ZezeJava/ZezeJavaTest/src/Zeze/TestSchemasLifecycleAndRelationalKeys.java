@@ -93,9 +93,9 @@ public class TestSchemasLifecycleAndRelationalKeys {
 	@Test
 	public void nestedBeanKeyCanLoseFieldsOnlyWhenUsedAsValue() {
 		assertThrows(IllegalStateException.class, () ->
-				SchemaCompatibility.check(nestedTable(true, 2), nestedTable(true, 1), true));
-		assertDoesNotThrow(() -> SchemaCompatibility.check(nestedTable(true, 1), nestedTable(true, 2), true));
-		assertDoesNotThrow(() -> SchemaCompatibility.check(nestedTable(false, 2), nestedTable(false, 1), true));
+				SchemaCompatibility.checkAndMerge(nestedTable(true, 2), nestedTable(true, 1), true));
+		assertDoesNotThrow(() -> SchemaCompatibility.checkAndMerge(nestedTable(true, 1), nestedTable(true, 2), true));
+		assertDoesNotThrow(() -> SchemaCompatibility.checkAndMerge(nestedTable(false, 2), nestedTable(false, 1), true));
 	}
 
 	@Test
@@ -106,7 +106,7 @@ public class TestSchemasLifecycleAndRelationalKeys {
 					.addBean(base.beans().get("Inner")).addBean(base.beans().get("Outer")).addBean(base.beans().get("Value")).build();
 			var current = innerOnly();
 			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
-			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, true));
+			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(previous, current, true));
 		}
 	}
 
@@ -124,9 +124,9 @@ public class TestSchemasLifecycleAndRelationalKeys {
 					.addTable(new SchemaSnapshot.Table("nested", "long", "Outer")).build();
 			var current = innerOnly();
 			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
-			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, false));
+			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(previous, current, false));
 			var empty = new SchemaSnapshot.Builder().build();
-			assertEquals(previous, SchemaCompatibility.check(previous, empty, false).snapshot());
+			assertEquals(previous, SchemaCompatibility.checkAndMerge(previous, empty, false).snapshot());
 		}
 	}
 
@@ -137,12 +137,12 @@ public class TestSchemasLifecycleAndRelationalKeys {
 						new SchemaSnapshot.Field(1, "inner", "map", "Inner", "long", Map.of())))
 				.addTable(new SchemaSnapshot.Table("nested", "long", "Outer")).build();
 		var current = innerOnly();
-		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, false));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(previous, current, false));
 
 		// 原表重新声明且移除了 map，Inner 只作普通值使用。
 		var reopened = current.toBuilder().addBean(new SchemaSnapshot.Bean("Outer", false))
 				.addTable(new SchemaSnapshot.Table("nested", "long", "Outer")).build();
-		assertDoesNotThrow(() -> SchemaCompatibility.check(previous, reopened, false));
+		assertDoesNotThrow(() -> SchemaCompatibility.checkAndMerge(previous, reopened, false));
 	}
 
 	@Test
@@ -176,7 +176,7 @@ public class TestSchemasLifecycleAndRelationalKeys {
 						next.addTable(table).addBean(base.beans().get("Outer")).addBean(base.beans().get("Value"));
 					var current = next.build();
 					assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
-					assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, true));
+					assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(previous, current, true));
 				}
 			}
 		}

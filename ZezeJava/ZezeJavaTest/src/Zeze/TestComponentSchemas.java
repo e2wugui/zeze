@@ -111,6 +111,58 @@ public class TestComponentSchemas {
 	}
 
 	@Test
+	public void firstStartupWithoutDeclarationsSkipsMetadataUntilATableIsRegistered() throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("OptionalSchemas", conf);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseUrl("optional_schemas_" + conf.getServerId());
+		var db = new DatabaseMemory(null, dbConf);
+		app.getDatabases().put("", db);
+		var key = Zeze.Serialize.ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
+		app.assembleAndPrecheckSchema();
+		app.publishSchema();
+		assertNull(app.getSchemaSnapshot());
+		assertNull(db.requireDirectOperates().getDataWithVersion(key));
+
+		var nodes = new tNodes("_optional");
+		app.addTable("", nodes);
+		try {
+			app.assembleAndPrecheckSchema();
+			app.publishSchema();
+		} finally {
+			app.removeTable("", nodes);
+		}
+		app.assembleAndPrecheckSchema();
+		assertTrue(app.getSchemaSnapshot().tables().isEmpty());
+		assertTrue(app.getStoredSchema().tables().containsKey(nodes.getName()));
+	}
+
+	@Test
+	public void explicitEmptyExtensionsStillPublishAnEmptySchema() throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("EmptyExtensions", conf);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseUrl("empty_extensions_" + conf.getServerId());
+		var db = new DatabaseMemory(null, dbConf);
+		app.getDatabases().put("", db);
+		app.registerExtensions(List.of());
+		app.assembleAndPrecheckSchema();
+		app.publishSchema();
+		var key = Zeze.Serialize.ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
+		var stored = db.requireDirectOperates().getDataWithVersion(key);
+		assertNotNull(stored);
+		assertEquals(new SchemaSnapshot.Builder().appVersion(conf.getAppVersion()).build(), SchemaCodecV4.decode(stored.data));
+	}
+
+	@Test
 	public void temporaryAbsenceRetainsHistoryAndLateOpenChecksBeforeRegistration() throws Exception {
 		var conf = new Config();
 		conf.setNoDatabase(true);
@@ -358,8 +410,8 @@ public class TestComponentSchemas {
 				.addBean(new SchemaSnapshot.Bean("Shield", false))
 				.addBean(new SchemaSnapshot.Bean("Player", false, field)).build();
 
-		var merged = SchemaCompatibility.check(previous, current, false).snapshot();
-		var copy = SchemaCompatibility.check(null, merged, false).snapshot();
+		var merged = SchemaCompatibility.checkAndMerge(previous, current, false).snapshot();
+		var copy = SchemaCompatibility.checkAndMerge(null, merged, false).snapshot();
 		assertEquals(7, copy.appVersion());
 		assertEquals(2, copy.tables().get("players").version());
 		assertEquals(3, copy.tables().get("legacy").version());
@@ -386,17 +438,17 @@ public class TestComponentSchemas {
 	public void deletedDynamicFieldKeepsCandidateHistoryWithoutChangingInputs() {
 		var first = playerSchema("int");
 		var second = playerSchema("");
-		var snapshot = SchemaCompatibility.check(first, second, true).snapshot();
+		var snapshot = SchemaCompatibility.checkAndMerge(first, second, true).snapshot();
 		assertTrue(second.beans().get("Player").deletedFields().isEmpty());
 		assertFalse(second.beans().containsKey("Weapon"));
 		assertTrue(snapshot.beans().get("Player").deletedFields().containsKey(4));
 		assertTrue(snapshot.beans().containsKey("Weapon"));
 		var stored = SchemaCodecV4.decode(SchemaCodecV4.encode(snapshot));
 		var third = playerSchema("int");
-		SchemaCompatibility.check(stored, third, true);
-		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(stored, third, false));
+		SchemaCompatibility.checkAndMerge(stored, third, true);
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(stored, third, false));
 		var broken = playerSchema("string");
-		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(stored, broken, true));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(stored, broken, true));
 		assertTrue(broken.beans().get("Player").deletedFields().isEmpty());
 		assertTrue(stored.beans().get("Player").deletedFields().containsKey(4));
 	}
@@ -416,11 +468,11 @@ public class TestComponentSchemas {
 				.addBean(new SchemaSnapshot.Bean("Owner", false)).build();
 
 		SchemaCompatibility.precheck(previous, current, false);
-		var merged = SchemaCompatibility.check(previous, current, false).snapshot();
+		var merged = SchemaCompatibility.checkAndMerge(previous, current, false).snapshot();
 		assertEquals(previous.tables(), merged.tables());
 		assertEquals(java.util.Set.of("Owner", "Payload", "Root", "Shared"), merged.beans().keySet());
 		assertEquals(removed, merged.beans().get("Owner").deletedFields().get(1));
-		assertFalse(SchemaCompatibility.check(merged, current, false).changed());
+		assertFalse(SchemaCompatibility.checkAndMerge(merged, current, false).changed());
 	}
 
 	@Test
@@ -440,14 +492,14 @@ public class TestComponentSchemas {
 		var before = previous.build();
 		var now = current.build();
 		SchemaCompatibility.precheck(before, now, false);
-		var snapshot = SchemaCompatibility.check(before, now, false).snapshot();
+		var snapshot = SchemaCompatibility.checkAndMerge(before, now, false).snapshot();
 		var candidates = snapshot.beans().get("Merged").deletedFields().get(1).dynamicBeans();
 		assertEquals("A", candidates.get(1L));
 		assertEquals("B", candidates.get(6L));
 		var remapped = replaceField(before, "Second", new SchemaSnapshot.Field(1, "payload", "dynamic", "", "",
 				java.util.Map.of(1L, "A", 6L, "C")));
 		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(remapped, now, false));
-		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(remapped, now, false));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(remapped, now, false));
 	}
 
 	private static SchemaSnapshot replaceField(SchemaSnapshot source, String owner, SchemaSnapshot.Field replacement) {
@@ -469,18 +521,18 @@ public class TestComponentSchemas {
 	public void additionsAreCompatibleButWireRemapsAndNestedChangesAreNot() throws Exception {
 		var base = new SchemaAssembler().assemble(List.of(new tNodes()));
 		var extended = demoAssembler().assemble(List.of(new tNodes()));
-		SchemaCompatibility.check(base, extended, false);
+		SchemaCompatibility.checkAndMerge(base, extended, false);
 		var snapshot = SchemaCodecV4.encode(extended);
 		var stored = SchemaCodecV4.decode(snapshot);
-		SchemaCompatibility.check(stored, extended, false);
+		SchemaCompatibility.checkAndMerge(stored, extended, false);
 		var field = stored.beans().get(TIMER).fields().get(4);
 		var candidates = new java.util.HashMap<>(field.dynamicBeans());
 		candidates.put(BTimerPayload.TYPEID, "old.Payload");
 		var remapped = replaceField(stored, TIMER, new SchemaSnapshot.Field(4, field.name(), field.typeName(),
 				field.keyName(), field.valueName(), candidates));
-		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(remapped, extended, false));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(remapped, extended, false));
 		var broken = replaceField(stored, PAYLOAD, new SchemaSnapshot.Field(1, "nested", "string"));
-		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(broken, extended, false));
+		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(broken, extended, false));
 	}
 
 	@Test
@@ -499,6 +551,8 @@ public class TestComponentSchemas {
 			app.start();
 			assertTrue(app.getSchemaSnapshot().beans().containsKey(TIMER));
 			var before = app.getSchemaSnapshot();
+			assertThrows(IllegalStateException.class, () -> app.setSchemas(new SchemaSnapshot.Builder().build()));
+			assertSame(before, app.getSchemaSnapshot());
 			var table = new Zeze.Transaction.TableDynamic<>(app, "LateNodes", template);
 			assertFalse(before.tables().containsKey(table.getName()));
 			assertNotSame(before, app.getSchemaSnapshot());
@@ -580,8 +634,8 @@ public class TestComponentSchemas {
 	public void mapAndSortedMapAreCompatibleInBothDirections() {
 		var asMap = container("map");
 		var asSorted = container("sortedmap");
-		assertDoesNotThrow(() -> SchemaCompatibility.check(asMap, asSorted, false));
-		assertDoesNotThrow(() -> SchemaCompatibility.check(asSorted, asMap, false));
+		assertDoesNotThrow(() -> SchemaCompatibility.checkAndMerge(asMap, asSorted, false));
+		assertDoesNotThrow(() -> SchemaCompatibility.checkAndMerge(asSorted, asMap, false));
 	}
 
 	@Test

@@ -147,9 +147,9 @@ public class TestSchemasCollectionCounts {
 		assertEquals(snapshot.hashCode(), restored.hashCode());
 		assertNotEquals(snapshot, legacy);
 		assertNotEquals(snapshot, builder.build());
-		assertFalse(SchemaCompatibility.check(snapshot, restored, false).changed());
-		assertTrue(SchemaCompatibility.check(legacy, snapshot, false).changed());
-		assertTrue(SchemaCompatibility.check(null, snapshot, false).changed());
+		assertFalse(SchemaCompatibility.checkAndMerge(snapshot, restored, false).changed());
+		assertTrue(SchemaCompatibility.checkAndMerge(legacy, snapshot, false).changed());
+		assertTrue(SchemaCompatibility.checkAndMerge(null, snapshot, false).changed());
 	}
 
 	@Test
@@ -177,9 +177,9 @@ public class TestSchemasCollectionCounts {
 		var stored = new SchemaSnapshot.Builder().addTable(new Table("t", "long", "B"))
 				.addBean(new Bean("B", false, new Field(1, "x", "int"))).build();
 		var missing = new SchemaSnapshot.Builder().build();
-		var result = SchemaCompatibility.check(stored, missing, false);
+		var result = SchemaCompatibility.checkAndMerge(stored, missing, false);
 		assertEquals(stored, result.snapshot());
 		assertFalse(result.changed());
-		assertTrue(SchemaCompatibility.check(stored, missing.toBuilder().appVersion(1).build(), false).changed());
+		assertTrue(SchemaCompatibility.checkAndMerge(stored, missing.toBuilder().appVersion(1).build(), false).changed());
 	}
 }

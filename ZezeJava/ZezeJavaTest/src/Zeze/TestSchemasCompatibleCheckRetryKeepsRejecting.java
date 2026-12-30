@@ -20,11 +20,11 @@ public class TestSchemasCompatibleCheckRetryKeepsRejecting {
 	@Test
 	public void failedCompatibleCheckIsRejectedAgainOnRetry() {
 		var current = schemas("long");
-		var ex1 = assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(schemas("string"), current, false));
+		var ex1 = assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(schemas("string"), current, false));
 		assertTrue(ex1.getMessage().contains("Incompatible"), "第一次必须因不兼容被拒绝: " + ex1.getMessage());
 
 		// 修复前：current 的 Bean 实例带着失败置位的检查标记，第二次直接放行（不抛异常）。
-		var ex2 = assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(schemas("string"), current, false));
+		var ex2 = assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(schemas("string"), current, false));
 		assertTrue(ex2.getMessage().contains("Incompatible"), "重试必须重新执行判定并再次拒绝: " + ex2.getMessage());
 	}
 

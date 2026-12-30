@@ -17,7 +17,6 @@ import Zeze.Metadata.Schema.Ref;
 import Zeze.Metadata.Schema.Scalar;
 import Zeze.Metadata.Schema.TableDef;
 import Zeze.Metadata.Schema.TypeRef;
-import Zeze.Util.Action1;
 import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -118,7 +117,8 @@ public final class SchemaAssembler {
 		return assembleRuntime(registered, manual != null ? manual.appVersion() : 0).snapshot();
 	}
 
-	public synchronized Assembly assembleRuntime(Iterable<? extends Zeze.Transaction.Table> registered, long appVersion) {
+	public synchronized SchemaRuntime assembleRuntime(
+			Iterable<? extends Zeze.Transaction.Table> registered, long appVersion) {
 		var graph = new Graph(bindings);
 		for (var table : registered) {
 			if (!table.isMemory()) {
@@ -132,68 +132,7 @@ public final class SchemaAssembler {
 			manual.beans().values().forEach(graph.schemas::addBean);
 		}
 		graph.schemas.appVersion(appVersion);
-		return new Assembly(graph);
-	}
-
-	/** 每次装配独占运行态索引。读者在开表期间仍可取得上一次成功安装的快照。 */
-	public static final class Assembly {
-		private final Bindings bindings;
-		private boolean opening;
-		private final SchemaSnapshot.Builder current;
-		private final Definitions installed;
-		private @Nullable SchemaSnapshot cached;
-
-		private Assembly(Graph graph) {
-			bindings = graph.bindings;
-			current = graph.schemas;
-			installed = graph.definitions;
-		}
-
-		public synchronized SchemaSnapshot snapshot() {
-			if (cached == null)
-				cached = current.build();
-			return cached;
-		}
-
-		/** Application 持开表锁串行调用。发布成功后才安装增量并使缓存失效。 */
-		public void openTable(String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
-				throws Exception {
-			beginOpening(name);
-			try {
-				var delta = prepare(name, definition);
-				openAndPublish.run(delta.snapshot());
-				install(delta);
-			} finally {
-				endOpening();
-			}
-		}
-
-		private synchronized void beginOpening(String name) {
-			if (opening)
-				throw new IllegalStateException("Schema installation already in progress: " + name);
-			opening = true;
-		}
-
-		private synchronized void endOpening() {
-			opening = false;
-		}
-
-		private record Delta(SchemaSnapshot snapshot, Definitions definitions) {
-		}
-
-		private Delta prepare(String name, TableDef definition) {
-			var graph = new Graph(bindings);
-			graph.add(name, definition);
-			graph.checkAgainst(current, installed, name);
-			return new Delta(graph.schemas.appVersion(current.appVersion).build(), graph.definitions);
-		}
-
-		private synchronized void install(Delta delta) {
-			installed.install(delta.definitions());
-			delta.snapshot().beans().forEach(current.beans::putIfAbsent);
-			current.tables.putAll(delta.snapshot().tables());
-			cached = null;
-		}
+		return new SchemaRuntime(graph);
 	}
 
 	private static final class FieldBuilder {
@@ -203,16 +142,34 @@ public final class SchemaAssembler {
 	}
 
 	/** Mark each definition before following recursive edges. */
-	private static final class Graph {
+	static final class Graph {
 		private final Bindings bindings;
 		private final SchemaSnapshot.Builder schemas = new SchemaSnapshot.Builder();
 		private final Definitions definitions = new Definitions();
 
-		Graph(Bindings bindings) {
+		private Graph(Bindings bindings) {
 			this.bindings = bindings;
 		}
 
-		void checkAgainst(SchemaSnapshot.Builder current, Definitions installed, String name) {
+		SchemaSnapshot snapshot() {
+			return schemas.build();
+		}
+
+		Graph prepare(String name, TableDef table) {
+			var delta = new Graph(bindings);
+			delta.add(name, table);
+			delta.checkAgainst(schemas, definitions, name);
+			delta.schemas.appVersion(schemas.appVersion);
+			return delta;
+		}
+
+		void install(Graph delta) {
+			definitions.install(delta.definitions);
+			delta.schemas.beans.forEach(schemas.beans::putIfAbsent);
+			schemas.tables.putAll(delta.schemas.tables);
+		}
+
+		private void checkAgainst(SchemaSnapshot.Builder current, Definitions installed, String name) {
 			var table = current.tables.get(name);
 			if (table != null) {
 				// 已关闭的表可以按原定义重新打开，不能借此替换同名表。
@@ -223,7 +180,7 @@ public final class SchemaAssembler {
 			definitions.checkAgainst(installed, current);
 		}
 
-		void add(String name, TableDef table) {
+		private void add(String name, TableDef table) {
 			var key = resolveKey(table.key());
 			var value = Schema.requireStatic(table.value(), "SCHEMA", BeanDef.class);
 			visitBean(value);

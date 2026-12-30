@@ -253,10 +253,9 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		conf.setServerId(FastServerIds.TEST_RELATIONAL_TABLE_WALK_GUARDS);
 		conf.setDefaultTableConf(new Config.TableConf());
 		var app = new Application("RelationalWalk", conf);
-		app.setSchemas(buildSchemas(name, "long", "long"));
 		var table = new WalkRelTable(id, name);
 		db.addTable(table);
-		table.open(app, db);
+		table.open(app, db, buildSchemas(name, "long", "long"));
 		return table;
 	}
 
@@ -280,8 +279,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 
 		app.start();
 		try {
-			app.setSchemas(buildSchemas(table.getName(), "long", "long"));
-			table.open(app, relDb);
+			table.open(app, relDb, buildSchemas(table.getName(), "long", "long"));
 
 			List<Executable> allEight = List.of(
 					() -> table.walk((k, v) -> true),
