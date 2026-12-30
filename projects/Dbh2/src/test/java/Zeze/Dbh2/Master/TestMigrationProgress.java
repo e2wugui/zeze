@@ -93,6 +93,51 @@ public class TestMigrationProgress {
 	}
 
 	@Test
+	void onlyTwoAttemptsCanRefreshWhileReplayingTheSamePrefix() throws Exception {
+		report(2, 3, 10, 100);
+		long stale = System.nanoTime() - TimeUnit.MINUTES.toNanos(11);
+		for (long token = 11; token <= 12; token++) {
+			for (long seq : new long[]{1, 50, 100}) {
+				active.lastProgressNanos = stale;
+				report(2, 3, token, seq);
+				assertTrue(active.lastProgressNanos > stale);
+			}
+		}
+		active.lastProgressNanos = stale;
+		report(2, 3, 13, 1);
+		report(2, 3, 12, 101); // 旧代次即使突破最高点也无效
+		report(2, 3, 13, 100);
+		report(2, 3, 14, 100);
+		assertEquals(stale, active.lastProgressNanos);
+		assertEquals(1, db.abortStaleMigrations());
+		assertEquals(Master.eMigrationAborted, report(2, 3, 15, 101));
+	}
+
+	@Test
+	void exceedingHighWaterMarkRestoresBothCatchUpAttempts() throws Exception {
+		long stale = System.nanoTime() - TimeUnit.MINUTES.toNanos(11);
+		report(2, 3, 10, 100);
+		for (long token = 11; token <= 13; token++)
+			report(2, 3, token, 50);
+		active.lastProgressNanos = stale;
+		report(2, 3, 13, 99);
+		assertEquals(stale, active.lastProgressNanos);
+		report(2, 3, 13, 101);
+		assertTrue(active.lastProgressNanos > stale);
+		for (long token = 14; token <= 15; token++) {
+			active.lastProgressNanos = stale;
+			report(2, 3, token, 1);
+			assertTrue(active.lastProgressNanos > stale);
+		}
+		active.lastProgressNanos = stale;
+		report(2, 3, 16, 101);
+		assertEquals(stale, active.lastProgressNanos);
+		report(2, 3, 17, 102);
+		assertTrue(active.lastProgressNanos > stale);
+		assertEquals(0, db.abortStaleMigrations());
+	}
+
+	@Test
 	void queryAloneCannotPreventTimeout() throws Exception {
 		active.lastProgressNanos -= TimeUnit.MINUTES.toNanos(11);
 		assertEquals(Master.eMigrationInProgress, report(2, 3, 0, 0));
@@ -103,7 +148,8 @@ public class TestMigrationProgress {
 	@Test
 	void restartGrantsFreshGraceWithoutPersistingProgress() throws Exception {
 		var before = table.encodeForRocks().Copy();
-		report(2, 3, 10, 50);
+		for (long token = 10; token <= 13; token++)
+			report(2, 3, token, 50);
 		active.lastProgressNanos -= TimeUnit.MINUTES.toNanos(11);
 		assertArrayEquals(before, table.encodeForRocks().Copy());
 		var restored = new MasterTable.Data();
@@ -111,6 +157,9 @@ public class TestMigrationProgress {
 		var current = requireNonNull(restored.activeMigrations.get(1L));
 		assertEquals(current.createTimeNanos, current.lastProgressNanos);
 		db.getTables().put("t", restored);
+		assertEquals(0, db.abortStaleMigrations());
+		current.lastProgressNanos -= TimeUnit.MINUTES.toNanos(11);
+		report(2, 3, 14, 1);
 		assertEquals(0, db.abortStaleMigrations());
 	}
 }

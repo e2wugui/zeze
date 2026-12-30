@@ -14,7 +14,7 @@ import Zeze.Serialize.ByteBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** 真实 Master、源/目标三副本 Raft，逐批减速并在最后一批确认前执行 Master 超时扫描。 */
+/** 真实 Master、源/目标三副本 Raft，验证慢速迁移和冻结重导的超时判定。 */
 @Timeout(90)
 public class TestSlowBucketMigration {
 	private static final String DB = "dbh2TestDb";
@@ -44,24 +44,41 @@ public class TestSlowBucketMigration {
 
 	@Test
 	void moveSurvivesTimeoutWhileImporting() throws Exception {
+		checkSlowMove(false);
+	}
+
+	@Test
+	void frozenReplayCanTakeLongerThanIdleTimeout() throws Exception {
+		checkSlowMove(true);
+	}
+
+	private static void seed(Dbh2TestEnv env) throws Exception {
+		try (var tx = requireNonNull(env.database).beginTransaction()) {
+			for (int i = 0; i < 9; i++)
+				env.tables.getFirst().replace(tx, ByteBuffer.Wrap(new byte[]{(byte)i}), env.value);
+			tx.commit();
+		}
+	}
+
+	private static void oneKeyPerBatch(Dbh2 source) throws Exception {
+		var batchSize = Dbh2Config.class.getDeclaredField("splitPutCount");
+		batchSize.setAccessible(true);
+		batchSize.setInt(source.getDbh2Config(), 1);
+	}
+
+	private static void checkSlowMove(boolean frozenReplay) throws Exception {
 		var env = new Dbh2TestEnv();
 		env.prepareNewEnvironment();
 		try {
+			seed(env);
 			var table = env.tables.getFirst();
-			try (var tx = requireNonNull(env.database).beginTransaction()) {
-				for (int i = 0; i < 9; i++)
-					table.replace(tx, ByteBuffer.Wrap(new byte[]{(byte)i}), env.value);
-				tx.commit();
-			}
 			var master = requireNonNull(env.master).getMaster();
 			var db = database(master);
 			var agent = env.managers.getFirst().getMasterAgent();
 			var meta = agent.getBuckets(DB, TABLE).getBuckets().firstEntry().getValue();
 			var source = leader(env, meta.getRaftConfig());
 			var bucket = requireNonNull(source.getStateMachine().getBucket());
-			var batchSize = Dbh2Config.class.getDeclaredField("splitPutCount");
-			batchSize.setAccessible(true);
-			batchSize.setInt(source.getDbh2Config(), 1);
+			oneKeyPerBatch(source);
 			long idleMs = 2_400;
 			master.getDbh2Config().setMigrationTimeoutMs(idleMs);
 			source.getDbh2Config().setMigrationTimeoutMs(idleMs);
@@ -69,6 +86,17 @@ public class TestSlowBucketMigration {
 			var target = plan.getTargetBucket();
 			var term = source.getRaft().getLogSequence().getTerm();
 			source.getRaft().appendLog(new LogBeginMigration(plan), null, term);
+			if (frozenReplay) {
+				var initial = new Dbh2Agent(target.getRaftConfig());
+				try {
+					var progress = source.new MigrationProgress(plan, term, source.nextImportFenceToken(term), agent);
+					source.streamSnapshotToTarget(bucket, initial, progress);
+				} finally {
+					initial.close();
+				}
+				source.getRaft().appendLog(new LogFreezeMigration(plan.getMigrationId()), null, term);
+				assertEquals(Bucket.State.FROZEN, bucket.getState());
+			}
 			long token = source.nextImportFenceToken(term);
 			long start = System.nanoTime();
 			var slow = new Dbh2Agent(target.getRaftConfig()) {
@@ -94,9 +122,11 @@ public class TestSlowBucketMigration {
 				assertEquals(9, slow.chunks);
 				assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) > idleMs);
 				assertEquals(0, db.abortStaleMigrations());
-				source.getRaft().appendLog(new LogFreezeMigration(plan.getMigrationId()), null, term);
+				if (!frozenReplay)
+					source.getRaft().appendLog(new LogFreezeMigration(plan.getMigrationId()), null, term);
 				assertTrue(source.getStateMachine().getTransactions().isEmpty());
-				source.streamDirtyDeltaToTarget(bucket, slow, progress);
+				if (!frozenReplay)
+					source.streamDirtyDeltaToTarget(bucket, slow, progress);
 				slow.activateBucket(plan.getMigrationId(), token, target);
 			} finally {
 				slow.close();
@@ -109,6 +139,62 @@ public class TestSlowBucketMigration {
 			assertEquals(target.getBucketId(), agent.getBuckets(DB, TABLE).getBuckets().firstEntry().getValue().getBucketId());
 			for (int i = 0; i < 9; i++)
 				assertEquals(env.value, table.find(ByteBuffer.Wrap(new byte[]{(byte)i})));
+		} finally {
+			env.stopAll();
+		}
+	}
+
+	@Test
+	void repeatedFrozenImportsWithoutActivationTimeOutAndRestoreSource() throws Exception {
+		var env = new Dbh2TestEnv();
+		env.prepareNewEnvironment();
+		try {
+			seed(env);
+			var master = requireNonNull(env.master).getMaster();
+			var db = database(master);
+			var agent = env.managers.getFirst().getMasterAgent();
+			var meta = agent.getBuckets(DB, TABLE).getBuckets().firstEntry().getValue();
+			var source = leader(env, meta.getRaftConfig());
+			var bucket = requireNonNull(source.getStateMachine().getBucket());
+			oneKeyPerBatch(source);
+			var plan = agent.beginMigration(DB, TABLE, meta.getBucketId(), meta.getEpoch(), true, Binary.Empty);
+			var term = source.getRaft().getLogSequence().getTerm();
+			source.getRaft().appendLog(new LogBeginMigration(plan), null, term);
+			source.getRaft().appendLog(new LogFreezeMigration(plan.getMigrationId()), null, term);
+			assertEquals(Bucket.State.FROZEN, bucket.getState());
+			// 模拟每次全量重导后、目标激活前中断。最后一次上报发生在超时扫描前。
+			long idleMs = 1_000;
+			var target = new Dbh2Agent(plan.getTargetBucket().getRaftConfig());
+			try {
+				for (int i = 0; i < 4; i++) {
+					if (i == 3)
+						Thread.sleep(idleMs + 100);
+					var progress = source.new MigrationProgress(plan, term, source.nextImportFenceToken(term), agent);
+					source.streamSnapshotToTarget(bucket, target, progress);
+				}
+				master.getDbh2Config().setMigrationTimeoutMs(idleMs);
+				assertEquals(1, db.abortStaleMigrations());
+			} finally {
+				target.close();
+			}
+			assertEquals(Master.eMigrationAborted, agent.queryMigration(DB, TABLE, meta.getBucketId(),
+					meta.getEpoch(), plan.getMigrationId()).getStatus());
+			assertTrue(source.resumeMigrationIfNeeded());
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+			while (bucket.getState() != Bucket.State.SERVING && System.nanoTime() < deadline)
+				Thread.sleep(50);
+			assertEquals(Bucket.State.SERVING, bucket.getState());
+			assertEquals(meta.getBucketId(), agent.getBuckets(DB, TABLE).getBuckets().firstEntry().getValue().getBucketId());
+			var table = env.tables.getFirst();
+			for (int i = 0; i < 9; i++)
+				assertEquals(env.value, table.find(ByteBuffer.Wrap(new byte[]{(byte)i})));
+			var key = ByteBuffer.Wrap(new byte[]{0});
+			var value = ByteBuffer.Wrap(new byte[]{42});
+			try (var tx = requireNonNull(env.database).beginTransaction()) {
+				table.replace(tx, key, value);
+				tx.commit();
+			}
+			assertEquals(value, table.find(key));
 		} finally {
 			env.stopAll();
 		}
