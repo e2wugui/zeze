@@ -1620,4 +1620,54 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	@Timeout(60)
+	public void testEvictCommittingReleasedHolderRepublishesRetireSignal(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(64);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("evict_republish_retire"));
+		try {
+			int port = portOf(gcm);
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			var retiredField = LruRocksGlobalStateStore.class.getDeclaredField("retiredSinceLastSweep");
+			retiredField.setAccessible(true);
+			var retiredSinceLastSweep = (java.util.concurrent.atomic.AtomicLong)retiredField.get(store);
+			var commitBatchMethod = LruRocksGlobalStateStore.class.getDeclaredMethod("commitEvictBatch", ArrayList.class);
+			commitBatchMethod.setAccessible(true);
+			var evictOpClass = Class.forName("Zeze.Services.LruRocksGlobalStateStore$EvictOp");
+			var evictOpCtor = evictOpClass.getDeclaredConstructor(GlobalCacheManagerAsyncServer.CacheState.class, byte[].class);
+			evictOpCtor.setAccessible(true);
+
+			try (var clientA = new TestClient("EvictRet.A", port, true)) {
+				clientA.connectAndLogin(27731);
+				var key = keyOf("evict-ret-key", 1);
+				Assertions.assertEquals(0, clientA.acquire(key, StateModify).getResultCode());
+
+				var cs = java.util.Objects.requireNonNull(store.getIfPresent(key));
+				var bb = Zeze.Serialize.ByteBuffer.Allocate(32);
+				Assertions.assertTrue(LruRocksGlobalStateStore.encodeState(cs, bb));
+				byte[] payload = bb.CopyIf();
+
+				// 模拟 evictStep 已在内存编码并置 IO_EVICTING 后，会话 A 关闭且并发清扫把 retiredSinceLastSweep 归零
+				cs.ioState = GlobalCacheManagerAsyncServer.IO_EVICTING;
+				Assertions.assertEquals(0, clientA.normalClose());
+				retiredSinceLastSweep.set(0L);
+
+				// 随后 commitEvictBatch 将已关闭会话 A 的旧快照落盘：必须补发退休信号，防止死键永不回收
+				var ops = new ArrayList<>();
+				ops.add(evictOpCtor.newInstance(cs, payload));
+				commitBatchMethod.invoke(store, ops);
+
+				Assertions.assertTrue(retiredSinceLastSweep.get() > 0L,
+						"commitEvictBatch writing a logically released holder must republish retire signal");
+				store.triggerSweepNowForTest();
+				Assertions.assertNull(store.getRocksTableForTest().get(key.bytesUnsafe(), key.getOffset(), key.size()),
+						"subsequent sweep must delete the dead key written during close");
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
 }

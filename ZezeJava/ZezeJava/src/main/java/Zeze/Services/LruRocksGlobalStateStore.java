@@ -413,7 +413,7 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 			return;
 		lru.advanceTick();
 		if (lru.size() > cacheCapacity)
-			evictStep();
+			notifyPossibleOverflow();
 		if (hasSpilledToDb) {
 			long retired = retiredSinceLastSweep.get();
 			boolean byCount = retired >= 16L;
@@ -488,8 +488,10 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 						if (encodeState(cs, encodeBuf))
 							payload = encodeBuf.CopyIf();
 					}
+					// 先分配并入列再置 IO_EVICTING，避免 OOM 导致条目永久卡在 IO_EVICTING。
+					var evictOp = new EvictOp(cs, payload);
+					ops.add(evictOp);
 					cs.ioState = IO_EVICTING;
-					ops.add(new EvictOp(cs, payload));
 				});
 			}
 
@@ -527,8 +529,17 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 					}
 				}
 				batch.commit(RocksDatabase.getNoWalWriteOptions());
-				if (hasPut)
+				if (hasPut) {
 					hasSpilledToDb = true;
+					// 若批次落盘期间有持有者已逻辑释放（且并发清扫可能已先扫旧快照并清零退休计数），
+					// 补发一次退休信号，防止刚落盘的死记录滞留至下次无关会话退休。
+					for (var op : ops) {
+						if (op.payload != null && isAllHoldersReleased(op.payload, epochLookup)) {
+							onSessionRetired();
+							break;
+						}
+					}
+				}
 				evictedToDbCount.add(ops.size());
 				ok = true;
 			}
@@ -636,9 +647,11 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 				placeholder.persistedInDb = true;
 				placeholder.dirty = true;
 				placeholder.lastAccessTick = lru.currentTick();
+				var sweepOp = new EvictOp(placeholder, null);
+				deadOps.ensureCapacity(deadOps.size() + 1);
 				if (!lru.putIfAbsent(key, placeholder))
 					continue;
-				deadOps.add(new EvictOp(placeholder, null));
+				deadOps.add(sweepOp);
 				if (deadOps.size() >= 128) {
 					if (!flushSweepDeleteBatch(deadOps))
 						completedAll = false;
