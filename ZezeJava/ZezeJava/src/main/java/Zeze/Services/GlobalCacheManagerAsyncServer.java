@@ -49,6 +49,7 @@ import Zeze.Util.InlineAsyncLock;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.OutObject;
+import Zeze.Util.ShutdownHook;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.ThreadFactoryWithName;
@@ -131,6 +132,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 	private int fenceSlotCount;
 	private @Nullable Integer cacheCapacityOverride;
 	private @Nullable String spillRocksDbPathOverride;
+	private final Object spillShutdownKey = new Object();
 	private volatile @Nullable GcmLeaseCoordinator leaseCoordinator;
 
 	private ServerService getServer() {
@@ -385,6 +387,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 					adjustedDaemonPeriod = true;
 				}
 				achillesHeelDaemonTimer.start();
+				if (openedStore.isSpillEnabled())
+					ShutdownHook.add(spillShutdownKey, this::stop);
 			} catch (Throwable e) {
 				try {
 					if (open) {
@@ -549,8 +553,11 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				serverSocket = null;
 			}
 			getServer().stop();
-			if (global != null)
+			if (global != null) {
+				if (global.isSpillEnabled())
+					ShutdownHook.remove(spillShutdownKey);
 				global.close();
+			}
 			if (perf != null)
 				getPerf().close();
 			if (leaseCoordinator != null)

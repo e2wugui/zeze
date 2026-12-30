@@ -29,6 +29,9 @@ import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.ForkedJvmExtension;
+import harness.Regression;
+import harness.proc.Procs;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -297,6 +300,97 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 					() -> LruRocksGlobalStateStore.decodeInto(cs, raw, ep -> null));
 			Assertions.assertThrows(IllegalStateException.class,
 					() -> LruRocksGlobalStateStore.isAllHoldersReleased(raw, ep -> null));
+		}
+	}
+
+	private static GlobalCacheManagerAsyncServer startSpill(Path root) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setSpillRocksDbPath(root.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("spill_lifecycle"));
+		return gcm;
+	}
+
+	public static final class SpillChild {
+		public static void main(String[] args) throws Exception {
+			Task.tryInitThreadPool();
+			var gcm = startSpill(Path.of("spill"));
+			var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+			Files.writeString(Path.of(args[0]), store.getInstanceDir().getFileName().toString());
+			if (args[0].equals("crash"))
+				Runtime.getRuntime().halt(17);
+			System.exit(0); // 不显式 stop，验证 JVM 停机回调。
+		}
+	}
+
+	private static Path runSpillChild(Path work, String mode) throws Exception {
+		var args = Procs.shortLivedJavaArgs("-Dzeze.test.env=off", "-cp",
+				ForkedJvmExtension.frameworkClasspath(SpillChild.class), SpillChild.class.getName(), mode);
+		var file = work.resolve("java.args");
+		Files.write(file, args.stream().map(a -> "\"" + a.replace("\\", "\\\\") + "\"").toList(),
+				java.nio.charset.Charset.forName(System.getProperty("native.encoding", "UTF-8")));
+		var log = work.resolve(mode + ".log");
+		var child = new ProcessBuilder(Procs.JAVAW, "@" + file).directory(work.toFile())
+				.redirectErrorStream(true).redirectOutput(log.toFile()).start();
+		try {
+			Assertions.assertTrue(child.waitFor(30, TimeUnit.SECONDS), "child timed out");
+			var transcript = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
+			ForkedJvmExtension.checkLinkage(transcript);
+			Assertions.assertEquals(mode.equals("crash") ? 17 : 0, child.exitValue(), transcript);
+			return work.resolve("spill").resolve(Files.readString(work.resolve(mode)));
+		} finally {
+			if (child.isAlive())
+				child.destroyForcibly().waitFor();
+		}
+	}
+
+	@Test
+	@Timeout(30)
+	public void testStartupSkipsUnownedDirectories(@TempDir Path root) throws Exception {
+		var legacy = Files.createDirectory(root.resolve("gcm-s0-p0-123-1-abcdef01"));
+		var sentinel = Files.writeString(legacy.resolve("CURRENT"), "legacy");
+		var other = Files.createDirectory(root.resolve("gcm-shared"));
+		var marker = Files.createFile(root.resolve("gcm-shared.owner"));
+		var gcm = startSpill(root);
+		try {
+			Assertions.assertEquals("legacy", Files.readString(sentinel));
+			Assertions.assertTrue(Files.isDirectory(other));
+			Assertions.assertTrue(Files.isRegularFile(marker));
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Regression
+	@Timeout(90)
+	public void testShutdownAndCrashRecoveryPreserveLiveStores(@TempDir Path work) throws Exception {
+		var root = work.resolve("spill");
+		var live = startSpill(root);
+		try {
+			var store = (LruRocksGlobalStateStore)live.getGlobalStoreForTest();
+			var current = store.getInstanceDir().resolve("CURRENT");
+			var normal = runSpillChild(work, "normal");
+			Assertions.assertFalse(Files.exists(normal));
+			Assertions.assertTrue(Files.isRegularFile(current));
+			var stale = runSpillChild(work, "crash");
+			Assertions.assertTrue(Files.isRegularFile(stale.resolve("CURRENT")));
+			var restarted = startSpill(root);
+			try {
+				Assertions.assertFalse(Files.exists(stale));
+				Assertions.assertTrue(Files.isRegularFile(current));
+				var table = store.getRocksTableForTest();
+				byte[] key = {1}, value = {2};
+				table.put(key, value);
+				Assertions.assertArrayEquals(value, table.get(key));
+				table.delete(key);
+			} finally {
+				restarted.stop();
+			}
+		} finally {
+			live.stop();
+		}
+		try (var entries = Files.list(root)) {
+			Assertions.assertEquals(0, entries.count(), "all instance directories and owner files should be gone");
 		}
 	}
 
