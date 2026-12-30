@@ -22,12 +22,16 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
     private long _SourceBucketId;
     private long _MigrationId;
     private long _SourceEpoch;
+    private long _ImportFenceToken;
+    private long _ProgressSeq;
 
     private static final java.lang.invoke.VarHandle vh_DatabaseName;
     private static final java.lang.invoke.VarHandle vh_TableName;
     private static final java.lang.invoke.VarHandle vh_SourceBucketId;
     private static final java.lang.invoke.VarHandle vh_MigrationId;
     private static final java.lang.invoke.VarHandle vh_SourceEpoch;
+    private static final java.lang.invoke.VarHandle vh_ImportFenceToken;
+    private static final java.lang.invoke.VarHandle vh_ProgressSeq;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -37,6 +41,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             vh_SourceBucketId = _l_.findVarHandle(BMigrationRef.class, "_SourceBucketId", long.class);
             vh_MigrationId = _l_.findVarHandle(BMigrationRef.class, "_MigrationId", long.class);
             vh_SourceEpoch = _l_.findVarHandle(BMigrationRef.class, "_SourceEpoch", long.class);
+            vh_ImportFenceToken = _l_.findVarHandle(BMigrationRef.class, "_ImportFenceToken", long.class);
+            vh_ProgressSeq = _l_.findVarHandle(BMigrationRef.class, "_ProgressSeq", long.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -146,12 +152,52 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 5, vh_SourceEpoch, _v_));
     }
 
+    @Override
+    public long getImportFenceToken() {
+        if (!isManaged())
+            return _ImportFenceToken;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ImportFenceToken;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 6);
+        return log != null ? log.value : _ImportFenceToken;
+    }
+
+    public void setImportFenceToken(long _v_) {
+        if (!isManaged()) {
+            _ImportFenceToken = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 6, vh_ImportFenceToken, _v_));
+    }
+
+    @Override
+    public long getProgressSeq() {
+        if (!isManaged())
+            return _ProgressSeq;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ProgressSeq;
+        var log = (Zeze.Transaction.Logs.LogLong)_t_.getLog(objectId() + 7);
+        return log != null ? log.value : _ProgressSeq;
+    }
+
+    public void setProgressSeq(long _v_) {
+        if (!isManaged()) {
+            _ProgressSeq = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogLong(this, 7, vh_ProgressSeq, _v_));
+    }
+
     public BMigrationRef() {
         _DatabaseName = "";
         _TableName = "";
     }
 
-    public BMigrationRef(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_) {
+    public BMigrationRef(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_, long _ImportFenceToken_, long _ProgressSeq_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -161,6 +207,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _SourceBucketId = _SourceBucketId_;
         _MigrationId = _MigrationId_;
         _SourceEpoch = _SourceEpoch_;
+        _ImportFenceToken = _ImportFenceToken_;
+        _ProgressSeq = _ProgressSeq_;
     }
 
     @Override
@@ -170,6 +218,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setSourceBucketId(0);
         setMigrationId(0);
         setSourceEpoch(0);
+        setImportFenceToken(0);
+        setProgressSeq(0);
         _unknown_ = null;
     }
 
@@ -191,6 +241,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setSourceBucketId(_o_._SourceBucketId);
         setMigrationId(_o_._MigrationId);
         setSourceEpoch(_o_._SourceEpoch);
+        setImportFenceToken(_o_._ImportFenceToken);
+        setProgressSeq(_o_._ProgressSeq);
         _unknown_ = null;
     }
 
@@ -202,6 +254,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setSourceBucketId(_o_.getSourceBucketId());
         setMigrationId(_o_.getMigrationId());
         setSourceEpoch(_o_.getSourceEpoch());
+        setImportFenceToken(_o_.getImportFenceToken());
+        setProgressSeq(_o_.getProgressSeq());
         _unknown_ = _o_._unknown_;
     }
 
@@ -242,7 +296,9 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _s_.append(_i1_).append("TableName=").append(getTableName()).append(",\n");
         _s_.append(_i1_).append("SourceBucketId=").append(getSourceBucketId()).append(",\n");
         _s_.append(_i1_).append("MigrationId=").append(getMigrationId()).append(",\n");
-        _s_.append(_i1_).append("SourceEpoch=").append(getSourceEpoch()).append('\n');
+        _s_.append(_i1_).append("SourceEpoch=").append(getSourceEpoch()).append(",\n");
+        _s_.append(_i1_).append("ImportFenceToken=").append(getImportFenceToken()).append(",\n");
+        _s_.append(_i1_).append("ProgressSeq=").append(getProgressSeq()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -309,6 +365,20 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            long _x_ = getImportFenceToken();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = getProgressSeq();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -343,6 +413,16 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setSourceEpoch(0);
+        if (_i_ == 6) {
+            setImportFenceToken(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setImportFenceToken(0);
+        if (_i_ == 7) {
+            setProgressSeq(_o_.ReadLong(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setProgressSeq(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -365,6 +445,10 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             return false;
         if (getSourceEpoch() != _b_.getSourceEpoch())
             return false;
+        if (getImportFenceToken() != _b_.getImportFenceToken())
+            return false;
+        if (getProgressSeq() != _b_.getProgressSeq())
+            return false;
         return true;
     }
 
@@ -375,6 +459,10 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         if (getMigrationId() < 0)
             return true;
         if (getSourceEpoch() < 0)
+            return true;
+        if (getImportFenceToken() < 0)
+            return true;
+        if (getProgressSeq() < 0)
             return true;
         return false;
     }
@@ -387,6 +475,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         case 3: _SourceBucketId = _o_.ReadLong(_t_); return true;
         case 4: _MigrationId = _o_.ReadLong(_t_); return true;
         case 5: _SourceEpoch = _o_.ReadLong(_t_); return true;
+        case 6: _ImportFenceToken = _o_.ReadLong(_t_); return true;
+        case 7: _ProgressSeq = _o_.ReadLong(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -403,6 +493,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         setSourceBucketId(_r_.getLong(_pn_ + "SourceBucketId"));
         setMigrationId(_r_.getLong(_pn_ + "MigrationId"));
         setSourceEpoch(_r_.getLong(_pn_ + "SourceEpoch"));
+        setImportFenceToken(_r_.getLong(_pn_ + "ImportFenceToken"));
+        setProgressSeq(_r_.getLong(_pn_ + "ProgressSeq"));
     }
 
     @Override
@@ -413,6 +505,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _s_.appendLong(_pn_ + "SourceBucketId", getSourceBucketId());
         _s_.appendLong(_pn_ + "MigrationId", getMigrationId());
         _s_.appendLong(_pn_ + "SourceEpoch", getSourceEpoch());
+        _s_.appendLong(_pn_ + "ImportFenceToken", getImportFenceToken());
+        _s_.appendLong(_pn_ + "ProgressSeq", getProgressSeq());
     }
 
     @Override
@@ -423,6 +517,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
         _v_.add(new Zeze.Transaction.VariableMeta(3, "SourceBucketId", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "MigrationId", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(5, "SourceEpoch", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(6, "ImportFenceToken", "long", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(7, "ProgressSeq", "long", "", ""));
         return _v_;
     }
 
@@ -435,6 +531,8 @@ public static final class Data extends Zeze.Transaction.Data {
     private long _SourceBucketId;
     private long _MigrationId;
     private long _SourceEpoch;
+    private long _ImportFenceToken;
+    private long _ProgressSeq;
 
     public String getDatabaseName() {
         return _DatabaseName;
@@ -480,12 +578,28 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceEpoch = _v_;
     }
 
+    public long getImportFenceToken() {
+        return _ImportFenceToken;
+    }
+
+    public void setImportFenceToken(long _v_) {
+        _ImportFenceToken = _v_;
+    }
+
+    public long getProgressSeq() {
+        return _ProgressSeq;
+    }
+
+    public void setProgressSeq(long _v_) {
+        _ProgressSeq = _v_;
+    }
+
     public Data() {
         _DatabaseName = "";
         _TableName = "";
     }
 
-    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_) {
+    public Data(@Nullable String _DatabaseName_, @Nullable String _TableName_, long _SourceBucketId_, long _MigrationId_, long _SourceEpoch_, long _ImportFenceToken_, long _ProgressSeq_) {
         if (_DatabaseName_ == null)
             _DatabaseName_ = "";
         _DatabaseName = _DatabaseName_;
@@ -495,6 +609,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceBucketId = _SourceBucketId_;
         _MigrationId = _MigrationId_;
         _SourceEpoch = _SourceEpoch_;
+        _ImportFenceToken = _ImportFenceToken_;
+        _ProgressSeq = _ProgressSeq_;
     }
 
     @Override
@@ -504,6 +620,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceBucketId = 0;
         _MigrationId = 0;
         _SourceEpoch = 0;
+        _ImportFenceToken = 0;
+        _ProgressSeq = 0;
     }
 
     @Override
@@ -524,6 +642,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceBucketId = _o_.getSourceBucketId();
         _MigrationId = _o_.getMigrationId();
         _SourceEpoch = _o_.getSourceEpoch();
+        _ImportFenceToken = _o_.getImportFenceToken();
+        _ProgressSeq = _o_.getProgressSeq();
     }
 
     public void assign(BMigrationRef.Data _o_) {
@@ -534,6 +654,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _SourceBucketId = _o_._SourceBucketId;
         _MigrationId = _o_._MigrationId;
         _SourceEpoch = _o_._SourceEpoch;
+        _ImportFenceToken = _o_._ImportFenceToken;
+        _ProgressSeq = _o_._ProgressSeq;
     }
 
     @Override
@@ -574,7 +696,9 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("TableName=").append(_TableName).append(",\n");
         _s_.append(_i1_).append("SourceBucketId=").append(_SourceBucketId).append(",\n");
         _s_.append(_i1_).append("MigrationId=").append(_MigrationId).append(",\n");
-        _s_.append(_i1_).append("SourceEpoch=").append(_SourceEpoch).append('\n');
+        _s_.append(_i1_).append("SourceEpoch=").append(_SourceEpoch).append(",\n");
+        _s_.append(_i1_).append("ImportFenceToken=").append(_ImportFenceToken).append(",\n");
+        _s_.append(_i1_).append("ProgressSeq=").append(_ProgressSeq).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -626,6 +750,20 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteLong(_x_);
             }
         }
+        {
+            long _x_ = _ImportFenceToken;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 6, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
+        {
+            long _x_ = _ProgressSeq;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 7, ByteBuffer.INTEGER);
+                _o_.WriteLong(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -658,6 +796,16 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _SourceEpoch = 0;
+        if (_i_ == 6) {
+            _ImportFenceToken = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _ImportFenceToken = 0;
+        if (_i_ == 7) {
+            _ProgressSeq = _o_.ReadLong(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _ProgressSeq = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -681,6 +829,10 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_MigrationId != _b_._MigrationId)
             return false;
         if (_SourceEpoch != _b_._SourceEpoch)
+            return false;
+        if (_ImportFenceToken != _b_._ImportFenceToken)
+            return false;
+        if (_ProgressSeq != _b_._ProgressSeq)
             return false;
         return true;
     }

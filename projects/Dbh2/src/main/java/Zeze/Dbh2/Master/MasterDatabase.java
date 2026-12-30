@@ -443,6 +443,8 @@ public class MasterDatabase {
 		try {
 			var active = table.activeMigrations.get(arg.getSourceBucketId());
 			if (active != null && active.plan.getMigrationId() == arg.getMigrationId()) {
+				if (arg.getSourceEpoch() == active.plan.getSourceEpoch())
+					active.reportProgress(arg.getImportFenceToken(), arg.getProgressSeq());
 				r.Result.setStatus(Master.eMigrationInProgress);
 				r.Result.setPlan(active.plan.copy());
 				r.SendResult();
@@ -457,7 +459,7 @@ public class MasterDatabase {
 		}
 	}
 
-	/** 周期安全中止超龄未提交的在途迁移（单调时钟判定，免疫 NTP 墙钟跳变；绝不触碰主表在役桶）。 */
+	/** 周期中止连续无导入进展的在途迁移，绝不触碰主表在役桶。 */
 	public int abortStaleMigrations() {
 		long nowNanos = System.nanoTime();
 		long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(master.getDbh2Config().getMigrationTimeoutMs());
@@ -470,7 +472,7 @@ public class MasterDatabase {
 			try {
 				var staleIds = new ArrayList<Long>();
 				for (var me : table.activeMigrations.entrySet()) {
-					if ((nowNanos - me.getValue().createTimeNanos) >= timeoutNanos)
+					if ((nowNanos - me.getValue().lastProgressNanos) >= timeoutNanos)
 						staleIds.add(me.getKey());
 				}
 				if (!staleIds.isEmpty()) {
@@ -489,9 +491,10 @@ public class MasterDatabase {
 						continue;
 					}
 					for (var m : removed) {
-						logger.warn("abortStaleMigrations aborted stale migrationId={} table={}.{} ageMs={}",
+						logger.warn("abortStaleMigrations aborted stale migrationId={} table={}.{} ageMs={} idleMs={}",
 								m.plan.getMigrationId(), databaseName, tableName,
-								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.createTimeNanos));
+								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.createTimeNanos),
+								TimeUnit.NANOSECONDS.toMillis(nowNanos - m.lastProgressNanos));
 						orphans.add(m.plan.getTargetBucket().copy());
 						aborted++;
 					}

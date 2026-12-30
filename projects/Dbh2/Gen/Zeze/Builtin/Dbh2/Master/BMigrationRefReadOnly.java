@@ -23,4 +23,6 @@ public interface BMigrationRefReadOnly {
     long getSourceBucketId();
     long getMigrationId();
     long getSourceEpoch();
+    long getImportFenceToken();
+    long getProgressSeq();
 }

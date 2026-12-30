@@ -21,7 +21,7 @@ public class Dbh2Config implements Config.ICustomize {
 	private double splitLoad = 5000 * 0.8;
 	private double splitMaxManagerLoad = splitLoad * 4;
 	private int raftClusterCount = 3;
-	// Master 侧超期未提交在途迁移的安全中止超时（仅中止 CommitMigration 之前的迁移，绝不触碰在役主表桶）
+	// Master 连续未收到有效导入进展的中止时限；源桶据此调整上报间隔，建议两端配置一致。
 	private long migrationTimeoutMs = 600_000;
 	// 2PC 提交点（CommitRocks）默认开启 sync write，严防 CommitServer 掉电丢 eCommitting
 	private boolean commitSyncWrite = true;

@@ -16,6 +16,7 @@ import Zeze.Builtin.Dbh2.ImportBatch;
 import Zeze.Builtin.Dbh2.InitBucket;
 import Zeze.Builtin.Dbh2.Master.BMigrationPlan;
 import Zeze.Dbh2.Master.Master;
+import Zeze.Dbh2.Master.MasterAgent;
 import Zeze.Builtin.Dbh2.PrepareBatch;
 import Zeze.Builtin.Dbh2.UndoBatch;
 import Zeze.Builtin.Dbh2.Walk;
@@ -721,6 +722,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			}
 
 			long importFenceToken = nextImportFenceToken(startTerm);
+			var progress = new MigrationProgress(plan, startTerm, importFenceToken, manager.getMasterAgent());
 			boolean snapshotStreamedThisRun = false;
 
 			// 阶段 2A/2B/3：按当前状态推进导入与激活
@@ -730,7 +732,7 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				if (closed)
 					return;
 				if (bucket.getState() == Bucket.State.MIGRATING) {
-					streamSnapshotToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
+					streamSnapshotToTarget(bucket, targetAgent, progress);
 					snapshotStreamedThisRun = true;
 					if (closed || !raft.isLeaderReady() || raft.getLogSequence().getTerm() != startTerm)
 						return;
@@ -757,10 +759,10 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 				try {
 					if (snapshotStreamedThisRun) {
 						// 同一轮刚以相同 importFenceToken 完整导入基线快照，只需增量补齐脏键终值
-						streamDirtyDeltaToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
+						streamDirtyDeltaToTarget(bucket, targetAgent, progress);
 					} else {
 						// FROZEN 换主/重试恢复：数据已完全静止，使用更高 importFenceToken 全量重导权威区间（清空半截旧数据）
-						streamSnapshotToTarget(bucket, plan, targetAgent, startTerm, importFenceToken);
+						streamSnapshotToTarget(bucket, targetAgent, progress);
 					}
 					// 阶段 3：目标桶激活上线
 					targetAgent.activateBucket(plan.getMigrationId(), importFenceToken, plan.getTargetBucket());
@@ -888,8 +890,52 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			throw new IllegalStateException("read lease expired during " + stage);
 	}
 
-	void streamSnapshotToTarget(Bucket bucket, BMigrationPlan.Data plan,
-								Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
+	// 每次导入尝试独享；基线和增量连续计数。只在目标桶确认非空批次后上报，不在等待排空时续期。
+	final class MigrationProgress {
+		final BMigrationPlan.Data plan;
+		final long expectedTerm;
+		final long token;
+		private final @Nullable MasterAgent master;
+		private final long intervalNanos = TimeUnit.MILLISECONDS.toNanos(
+				Math.max(1L, Math.min(30_000L, dbh2Config.getMigrationTimeoutMs() / 3)));
+		private long lastReport = System.nanoTime();
+		private long confirmed;
+		private long lastReported;
+
+		MigrationProgress(BMigrationPlan.Data plan, long expectedTerm, long token, @Nullable MasterAgent master) {
+			this.master = master;
+			this.plan = plan;
+			this.expectedTerm = expectedTerm;
+			this.token = token;
+		}
+
+		void report(boolean snapshotComplete) throws Exception {
+			if (master == null || confirmed == lastReported
+					|| (!snapshotComplete && System.nanoTime() - lastReport < intervalNanos))
+				return;
+			verifyMigrationAuthority(expectedTerm, "report progress");
+			lastReported = confirmed;
+			int status = Master.eMigrationInProgress;
+			try {
+				status = master.reportMigrationProgress(plan, token, confirmed).getStatus();
+			} catch (Exception ex) {
+				if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted())
+					throw ex;
+				logger.warn("migration progress report failed. migrationId={} token={} seq={}",
+						plan.getMigrationId(), token, confirmed, ex);
+			} finally {
+				// 单次失败不重导，失败的上报也限频。
+				lastReport = System.nanoTime();
+			}
+			verifyMigrationAuthority(expectedTerm, "progress response");
+			if (status != Master.eMigrationInProgress)
+				throw new IllegalStateException("migration no longer active: " + plan.getMigrationId() + " status=" + status);
+		}
+	}
+
+	void streamSnapshotToTarget(Bucket bucket, Dbh2Agent targetAgent, MigrationProgress progress) throws Exception {
+		var plan = progress.plan;
+		long expectedTerm = progress.expectedTerm;
 		// 严禁跨网络 RPC 持有 RocksIterator（避免击穿 RocksDatabase 30s 关库排空预算触发 JNI UAF/SIGSEGV）：
 		// 每批扫描满 chunk 并记录游标后立刻关闭迭代器，再在迭代器外校验任期并执行网络导入；
 		// MIGRATING 期间的并发变更全部由 meta CF 脏键追踪并在 FROZEN 后回放终值。
@@ -938,16 +984,23 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			if (!puts.isEmpty() || !sentAny) {
 				// 至少发送 1 批（哪怕空批）以在目标桶推进 maxSourceTerm 并清空旧任期/旧尝试残留数据；发送前复核租约
 				verifyMigrationAuthority(expectedTerm, reachedEnd ? "snapshot stream final chunk" : "snapshot stream");
-				sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, null);
+				sendImportChunk(targetAgent, plan.getMigrationId(), progress.token, puts, null);
+				if (!puts.isEmpty()) {
+					progress.confirmed++;
+					progress.report(false);
+				}
 				sentAny = true;
 			}
 			if (reachedEnd)
 				break;
 		}
+		// 并发删除可能使最后一页为空，仍上报之前尚未报告的非空批次。
+		progress.report(true);
 	}
 
-	void streamDirtyDeltaToTarget(Bucket bucket, BMigrationPlan.Data plan,
-								  Dbh2Agent targetAgent, long expectedTerm, long importFenceToken) throws Exception {
+	void streamDirtyDeltaToTarget(Bucket bucket, Dbh2Agent targetAgent, MigrationProgress progress) throws Exception {
+		var plan = progress.plan;
+		long expectedTerm = progress.expectedTerm;
 		verifyMigrationAuthority(expectedTerm, "dirty delta stream");
 		int batchSize = Math.max(1, dbh2Config.getSplitPutCount());
 		var puts = new HashMap<Binary, Binary>();
@@ -993,7 +1046,9 @@ public class Dbh2 extends AbstractDbh2 implements AutoCloseable {
 			}
 			if (!puts.isEmpty() || !deletes.isEmpty()) {
 				verifyMigrationAuthority(expectedTerm, reachedEnd ? "dirty delta stream final chunk" : "dirty delta stream");
-				sendImportChunk(targetAgent, plan.getMigrationId(), importFenceToken, puts, deletes);
+				sendImportChunk(targetAgent, plan.getMigrationId(), progress.token, puts, deletes);
+				progress.confirmed++;
+				progress.report(false);
 			}
 			if (reachedEnd)
 				break;

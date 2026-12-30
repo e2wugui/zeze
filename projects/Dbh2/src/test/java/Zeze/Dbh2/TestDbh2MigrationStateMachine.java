@@ -2,6 +2,7 @@ package Zeze.Dbh2;
 
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 import harness.Fast;
 import java.net.ServerSocket;
@@ -19,6 +20,7 @@ import Zeze.Builtin.Dbh2.Master.CommitMigration;
 import Zeze.Builtin.Dbh2.Master.QueryMigration;
 import Zeze.Config;
 import Zeze.Dbh2.Master.Master;
+import Zeze.Dbh2.Master.MasterAgent;
 import Zeze.Dbh2.Master.MasterDatabase;
 import Zeze.Dbh2.Master.MasterTable;
 import Zeze.IModule;
@@ -567,7 +569,8 @@ public class TestDbh2MigrationStateMachine {
 			// 5. 源桶进入 FROZEN 后使用更高 attempt2 令牌执行全量快照重导（模拟 FROZEN 换主/重试恢复）：
 			//    目标桶清空半截残留 key(99)，并按 4MB 字节上限分片完整导入源桶 [mid, +inf)
 			srcLeader.getRaft().appendLog(new LogFreezeMigration(700L));
-			srcLeader.streamSnapshotToTarget(srcBucket, plan, dstAgent, term, tokenAttempt2);
+			srcLeader.streamSnapshotToTarget(srcBucket, dstAgent,
+					srcLeader.new MigrationProgress(plan, term, tokenAttempt2, null));
 
 			// 同任期迟到的 attempt1 批次必须被 ImportFencedException 拦截
 			var delayedAttempt1 = new BImportBatch.Data();
@@ -585,7 +588,8 @@ public class TestDbh2MigrationStateMachine {
 
 			// 目标桶已 SERVING 后再次 importBatch 抛出 ImportFencedException，而幂等 activateBucket 返回成功（供崩溃直通 Master 提交）
 			assertThrows(Dbh2Agent.ImportFencedException.class,
-					() -> srcLeader.streamSnapshotToTarget(srcBucket, plan, dstAgent, term, tokenNextTerm));
+					() -> srcLeader.streamSnapshotToTarget(srcBucket, dstAgent,
+							srcLeader.new MigrationProgress(plan, term, tokenNextTerm, null)));
 			assertDoesNotThrow(() -> dstAgent.activateBucket(700L, tokenNextTerm, targetMeta));
 
 			// 6. 验证 encodeImportFenceToken 严格防进位碰撞与溢出，及 nextImportFenceToken 按 term 归零递增
@@ -612,7 +616,8 @@ public class TestDbh2MigrationStateMachine {
 			emptyPlan.setSplitKey(key(120));
 			emptyPlan.getTargetBucket().setKeyFirst(key(120));
 			assertThrows(IllegalStateException.class,
-					() -> srcLeader.streamSnapshotToTarget(srcBucket, emptyPlan, dstAgent, term + 99, tokenNextTerm),
+					() -> srcLeader.streamSnapshotToTarget(srcBucket, dstAgent,
+							srcLeader.new MigrationProgress(emptyPlan, term + 99, tokenNextTerm, null)),
 					"空迁移区间在非当前任期必须前置拒绝，不得跳过校验发空批");
 		} finally {
 			RaftBucketTopologySupport.stopBucket(srcNodes, srcAgent, rocksSrc);
@@ -678,7 +683,13 @@ public class TestDbh2MigrationStateMachine {
 				plan.setNewSourceEpoch(2L);
 
 				long term = srcLeader.getRaft().getLogSequence().getTerm();
-				srcLeader.streamSnapshotToTarget(srcBucket, plan, recordingAgent, term, Dbh2.encodeImportFenceToken(term, 1L));
+				long token = Dbh2.encodeImportFenceToken(term, 1L);
+				var master = mock(MasterAgent.class);
+				when(master.reportMigrationProgress(plan, token, 3)).thenThrow(new IllegalStateException("offline"));
+				var progress = srcLeader.new MigrationProgress(plan, term, token, master);
+				srcLeader.streamSnapshotToTarget(srcBucket, recordingAgent, progress);
+				verify(master).reportMigrationProgress(plan, token, 3);
+				verifyNoMoreInteractions(master);
 				assertEquals(3, chunkCount[0], "6 条记录按 batchSize=2 应恰好分页为 3 批");
 				assertEquals(6, receivedPuts.size());
 				assertEquals(val(0), receivedPuts.get(Binary.Empty));
@@ -695,7 +706,16 @@ public class TestDbh2MigrationStateMachine {
 				receivedPuts.clear();
 				receivedDeletes.clear();
 				chunkCount[0] = 0;
-				srcLeader.streamDirtyDeltaToTarget(srcBucket, plan, recordingAgent, term, Dbh2.encodeImportFenceToken(term, 1L));
+				srcLeader.streamDirtyDeltaToTarget(srcBucket, recordingAgent, progress);
+				// 即使首次上报失败，后续批次仍然限频；强制刷新时应包含全部已确认的增量。
+				verifyNoMoreInteractions(master);
+				var result = new Zeze.Builtin.Dbh2.Master.BMigrationStatus.Data();
+				result.setStatus(Master.eMigrationInProgress);
+				when(master.reportMigrationProgress(plan, token, 5)).thenReturn(result);
+				progress.report(true);
+				progress.report(true);
+				verify(master).reportMigrationProgress(plan, token, 5);
+				verifyNoMoreInteractions(master);
 				assertEquals(2, chunkCount[0], "4 个脏键按 batchSize=2 应恰好分页为 2 批");
 				assertEquals(val(99), receivedPuts.get(Binary.Empty));
 				assertEquals(val(44), receivedPuts.get(key(4)));

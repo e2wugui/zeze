@@ -22,11 +22,25 @@ public class MasterTable {
 		public final long createTimeMs;
 		// 单调时钟起点：运行期与重启恢复均使用 nanoTime 判定超时，免疫 NTP 墙钟跳变
 		public final long createTimeNanos;
+		// 只在表锁内访问，不随表持久化。Master 重启后重新给予完整的无进展宽限期。
+		long lastProgressNanos;
+		private long importFenceToken;
+		private long progressSeq;
 
 		public ActiveMigration(BMigrationPlan.Data plan, long createTimeMs) {
 			this.plan = plan;
 			this.createTimeMs = createTimeMs;
 			this.createTimeNanos = System.nanoTime();
+			lastProgressNanos = createTimeNanos;
+		}
+
+		void reportProgress(long token, long seq) {
+			if (token <= 0 || seq <= 0 || token < importFenceToken
+					|| (token == importFenceToken && seq <= progressSeq))
+				return;
+			importFenceToken = token;
+			progressSeq = seq;
+			lastProgressNanos = System.nanoTime();
 		}
 	}
 

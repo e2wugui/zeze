@@ -63,6 +63,8 @@
 					<variable id="3" name="SourceBucketId" type="long"/>
 					<variable id="4" name="MigrationId" type="long"/>
 					<variable id="5" name="SourceEpoch" type="long"/>
+					<variable id="6" name="ImportFenceToken" type="long"/>
+					<variable id="7" name="ProgressSeq" type="long"/>
 				</bean>
 				<bean name="BMigrationStatus">
 					<variable id="1" name="Status" type="int"/>

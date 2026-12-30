@@ -475,13 +475,26 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 
 	public BMigrationStatus.Data queryMigration(String database, String table, long sourceBucketId,
 												long sourceEpoch, long migrationId) {
+		return queryMigration(database, table, sourceBucketId, sourceEpoch, migrationId, 0, 0);
+	}
+
+	public BMigrationStatus.Data reportMigrationProgress(BMigrationPlan.Data plan, long token, long seq) {
+		var target = plan.getTargetBucket();
+		return queryMigration(target.getDatabaseName(), target.getTableName(), plan.getSourceBucketId(),
+				plan.getSourceEpoch(), plan.getMigrationId(), token, seq);
+	}
+
+	private BMigrationStatus.Data queryMigration(String database, String table, long sourceBucketId,
+												 long sourceEpoch, long migrationId, long token, long seq) {
 		var r = new QueryMigration();
 		r.Argument.setDatabaseName(database);
 		r.Argument.setTableName(table);
 		r.Argument.setSourceBucketId(sourceBucketId);
 		r.Argument.setSourceEpoch(sourceEpoch);
 		r.Argument.setMigrationId(migrationId);
-		r.SendForWait(service.GetSocket(), 30_000).await();
+		r.Argument.setImportFenceToken(token);
+		r.Argument.setProgressSeq(seq);
+		r.SendForWait(service.GetSocket(), token > 0 ? 3_000 : 30_000).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("queryMigration error=" + IModule.getErrorCode(r.getResultCode()));
 		return r.Result;
