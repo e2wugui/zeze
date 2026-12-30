@@ -237,10 +237,12 @@ public class TestCommitDeadlines {
 	@Test
 	void fenceWaitUsesRemainingForegroundBudget() throws Exception {
 		add("f", LeaseFence.TABLE_NAME);
-		totalMs = 5_800;
-		prepareMs = 800;
+		// 前台预算低于单次 RPC 等待上限 5100ms，同时给 Prepare 和业务桶裁剪留出余量。
+		long foregroundMs = 3_000;
+		long businessDelayMs = 100;
+		totalMs = 5_000 + foregroundMs;
+		prepareMs = foregroundMs;
 		config.setRpcTimeout(100);
-		var decision = decide();
 		var waits = new ArrayList<Long>();
 		when(agent.commitBatch(42L)).thenAnswer(call -> {
 			var future = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>() {
@@ -251,17 +253,52 @@ public class TestCommitDeadlines {
 				}
 			};
 			if (waits.isEmpty()) {
-				Thread.sleep(100);
+				Thread.sleep(businessDelayMs);
 				future.setResult(new CommitBatch());
 			}
 			return future;
 		});
+		var decision = decide();
 		var failure = assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision));
 		assertInstanceOf(TimeoutException.class, Task.getRootCause(failure));
 		assertEquals(2, waits.size());
-		assertTrue(waits.getLast() <= 710, waits.toString());
+		assertTrue(waits.getLast() > 0 && waits.getLast() <= foregroundMs - businessDelayMs + 10, waits.toString());
 		var state = requireNonNull(rocks.queryForTest(42L));
 		assertEquals(List.of("f"), state.getBuckets());
 		assertEquals(Commit.eResolveCommit, rocks.resolve(42L));
+	}
+
+	@Test
+	void expiredForegroundBudgetSkipsFenceAndRetainsRedo() throws Exception {
+		add("f", LeaseFence.TABLE_NAME);
+		long foregroundMs = 3_000;
+		totalMs = 5_000 + foregroundMs;
+		prepareMs = foregroundMs;
+		config.setRpcTimeout(100);
+		var fence = mock(Dbh2Agent.class);
+		when(host.openBucket("f")).thenReturn(fence);
+		when(fence.prepareBatch(any())).thenReturn(prepared(0));
+		when(fence.commitBatch(42L)).thenReturn(ack(new CommitBatch()));
+		when(agent.commitBatch(42L)).thenAnswer(call -> {
+			// 在业务桶派发中耗尽整个预算，返回的已完成 ACK 仍应被收集并裁剪。
+			Thread.sleep(foregroundMs);
+			return ack(new CommitBatch());
+		});
+
+		var decision = decide();
+		var failure = assertThrows(RuntimeException.class, () -> rocks.commitDeliver(decision));
+		assertEquals("commit delivery deadline exceeded tid=42", Task.getRootCause(failure).getMessage());
+		verify(agent).commitBatch(42L);
+		verify(fence, never()).commitBatch(42L);
+		assertEquals(0, rocks.getInFlightCount());
+		var state = requireNonNull(rocks.queryForTest(42L));
+		assertEquals(Commit.eCommitting, state.getState());
+		assertEquals(List.of("f"), state.getBuckets());
+		assertEquals(List.of("f"), state.getFenceBuckets());
+		assertEquals(Commit.eResolveCommit, rocks.resolve(42L));
+
+		replay(decision);
+		verify(agent, times(1)).commitBatch(42L);
+		verify(fence).commitBatch(42L);
 	}
 }
