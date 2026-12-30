@@ -582,7 +582,8 @@ public class Dbh2Manager {
 			if (reclaimedAny)
 				reportBucketCountQuietly();
 		}
-		logger.info("loadMonitor manager={} load={}", home, loadManager);
+		logger.info("loadMonitor manager={} load={} destroyedRafts={} uncertainCleanupRafts={}",
+				home, loadManager, destroyedRafts.size(), uncertainCleanupRafts.size());
 		var reportSocket = masterAgent.getService().GetSocket();
 		try {
 			if (reportSocket != null)
