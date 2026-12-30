@@ -718,4 +718,99 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 			}
 		}
 	}
+
+	@Test
+	@Timeout(90)
+	public void testCloseOverlappingSweepPreservesRetireSignal(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("close_sweep_overlap", tempDir, null)) {
+			int leaderIdx = cluster.waitLeaderIndex();
+			var gcm = cluster.nodes.get(leaderIdx);
+			int port = cluster.ports[leaderIdx];
+
+			var sessionsByEpochField = GlobalCacheManagerWithRaft.class.getDeclaredField("sessionsByEpoch");
+			sessionsByEpochField.setAccessible(true);
+			var inFlightField = GlobalCacheManagerWithRaft.class.getDeclaredField("inFlightRevokes");
+			inFlightField.setAccessible(true);
+			var retiredField = GlobalCacheManagerWithRaft.class.getDeclaredField("retiredEpochCount");
+			retiredField.setAccessible(true);
+			var lastSweptField = GlobalCacheManagerWithRaft.class.getDeclaredField("lastSweptRetiredCount");
+			lastSweptField.setAccessible(true);
+			var dbOpLockField = GcmLeaseCoordinator.class.getDeclaredField("dbOpLock");
+			dbOpLockField.setAccessible(true);
+
+			@SuppressWarnings("unchecked")
+			var sessionsByEpoch = (LongConcurrentHashMap<Object>)sessionsByEpochField.get(gcm);
+			@SuppressWarnings("unchecked")
+			var inFlightRevokes = (java.util.Set<Long>)inFlightField.get(gcm);
+			var retiredCount = (AtomicLong)retiredField.get(gcm);
+			var lastSweptCount = (AtomicLong)lastSweptField.get(gcm);
+			var dbOpLock = (java.util.concurrent.locks.ReentrantReadWriteLock)dbOpLockField.get(gcm.getLeaseCoordinator());
+
+			try (var a = new RawRaftClient("CloseSweep.A", port)) {
+				long epochA = a.connectAndLogin(36001);
+				var key = new Binary("close-sweep-key".getBytes(StandardCharsets.UTF_8));
+				Assertions.assertEquals(0L, a.acquire(key, StateModify).getResultCode());
+
+				// 占住控制面 dbOpLock 写锁，使 NormalClose 在提交 LEASE_STATE_CLOSED 并移出 sessionsByEpoch 后
+				// 仍停留在 inFlightRevokes 保护窗口内
+				var lockHeld = new java.util.concurrent.CountDownLatch(1);
+				var releaseDbLock = new java.util.concurrent.CountDownLatch(1);
+				var blocker = new Thread(() -> {
+					dbOpLock.writeLock().lock();
+					try {
+						lockHeld.countDown();
+						releaseDbLock.await(15, TimeUnit.SECONDS);
+					} catch (InterruptedException ignored) {
+					} finally {
+						dbOpLock.writeLock().unlock();
+					}
+				}, "hold-gcm-coord-dbOpLock");
+				blocker.start();
+				try {
+					Assertions.assertTrue(lockHeld.await(5, TimeUnit.SECONDS));
+
+					var closeRc = new AtomicLong(-999L);
+					var closer = new Thread(() -> {
+						try {
+							closeRc.set(a.normalClose());
+						} catch (Throwable ex) {
+							closeRc.set(-1L);
+						}
+					}, "normal-close-runner");
+					closer.start();
+
+					// 等待 NormalClose 已把 epochA 移出 sessionsByEpoch 且仍保留在 inFlightRevokes
+					long waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+					while ((sessionsByEpoch.get(epochA) != null || !inFlightRevokes.contains(epochA))
+							&& System.nanoTime() < waitDeadline) {
+						Thread.sleep(10);
+					}
+					Assertions.assertNull(sessionsByEpoch.get(epochA), "epochA should be removed from sessionsByEpoch");
+					Assertions.assertTrue(inFlightRevokes.contains(epochA), "epochA should still be protected by inFlightRevokes");
+
+					// 在关闭重叠窗口内触发清扫：应保守跳过仍在 inFlightRevokes 的死记录
+					Assertions.assertEquals(0L, gcm.triggerDeadKeySweepNowForTest(),
+							"sweep must preserve key while epochA is in inFlightRevokes");
+					Assertions.assertNotNull(gcm.getGlobalStatesForTest().selectDirty(key));
+
+					// 放行 dbOpLock，等待 NormalClose 完整结束并移除 inFlightRevokes
+					releaseDbLock.countDown();
+					closer.join(10_000);
+					Assertions.assertEquals(0L, closeRc.get(), "normalClose must succeed");
+					Assertions.assertFalse(inFlightRevokes.contains(epochA));
+
+					// 关闭完成后，retiredEpochCount - lastSweptRetiredCount 必须仍 > 0，确保无新事件也能自行收敛
+					long delta = retiredCount.get() - lastSweptCount.get();
+					Assertions.assertTrue(delta > 0L,
+							"retire signal must not be consumed before inFlightRevokes clears, delta=" + delta);
+					Assertions.assertEquals(1L, gcm.triggerDeadKeySweepNowForTest(),
+							"subsequent sweep must reclaim the closed session's dead key");
+					Assertions.assertNull(gcm.getGlobalStatesForTest().selectDirty(key));
+				} finally {
+					releaseDbLock.countDown();
+					blocker.join(5_000);
+				}
+			}
+		}
+	}
 }

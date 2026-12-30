@@ -391,9 +391,13 @@ public class GlobalCacheManagerWithRaft
 		sessions.put(holder.serverId, holder);
 	}
 
-	private void unregisterEpochOnTerminal(CacheHolder holder) {
-		if (holder.permissionEpoch > 0 && sessionsByEpoch.remove(holder.permissionEpoch, holder))
-			retiredEpochCount.incrementAndGet();
+	private boolean unregisterEpochOnTerminal(CacheHolder holder) {
+		return holder.permissionEpoch > 0 && sessionsByEpoch.remove(holder.permissionEpoch, holder);
+	}
+
+	/** 必须在终态落盘且最后一个在途保护（inFlightRevokes）移除之后发布，防止并发清扫提前消耗回收信号。 */
+	private void publishRetiredEpoch() {
+		retiredEpochCount.incrementAndGet();
 	}
 
 	long getSweptDeadKeysCountForTest() {
@@ -661,6 +665,7 @@ public class GlobalCacheManagerWithRaft
 
 		long epoch = session.permissionEpoch;
 		boolean addedInFlight = false;
+		boolean retired = false;
 		try {
 			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING（含因瞬态 RaftRetry 滞留的 CLOSING）、任期匹配且满足过期条件（t1），
 			// 再复核多数派新鲜度（t2 >= t1）后才登记 inFlightRevokes，防止终止路径污染并发正常请求
@@ -729,7 +734,7 @@ public class GlobalCacheManagerWithRaft
 					} finally {
 						session.unlock();
 					}
-					unregisterEpochOnTerminal(session);
+					retired = unregisterEpochOnTerminal(session);
 					logger.info("Raft GCM lease revoked & O(1) logically released: serverId={} epoch={}",
 							session.serverId, epoch);
 				} catch (Throwable e) {
@@ -741,6 +746,8 @@ public class GlobalCacheManagerWithRaft
 		} finally {
 			if (addedInFlight)
 				inFlightRevokes.remove(epoch);
+			if (retired)
+				publishRetiredEpoch();
 		}
 	}
 
@@ -1918,7 +1925,7 @@ public class GlobalCacheManagerWithRaft
 				logger.warn("sweepDeadGlobalKeys walkPage failed", ex);
 		}
 		if (completedAll) {
-			lastSweptRetiredCount.set(retiredSnapshot);
+			lastSweptRetiredCount.accumulateAndGet(retiredSnapshot, Math::max);
 			lastSweepBootNanos.set(BootClock.bootTimeNanos());
 		}
 	}
@@ -2163,6 +2170,7 @@ public class GlobalCacheManagerWithRaft
 				return 0;
 			}
 			long claimedOldEpoch = 0L;
+			boolean retiredOldEpoch = false;
 			try {
 				if (old != null) {
 					old.lock();
@@ -2273,7 +2281,8 @@ public class GlobalCacheManagerWithRaft
 					}
 					newEpochPersisted = true;
 					// 新租约已提交 Raft，无论 old 是否仍在 sessions 中，一律按 oldEpochToRevoke 注销 sessionsByEpoch 僵尸句柄防永久死锁！
-					finalizeRetiredOldEpoch(old, oldEpochToRevoke, oldRevoked);
+					if (finalizeRetiredOldEpoch(old, oldEpochToRevoke, oldRevoked))
+						retiredOldEpoch = true;
 					// 仅在新租约已写入 Raft 后才同步注销无需吊销的旧空代次，避免切主前延迟异步任务误删或丢失清理
 					if (!oldRevoked && oldEpochToRevoke > 0)
 						leaseCoordinator.markClosedCleanlySyncForRaft(term, oldEpochToRevoke);
@@ -2311,7 +2320,8 @@ public class GlobalCacheManagerWithRaft
 							long persistOldRc = persistSessionLeaseState(serverId, oldEpochToRevoke, oldInstanceId,
 									oldRevoked ? LEASE_STATE_REVOKED : LEASE_STATE_CLOSED, term, oldEpochToRevoke);
 							if (persistOldRc == 0) {
-								finalizeRetiredOldEpoch(old, oldEpochToRevoke, oldRevoked);
+								if (finalizeRetiredOldEpoch(old, oldEpochToRevoke, oldRevoked))
+									retiredOldEpoch = true;
 								if (!oldRevoked)
 									leaseCoordinator.markClosedCleanlySyncForRaft(term, oldEpochToRevoke);
 							}
@@ -2325,15 +2335,17 @@ public class GlobalCacheManagerWithRaft
 			} finally {
 				if (claimedOldEpoch > 0)
 					inFlightRevokes.remove(claimedOldEpoch);
+				if (retiredOldEpoch)
+					publishRetiredEpoch();
 			}
 		} finally {
 			slotLock.unlock();
 		}
 	}
 
-	private void finalizeRetiredOldEpoch(@Nullable CacheHolder old, long oldEpoch, boolean oldRevoked) {
+	private boolean finalizeRetiredOldEpoch(@Nullable CacheHolder old, long oldEpoch, boolean oldRevoked) {
 		if (oldEpoch <= 0L)
-			return;
+			return false;
 		var holder = old != null ? old : sessionsByEpoch.get(oldEpoch);
 		if (holder != null) {
 			holder.lock();
@@ -2342,10 +2354,9 @@ public class GlobalCacheManagerWithRaft
 			} finally {
 				holder.unlock();
 			}
-			unregisterEpochOnTerminal(holder);
-		} else {
-			retiredEpochCount.incrementAndGet();
+			return unregisterEpochOnTerminal(holder);
 		}
+		return true;
 	}
 
 	private void fillLoginResult(Login rpc, long permissionEpoch) {
@@ -2541,6 +2552,7 @@ public class GlobalCacheManagerWithRaft
 		long rc = 0L;
 		boolean expiredToRevoke = false;
 		long claimedEpoch = 0L;
+		boolean retired = false;
 		var slotLock = serverSlotLock(session.serverId);
 		slotLock.lock();
 		try {
@@ -2604,13 +2616,15 @@ public class GlobalCacheManagerWithRaft
 						session.unlock();
 					}
 					sessions.remove(session.serverId, session);
-					unregisterEpochOnTerminal(session);
+					retired = unregisterEpochOnTerminal(session);
 					leaseCoordinator.markClosedCleanlySyncForRaft(term, ep);
 				}
 			}
 		} finally {
 			if (claimedEpoch > 0)
 				inFlightRevokes.remove(claimedEpoch);
+			if (retired)
+				publishRetiredEpoch();
 			slotLock.unlock();
 		}
 		if (expiredToRevoke) {
