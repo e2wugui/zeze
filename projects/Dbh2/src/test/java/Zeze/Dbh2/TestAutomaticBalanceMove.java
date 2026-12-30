@@ -8,12 +8,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.Dbh2.BBucketMeta;
 import Zeze.Dbh2.Master.MasterTable;
+import Zeze.Raft.Raft;
 import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.Action0;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +25,7 @@ import org.junit.jupiter.api.Timeout;
 
 @Timeout(90)
 public class TestAutomaticBalanceMove {
+	private static final int INITIAL_KEYS = 16;
 	private final Dbh2TestEnv env = new Dbh2TestEnv();
 	private BBucketMeta.Data original;
 	private Dbh2 leader;
@@ -44,7 +49,7 @@ public class TestAutomaticBalanceMove {
 	void setup() throws Exception {
 		env.prepareNewEnvironment();
 		try (var tx = requireNonNull(env.database).beginTransaction()) {
-			for (int i = 0; i < 16; i++)
+			for (int i = 0; i < INITIAL_KEYS; i++)
 				env.tables.getFirst().replace(tx, key(i), env.value);
 			tx.commit();
 		}
@@ -75,7 +80,7 @@ public class TestAutomaticBalanceMove {
 	}
 
 	private void checkData() throws Exception {
-		for (int i = 0; i < 16; i++)
+		for (int i = 0; i < INITIAL_KEYS; i++)
 			assertEquals(env.value, env.tables.getFirst().find(key(i)));
 	}
 
@@ -109,6 +114,57 @@ public class TestAutomaticBalanceMove {
 		monitor.setAccessible(true);
 		monitor.invoke(manager);
 		waitForWorker();
+	}
+
+	@Test
+	void followerHeartbeatsPreserveAppliedWritesUntilLoadSample() throws Exception {
+		var names = RaftConfig.loadFromString(original.getRaftConfig()).getSortedNames();
+		var other = env.managers.stream().filter(m -> m != leader.getManager()).findFirst().orElseThrow();
+		var follower = requireNonNull(buckets(other).get(names));
+		var raft = follower.getRaft();
+		var sm = follower.getStateMachine();
+		var field = Dbh2StateMachine.class.getDeclaredField("counterPut");
+		field.setAccessible(true);
+		var puts = (AtomicLong)field.get(sm);
+		var callback = Raft.class.getDeclaredField("onFollowerReceiveKeepAlive");
+		callback.setAccessible(true);
+		var ready = new CountDownLatch(1);
+		var afterWrite = new CountDownLatch(2);
+		// 保留真实回调，只在已应用对应批次后计数空 AppendEntries。
+		Action0 originalCallback;
+		raft.lock();
+		try {
+			originalCallback = requireNonNull((Action0)callback.get(raft));
+			raft.setOnFollowerReceiveKeepAlive(() -> {
+				originalCallback.run();
+				long count = puts.get();
+				if (count >= INITIAL_KEYS)
+					ready.countDown();
+				if (count > INITIAL_KEYS)
+					afterWrite.countDown();
+			});
+		} finally {
+			raft.unlock();
+		}
+		try {
+			assertTrue(ready.await(20, TimeUnit.SECONDS), "未收到初始化写入后的心跳");
+			sm.load();
+			try (var tx = requireNonNull(env.database).beginTransaction()) {
+				env.tables.getFirst().replace(tx, key(INITIAL_KEYS), env.value);
+				tx.commit();
+			}
+			assertTrue(afterWrite.await(20, TimeUnit.SECONDS), "未收到新写入后的两次心跳");
+			assertFalse(raft.isLeaderReady());
+			assertTrue(sm.load() > 0);
+			assertEquals(0.0, sm.load());
+		} finally {
+			raft.lock();
+			try {
+				raft.setOnFollowerReceiveKeepAlive(originalCallback);
+			} finally {
+				raft.unlock();
+			}
+		}
 	}
 
 	@Test

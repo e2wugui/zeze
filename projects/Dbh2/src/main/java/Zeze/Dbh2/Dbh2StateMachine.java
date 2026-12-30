@@ -166,6 +166,8 @@ public class Dbh2StateMachine extends Zeze.Raft.StateMachine {
 	public void setLoadSwitch(boolean value) {
 		loadLock.lock();
 		try {
+			if (loadSwitch == value)
+				return;
 			load();
 			loadSwitch = value;
 		} finally {
