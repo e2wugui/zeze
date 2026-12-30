@@ -617,17 +617,14 @@ public class Master extends AbstractMaster {
 		var seenConfigs = new HashSet<String>();
 		for (var db : databases.values()) {
 			for (var table : db.getTables().entrySet()) {
-				for (var bucket : table.getValue().snapshotAllBucketsIncludingMigrating()) {
-					var raftName = bucket.getHost2Raft().get(managerHostPort);
-					if (raftName != null) {
-						var concreteConfig = bucket.getRaftConfig().replace("RaftName", raftName);
-						if (seenConfigs.add(concreteConfig)) {
-							var dbh2Config = new BDbh2Config.Data();
-							dbh2Config.setDatabase(db.getDatabaseName());
-							dbh2Config.setTable(table.getKey());
-							dbh2Config.setRaftConfig(concreteConfig);
-							r.Result.getDbh2Configs().add(dbh2Config);
-						}
+				for (var raft : table.getValue().snapshotManagerRafts(managerHostPort)) {
+					var concreteConfig = raft.raftConfig().replace("RaftName", raft.raftName());
+					if (seenConfigs.add(concreteConfig)) {
+						var dbh2Config = new BDbh2Config.Data();
+						dbh2Config.setDatabase(db.getDatabaseName());
+						dbh2Config.setTable(table.getKey());
+						dbh2Config.setRaftConfig(concreteConfig);
+						r.Result.getDbh2Configs().add(dbh2Config);
 					}
 				}
 			}

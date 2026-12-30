@@ -1,5 +1,6 @@
 package Zeze.Dbh2.Master;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.SortedMap;
@@ -78,6 +79,31 @@ public class MasterTable {
 			} finally {
 				unlock();
 			}
+		}
+
+		record ManagerRaft(String raftConfig, String raftName) {
+		}
+
+		// 表锁内只保留当前 Manager 所需的不可变字符串，配置替换和去重在锁外执行。
+		ArrayList<ManagerRaft> snapshotManagerRafts(String managerHostPort) {
+			lock();
+			try {
+				var result = new ArrayList<ManagerRaft>();
+				for (var bucket : buckets.values())
+					collectManagerRaft(result, bucket, managerHostPort);
+				for (var migration : activeMigrations.values())
+					collectManagerRaft(result, migration.plan.getTargetBucket(), managerHostPort);
+				return result;
+			} finally {
+				unlock();
+			}
+		}
+
+		private static void collectManagerRaft(ArrayList<ManagerRaft> result, BBucketMeta.Data bucket,
+											   String managerHostPort) {
+			var raftName = bucket.getHost2Raft().get(managerHostPort);
+			if (raftName != null)
+				result.add(new ManagerRaft(bucket.getRaftConfig(), raftName));
 		}
 
 		// 持锁快照全部需要 Manager 恢复的桶（主表桶 + 在途迁移目标桶）

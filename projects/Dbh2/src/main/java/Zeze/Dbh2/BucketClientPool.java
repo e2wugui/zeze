@@ -169,17 +169,19 @@ public final class BucketClientPool extends ReentrantLock {
 				if (stopped)
 					return;
 				var now = System.currentTimeMillis();
-				var mainRafts = activeMainRaftsSupplier.get();
+				Set<String> mainRafts = null;
 				for (var e : agents.entrySet()) {
 					var raft = e.getKey();
+					var active = agentActiveTimes.get(raft);
+					if (active == null || now - active < idleTimeoutMs)
+						continue;
+					if (mainRafts == null)
+						mainRafts = activeMainRaftsSupplier.get();
 					if (mainRafts.contains(raft))
 						continue;
-					var active = agentActiveTimes.get(raft);
-					if (active != null && now - active >= idleTimeoutMs) {
-						if (candidates == null)
-							candidates = new ArrayList<>();
-						candidates.add(raft);
-					}
+					if (candidates == null)
+						candidates = new ArrayList<>();
+					candidates.add(raft);
 				}
 			} finally {
 				unlock();
