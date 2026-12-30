@@ -6,6 +6,7 @@ import Zeze.Metadata.SchemaBuilder;
 import Zeze.Metadata.SchemaCompatibility;
 import Zeze.Metadata.Schemas;
 import java.util.List;
+import Zeze.Builtin.Timer.BNode;
 import Zeze.Builtin.Timer.BOfflineRoleCustom;
 import Zeze.Builtin.Timer.tNodes;
 import Zeze.Transaction.DatabaseMemory;
@@ -186,6 +187,58 @@ public class TestComponentSchemas {
 		payload.clear();
 		assertEquals(PAYLOAD, items.get(BTimerPayload.TYPEID));
 		assertInstanceOf(BTimerPayload.class, first.create(BTimerPayload.TYPEID));
+	}
+
+	public static final class ConflictingNode extends Zeze.Transaction.EmptyBean {
+		public static final Schema.BeanDef SCHEMA = Schema.bean(ConflictingNode.class, BNode.TYPEID,
+				ConflictingNode::new).build();
+	}
+
+	public static final class RedefinedNode extends Zeze.Transaction.EmptyBean {
+		public static final Schema.BeanDef SCHEMA = Schema.bean(BNode.class, BNode.TYPEID, BNode::new).build();
+	}
+
+	@Test
+	public void lateTablesCheckTheDefinitionsOfTheirOwnAssembly() throws Exception {
+		var builder = new SchemaBuilder();
+		var current = builder.assemble(List.of(new tNodes()));
+		var independent = builder.assemble(List.of());
+		var conflict = Schema.table("long", ConflictingNode.class);
+		var redefined = Schema.table("long", RedefinedNode.class);
+		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "collision", conflict,
+				pending -> fail("typeId conflict reached open")));
+		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "redefined", redefined,
+				pending -> fail("name conflict reached open")));
+		assertEquals(1, current.tables.size());
+		builder.openTable(current, "shard", tNodes.SCHEMA, pending -> assertTrue(pending.beans.containsKey(TIMER)));
+		builder.openTable(independent, "collision", conflict, pending -> {});
+		assertThrows(IllegalStateException.class, () -> builder.openTable(independent, "nodes", tNodes.SCHEMA,
+				pending -> fail("late typeId conflict reached open")));
+	}
+
+	@Test
+	public void lateTablesPreserveManualDefinitionsAndAllowIdenticalReopens() throws Exception {
+		var manual = new Schemas();
+		manual.addBean(new Schemas.Bean(PAYLOAD, false));
+		var builder = new SchemaBuilder(manual);
+		var current = builder.assemble(List.of());
+		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "manual",
+				Schema.table("long", BTimerPayload.class), pending -> fail("manual conflict reached open")));
+		builder.openTable(current, "shard", tNodes.SCHEMA, pending -> {});
+		builder.openTable(current, "shard", tNodes.SCHEMA, pending -> {});
+		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "shard",
+				Schema.table("int", BNode.class), pending -> fail("table conflict reached open")));
+		assertEquals("long", current.tables.get("shard").keyName);
+	}
+
+	@Test
+	public void failedPublicationDoesNotReserveDefinitions() throws Exception {
+		var builder = new SchemaBuilder();
+		var current = new Schemas();
+		assertThrows(IllegalStateException.class, () -> builder.openTable(current, "failed", tNodes.SCHEMA,
+				pending -> { throw new IllegalStateException("publish failed"); }));
+		builder.openTable(current, "replacement", Schema.table("long", ConflictingNode.class), pending -> {});
+		assertEquals(java.util.Set.of("replacement"), current.tables.keySet());
 	}
 
 	@Test

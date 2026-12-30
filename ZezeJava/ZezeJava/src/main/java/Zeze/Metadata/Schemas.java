@@ -3,6 +3,7 @@ package Zeze.Metadata;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -195,6 +196,14 @@ public class Schemas implements Serializable {
 	public final ConcurrentHashMap<String, Table> tables = new ConcurrentHashMap<>();
 	public final ConcurrentHashMap<String, Bean> beans = new ConcurrentHashMap<>();
 	private long appVersion;
+
+	// 仅运行中的装配结果需要定义身份和 typeId。V4 编解码、历史合并和 copy 不携带这些引用。
+	static final class Definitions {
+		final HashMap<String, Schema.Definition> byName = new HashMap<>();
+		final LongHashMap<Schema.BeanDef> byId = new LongHashMap<>();
+	}
+
+	@Nullable Definitions definitions;
 
 	public long getAppVersion() {
 		return appVersion;

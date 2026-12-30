@@ -18,7 +18,6 @@ import Zeze.Metadata.Schema.Scalar;
 import Zeze.Metadata.Schema.TableDef;
 import Zeze.Metadata.Schema.TypeRef;
 import Zeze.Util.Action1;
-import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** 项目声明与装配入口。每次装配独立遍历，不从上一次的结果推断手写定义。 */
@@ -73,18 +72,27 @@ public class SchemaBuilder {
 		}
 		if (manual != null)
 			manual.copyTo(graph.schemas);
+		graph.schemas.definitions = graph.definitions;
 		return graph.schemas;
 	}
 
-	/** Application 在开表锁内调用。检查、开表及发布全部成功后才合入当前快照。 */
+	/** Application 持开表锁串行调用。同一快照内按完整装配规则检查定义，发布成功后才合入。 */
 	public final void openTable(Schemas current, String name, TableDef definition, Action1<Schemas> openAndPublish)
 			throws Exception {
 		var graph = new Graph();
 		synchronized (this) {
 			graph.add(name, definition);
 		}
+		graph.checkAgainst(current, name);
 		var pending = graph.schemas;
 		openAndPublish.run(pending);
+		var installed = current.definitions;
+		if (installed == null)
+			current.definitions = graph.definitions;
+		else {
+			installed.byName.putAll(graph.definitions.byName);
+			installed.byId.putAll(graph.definitions.byId);
+		}
 		pending.beans.forEach(current.beans::putIfAbsent);
 		current.tables.putAll(pending.tables);
 	}
@@ -92,8 +100,33 @@ public class SchemaBuilder {
 	/** Mark each definition before following recursive edges. */
 	private final class Graph {
 		private final Schemas schemas = new Schemas();
-		private final HashMap<String, Definition> visited = new HashMap<>();
-		private final LongHashMap<BeanDef> ids = new LongHashMap<>();
+		private final Schemas.Definitions definitions = new Schemas.Definitions();
+
+		void checkAgainst(Schemas current, String name) {
+			var table = current.tables.get(name);
+			if (table != null) {
+				// 已关闭的表可以按原定义重新打开，不能借此替换同名表。
+				var next = schemas.tables.get(name);
+				if (table.version != next.version || !table.keyName.equals(next.keyName)
+						|| !table.valueName.equals(next.valueName))
+					throw new IllegalStateException("Conflicting schema table " + name);
+			}
+			var installed = current.definitions;
+			for (var def : definitions.byName.values()) {
+				var old = installed != null ? installed.byName.get(def.name()) : null;
+				if (old == def)
+					continue;
+				// 手写 Bean 没有静态定义，和完整装配一样拒绝同名覆盖。
+				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
+					throw new IllegalStateException("Conflicting schema definition " + def.name());
+				if (installed != null && def instanceof BeanDef b && !(b.factories instanceof Schema.Key)) {
+					var other = installed.byId.get(b.typeId);
+					if (other != null)
+						throw new IllegalStateException("Conflicting typeId " + b.typeId
+								+ " for " + b.name + " and " + other.name);
+				}
+			}
+		}
 
 		void add(String name, TableDef table) {
 			var key = visit(table.key(), null);
@@ -159,7 +192,7 @@ public class SchemaBuilder {
 		}
 
 		private boolean mark(Definition d) {
-			var old = visited.putIfAbsent(d.name(), d);
+			var old = definitions.byName.putIfAbsent(d.name(), d);
 			if (old != null && old != d || namesByType.getOrDefault(d.name(), d) != d)
 				throw new IllegalStateException("Conflicting schema definition " + d.name());
 			return old == null;
@@ -169,7 +202,7 @@ public class SchemaBuilder {
 			if (!mark(b))
 				return;
 			boolean key = b.factories instanceof Schema.Key;
-			if (!key && ids.putIfAbsent(b.typeId, b) != null)
+			if (!key && definitions.byId.putIfAbsent(b.typeId, b) != null)
 				throw new IllegalStateException("Conflicting typeId " + b.typeId + " for " + b.name);
 			var bean = new Schemas.Bean(b.name, key);
 			schemas.addBean(bean);
