@@ -296,10 +296,15 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 	}
 
 	/**
-	 * 优雅排空下线：立即拒绝新 Commit（返回 eServerDraining 触发客户端无感切换至其他实例），
-	 * 保持 Resolve(tid) 正常响应并加速重做，直到在途与待重做提交点清零或超时。
+	 * 为临时停机或重启排空本协调器。拒绝新 Commit 并返回 {@code eServerDraining}，
+	 * 以便客户端改选其他实例。排空期间继续响应 {@code Resolve(tid)} 并加速重做。
 	 *
-	 * @return true 表示已彻底排空（可安全停机/下线）；false 表示超时仍有残留未决事务。
+	 * <p>即使本地排空成功，桶仍可能因 Abort 记录已过期或 Prepare 迟到而回查历史事务。
+	 * 无论排空是否成功，重启时都必须使用原地址和对应的完整 CommitRocks 数据。
+	 * 当前不支持协调器永久退役或更换地址。
+	 *
+	 * @return {@code true} 表示本协调器已无活跃提交请求和前台在途事务，且 {@code CommitIndex} 为空。
+	 *         {@code false} 表示未完成排空或协调器已停止。
 	 */
 	public boolean drain(long timeoutMs) throws Exception {
 		if (stopped)
