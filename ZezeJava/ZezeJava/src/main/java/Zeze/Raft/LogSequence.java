@@ -527,7 +527,7 @@ public class LogSequence {
 	public static void deletedDirectoryAndCheck(File path, int checkCount) {
 		while (--checkCount >= 0) {
 			deleteDirectory(path);
-			if (!Files.exists(path.toPath(), LinkOption.NOFOLLOW_LINKS))
+			if (Files.notExists(path.toPath(), LinkOption.NOFOLLOW_LINKS))
 				return;
 			try {
 				Thread.sleep(300);

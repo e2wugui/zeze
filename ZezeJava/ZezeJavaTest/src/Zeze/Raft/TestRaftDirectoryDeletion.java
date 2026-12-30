@@ -1,10 +1,15 @@
 package Zeze.Raft;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.spi.FileSystemProvider;
 import java.util.concurrent.TimeUnit;
 import harness.Fast;
 import org.junit.jupiter.api.Test;
@@ -12,12 +17,43 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 @Fast
 @Timeout(30)
 public class TestRaftDirectoryDeletion {
 	@TempDir
 	Path temp;
+
+	private static File unreadableDirectory(FileSystemProvider provider) {
+		var fs = mock(FileSystem.class);
+		var path = mock(Path.class);
+		var dir = mock(File.class);
+		when(fs.provider()).thenReturn(provider);
+		when(path.getFileSystem()).thenReturn(fs);
+		when(dir.toPath()).thenReturn(path);
+		return dir;
+	}
+
+	@Test
+	void unknownDirectoryStatusCannotConfirmDeletion() throws Exception {
+		var provider = mock(FileSystemProvider.class, CALLS_REAL_METHODS);
+		var dir = unreadableDirectory(provider);
+		when(provider.readAttributes(dir.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
+				.thenThrow(new IOException("cannot read attributes"));
+		assertThrows(IllegalStateException.class, () -> LogSequence.deletedDirectoryAndCheck(dir, 1));
+	}
+
+	@Test
+	void unknownDirectoryStatusRetriesUntilConfirmedAbsent() throws Exception {
+		var provider = mock(FileSystemProvider.class, CALLS_REAL_METHODS);
+		var dir = unreadableDirectory(provider);
+		// 每轮删除和确认各读一次属性，第二轮才明确返回路径不存在。
+		when(provider.readAttributes(dir.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
+				.thenThrow(new IOException("delete"), new IOException("check"), new NoSuchFileException("dir"));
+		LogSequence.deletedDirectoryAndCheck(dir, 2);
+		verify(provider, times(4)).readAttributes(dir.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+	}
 
 	private void createLink(Path link, Path target) throws Exception {
 		assertTrue(link.toAbsolutePath().normalize().startsWith(temp.toAbsolutePath().normalize()));
