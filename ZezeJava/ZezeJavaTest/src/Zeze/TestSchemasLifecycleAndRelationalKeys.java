@@ -3,6 +3,7 @@ package Zeze;
 import Zeze.Metadata.SchemaCompatibility;
 import Zeze.Metadata.RelationalSchema;
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Metadata.SchemaCodecV4;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,64 +46,43 @@ public class TestSchemasLifecycleAndRelationalKeys {
 	};
 
 	@Test
-	public void tableDefaultsToEmptyStrings() {
-		var table = new SchemaSnapshot.Table();
-		assertEquals("", table.name);
-		assertEquals("", table.keyName);
-		assertEquals("", table.valueName);
+	public void tableDefaultsToVersionZeroAndRequiresName() {
+		assertEquals(0, new SchemaSnapshot.Table("t", "long", "int").version());
+		assertThrows(IllegalArgumentException.class, () -> new SchemaSnapshot.Table("", "long", "int"));
 	}
 
 	@Test
 	public void decodedSnapshotsResolveTheirOwnNestedKeys() {
-		var previous = new SchemaSnapshot();
-		previous.decode(Zeze.Serialize.ByteBuffer.encode(nestedTable(true, 1)));
-		var current = new SchemaSnapshot();
-		current.decode(Zeze.Serialize.ByteBuffer.encode(nestedTable(true, 2)));
-		var diff = current.newRelationalTable(MAPPING, "nested", previous);
+		var previous = SchemaCodecV4.decode(SchemaCodecV4.encode(nestedTable(true, 1)));
+		var current = SchemaCodecV4.decode(SchemaCodecV4.encode(nestedTable(true, 2)));
+		var diff = RelationalSchema.build(current, previous, MAPPING, "nested");
 		assertEquals("__key_inner_v1", diff.getPreviousKeyColumns());
 		assertEquals("__key_inner_v1,__key_inner_v2", diff.currentKeyColumns);
 		assertEquals(1, diff.add.size());
 		assertEquals("__key_inner_v2", diff.add.getFirst().name);
-		assertThrows(IllegalStateException.class, () -> current.newRelationalTable(MAPPING, "missing", previous));
+		assertThrows(IllegalStateException.class, () -> RelationalSchema.build(current, previous, MAPPING, "missing"));
 	}
 
 	private static SchemaSnapshot nestedTable(boolean asKey, int fieldCount) {
-		var schemas = new SchemaSnapshot();
-		var inner = new SchemaSnapshot.Bean("Inner", true);
-		for (int i = 1; i <= fieldCount; i++) {
-			var field = new SchemaSnapshot.Variable();
-			field.id = i;
-			field.name = "v" + i;
-			field.typeName = "long";
-			inner.addVariable(field);
-		}
-		schemas.addBean(inner);
-		var outer = new SchemaSnapshot.Bean("Outer", asKey);
-		var nested = new SchemaSnapshot.Variable();
-		nested.id = 1;
-		nested.name = "inner";
-		nested.typeName = "Inner";
-		outer.addVariable(nested);
-		schemas.addBean(outer);
-		schemas.addBean(new SchemaSnapshot.Bean("Value", false));
-		var table = new SchemaSnapshot.Table("nested", asKey ? "Outer" : "long", asKey ? "Value" : "Outer");
-		schemas.addTable(table);
-		return schemas;
+		var fields = new java.util.ArrayList<SchemaSnapshot.Field>();
+		for (int i = 1; i <= fieldCount; i++)
+			fields.add(new SchemaSnapshot.Field(i, "v" + i, "long"));
+		return new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Inner", true, fields, java.util.List.of()))
+				.addBean(new SchemaSnapshot.Bean("Outer", asKey, new SchemaSnapshot.Field(1, "inner", "Inner")))
+				.addBean(new SchemaSnapshot.Bean("Value", false))
+				.addTable(new SchemaSnapshot.Table("nested", asKey ? "Outer" : "long", asKey ? "Value" : "Outer")).build();
 	}
 
 	@Test
 	public void keyAndValueColumnsFollowFieldPathsInCreateTableSql() {
-		var snapshot = nestedTable(true, 2);
-		var fields = snapshot.beans.get("Inner").getVariables();
-		var first = fields.remove(1);
-		first.id = 16;
-		fields.put(first.id, first);
-		var value = new SchemaSnapshot.Variable();
-		value.id = 1;
-		value.name = "amount";
-		value.typeName = "int";
-		snapshot.beans.get("Value").addVariable(value);
-		var table = snapshot.newRelationalTable(MAPPING, "nested", null);
+		var base = nestedTable(true, 2);
+		var snapshot = new SchemaSnapshot.Builder().addTable(base.tables().get("nested"))
+				.addBean(base.beans().get("Outer"))
+				.addBean(new SchemaSnapshot.Bean("Inner", true, new SchemaSnapshot.Field(16, "v1", "long"),
+						new SchemaSnapshot.Field(2, "v2", "long")))
+				.addBean(new SchemaSnapshot.Bean("Value", false, new SchemaSnapshot.Field(1, "amount", "int"))).build();
+		var table = RelationalSchema.build(snapshot, null, MAPPING, "nested");
 		assertEquals("__key_inner_v2,__key_inner_v1", table.currentKeyColumns);
 		var ddl = "nested(__key_inner_v2 BIGINT,__key_inner_v1 BIGINT,amount INT,"
 				+ "PRIMARY KEY(__key_inner_v2,__key_inner_v1))";
@@ -121,34 +101,33 @@ public class TestSchemasLifecycleAndRelationalKeys {
 	@Test
 	public void retainedTableProtectsSharedAndNestedKeys() {
 		for (var key : new String[]{"Inner", "Outer"}) {
-			var previous = nestedTable(true, 2);
-			previous.tables.get("nested").keyName = key;
-			var current = nestedTable(true, 1);
-			current.tables.clear();
-			current.beans.remove("Outer");
-			current.addTable(new SchemaSnapshot.Table("other", "long", "Inner"));
+			var base = nestedTable(true, 2);
+			var previous = new SchemaSnapshot.Builder().addTable(new SchemaSnapshot.Table("nested", key, "Value"))
+					.addBean(base.beans().get("Inner")).addBean(base.beans().get("Outer")).addBean(base.beans().get("Value")).build();
+			var current = innerOnly();
 			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
 			assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, true));
 		}
 	}
 
+	private static SchemaSnapshot innerOnly() {
+		return new SchemaSnapshot.Builder().addBean(nestedTable(true, 1).beans().get("Inner"))
+				.addTable(new SchemaSnapshot.Table("other", "long", "Inner")).build();
+	}
+
 	@Test
 	public void retainedValueProtectsItsMapKey() {
-		var previous = nestedTable(false, 2);
-		var map = previous.beans.get("Outer").getVariables().get(1);
-		map.typeName = "map";
-		map.keyName = "Inner";
-		map.valueName = "long";
-		var current = nestedTable(false, 1);
-		current.tables.clear();
-		current.beans.remove("Outer");
-		current.addTable(new SchemaSnapshot.Table("other", "long", "Inner"));
+		var previous = new SchemaSnapshot.Builder().addBean(nestedTable(false, 2).beans().get("Inner"))
+				.addBean(new SchemaSnapshot.Bean("Outer", false,
+						new SchemaSnapshot.Field(1, "inner", "map", "Inner", "long", Map.of())))
+				.addTable(new SchemaSnapshot.Table("nested", "long", "Outer")).build();
+		var current = innerOnly();
 		assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, false));
 
 		// 原表重新声明且移除了 map，Inner 只作普通值使用。
-		current.addBean(new SchemaSnapshot.Bean("Outer", false));
-		current.addTable(new SchemaSnapshot.Table("nested", "long", "Outer"));
-		assertDoesNotThrow(() -> SchemaCompatibility.check(previous, current, false));
+		var reopened = current.toBuilder().addBean(new SchemaSnapshot.Bean("Outer", false))
+				.addTable(new SchemaSnapshot.Table("nested", "long", "Outer")).build();
+		assertDoesNotThrow(() -> SchemaCompatibility.check(previous, reopened, false));
 	}
 
 	@Test
@@ -156,19 +135,35 @@ public class TestSchemasLifecycleAndRelationalKeys {
 		var field = RelationalSchema.RelationalTable.class.getField("currentKeyColumns");
 		assertEquals(Modifier.PUBLIC | Modifier.FINAL, field.getModifiers());
 
-		var schemas = new SchemaSnapshot();
-		var bean = new SchemaSnapshot.Bean("TestBean", false);
-		var v = new SchemaSnapshot.Variable();
-		v.id = 1;
-		v.name = "count";
-		v.typeName = "int";
-		bean.addVariable(v);
-		schemas.addBean(bean);
+		var schemas = new SchemaSnapshot.Builder().addBean(new SchemaSnapshot.Bean("TestBean", false,
+				new SchemaSnapshot.Field(1, "count", "int")));
 		var table = new SchemaSnapshot.Table("t_rel", "long", "TestBean");
 		schemas.addTable(table);
 
-		var relational = schemas.newRelationalTable(MAPPING, table.name, null);
+		var relational = RelationalSchema.build(schemas.build(), null, MAPPING, table.name());
 		assertEquals("__key", relational.currentKeyColumns);
 		assertEquals(2, relational.current.size());
+	}
+
+	@Test
+	public void keyRoleSurvivesChangedBeanKindAndAbsentTables() {
+		var base = nestedTable(true, 2);
+		for (var key : new String[]{"Outer", "Inner"}) {
+			var table = new SchemaSnapshot.Table("t", key, "Value");
+			var previous = new SchemaSnapshot.Builder().addTable(table)
+					.addBean(base.beans().get("Inner")).addBean(base.beans().get("Outer"))
+					.addBean(base.beans().get("Value")).build();
+			for (boolean retained : new boolean[]{true, false}) {
+				for (int count : new int[]{1, 2}) {
+					var next = new SchemaSnapshot.Builder().addBean(new SchemaSnapshot.Bean("Inner", false,
+							nestedTable(true, count).beans().get("Inner").fields().values(), java.util.List.of()));
+					if (!retained)
+						next.addTable(table).addBean(base.beans().get("Outer")).addBean(base.beans().get("Value"));
+					var current = next.build();
+					assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, false));
+					assertThrows(IllegalStateException.class, () -> SchemaCompatibility.check(previous, current, true));
+				}
+			}
+		}
 	}
 }

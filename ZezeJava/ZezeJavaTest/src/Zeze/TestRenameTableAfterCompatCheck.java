@@ -82,18 +82,18 @@ public class TestRenameTableAfterCompatCheck {
 	}
 
 	private static SchemaSnapshot schemas(int upgradeVersion, String breakValueType) {
-		var s = new SchemaSnapshot();
+		var s = new SchemaSnapshot.Builder();
 		s.addTable(new SchemaSnapshot.Table(T_UPGRADE, "long", "int", upgradeVersion));
 		s.addTable(new SchemaSnapshot.Table(T_BREAK, "long", breakValueType, 0));
-		return s;
+		return s.build();
 	}
 
 	private void checkUpgrade(SchemaSnapshot previous, SchemaSnapshot current) throws Exception {
 		app.setSchemas(previous);
-		app.schemasCompatible();
-		app.publishSchemas();
+		app.assembleAndPrecheckSchema();
+		app.publishSchema();
 		app.setSchemas(current);
-		app.schemasCompatible();
+		app.assembleAndPrecheckSchema();
 	}
 
 	/** 兼容检查失败时：异常抛出且renameTable一次都不能执行（副作用不得先于失败的检查提交）。 */
@@ -111,21 +111,16 @@ public class TestRenameTableAfterCompatCheck {
 
 	@Test
 	public void conflictingDeletedFieldsPreventBackup() {
-		var previous = schemas(0, "int");
-		var current = schemas(1, "int");
+		var previous = schemas(0, "int").toBuilder();
+		var current = schemas(1, "int").toBuilder();
 		current.addBean(new SchemaSnapshot.Bean("Merged", false));
 		for (var type : java.util.List.of("int", "string")) {
-			var old = new SchemaSnapshot.Bean("Old_" + type, false);
-			var field = new SchemaSnapshot.Variable();
-			field.id = 1;
-			field.name = "removed";
-			field.typeName = type;
-			old.addVariable(field);
+			var old = new SchemaSnapshot.Bean("Old_" + type, false, new SchemaSnapshot.Field(1, "removed", type));
 			previous.addBean(old);
-			previous.addTable(new SchemaSnapshot.Table("History_" + type, "long", old.name));
+			previous.addTable(new SchemaSnapshot.Table("History_" + type, "long", old.name()));
 			current.addTable(new SchemaSnapshot.Table("History_" + type, "long", "Merged"));
 		}
-		var ex = assertThrows(IllegalStateException.class, () -> checkUpgrade(previous, current));
+		var ex = assertThrows(IllegalStateException.class, () -> checkUpgrade(previous.build(), current.build()));
 		assertTrue(ex.getMessage().contains("conflicting history for field 1"), ex::getMessage);
 		assertTrue(db.renames.isEmpty());
 	}

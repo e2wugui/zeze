@@ -176,7 +176,7 @@ public abstract class Database extends ReentrantLock {
 	}
 
 	public final void openDynamicTable(Application app, Zeze.Transaction.Table table) {
-		openDynamicTable(app, table, app.getSchemas());
+		openDynamicTable(app, table, app.getSchemaSnapshot());
 	}
 
 	public final void openDynamicTable(Application app, Zeze.Transaction.Table table, Zeze.Metadata.@Nullable SchemaSnapshot schemas) {

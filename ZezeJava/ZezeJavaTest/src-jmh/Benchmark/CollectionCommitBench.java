@@ -98,7 +98,6 @@ public class CollectionCommitBench {
 		db.setDatabaseUrl("jmh_collection_commit_" + family + '_' + operation + '_' + entries + '_' + consumers);
 		conf.getDatabaseConfMap().put("", db);
 		app = new Application("JmhCollectionCommit", conf);
-		app.setSchemas(new demo.Schemas());
 		table = new tflush();
 		app.addTable("", table);
 		if (withEncoding)

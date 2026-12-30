@@ -91,7 +91,6 @@ public class GTableCommitBench {
 		db.setDatabaseUrl("jmh_gtable_commit_" + conf.getServerId());
 		conf.getDatabaseConfMap().put("", db);
 		app = new Application("JmhGTableCommit", conf);
-		app.setSchemas(new demo.Schemas());
 		scalarTable = new demo.ModuleGTable.tGTable();
 		beanTable = new demo.ModuleGTable.tGTable2();
 		Table table = scalarFamily ? scalarTable : beanTable;

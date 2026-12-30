@@ -1,6 +1,8 @@
 package Zeze;
 
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Metadata.RelationalSchema;
+import Zeze.Metadata.SchemaCodecV4;
 import static java.util.Objects.requireNonNull;
 
 import java.util.Map;
@@ -22,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * 目标状态提前当成"已完成"——其后开表或ALTER临时失败、进程退出，重启读取
  * 的previous已是新版结构，newRelationalTable差分为空，升级被静默跳过
  * （物理表仍旧结构，代码按新列读写持续失败；多表时只有部分表实际升级而
- * 元数据覆盖全部）。检查（schemasCompatible）只判兼容不落盘；DDL全部
- * 成功后由publishSchemas发布，DDL成功、发布前崩溃的重启由tryAlter的
+ * 元数据覆盖全部）。检查（assembleAndPrecheckSchema）只判兼容不落盘；DDL全部
+ * 成功后由publishSchema发布，DDL成功、发布前崩溃的重启由tryAlter的
  * 物理列幂等过滤兜底重放。
  */
 @Fast
@@ -32,18 +34,17 @@ public class TestSchemasPublishAfterAlter {
 
 
 	private static SchemaSnapshot schemas(int variableCount) {
-		var s = new SchemaSnapshot();
-		var bean = new SchemaSnapshot.Bean("PublishDeferredBean", false);
-		for (int i = 1; i <= variableCount; i++) {
-			var v = new SchemaSnapshot.Variable();
-			v.id = i;
-			v.name = "v" + i;
-			v.typeName = "long";
-			bean.addVariable(v);
-		}
-		s.addBean(bean);
+		return schemas(variableCount, "long");
+	}
+
+	private static SchemaSnapshot schemas(int variableCount, String type) {
+		var s = new SchemaSnapshot.Builder();
+		var fields = new java.util.ArrayList<SchemaSnapshot.Field>();
+		for (int i = 1; i <= variableCount; i++)
+			fields.add(new SchemaSnapshot.Field(i, "v" + i, type));
+		s.addBean(new SchemaSnapshot.Bean("PublishDeferredBean", false, fields, java.util.List.of()));
 		s.addTable(new SchemaSnapshot.Table("PublishDeferredTable", "long", "PublishDeferredBean"));
-		return s;
+		return s.build();
 	}
 
 	private static DatabaseRelationalMapping mapping() {
@@ -76,25 +77,24 @@ public class TestSchemasPublishAfterAlter {
 		var higher = Str.parseVersion("32768.0.0.0");
 		conf.setAppVersion(lower);
 		app.setSchemas(schemas(1));
-		app.schemasCompatible();
-		app.publishSchemas();
+		app.assembleAndPrecheckSchema();
+		app.publishSchema();
 
 		conf.setAppVersion(higher);
-		var incompatible = schemas(1);
-		incompatible.beans.get("PublishDeferredBean").getVariables().get(1).typeName = "string";
+		var incompatible = schemas(1, "string");
 		app.setSchemas(incompatible);
-		Assertions.assertThrows(IllegalStateException.class, app::schemasCompatible);
+		Assertions.assertThrows(IllegalStateException.class, app::assembleAndPrecheckSchema);
 		app.setSchemas(schemas(2));
-		app.schemasCompatible();
-		app.publishSchemas();
+		app.assembleAndPrecheckSchema();
+		app.publishSchema();
 
 		conf.setAppVersion(lower);
 		app.setSchemas(schemas(1));
-		app.schemasCompatible();
-		assertEquals(higher, requireNonNull(app.getSchemasPrevious()).getAppVersion());
-		app.publishSchemas();
-		app.schemasCompatible();
-		assertEquals(higher, requireNonNull(app.getSchemasPrevious()).getAppVersion());
+		app.assembleAndPrecheckSchema();
+		assertEquals(higher, requireNonNull(app.getStoredSchema()).appVersion());
+		app.publishSchema();
+		app.assembleAndPrecheckSchema();
+		assertEquals(higher, requireNonNull(app.getStoredSchema()).appVersion());
 	}
 
 	@Test
@@ -112,27 +112,25 @@ public class TestSchemasPublishAfterAlter {
 		// 种入旧版元数据（B: v1）
 		var key = ByteBuffer.Allocate();
 		key.WriteString("zeze.Schemas.V4." + conf.getServerId());
-		var previousBytes = ByteBuffer.Allocate();
-		schemas(1).encode(previousBytes);
+		var previousBytes = SchemaCodecV4.encode(schemas(1));
 		requireNonNull(db.getDirectOperates()).saveDataWithSameVersion(key, previousBytes, 0);
 
 		// 当前版本增加一列（B: v1+v2），执行兼容检查
 		app.setSchemas(schemas(2));
-		app.schemasCompatible();
+		app.assembleAndPrecheckSchema();
 
 		// 崩溃窗口断言：检查阶段（DDL前）元数据不得被发布——
 		// 模拟"ALTER未执行即中断后重启"，重算差分仍应有待加列。
-		var current = requireNonNull(app.getSchemas());
-		var pending = current.newRelationalTable(mapping(), "PublishDeferredTable", app.getSchemasPrevious());
+		var current = requireNonNull(app.getSchemaSnapshot());
+		var pending = RelationalSchema.build(current, app.getStoredSchema(), mapping(), "PublishDeferredTable");
 		assertEquals(1, pending.add.size(),
 				"兼容检查不得发布元数据：发布后失败重启拿到空差分，升级被静默跳过");
 
 		// DDL全部成功后发布：重启（从库重读元数据）差分清零
-		app.publishSchemas();
+		app.publishSchema();
 		var saved = db.getDirectOperates().getDataWithVersion(key);
-		var restartPrevious = new SchemaSnapshot();
-		restartPrevious.decode(requireNonNull(requireNonNull(saved).data));
-		var afterPublish = current.newRelationalTable(mapping(), "PublishDeferredTable", restartPrevious);
+		var restartPrevious = SchemaCodecV4.decode(requireNonNull(requireNonNull(saved).data));
+		var afterPublish = RelationalSchema.build(current, restartPrevious, mapping(), "PublishDeferredTable");
 		assertEquals(0, afterPublish.add.size(), "发布后重启差分应为空");
 	}
 }

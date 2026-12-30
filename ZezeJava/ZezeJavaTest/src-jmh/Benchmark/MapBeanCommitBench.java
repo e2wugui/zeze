@@ -116,7 +116,6 @@ public class MapBeanCommitBench {
 		db.setDatabaseUrl("jmh_map_bean_commit_" + conf.getServerId());
 		conf.getDatabaseConfMap().put("", db);
 		app = new Application("JmhMapBeanCommit", conf);
-		app.setSchemas(new demo.Schemas()); // Table1 requires its generated relational-mapping metadata.
 		roleBags = new demo.Game.tRoleBag();
 		sorted = new demo.Module1.Table1();
 		Table table = mapFamily ? roleBags : sorted;

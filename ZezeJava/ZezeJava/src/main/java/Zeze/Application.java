@@ -35,6 +35,7 @@ import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaAssembler;
 import Zeze.Metadata.SchemaCompatibility;
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Metadata.SchemaCodecV4;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCoordinatorWithRaftAgent;
@@ -129,9 +130,9 @@ public final class Application extends ReentrantLock {
 	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
 	private volatile @Nullable Checkpoint checkpoint;
 	private @Nullable Future<?> flushWhenReduceTimerTask;
-	private @Nullable SchemaAssembler schemaAssembler;
-	private volatile @Nullable SchemaSnapshot schemas;
-	private @Nullable SchemaSnapshot schemasPrevious;
+	private volatile @Nullable SchemaAssembler schemaAssembler;
+	private volatile SchemaAssembler.@Nullable Assembly schemaAssembly;
+	private volatile @Nullable SchemaSnapshot storedSchema;
 	private final ProcedureLockWatcher procedureLockWatcher;
 
 	public enum StartState {
@@ -326,25 +327,55 @@ public final class Application extends ReentrantLock {
 		return locks;
 	}
 
+	/** @deprecated 使用 {@link #getSchemaSnapshot()}。 */
+	@Deprecated
 	public @Nullable SchemaSnapshot getSchemas() {
-		return schemas;
+		return getSchemaSnapshot();
 	}
 
+	public @Nullable SchemaSnapshot getSchemaSnapshot() {
+		var assembly = schemaAssembly;
+		if (assembly != null)
+			return assembly.snapshot();
+		var assembler = schemaAssembler;
+		return assembler != null ? assembler.manual() : null;
+	}
+
+	/** @deprecated 使用 {@link #getStoredSchema()}。 */
+	@Deprecated
 	public @Nullable SchemaSnapshot getSchemasPrevious() {
-		return schemasPrevious;
+		return getStoredSchema();
 	}
 
-	public synchronized void registerExtensions(java.util.List<Schema.Extension> definitions) {
-		if (isStart())
-			throw new IllegalStateException("Register dynamic extensions before startup");
-		if (schemaAssembler == null)
-			schemaAssembler = new SchemaAssembler();
-		schemaAssembler.registerExtensions(definitions);
+	/** 最近一次预检或发布读到的数据库快照，可能包含本次未装配的表。 */
+	public @Nullable SchemaSnapshot getStoredSchema() {
+		return storedSchema;
 	}
 
-	public synchronized void setSchemas(SchemaSnapshot manual) {
-		schemaAssembler = new SchemaAssembler(manual);
-		schemas = schemaAssembler.assemble(java.util.List.of());
+	public void registerExtensions(java.util.List<Schema.Extension> definitions) {
+		lock();
+		try {
+			if (startState == StartState.eStarting || isStart())
+				throw new IllegalStateException("Register dynamic extensions before startup");
+			if (schemaAssembler == null)
+				schemaAssembler = new SchemaAssembler();
+			schemaAssembler.registerExtensions(definitions);
+		} finally {
+			unlock();
+		}
+	}
+
+	/** 替换手写输入，保留已注册扩展。完整装配在下次预检时执行。 */
+	public void setSchemas(SchemaSnapshot manual) {
+		lock();
+		try {
+			if (manual.appVersion() != conf.getAppVersion())
+				manual = manual.toBuilder().appVersion(conf.getAppVersion()).build();
+			schemaAssembler = schemaAssembler != null ? schemaAssembler.withManual(manual) : new SchemaAssembler(manual);
+			schemaAssembly = null;
+		} finally {
+			unlock();
+		}
 	}
 
 	public String getProjectName() {
@@ -470,13 +501,13 @@ public final class Application extends ReentrantLock {
 			while (!operations.tryLock())
 				Thread.sleep(1000);
 			try {
-				var current = java.util.Objects.requireNonNull(schemas);
-				java.util.Objects.requireNonNull(schemaAssembler).openTable(current, table.getName(), definition, pending -> {
-					checkSchemas(pending);
+				var current = java.util.Objects.requireNonNull(schemaAssembly);
+				current.openTable(table.getName(), definition, pending -> {
+					precheckSchema(pending);
 					database.openDynamicTable(this, table, pending);
 					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
 						table.tryAlter();
-					publishSchemas(pending);
+					publishSchema(pending);
 				});
 			} finally {
 				operations.unlock();
@@ -501,8 +532,8 @@ public final class Application extends ReentrantLock {
 				else {
 					if (schemaAssembler == null)
 						schemaAssembler = new SchemaAssembler();
-					if (schemas == null)
-						schemas = new SchemaSnapshot();
+					if (schemaAssembly == null)
+						schemaAssembly = schemaAssembler.assembleRuntime(java.util.List.of(), conf.getAppVersion());
 					openCheckedTable(database, table, definition);
 				}
 			} catch (Throwable failure) {
@@ -646,13 +677,13 @@ public final class Application extends ReentrantLock {
 	}
 
 	// 检查数据库元数据兼容性，暂不发布新元数据。
-	void schemasCompatible() throws Exception {
+	void assembleAndPrecheckSchema() throws Exception {
 		// A hand-written application can register generated components without a project subclass.
 		if (schemaAssembler == null && tableNameMap.values().stream().anyMatch(t -> !t.isMemory() && Schema.tableDefOf(t) != null))
 			schemaAssembler = new SchemaAssembler();
 		if (schemaAssembler != null) {
-			schemas = schemaAssembler.assemble(tableNameMap.values());
-			checkSchemas(schemas);
+			schemaAssembly = schemaAssembler.assembleRuntime(tableNameMap.values(), conf.getAppVersion());
+			precheckSchema(schemaAssembly.snapshot());
 		}
 	}
 
@@ -667,67 +698,68 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
-	private record StoredSchemas(@Nullable SchemaSnapshot snapshot, long version) {
+	private record StoredSchema(@Nullable SchemaSnapshot snapshot, long version) {
 	}
 
 	private ByteBuffer schemasKey() {
 		return ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
 	}
 
-	private StoredSchemas readSchemas(Database.Operates operations, ByteBuffer key) {
+	private StoredSchema readSchema(Database.Operates operations, ByteBuffer key) {
 		var stored = operations.getDataWithVersion(key);
 		if (stored == null || stored.data == null)
-			return new StoredSchemas(null, 0);
-		var previous = new SchemaSnapshot();
+			return new StoredSchema(null, 0);
+		SchemaSnapshot previous;
 		try {
-			previous.decode(stored.data);
+			previous = SchemaCodecV4.decode(stored.data);
 		} catch (Exception ex) {
 			throw new IllegalStateException("Cannot decode V4 schemas for serverId=" + conf.getServerId(), ex);
 		}
-		return new StoredSchemas(previous, stored.version);
+		return new StoredSchema(previous, stored.version);
 	}
 
 	private static boolean olderAppVersion(SchemaSnapshot current, @Nullable SchemaSnapshot previous) {
-		if (previous == null || Long.compareUnsigned(current.getAppVersion(), previous.getAppVersion()) >= 0)
+		if (previous == null || Long.compareUnsigned(current.appVersion(), previous.appVersion()) >= 0)
 			return false;
 		logger.info("Skipping schema upgrade for older app version");
 		return true;
 	}
 
-	private void checkSchemas(SchemaSnapshot schemas) throws Exception {
-		schemas.setAppVersion(conf.getAppVersion());
+	private void precheckSchema(SchemaSnapshot schemas) throws Exception {
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
-		schemasPrevious = null;
-		var previous = readSchemas(operations, schemasKey()).snapshot();
-		schemasPrevious = previous;
+		storedSchema = null;
+		var previous = readSchema(operations, schemasKey()).snapshot();
+		storedSchema = previous;
 		if (previous == null || olderAppVersion(schemas, previous))
 			return;
 		backupTables(SchemaCompatibility.precheck(previous, schemas, conf.getAllowSchemasReuseVariableIdWithSameType()));
 	}
 
 	/**
-	 * DDL 全部成功后以 CAS 发布元数据，与 schemasCompatible 共用启动锁。
+	 * DDL 全部成功后以 CAS 发布元数据，与 assembleAndPrecheckSchema 共用启动锁。
 	 * DDL 成功但发布前崩溃时，tryAlter 根据物理列目录幂等重放。
 	 */
-	void publishSchemas() throws Exception {
-		if (schemas != null)
-			publishSchemas(schemas);
+	void publishSchema() throws Exception {
+		var current = getSchemaSnapshot();
+		if (current != null)
+			publishSchema(current);
 	}
 
-	private void publishSchemas(SchemaSnapshot schemas) throws Exception {
+	private void publishSchema(SchemaSnapshot schemas) throws Exception {
 		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
 		var key = schemasKey();
 		while (true) {
-			schemasPrevious = null;
-			var stored = readSchemas(operations, key);
-			schemasPrevious = stored.snapshot();
+			storedSchema = null;
+			var stored = readSchema(operations, key);
+			storedSchema = stored.snapshot();
 			if (olderAppVersion(schemas, stored.snapshot()))
 				return;
 			// CAS 冲突后重新读取并合并历史，不重复备份已打开的表。
 			var result = SchemaCompatibility.check(stored.snapshot(), schemas,
 					conf.getAllowSchemasReuseVariableIdWithSameType());
-			var newData = ByteBuffer.Allocate(1024);
-			result.snapshot().encode(newData);
+			if (!result.changed())
+				return;
+			var newData = SchemaCodecV4.encode(result.snapshot());
 			var versionRc = operations.saveDataWithSameVersion(key, newData, stored.version());
 			if (versionRc == null || versionRc.getValue())
 				return;
@@ -744,7 +776,7 @@ public final class Application extends ReentrantLock {
 				continue;
 			}
 			try {
-				schemasCompatible();
+				assembleAndPrecheckSchema();
 
 				for (var e : databases.entrySet()) {
 					var timeBegin = System.nanoTime();
@@ -764,7 +796,7 @@ public final class Application extends ReentrantLock {
 					}
 				}
 
-				publishSchemas();
+				publishSchema();
 			} finally {
 				defaultDb.requireDirectOperates().unlock();
 			}

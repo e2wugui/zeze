@@ -53,6 +53,19 @@ RocketMQ 专项使用 `.\gradlew.bat :ZezeJavaTest:integrationTest --tests "*.Ro
 
 `bench` 运行 `@Bench` 场景吞吐基准，`benchCore`、`benchCorePlatform` 和 `benchGame` 提供专项入口，`jmh` 运行 JMH 微基准。
 
+## Schema 索引基准
+
+`SchemaIndexBench` 每次操作处理整批 V4 表记录。它分别比较 TreeMap、Map.copyOf、只读 HashMap 和预排序 LinkedHashMap 的解码建索引、查询、内容相等及有序写出成本。查询使用打乱顺序的等值键，相等判断比较两次独立解码的结果。记录只包含表名、键值类型和版本，结果不能直接推算应用启动耗时。
+
+在 JDK 21 下从 `ZezeJava` 运行。第二条命令延长预热并固定堆大小，复测两个规模的解码分配和耗时。
+
+```powershell
+.\gradlew.bat :ZezeJavaTest:jmh -PjmhFilter=SchemaIndexBench -PjmhFork=2 -PjmhWi=3 -PjmhI=4 -PjmhW=300ms -PjmhR=300ms '-PjmhExtraArgs=-prof gc' -PbenchTag=schema-index
+.\gradlew.bat :ZezeJavaTest:jmh '-PjmhFilter=SchemaIndexBench.decode' -PjmhFork=2 -PjmhWi=5 -PjmhI=6 -PjmhW=500ms -PjmhR=500ms '-PjmhExtraArgs=-prof gc -p count=16,1024' -PbenchTag=schema-decode '-PjmhJvmArgsAppend=-Xms512m -Xmx512m'
+```
+
+结果写入 `ZezeJavaTest/bench-results/jmh-schema-index.json` 和 `jmh-schema-decode.json`。对比相同 count 下的 us/op 与 gc.alloc.rate.norm，后一项以每批分配字节数计。
+
 # 测试数据库选择
 
 默认使用测试 XML 中的 Memory 配置。`:ZezeJavaTest` 编译时不依赖 Dbh2，只有指定 `-PzezeTestDatabase=Dbh2` 时，Gradle 才会把 `:Dbh2` 和它的测试扩展加入测试运行时。连接已有 Dbh2 集群时，在 `ZezeJava` 目录运行以下命令。

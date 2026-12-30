@@ -193,21 +193,20 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 	private static RelationalSchema.RelationalTable buildRelationalMeta(DatabaseRelationalMapping mapping, String tableName,
 			String keyType, String fieldType) {
 		var schemas = buildSchemas(tableName, keyType, fieldType);
-		return schemas.newRelationalTable(mapping, tableName, null);
+		return RelationalSchema.build(schemas, null, mapping, tableName);
 	}
 
 	private static SchemaSnapshot buildSchemas(String tableName, String keyType, String fieldType) {
-		var schemas = new SchemaSnapshot();
-		var bean = new SchemaSnapshot.Bean("WalkBean", false);
-		var v = new SchemaSnapshot.Variable();
-		v.id = 1;
-		v.name = "val";
-		v.typeName = fieldType;
-		bean.getVariables().put(v.id, v);
+		return buildSchemas(tableName, keyType, fieldType, "val");
+	}
+
+	private static SchemaSnapshot buildSchemas(String tableName, String keyType, String fieldType, String fieldName) {
+		var schemas = new SchemaSnapshot.Builder();
+		var bean = new SchemaSnapshot.Bean("WalkBean", false, new SchemaSnapshot.Field(1, fieldName, fieldType));
 		schemas.addBean(bean);
 		var st = new SchemaSnapshot.Table(tableName, keyType, "WalkBean");
 		schemas.addTable(st);
-		return schemas;
+		return schemas.build();
 	}
 
 	@Test
@@ -227,15 +226,15 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 
 				var previous = buildSchemas("amount", "long", "decimal");
 				var current = buildSchemas("amount", "long", "decimal");
-				var reopened = current.newRelationalTable(mapping, "amount", previous);
+				var reopened = RelationalSchema.build(current, previous, mapping, "amount");
 				Assertions.assertTrue(reopened.add.isEmpty() && reopened.remove.isEmpty() && reopened.change.isEmpty());
 
-				current.beans.get("WalkBean").getVariables().get(1).name = "renamed";
-				var renamed = current.newRelationalTable(mapping, "amount", previous);
+				current = buildSchemas("amount", "long", "decimal", "renamed");
+				var renamed = RelationalSchema.build(current, previous, mapping, "amount");
 				Assertions.assertEquals(1, renamed.change.size());
 				Assertions.assertEquals("renamed", renamed.change.getFirst().current().name);
 				var text = buildSchemas("amount", "long", "string");
-				Assertions.assertThrows(IllegalStateException.class, () -> text.newRelationalTable(mapping, "amount", previous));
+				Assertions.assertThrows(IllegalStateException.class, () -> RelationalSchema.build(text, previous, mapping, "amount"));
 			} finally {
 				database.close();
 			}

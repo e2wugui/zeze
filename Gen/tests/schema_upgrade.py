@@ -124,14 +124,14 @@ public class Upgrade {
                     throw ex;
                 assert Arrays.equals(stored, snapshot(app));
             }
-            var schemas = app.getSchemas();
-            assert schemas.tables.containsKey(table.getName());
-            assert !timer || schemas.beans.containsKey("Zeze.Builtin.Timer.BNode");
-            var bean = schemas.beans.get(timer ? "Zeze.Builtin.Timer.BTimer" : "store.Store.Row");
+            var schemas = app.getSchemaSnapshot();
+            assert schemas.tables().containsKey(table.getName());
+            assert !timer || schemas.beans().containsKey("Zeze.Builtin.Timer.BNode");
+            var bean = schemas.beans().get(timer ? "Zeze.Builtin.Timer.BTimer" : "store.Store.Row");
             for (int id : timer ? new int[]{4} : new int[]{1, 2}) {
-                var map = bean.getVariables().get(id).dynamicBeans;
+                var map = bean.fields().get(id).dynamicBeans();
                 assert map.size() == 4 + (hasOriginal ? 1 : 0) + (hasSecond ? 1 : 0);
-                assert hasSecond == schemas.beans.containsKey("demo.Game.PayloadDetail");
+                assert hasSecond == schemas.beans().containsKey("demo.Game.PayloadDetail");
                 assert hasOriginal == "demo.Game.BTimerPayload".equals(map.get(-657849324362804513L));
             }
         } finally {

@@ -42,9 +42,9 @@ public class TestDynamicRegistry {
 	@Test
 	public void extensionMatchesPersistedSchemaAndWireType() {
 		var schemas = demoAssembler().assemble(List.of(new tNodes()));
-		var timer = schemas.beans.get("Zeze.Builtin.Timer.BTimer");
-		assertEquals("demo.Game.BTimerPayload", timer.getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
-		assertTrue(schemas.beans.containsKey("demo.Game.BTimerPayload"));
+		var timer = schemas.beans().get("Zeze.Builtin.Timer.BTimer");
+		assertEquals("demo.Game.BTimerPayload", timer.fields().get(4).dynamicBeans().get(BTimerPayload.TYPEID));
+		assertTrue(schemas.beans().containsKey("demo.Game.BTimerPayload"));
 		demoAssembler(); // repeated initialization in the same JVM
 		var data = new BTimerPayload();
 		data.setTargetId(42);
@@ -62,11 +62,10 @@ public class TestDynamicRegistry {
 	public void removingAnExtensionBreaksCompatibilityWithStoredSchema() {
 		var previous = demoAssembler().assemble(List.of(new tNodes()));
 		var current = demoAssembler().assemble(List.of(new tNodes()));
-		var name = "Zeze.Builtin.Timer.BTimer";
-		var field = current.beans.get(name).getVariables().get(4);
 		Zeze.Metadata.SchemaCompatibility.check(previous, current, true);
-		field.dynamicBeans.remove(BTimerPayload.TYPEID);
-		assertThrows(IllegalStateException.class, () -> Zeze.Metadata.SchemaCompatibility.check(previous, current, true));
+		var withoutExtension = new Zeze.Metadata.SchemaAssembler().assemble(List.of(new tNodes()));
+		assertThrows(IllegalStateException.class, () ->
+				Zeze.Metadata.SchemaCompatibility.check(previous, withoutExtension, true));
 	}
 
 	@Test

@@ -6,7 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.stream.Collectors;
-import Zeze.Metadata.SchemaSnapshot.Variable;
+import Zeze.Metadata.SchemaSnapshot.Field;
 import Zeze.Transaction.DatabaseRelationalMapping;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -31,11 +31,11 @@ public final class RelationalSchema {
 			return name + ':' + variableId + ":" + sqlType;
 		}
 
-		public Column(String name, int[] varIds, Variable variable, String sqlType) {
+		public Column(String name, int[] varIds, Field variable, String sqlType) {
 			this.name = name;
 			this.varIds = varIds;
-			this.variableId = variable.id;
-			this.variableTypeName = variable.typeName;
+			this.variableId = variable.id();
+			this.variableTypeName = variable.typeName();
 			this.sqlType = sqlType;
 		}
 	}
@@ -147,9 +147,9 @@ public final class RelationalSchema {
 	}
 
 	/** 按表名分别从当前和历史快照展开列，历史中缺席的表按新表处理。 */
-	static RelationalTable build(SchemaSnapshot schemas, @Nullable SchemaSnapshot previous, DatabaseRelationalMapping mapping,
+	public static RelationalTable build(SchemaSnapshot schemas, @Nullable SchemaSnapshot previous, DatabaseRelationalMapping mapping,
 								 String name) {
-		var table = schemas.tables.get(name);
+		var table = schemas.tables().get(name);
 		if (table == null)
 			throw new IllegalStateException("schema table not found: " + name);
 		var current = new ArrayList<Column>();
@@ -157,7 +157,7 @@ public final class RelationalSchema {
 		var result = new RelationalTable(name, current, keys);
 		logger.info("current.columns={}", current);
 		if (previous != null) {
-			var old = previous.tables.get(name);
+			var old = previous.tables().get(name);
 			if (old != null) {
 				result.previousKeyColumns = expandColumns(previous, old, result.previous, mapping);
 				logger.info("previous.columns={}", result.previous);
@@ -171,15 +171,10 @@ public final class RelationalSchema {
 	private static String expandColumns(SchemaSnapshot schemas, SchemaSnapshot.Table table, ArrayList<Column> columns,
 						DatabaseRelationalMapping mapping) {
 		var builder = new RelationalSchema(schemas, columns, mapping);
-		var key = new Variable();
-		key.id = 1;
-		key.name = "__key";
-		key.typeName = table.keyName;
-		builder.expand(key, key.name, new int[]{1}, true);
+		var key = new Field(1, "__key", table.keyName());
+		builder.expand(key, key.name(), new int[]{1}, true);
 		int keyCount = columns.size();
-		var value = new Variable();
-		value.id = 2;
-		value.typeName = table.valueName;
+		var value = new Field(2, "", table.valueName());
 		builder.expand(value, "", new int[]{2}, false);
 		// 主键路径以 1 开头，值列以 2 开头，排序后主键始终在前。
 		columns.sort(COLUMN_ORDER);
@@ -199,14 +194,14 @@ public final class RelationalSchema {
 		return result;
 	}
 
-	private void expand(Variable variable, String name, int[] path, boolean key) {
-		var type = variable.typeName;
-		var bean = schemas.beans.get(type);
+	private void expand(Field variable, String name, int[] path, boolean key) {
+		var type = variable.typeName();
+		var bean = schemas.beans().get(type);
 		if (bean != null) {
 			if (!ancestors.add(type))
 				throw new IllegalStateException("Recursive relational field " + name);
-			for (var field : bean.getVariables().values())
-				expand(field, name.isEmpty() ? field.name : name + "_" + field.name, append(path, field.id), key);
+			for (var field : bean.fields().values())
+				expand(field, name.isEmpty() ? field.name() : name + "_" + field.name(), append(path, field.id()), key);
 			ancestors.remove(type);
 			return;
 		}

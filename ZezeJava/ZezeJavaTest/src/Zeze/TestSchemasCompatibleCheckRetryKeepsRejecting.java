@@ -29,15 +29,10 @@ public class TestSchemasCompatibleCheckRetryKeepsRejecting {
 	}
 
 	private static SchemaSnapshot schemas(String beanVarType) {
-		var s = new SchemaSnapshot();
-		var bean = new SchemaSnapshot.Bean("CompatRetryBean", false);
-		var variable = new SchemaSnapshot.Variable();
-		variable.id = 1;
-		variable.name = "x";
-		variable.typeName = beanVarType;
-		bean.addVariable(variable);
+		var s = new SchemaSnapshot.Builder();
+		var bean = new SchemaSnapshot.Bean("CompatRetryBean", false, new SchemaSnapshot.Field(1, "x", beanVarType));
 		s.addBean(bean);
 		s.addTable(new SchemaSnapshot.Table("CompatRetryTable", "long", "CompatRetryBean"));
-		return s;
+		return s.build();
 	}
 }

@@ -1,6 +1,7 @@
 package Zeze;
 
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Metadata.SchemaCodecV4;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.DatabaseMemory;
 import harness.Fast;
@@ -26,9 +27,9 @@ public class TestMemorySchemaUpgradeRetry {
 		dbConf.setDatabaseUrl(url);
 		conf.getDatabaseConfMap().put("", dbConf);
 		var app = new Application("TestMemorySchemaUpgradeRetry@" + serverId, conf);
-		var schemas = new SchemaSnapshot();
+		var schemas = new SchemaSnapshot.Builder();
 		schemas.addTable(new SchemaSnapshot.Table(TABLE, "long", "int", version));
-		app.setSchemas(schemas);
+		app.setSchemas(schemas.build());
 		return app;
 	}
 
@@ -56,15 +57,14 @@ public class TestMemorySchemaUpgradeRetry {
 		var key = ByteBuffer.Allocate();
 		key.WriteString("zeze.Schemas.V4." + app.getConfig().getServerId());
 		var metadata = requireNonNull(database(app).getDataWithVersion(key));
-		var schemas = new SchemaSnapshot();
-		schemas.decode(requireNonNull(metadata.data));
-		return requireNonNull(schemas.tables.get(TABLE)).version;
+		var schemas = SchemaCodecV4.decode(requireNonNull(metadata.data));
+		return requireNonNull(schemas.tables().get(TABLE)).version();
 	}
 
 	private static void seedPreviousSchema(String url, int serverId) throws Exception {
 		var previous = newApp(url, serverId, 0);
 		try {
-			previous.publishSchemas();
+			previous.publishSchema();
 			write(database(previous), TABLE, 10);
 		} finally {
 			database(previous).close();
@@ -84,8 +84,8 @@ public class TestMemorySchemaUpgradeRetry {
 
 		var interrupted = newApp(url, serverId, 1);
 		try {
-			interrupted.schemasCompatible();
-			// 模拟开表成功后、publishSchemas 之前中断，同一 JVM 保留后端数据。
+			interrupted.assembleAndPrecheckSchema();
+			// 模拟开表成功后、publishSchema 之前中断，同一 JVM 保留后端数据。
 			write(database(interrupted), TABLE, 20);
 			assertRowsPreserved(database(interrupted));
 			assertEquals(0, publishedVersion(interrupted));
@@ -139,7 +139,7 @@ public class TestMemorySchemaUpgradeRetry {
 		try {
 			write(db, "UnrelatedTable", 20);
 			db.renameTable("UnrelatedTable", BACKUP);
-			assertThrows(IllegalStateException.class, upgrade::schemasCompatible);
+			assertThrows(IllegalStateException.class, upgrade::assembleAndPrecheckSchema);
 			assertEquals(bytes(10), open(db, TABLE).find(bytes(1)));
 			assertEquals(bytes(20), open(db, BACKUP).find(bytes(1)));
 			assertEquals(0, publishedVersion(upgrade));

@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.WeakHashMap;
+import java.util.Map;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.CollectionRef;
 import Zeze.Metadata.Schema.Definition;
@@ -27,38 +27,54 @@ public final class SchemaAssembler {
 		final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
 	}
 
-	private final @Nullable SchemaSnapshot manual;
-	private final IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>> extensions = new IdentityHashMap<>();
-	private final HashMap<String, Definition> definitionsByName = new HashMap<>();
-	private final WeakHashMap<SchemaSnapshot, Definitions> assembled = new WeakHashMap<>();
-
-	public SchemaAssembler() {
-		manual = null;
+	// 配置按注册批次替换，已经装配的表和后续增量始终使用同一份扩展定义。
+	private record Bindings(Map<DynamicDef, LinkedHashSet<BeanDef>> extensions, Map<String, Definition> names) {
 	}
 
-	/** 手写定义作为每次装配的输入，装配期间不得修改。 */
-	public SchemaAssembler(SchemaSnapshot manual) {
+	private final @Nullable SchemaSnapshot manual;
+	private Bindings bindings = new Bindings(Map.of(), Map.of());
+
+	public SchemaAssembler() {
+		this(null);
+	}
+
+	public SchemaAssembler(@Nullable SchemaSnapshot manual) {
 		this.manual = manual;
+	}
+
+	public @Nullable SchemaSnapshot manual() {
+		return manual;
+	}
+
+	public synchronized SchemaAssembler withManual(SchemaSnapshot snapshot) {
+		var result = new SchemaAssembler(snapshot);
+		result.bindings = bindings;
+		return result;
 	}
 
 	/** 持久化只采用显式声明，不能受同一进程内其他应用的注册顺序影响。 */
 	public synchronized void registerExtensions(List<Extension> registrations) {
-		var names = new HashMap<>(definitionsByName);
+		var names = new HashMap<>(bindings.names());
+		var extensions = new IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>>();
+		bindings.extensions().forEach((type, beans) -> extensions.put(type, new LinkedHashSet<>(beans)));
 		for (var extension : registrations) {
 			for (Definition def : List.of(extension.target().schema, extension.candidate())) {
 				if (names.computeIfAbsent(def.name(), ignored -> def) != def)
 					throw new IllegalStateException("Conflicting schema definition " + def.name());
 			}
-		}
-		DynamicRegistry.registerExtensions(registrations);
-		definitionsByName.putAll(names);
-		for (var extension : registrations)
 			extensions.computeIfAbsent(extension.target().schema, ignored -> new LinkedHashSet<>())
 					.add(extension.candidate());
+		}
+		DynamicRegistry.registerExtensions(registrations);
+		bindings = new Bindings(extensions, names);
 	}
 
-	public synchronized SchemaSnapshot assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
-		var graph = new Graph();
+	public SchemaSnapshot assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
+		return assembleRuntime(registered, manual != null ? manual.appVersion() : 0).snapshot();
+	}
+
+	public synchronized Assembly assembleRuntime(Iterable<? extends Zeze.Transaction.Table> registered, long appVersion) {
+		var graph = new Graph(bindings);
 		for (var table : registered) {
 			if (!table.isMemory()) {
 				var def = Schema.tableDefOf(table);
@@ -66,57 +82,95 @@ public final class SchemaAssembler {
 					graph.add(table.getName(), def);
 			}
 		}
-		if (manual != null)
-			manual.copyTo(graph.schemas);
-		assembled.put(graph.schemas, graph.definitions);
-		return graph.schemas;
+		if (manual != null) {
+			manual.tables().values().forEach(graph.schemas::addTable);
+			manual.beans().values().forEach(graph.schemas::addBean);
+		}
+		graph.schemas.appVersion(appVersion);
+		return new Assembly(graph);
 	}
 
-	/** Application 持开表锁串行调用。同一快照内按完整装配规则检查定义，发布成功后才合入。 */
-	public void openTable(SchemaSnapshot current, String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
-			throws Exception {
-		var graph = new Graph();
-		synchronized (this) {
-			graph.add(name, definition);
-			graph.checkAgainst(current, assembled.get(current), name);
+	/** 每次装配独占运行态索引。读者在开表期间仍可取得上一次成功安装的快照。 */
+	public static final class Assembly {
+		private final Bindings bindings;
+		private boolean opening;
+		private final SchemaSnapshot.Builder current;
+		private final Definitions installed;
+		private @Nullable SchemaSnapshot cached;
+
+		private Assembly(Graph graph) {
+			bindings = graph.bindings;
+			current = graph.schemas;
+			installed = graph.definitions;
 		}
-		var pending = graph.schemas;
-		openAndPublish.run(pending);
-		synchronized (this) {
-			var installed = assembled.get(current);
-			if (installed == null)
-				assembled.put(current, graph.definitions);
-			else {
-				installed.byName.putAll(graph.definitions.byName);
-				installed.beansByTypeId.putAll(graph.definitions.beansByTypeId);
+
+		public synchronized SchemaSnapshot snapshot() {
+			if (cached == null)
+				cached = current.build();
+			return cached;
+		}
+
+		/** Application 持开表锁串行调用。发布成功后才安装增量并使缓存失效。 */
+		public void openTable(String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
+				throws Exception {
+			synchronized (this) {
+				if (opening)
+					throw new IllegalStateException("Schema installation already in progress: " + name);
+				opening = true;
+			}
+			try {
+				var graph = new Graph(bindings);
+				graph.add(name, definition);
+				graph.checkAgainst(current, installed, name);
+				var pending = graph.schemas.appVersion(current.appVersion).build();
+				openAndPublish.run(pending);
+				synchronized (this) {
+					installed.byName.putAll(graph.definitions.byName);
+					installed.beansByTypeId.putAll(graph.definitions.beansByTypeId);
+					pending.beans().forEach(current.beans::putIfAbsent);
+					current.tables.putAll(pending.tables());
+					cached = null;
+				}
+			} finally {
+				synchronized (this) {
+					opening = false;
+				}
 			}
 		}
-		pending.beans.forEach(current.beans::putIfAbsent);
-		current.tables.putAll(pending.tables);
+	}
+
+	private static final class FieldBuilder {
+		String keyName = "";
+		String valueName = "";
+		Map<Long, String> dynamicBeans = Map.of();
 	}
 
 	/** Mark each definition before following recursive edges. */
-	private final class Graph {
-		private final SchemaSnapshot schemas = new SchemaSnapshot();
+	private static final class Graph {
+		private final Bindings bindings;
+		private final SchemaSnapshot.Builder schemas = new SchemaSnapshot.Builder();
 		private final Definitions definitions = new Definitions();
 
-		void checkAgainst(SchemaSnapshot current, @Nullable Definitions installed, String name) {
+		Graph(Bindings bindings) {
+			this.bindings = bindings;
+		}
+
+		void checkAgainst(SchemaSnapshot.Builder current, Definitions installed, String name) {
 			var table = current.tables.get(name);
 			if (table != null) {
 				// 已关闭的表可以按原定义重新打开，不能借此替换同名表。
 				var next = schemas.tables.get(name);
-				if (table.version != next.version || !table.keyName.equals(next.keyName)
-						|| !table.valueName.equals(next.valueName))
+				if (!table.equals(next))
 					throw new IllegalStateException("Conflicting schema table " + name);
 			}
 			for (var def : definitions.byName.values()) {
-				var old = installed != null ? installed.byName.get(def.name()) : null;
+				var old = installed.byName.get(def.name());
 				if (old == def)
 					continue;
 				// 手写 Bean 没有静态定义，和完整装配一样拒绝同名覆盖。
 				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
 					throw new IllegalStateException("Conflicting schema definition " + def.name());
-				if (installed != null && def instanceof BeanDef b && !(b.factories instanceof Schema.Key)) {
+				if (def instanceof BeanDef b && !(b.factories instanceof Schema.Key)) {
 					var other = installed.beansByTypeId.get(b.typeId);
 					if (other != null)
 						throw new IllegalStateException("Conflicting typeId " + b.typeId
@@ -132,7 +186,7 @@ public final class SchemaAssembler {
 			schemas.addTable(new SchemaSnapshot.Table(name, key, value.name, table.version()));
 		}
 
-		private String visit(TypeRef type, SchemaSnapshot.@Nullable Variable field) {
+		private String visit(TypeRef type, @Nullable FieldBuilder field) {
 			return switch (type) {
 				case Scalar(var name) -> name;
 				case Ref(var target) -> switch (Schema.requireStatic(target, "SCHEMA", Definition.class)) {
@@ -169,14 +223,15 @@ public final class SchemaAssembler {
 			};
 		}
 
-		private void visitDynamic(DynamicDef d, SchemaSnapshot.Variable field) {
+		private void visitDynamic(DynamicDef d, FieldBuilder field) {
 			boolean first = mark(d);
+			field.dynamicBeans = new HashMap<>();
 			d.staticIndex().forEach((wireId, bean) -> {
 				field.dynamicBeans.put(wireId, bean.name);
 				if (first)
 					visitBean(bean);
 			});
-			var candidates = extensions.get(d);
+			var candidates = bindings.extensions().get(d);
 			if (candidates != null) {
 				for (var bean : candidates) {
 					var existing = field.dynamicBeans.putIfAbsent(bean.typeId, bean.name);
@@ -190,7 +245,7 @@ public final class SchemaAssembler {
 
 		private boolean mark(Definition d) {
 			var old = definitions.byName.putIfAbsent(d.name(), d);
-			if (old != null && old != d || definitionsByName.getOrDefault(d.name(), d) != d)
+			if (old != null && old != d || bindings.names().getOrDefault(d.name(), d) != d)
 				throw new IllegalStateException("Conflicting schema definition " + d.name());
 			return old == null;
 		}
@@ -201,15 +256,13 @@ public final class SchemaAssembler {
 			boolean key = b.factories instanceof Schema.Key;
 			if (!key && definitions.beansByTypeId.putIfAbsent(b.typeId, b) != null)
 				throw new IllegalStateException("Conflicting typeId " + b.typeId + " for " + b.name);
-			var bean = new SchemaSnapshot.Bean(b.name, key);
-			schemas.addBean(bean);
+			var fields = new java.util.ArrayList<SchemaSnapshot.Field>();
 			for (var f : b.fields) {
-				var v = new SchemaSnapshot.Variable();
-				v.id = f.id();
-				v.name = f.name();
-				v.typeName = visit(f.type(), v);
-				bean.addVariable(v);
+				var v = new FieldBuilder();
+				var typeName = visit(f.type(), v);
+				fields.add(new SchemaSnapshot.Field(f.id(), f.name(), typeName, v.keyName, v.valueName, v.dynamicBeans));
 			}
+			schemas.addBean(new SchemaSnapshot.Bean(b.name, key, fields, List.of()));
 		}
 	}
 }
