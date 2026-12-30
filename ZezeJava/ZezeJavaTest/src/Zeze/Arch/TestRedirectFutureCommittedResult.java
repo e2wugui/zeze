@@ -44,7 +44,6 @@ public class TestRedirectFutureCommittedResult {
 		database.setDatabaseUrl("redirect_committed_result_" + config.getServerId());
 		config.getDatabaseConfMap().put("", database);
 		app = new Application("RedirectFutureCommittedResult@" + config.getServerId(), config);
-		app.setSchemas(new demo.Schemas());
 		table = new Table3();
 		app.addTable("", table);
 		new ProviderApp(app); // runFuture只需真实Application；服务不启动，也无需外部SM。

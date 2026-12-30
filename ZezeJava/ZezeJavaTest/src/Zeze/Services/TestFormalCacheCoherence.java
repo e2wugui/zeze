@@ -90,7 +90,6 @@ public class TestFormalCacheCoherence {
 			db.setDatabaseUrl("formal_cache_coherence_" + id); // ALL apps in this deployment share this backend.
 			conf.getDatabaseConfMap().put("", db);
 			var app = new Application("FormalCacheCoherence" + conf.getServerId(), conf);
-			app.setSchemas(new demo.Schemas());
 			var table = new tflush();
 			app.addTable("", table);
 			apps.add(app);

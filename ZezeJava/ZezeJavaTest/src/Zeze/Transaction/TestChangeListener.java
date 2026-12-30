@@ -52,7 +52,6 @@ public class TestChangeListener {
 		db.setDatabaseUrl("test_change_listener_" + conf.getServerId());
 		conf.getDatabaseConfMap().put("", db);
 		app = new Application("TestChangeListener", conf);
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), table);
 		app.start();
 		addListener();

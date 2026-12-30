@@ -68,7 +68,6 @@ public class TestCollectionEncodeSnapshot {
 		db.setDatabaseUrl("collection_encode_snapshot_" + id);
 		config.getDatabaseConfMap().put("", db);
 		var app = new Application("CollectionEncodeSnapshot" + id, config);
-		app.setSchemas(new demo.Schemas());
 		var table = new tflush();
 		//noinspection DataFlowIssue
 		app.addTable(config.getTableConf("demo_Module1_tflush").getDatabaseName(), table);

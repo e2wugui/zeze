@@ -89,7 +89,7 @@ public final class App extends Zeze.AppBase {
 		// 只生成Redirect源码后返回——main据Start返回值不进入wait，进程自然退出。
 		if (genFileSrcRoot != null) {
 			started = true;
-			GenModule.instance.generateRedirectSources(genFileSrcRoot, this, redirectModuleClasses(),
+			GenModule.instance.generateRedirectSources(genFileSrcRoot, this, moduleClasses(),
 					Boolean.getBoolean("GenFileTryCompile"));
 			return; // 不得带空Zeze继续启动
 		}
@@ -257,7 +257,7 @@ public final class App extends Zeze.AppBase {
         }
     }
 
-    public static Class<?>[] redirectModuleClasses() {
+    public static Class<?>[] moduleClasses() {
         return new Class[] {
             Game.Login.ModuleLogin.class,
             Game.Item.ModuleItem.class,
@@ -276,9 +276,8 @@ public final class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
-            getZeze().setSchemas(new Game.Schemas());
             getZeze().initialize(this);
-            var _modules_ = createRedirectModules(redirectModuleClasses());
+            var _modules_ = createModules(moduleClasses());
 
             Game_Login = (Game.Login.ModuleLogin)_modules_[0];
             Game_Login.Initialize(this);

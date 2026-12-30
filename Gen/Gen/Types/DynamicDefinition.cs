@@ -111,12 +111,12 @@ namespace Zeze.Gen.Types
     }
     internal sealed class DynamicExtension
     {
-        private readonly ModuleSpace space;
+        private readonly Module space;
         private readonly XmlElement xml;
         internal DynamicDefinition Target { get; private set; }
         internal List<Bean> Beans { get; } = new();
 
-        internal DynamicExtension(ModuleSpace space, XmlElement xml)
+        internal DynamicExtension(Module space, XmlElement xml)
         {
             this.space = space;
             this.xml = xml;

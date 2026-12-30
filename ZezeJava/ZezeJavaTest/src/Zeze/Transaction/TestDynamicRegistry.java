@@ -33,13 +33,19 @@ public class TestDynamicRegistry {
 		}
 	}
 
+	private static Zeze.Metadata.SchemaAssembler demoAssembler() {
+		var assembler = new Zeze.Metadata.SchemaAssembler();
+		assembler.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
+		return assembler;
+	}
+
 	@Test
 	public void extensionMatchesPersistedSchemaAndWireType() {
-		var schemas = new demo.Schemas().assemble(List.of(new tNodes()));
+		var schemas = demoAssembler().assemble(List.of(new tNodes()));
 		var timer = schemas.beans.get("Zeze.Builtin.Timer.BTimer");
 		assertEquals("demo.Game.BTimerPayload", timer.getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
 		assertTrue(schemas.beans.containsKey("demo.Game.BTimerPayload"));
-		new demo.Schemas(); // repeated initialization in the same JVM
+		demoAssembler(); // repeated initialization in the same JVM
 		var data = new BTimerPayload();
 		data.setTargetId(42);
 		var original = new BTimer();
@@ -54,8 +60,8 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void removingAnExtensionBreaksCompatibilityWithStoredSchema() {
-		var previous = new demo.Schemas().assemble(List.of(new tNodes()));
-		var current = new demo.Schemas().assemble(List.of(new tNodes()));
+		var previous = demoAssembler().assemble(List.of(new tNodes()));
+		var current = demoAssembler().assemble(List.of(new tNodes()));
 		var name = "Zeze.Builtin.Timer.BTimer";
 		var field = current.beans.get(name).getVariables().get(4);
 		Zeze.Metadata.SchemaCompatibility.check(previous, current, true);
@@ -200,7 +206,7 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void detachedValueKeepsItsIdentityAcrossThreads() throws Exception {
-		new demo.Schemas();
+		demoAssembler();
 		var field = new TimerCustomData();
 		field.setBean(new BTimerPayload());
 		int hash = field.hashCode();

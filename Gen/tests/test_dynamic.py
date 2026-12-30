@@ -167,12 +167,15 @@ class DynamicTest(unittest.TestCase):
                  '<extend ref="check.Demo.Payload"><value bean="TimerData"/></extend></module>')
         first = project("A", "Plain").replace("</project>", '<module ref="Activity"/></project>')
         root = self.generate(model, first + project("B", "Record"), extra=extra)
-        for path in ["shared/check/Demo/Payload.java", "B/check/Schemas.java"]:
-            self.assertNotIn("TimerData", (root / path).read_text())
-        schema = (root / "A/check/Schemas.java").read_text()
-        self.assertIn("Zeze.Metadata.Schema.extensionsOf(check.Activity.AbstractModule.class)", schema)
+        self.assertNotIn("TimerData", (root / "shared/check/Demo/Payload.java").read_text())
+        self.assertFalse((root / "A/check/Schemas.java").exists())
+        self.assertFalse((root / "B/check/Schemas.java").exists())
         module = (root / "A/check/Activity/AbstractModule.java").read_text()
         self.assertIn(".extend(check.Demo.Payload.class, check.Activity.TimerData.class)", module)
+        self.assertNotIn("registerExtensions(", module)
+        app_code = (root / "srcA/check/App.java").read_text()
+        self.assertIn("public static Class<?>[] moduleClasses()", app_code)
+        self.assertIn("createModules(moduleClasses())", app_code)
         bean_code = (root / "shared/check/Activity/TimerData.java").read_text()
         self.assertIn("TimerData::new", bean_code)
         self.assertIn("Data::new", bean_code)
@@ -213,16 +216,14 @@ class DynamicTest(unittest.TestCase):
         component = (old / "src/check/Store/AbstractStore.java").read_text()
         self.assertIn("Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();", component)
         self.assertNotIn(".table(", component)
-        before = (old / "out/check/Schemas.java").read_text()
-        after = (new / "out/check/Schemas.java").read_text()
-        self.assertIn("Zeze.Metadata.Schema.extensionsOf(check.Demo.AbstractModule.class)", before)
-        module = (old / "out/check/Demo/AbstractModule.java").read_text()
-        self.assertIn(".extend(Zeze.Builtin.Timer.TimerCustomData.class, check.Demo.Payload.class)", module)
+        self.assertFalse((old / "out/check/Schemas.java").exists())
+        self.assertFalse((new / "out/check/Schemas.java").exists())
+        module_before = (old / "out/check/Demo/AbstractModule.java").read_text()
+        module_after = (new / "out/check/Demo/AbstractModule.java").read_text()
+        self.assertIn(".extend(Zeze.Builtin.Timer.TimerCustomData.class, check.Demo.Payload.class)", module_before)
+        self.assertNotIn("registerExtensions(", module_before)
         self.assertIn("Detail.class", (old / "out/check/Demo/Payload.java").read_text())
-        self.assertNotIn("Zeze.Metadata.Schema.extensionsOf(", after)
-        for schema in (before, after):
-            self.assertNotIn("Zeze_Builtin_Timer_tNodes", schema)
-            self.assertNotIn("check_Store_tRecords", schema)
+        self.assertNotIn("registerExtensions(", module_after)
 
     def test_reject_invalid_extensions(self):
         ref = '<extend ref="Payload"><value bean="Value"/></extend>'
@@ -234,6 +235,8 @@ class DynamicTest(unittest.TestCase):
         self.generate(model + ref, app, "Duplicate candidate or typeId")
         self.generate(model + '<extend ref="Payload"/>', app, "Empty extension")
         self.generate(model + '<extend ref="Missing"/>', app, "NamedObject not found")
+        self.generate(model, app, "<extend> must be declared inside a <module>",
+                      extra='<extend ref="check.Demo.Payload"><value bean="check.Demo.Value"/></extend>')
 
     def test_nullable_name(self):
         model = self.model.replace("Payload", "Nullable")

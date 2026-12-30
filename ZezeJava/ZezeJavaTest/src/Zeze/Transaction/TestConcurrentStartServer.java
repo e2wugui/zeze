@@ -39,7 +39,6 @@ public class TestConcurrentStartServer {
 					// 并发注册相同模式和表，避免 demo.App 另外绑定固定 HTTP 端口。
 					var zeze = new Application("ZezeJavaTest", harness.TestDatabaseConfig.apply(conf));
 					apps[index] = zeze;
-					zeze.setSchemas(new demo.Schemas());
 					zeze.addTable("", new demo.Module1.tflush());
 					zeze.start();
 					zeze.endStart();

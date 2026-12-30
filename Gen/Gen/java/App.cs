@@ -149,7 +149,7 @@ namespace Zeze.Gen.java
             sw.WriteLine();
             if (project.AllOrderDefineModules.Count > 0)
             {
-                sw.WriteLine("    public static Class<?>[] redirectModuleClasses() {");
+                sw.WriteLine("    public static Class<?>[] moduleClasses() {");
                 sw.WriteLine("        return new Class[] {");
                 foreach (Module m in project.AllOrderDefineModules)
                 {
@@ -163,12 +163,11 @@ namespace Zeze.Gen.java
             sw.WriteLine("    public void createModules() throws Exception {");
             sw.WriteLine("        lock();");
             sw.WriteLine("        try {");
-            sw.WriteLine("            getZeze().setSchemas(new " + project.Solution.Path(".", "Schemas") + "());");
             sw.WriteLine("            getZeze().initialize(this);");
 
             if (project.AllOrderDefineModules.Count > 0)
             {
-                sw.WriteLine("            var _modules_ = createRedirectModules(redirectModuleClasses());");
+                sw.WriteLine("            var _modules_ = createModules(moduleClasses());");
                 sw.WriteLine();
                 int index = 0;
                 foreach (Module m in project.AllOrderDefineModules)

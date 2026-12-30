@@ -63,7 +63,6 @@ public class TestProviderDirectAllRedoLeak extends AppBase {
 		dbConf.setDatabaseUrl("test_pdr_all_redo_" + conf.getServerId()); // Memory库，独立url=独立存储
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		zeze = new Application("TestPDRAllRedoLeak" + conf.getServerId(), conf);
-		zeze.setSchemas(new demo.Schemas());
 		// 表注册必须在zeze.start()（打开数据库）之前完成。
 		zeze.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), new Table1());
 		// 哑构造 ProviderApp（zeze/redirect 就绪，成员 null——7 参构造需要 ServiceManager，

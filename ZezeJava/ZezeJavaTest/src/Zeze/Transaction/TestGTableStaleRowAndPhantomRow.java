@@ -59,7 +59,6 @@ public class TestGTableStaleRowAndPhantomRow {
 		dbConf.setDatabaseUrl("gtable_stale_phantom_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestT27PhantomRow" + conf.getServerId(), conf);
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(conf.getTableConf("demo_ModuleGTable_tGTable2")).getDatabaseName(), new tGTable2());
 		app.start();
 		var table = (tGTable2)app.getTable("demo_ModuleGTable_tGTable2");

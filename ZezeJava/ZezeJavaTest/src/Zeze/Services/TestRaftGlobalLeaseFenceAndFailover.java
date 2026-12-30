@@ -121,7 +121,6 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 			conf.getDatabaseConfMap().put("", db);
 			app = new Application("RaftGlobalLeaseGs" + serverId, conf);
 			app.setHaltHandlerForTest(haltCode::set);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 		}

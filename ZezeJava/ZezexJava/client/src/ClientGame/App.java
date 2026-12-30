@@ -130,7 +130,7 @@ public class App extends Zeze.AppBase {
         }
     }
 
-    public static Class<?>[] redirectModuleClasses() {
+    public static Class<?>[] moduleClasses() {
         return new Class[] {
             Zeze.Builtin.Game.Online.ModuleOnline.class,
             Zeze.Builtin.Game.Bag.ModuleBag.class,
@@ -146,9 +146,8 @@ public class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
-            getZeze().setSchemas(new ClientGame.Schemas());
             getZeze().initialize(this);
-            var _modules_ = createRedirectModules(redirectModuleClasses());
+            var _modules_ = createModules(moduleClasses());
 
             Zeze_Builtin_Game_Online = (Zeze.Builtin.Game.Online.ModuleOnline)_modules_[0];
             Zeze_Builtin_Game_Online.Initialize(this);

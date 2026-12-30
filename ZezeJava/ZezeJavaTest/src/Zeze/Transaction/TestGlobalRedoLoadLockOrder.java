@@ -61,7 +61,6 @@ public class TestGlobalRedoLoadLockOrder {
 			database.setDatabaseUrl(databaseUrl);
 			config.getDatabaseConfMap().put("", database);
 			app = new Application("GlobalRedoLoadLockOrder" + id, config);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 		}

@@ -40,7 +40,6 @@ public class TestFormalRollback {
 			database.setDatabaseUrl("formal_rollback_" + config.getServerId());
 			config.getDatabaseConfMap().put("", database);
 			app = new Application("FormalRollback" + config.getServerId(), config);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 			ok(() -> {

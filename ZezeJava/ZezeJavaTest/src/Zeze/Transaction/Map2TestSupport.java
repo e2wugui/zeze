@@ -85,7 +85,6 @@ public final class Map2TestSupport {
 		database.setDatabaseUrl(name + '_' + id);
 		config.getDatabaseConfMap().put("", database);
 		var app = new Application(name + id, config);
-		app.setSchemas(new demo.Schemas());
 		//noinspection DataFlowIssue
 		app.addTable(config.getTableConf("demo_Module1_tflush").getDatabaseName(), new tflush());
 		app.start();

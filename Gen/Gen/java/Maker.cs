@@ -50,7 +50,6 @@ namespace Zeze.Gen.java
                 if (Project.GenTables.Contains(table.Gen))
                     new TableFormatter(table, genCommonDir).Make();
             });
-            new Schemas(Project, genDir).Make();
 
             new App(Project, genDir, srcDir).Make();
 

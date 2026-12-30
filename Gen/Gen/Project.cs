@@ -183,9 +183,9 @@ namespace Zeze.Gen
 
         internal Dictionary<Types.DynamicDefinition, SortedDictionary<long, Types.Bean>> Extensions { get; } = new();
 
-        private void CollectExtensions(ModuleSpace space)
+        private void CollectExtensions(Module module)
         {
-            foreach (var extension in space.Extensions)
+            foreach (var extension in module.Extensions)
             {
                 var target = extension.Target;
                 target.CollectKinds();
@@ -216,7 +216,6 @@ namespace Zeze.Gen
             MakingInstance = this;
             AllOrderDefineModules = IncludeAllModules.Equals("true") ? GetSolutionAllModules() : GetAllOrderdRefModules();
 
-            CollectExtensions(Solution);
             foreach (var module in AllOrderDefineModules)
                 CollectExtensions(module);
 

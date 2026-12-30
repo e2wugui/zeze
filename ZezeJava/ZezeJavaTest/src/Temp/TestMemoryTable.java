@@ -33,7 +33,6 @@ public class TestMemoryTable {
 		var app = new Application("MemoryTable", config);
 		try {
 			var table = new tMemorySize();
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 			for (boolean before : new boolean[]{false, true})

@@ -36,7 +36,6 @@ public class TestTable {
 		db.setDatabaseUrl("table_crud_" + config.getServerId());
 		config.getDatabaseConfMap().put("", db);
 		app = new Application("TestTable", config);
-		app.setSchemas(new demo.Schemas());
 		app.addTable("", first);
 		app.addTable("", second);
 		app.start();

@@ -46,7 +46,6 @@ public class TestDynamicBeanElementLogKey {
 		dbConf.setDatabaseUrl(FastServerIds.URL_TEST_DYNAMIC_BEAN_ELEMENT_LOG_KEY);
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		app = new Application("TestDynamicBeanElementLogKey" + conf.getServerId(), conf);
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), new Table1());
 		app.start();
 		table1 = (Table1)app.getTable("demo_Module1_Table1");

@@ -112,7 +112,6 @@ public class TestGlobalLeaseFenceAndFailover {
 			conf.getDatabaseConfMap().put("", db);
 			app = new Application("GlobalLeaseFence" + serverId, conf);
 			app.setHaltHandlerForTest(haltExitCode::set);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 		}
@@ -493,7 +492,6 @@ public class TestGlobalLeaseFenceAndFailover {
 		app.setHaltHandlerForTest(haltCode::set);
 		var t1 = new tflush();
 		var t2 = new demo.Module1.tflush("second_db");
-		app.setSchemas(new demo.Schemas());
 		app.addTable("", t1);
 		app.addTable("db2", t2);
 		app.start();

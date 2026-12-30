@@ -80,7 +80,6 @@ public class SimpleApp extends AppBase {
 //			System.exit(0);
 //		}
 
-		zeze.setSchemas(new demo.Schemas());
 		zeze.start();
 		Objects.requireNonNull(((ProviderWithOnline)providerApp.providerImplement)).start();
 		providerApp.providerService.start();

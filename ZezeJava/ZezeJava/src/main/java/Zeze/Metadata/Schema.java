@@ -77,13 +77,6 @@ public final class Schema {
 		}
 	}
 
-	public static List<Extension> extensionsOf(Class<?>... modules) {
-		var result = new ArrayList<Extension>();
-		for (var module : modules)
-			result.addAll(requireStatic(module, "SCHEMA", ModuleDef.class).extensions());
-		return List.copyOf(result);
-	}
-
 	// ---- Public builders ----
 
 	public static final class ModuleBuilder {
@@ -421,5 +414,9 @@ public final class Schema {
 		while (table instanceof TableDynamic<?, ?> dynamic)
 			table = dynamic.getTemplate();
 		return findStatic(table.getClass(), "SCHEMA", TableDef.class);
+	}
+
+	public static @Nullable ModuleDef moduleDefOf(Class<?> moduleClass) {
+		return findStatic(moduleClass, "SCHEMA", ModuleDef.class);
 	}
 }

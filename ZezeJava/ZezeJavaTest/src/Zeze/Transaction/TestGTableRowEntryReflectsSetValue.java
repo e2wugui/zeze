@@ -101,7 +101,6 @@ public class TestGTableRowEntryReflectsSetValue {
 		db.setDatabaseUrl("GTableRowEntrySetValueRemove_" + id);
 		config.getDatabaseConfMap().put("", db);
 		var app = new Application("GTableRowEntrySetValueRemove" + id, config);
-		app.setSchemas(new demo.Schemas());
 		app.addTable("", new tGTable());
 		app.start();
 		try {

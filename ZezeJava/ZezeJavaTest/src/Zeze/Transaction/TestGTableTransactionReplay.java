@@ -42,7 +42,6 @@ public class TestGTableTransactionReplay {
         database.setDatabaseUrl("GTableTransactionReplay_" + id);
         config.getDatabaseConfMap().put("", database);
         var app = new Application("GTableTransactionReplay" + id, config);
-        app.setSchemas(new demo.Schemas());
         app.addTable("", new tGTable());
         app.addTable("", new tGTable2());
         app.start();

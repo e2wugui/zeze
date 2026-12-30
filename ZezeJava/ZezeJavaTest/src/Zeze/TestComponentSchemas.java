@@ -22,6 +22,12 @@ public class TestComponentSchemas {
 	private static final String TIMER = "Zeze.Builtin.Timer.BTimer";
 	private static final String PAYLOAD = "demo.Game.BTimerPayload";
 
+	private static SchemaAssembler demoAssembler() {
+		var assembler = new SchemaAssembler();
+		assembler.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
+		return assembler;
+	}
+
 	@Test
 	public void removingLastTimerExtensionFailsBeforePublication() throws Exception {
 		var conf = new Config();
@@ -36,8 +42,7 @@ public class TestComponentSchemas {
 		var nodes = new tNodes();
 		app.addTable("", nodes);
 		try {
-			var original = new demo.Schemas();
-			app.setSchemas(original);
+			app.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 			app.schemasCompatible();
 			app.publishSchemas();
 
@@ -58,7 +63,7 @@ public class TestComponentSchemas {
 			assertNull(current.beans.get(TIMER).getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
 			assertFalse(current.beans.containsKey(PAYLOAD));
 
-			app.setSchemas(new demo.Schemas());
+			app.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 			app.schemasCompatible();
 		} finally {
 			app.removeTable("", nodes);
@@ -67,7 +72,7 @@ public class TestComponentSchemas {
 
 	@Test
 	public void onlyRegisteredTablesContributeTheirDependencies() {
-		var builder = new demo.Schemas();
+		var builder = demoAssembler();
 		assertTrue(builder.assemble(List.of()).beans.isEmpty());
 		var nodes = new tNodes("_shard");
 		var schemas = builder.assemble(List.of(nodes, new tNodes()));
@@ -116,8 +121,7 @@ public class TestComponentSchemas {
 		app.getDatabases().put("", new DatabaseMemory(null, dbConf));
 		var nodes = new tNodes("_late");
 		app.addTable("", nodes);
-		var project = new demo.Schemas();
-		app.setSchemas(project);
+		app.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 		app.schemasCompatible();
 		app.publishSchemas();
 		app.removeTable("", nodes);
@@ -285,20 +289,20 @@ public class TestComponentSchemas {
 		var checked = new demo.Module1.Table1();
 		var ignored = new demo.Module1.Table5();
 		var memory = new demo.Module1.tMemorySize();
-		var schema = new demo.Schemas().assemble(List.of(checked, ignored, memory));
+		var schema = demoAssembler().assemble(List.of(checked, ignored, memory));
 		assertEquals(java.util.Set.of(checked.getName()), schema.tables.keySet());
 		assertFalse(schema.beans.containsKey(TIMER));
 	}
 
 	@Test
 	public void parallelProjectsShareCodecsButPersistOnlyDeclaredExtensions() throws Exception {
-		new demo.Schemas();
+		demoAssembler();
 		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
 			var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
 			for (int i = 0; i < 40; i++) {
 				boolean demo = (i & 1) == 0;
 				jobs.add(pool.submit(() -> {
-					var builder = demo ? new demo.Schemas() : new SchemaAssembler();
+					var builder = demo ? demoAssembler() : new SchemaAssembler();
 					var project = builder.assemble(List.of(new tNodes(), new tNodes("_other")));
 					assertEquals(demo, project.beans.containsKey(PAYLOAD));
 					assertTrue(Zeze.Builtin.Timer.TimerCustomData.REGISTRY
@@ -445,7 +449,7 @@ public class TestComponentSchemas {
 	@Test
 	public void additionsAreCompatibleButWireRemapsAndNestedChangesAreNot() throws Exception {
 		var base = new SchemaAssembler().assemble(List.of(new tNodes()));
-		var extended = new demo.Schemas().assemble(List.of(new tNodes()));
+		var extended = demoAssembler().assemble(List.of(new tNodes()));
 		SchemaCompatibility.check(base, extended, false);
 		var snapshot = Zeze.Serialize.ByteBuffer.encode(extended);
 		var stored = new SchemaSnapshot();
@@ -496,6 +500,54 @@ public class TestComponentSchemas {
 			assertTrue(snapshot.tables.containsKey(nested.getName()));
 		} finally {
 			app.stop();
+		}
+	}
+
+	public static abstract class AbstractExtensionModule implements IModule {
+		public static final Schema.ModuleDef SCHEMA = Schema.module()
+				.extend(Zeze.Builtin.Timer.TimerCustomData.class, BTimerPayload.class)
+				.build();
+
+		@Override public String getFullName() { return "test.Ext"; }
+		@Override public String getName() { return "Ext"; }
+		@Override public int getId() { return 9999; }
+	}
+
+	public static class ConcreteExtensionModule extends AbstractExtensionModule {
+		public ConcreteExtensionModule(AppBase app) {
+			// 构造期间扩展应已注册，可直接校验动态编解码。
+			assertNotNull(Zeze.Builtin.Timer.TimerCustomData.REGISTRY.create(BTimerPayload.TYPEID));
+		}
+	}
+
+	@Test
+	public void appBaseCreateModulesRegistersStaticModuleExtensions() throws Exception {
+		var conf = new Config();
+		conf.setNoDatabase(true);
+		conf.setServiceManager("disable");
+		conf.setServerId(FastServerIds.takeoverPoolNext());
+		conf.setDefaultTableConf(new Config.TableConf());
+		var app = new Application("CreateModulesSchema", conf);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseUrl("create_modules_schema_" + conf.getServerId());
+		app.getDatabases().put("", new DatabaseMemory(null, dbConf));
+		var nodes = new tNodes();
+		app.addTable("", nodes);
+		var appBase = new AppBase() {
+			@Override
+			public Application getZeze() {
+				return app;
+			}
+		};
+		try {
+			var created = appBase.createModules(new Class<?>[]{ConcreteExtensionModule.class});
+			assertEquals(1, created.length);
+			assertInstanceOf(ConcreteExtensionModule.class, created[0]);
+			app.schemasCompatible();
+			assertTrue(app.getSchemas().beans.containsKey(PAYLOAD));
+			assertEquals(PAYLOAD, app.getSchemas().beans.get(TIMER).getVariables().get(4).dynamicBeans.get(BTimerPayload.TYPEID));
+		} finally {
+			app.removeTable("", nodes);
 		}
 	}
 }

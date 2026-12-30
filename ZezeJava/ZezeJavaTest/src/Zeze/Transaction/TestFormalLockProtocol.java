@@ -32,7 +32,6 @@ public class TestFormalLockProtocol {
 			database.setDatabaseUrl("formal_locks_" + config.getServerId());
 			config.getDatabaseConfMap().put("", database);
 			app = new Application("FormalLocks" + config.getServerId(), config);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {

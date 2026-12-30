@@ -138,7 +138,6 @@ public class TestGeneratedBeanCopy {
 		config.getDatabaseConfMap().put("", db);
 		var app = new Application("TestGeneratedBeanCopy", config);
 		var table = new Table1();
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(config.getTableConf("demo_Module1_Table1")).getDatabaseName(), table);
 		app.start();
 		try {

@@ -45,7 +45,8 @@ def run(root):
         # Compile the generated module declaration in the same isolated loader as its candidates.
         stub = path / "App.java"
         stub.write_text("package demo; public class App { public Zeze.Application Zeze; }", encoding="utf8")
-        compile_java(root, version, stub, demo / "Schemas.java", *(demo / "Game").glob("*.java"))
+        assert not (demo / "Schemas.java").exists()
+        compile_java(root, version, stub, *(demo / "Game").glob("*.java"))
     assert (root / "before/Gen/demo/Game/BTimerPayload.java").read_bytes() == (root / "after/Gen/demo/Game/BTimerPayload.java").read_bytes()
 
     # A second root lives in an independently compiled component. Neither project names its table.
@@ -77,7 +78,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import Zeze.Application;
 import Zeze.Config;
-import Zeze.Metadata.SchemaAssembler;
+import Zeze.Metadata.Schema;
 import Zeze.Serialize.ByteBuffer;
 
 public class Upgrade {
@@ -98,8 +99,7 @@ public class Upgrade {
         boolean compatible = first || version.equals("expanded");
         boolean hasOriginal = !version.equals("after") && !version.equals("partial");
         boolean hasSecond = !first && !version.equals("after");
-        var type = Class.forName("demo.Schemas");
-        var assembler = (SchemaAssembler)type.getConstructor().newInstance();
+        var moduleSchema = (Schema.ModuleDef)Class.forName("demo.Game.AbstractModule").getField("SCHEMA").get(null);
         var conf = new Config();
         conf.setServiceManager("disable");
         conf.setServerId(timer ? 711 : 712);
@@ -110,7 +110,8 @@ public class Upgrade {
         var app = new Application("Upgrade", conf);
         if (stored != null)
             app.getDatabase("").requireDirectOperates().saveDataWithSameVersion(key(app), ByteBuffer.Wrap(stored), 0);
-        app.setSchemas(assembler);
+        if (!moduleSchema.extensions().isEmpty())
+            app.registerExtensions(moduleSchema.extensions());
         Zeze.Transaction.Table table = timer ? new Zeze.Builtin.Timer.tNodes() : new store.Store.tRows();
         app.addTable("", table);
         try {

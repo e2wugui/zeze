@@ -26,7 +26,6 @@ public class TestCacheThrashing {
 		var app = new Application("TestCacheThrashing", cfg);
 		var table = new Table1();
 		try {
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 			Assertions.assertEquals(GCacheThrashing.Capacity, table.getTableConf().getRealCacheCapacity());

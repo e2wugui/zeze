@@ -150,7 +150,7 @@ public final class App extends Zeze.AppBase {
         }
     }
 
-    public static Class<?>[] redirectModuleClasses() {
+    public static Class<?>[] moduleClasses() {
         return new Class[] {
             Zezex.Linkd.ModuleLinkd.class,
         };
@@ -160,9 +160,8 @@ public final class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
-            getZeze().setSchemas(new Zezex.Schemas());
             getZeze().initialize(this);
-            var _modules_ = createRedirectModules(redirectModuleClasses());
+            var _modules_ = createModules(moduleClasses());
 
             Zezex_Linkd = (Zezex.Linkd.ModuleLinkd)_modules_[0];
             Zezex_Linkd.Initialize(this);

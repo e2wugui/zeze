@@ -38,8 +38,7 @@ namespace Zeze.Gen
                 switch (e.Name)
                 {
                     case "extend":
-                        new Types.DynamicExtension(this, e);
-                        break;
+                        throw new Exception("<extend> must be declared inside a <module>, not <solution> " + Name);
                     case "dynamic":
                         new Types.DynamicDefinition(this, e);
                         break;

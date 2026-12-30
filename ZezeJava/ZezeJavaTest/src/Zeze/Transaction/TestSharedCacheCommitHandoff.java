@@ -48,7 +48,6 @@ public class TestSharedCacheCommitHandoff {
 			database.setDatabaseUrl(databaseUrl);
 			config.getDatabaseConfMap().put("", database);
 			app = new Application("SharedCacheHandoff" + id, config);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 		}

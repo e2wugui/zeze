@@ -5,7 +5,7 @@ using Zeze.Gen.Types;
 
 namespace Zeze.Gen.java
 {
-    public class Schemas(Project project, string genDir)
+    internal static class Schemas
     {
         internal static bool ProvidesSchema(Table t) => !t.NoSchema && !t.IsMemory && !t.IsRocks;
 
@@ -122,17 +122,10 @@ namespace Zeze.Gen.java
             };
         }
 
-        internal static void WriteModuleSchema(StreamWriter sw, Project project, IEnumerable<Module> modules,
-                                               bool includeSolution = false)
-        {
-            var spaces = modules.Cast<ModuleSpace>();
-            WriteExtensions(sw, includeSolution ? spaces.Append(project.Solution) : spaces);
-        }
-
-        static void WriteExtensions(StreamWriter sw, IEnumerable<ModuleSpace> spaces)
+        internal static void WriteModuleSchema(StreamWriter sw, IEnumerable<Module> modules)
         {
             const string head = "    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()";
-            var extensions = spaces.SelectMany(space => space.Extensions).ToList();
+            var extensions = modules.SelectMany(module => module.Extensions).ToList();
             if (extensions.Count == 0)
             {
                 sw.WriteLine(head + ".build();");
@@ -145,32 +138,6 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"            .extend({extension.Target.FullName}.class, {candidates})");
             }
             sw.WriteLine("            .build();");
-        }
-
-        public void Make()
-        {
-            JSpecify.GenPackageInfo(project.Solution, genDir);
-            using var sw = project.Solution.OpenWriter(genDir, "Schemas.java");
-            if (sw == null)
-                return;
-            sw.WriteLine("// auto-generated @formatter:off");
-            sw.WriteLine("package " + project.Solution.Path() + ";");
-            sw.WriteLine();
-            sw.WriteLine("public final class Schemas extends Zeze.Metadata.SchemaAssembler {");
-            if (project.Extensions.Count != 0)
-            {
-                var sources = project.AllOrderDefineModules.Where(m => m.Extensions.Count != 0)
-                    .Select(m => m.Path() + ".AbstractModule.class").ToList();
-                if (project.Solution.Extensions.Count != 0)
-                {
-                    WriteExtensions(sw, new ModuleSpace[] { project.Solution });
-                    sources.Insert(0, "Schemas.class");
-                }
-                sw.WriteLine("    public Schemas() {");
-                sw.WriteLine($"        super(Zeze.Metadata.Schema.extensionsOf({string.Join(", ", sources)}));");
-                sw.WriteLine("    }");
-            }
-            sw.WriteLine("}");
         }
     }
 }

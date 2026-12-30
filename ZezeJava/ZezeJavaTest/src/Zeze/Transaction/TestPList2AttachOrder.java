@@ -41,7 +41,6 @@ public class TestPList2AttachOrder {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf); // Memory库，独立url=独立存储
 		var app = new Application("TestPList2AttachOrder@" + conf.getServerId(), conf);
 		// Table1是关系映射表，open需要Schemas（对齐TestDynamicBeanCollect的搭建方式）。
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), new Table1());
 		app.start();
 		return app;

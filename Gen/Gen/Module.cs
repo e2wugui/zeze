@@ -13,6 +13,14 @@ namespace Zeze.Gen
         public readonly string WebPathBase;
         public readonly string ClassBase;
         public readonly bool MultiInstance;
+        internal List<Types.DynamicExtension> Extensions { get; } = new();
+
+        public override void Compile()
+        {
+            foreach (var extension in Extensions)
+                extension.Resolve();
+            base.Compile();
+        }
 
         public void SetReferenceService(Service service)
         {

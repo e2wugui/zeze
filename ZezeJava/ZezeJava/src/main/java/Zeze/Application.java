@@ -334,28 +334,17 @@ public final class Application extends ReentrantLock {
 		return schemasPrevious;
 	}
 
-	private final java.util.ArrayList<Schema.Extension> componentExtensions = new java.util.ArrayList<>();
-
 	public synchronized void registerExtensions(java.util.List<Schema.Extension> definitions) {
 		if (isStart())
 			throw new IllegalStateException("Register dynamic extensions before startup");
-		var target = schemaAssembler != null ? schemaAssembler : new SchemaAssembler();
-		target.registerExtensions(definitions);
-		componentExtensions.addAll(definitions);
-		schemaAssembler = target;
+		if (schemaAssembler == null)
+			schemaAssembler = new SchemaAssembler();
+		schemaAssembler.registerExtensions(definitions);
 	}
 
-	public void setSchemas(SchemaSnapshot manual) {
-		setSchemas(new SchemaAssembler(manual));
-	}
-
-	public synchronized void setSchemas(SchemaAssembler assembler) {
-		if (assembler == schemaAssembler)
-			return;
-		if (!componentExtensions.isEmpty())
-			assembler.registerExtensions(componentExtensions);
-		schemaAssembler = assembler;
-		schemas = assembler.assemble(java.util.List.of());
+	public synchronized void setSchemas(SchemaSnapshot manual) {
+		schemaAssembler = new SchemaAssembler(manual);
+		schemas = schemaAssembler.assemble(java.util.List.of());
 	}
 
 	public String getProjectName() {

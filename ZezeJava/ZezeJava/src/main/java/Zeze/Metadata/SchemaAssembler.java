@@ -21,7 +21,7 @@ import Zeze.Util.Action1;
 import org.jspecify.annotations.Nullable;
 
 /** 项目声明与装配入口。每次装配独立遍历，不从上一次的结果推断手写定义。 */
-public class SchemaAssembler {
+public final class SchemaAssembler {
 	private final @Nullable SchemaSnapshot manual;
 	private final IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>> extensions = new IdentityHashMap<>();
 	private final HashMap<String, Definition> definitionsByName = new HashMap<>();
@@ -35,13 +35,8 @@ public class SchemaAssembler {
 		this.manual = manual;
 	}
 
-	protected SchemaAssembler(List<Extension> definitions) {
-		this();
-		registerExtensions(definitions);
-	}
-
 	/** 持久化只采用显式声明，不能受同一进程内其他应用的注册顺序影响。 */
-	public final synchronized void registerExtensions(List<Extension> registrations) {
+	public synchronized void registerExtensions(List<Extension> registrations) {
 		var definitions = new ArrayList<Binding>(registrations.size());
 		var names = new HashMap<>(definitionsByName);
 		for (var registration : registrations) {
@@ -61,7 +56,7 @@ public class SchemaAssembler {
 					.add(extension.candidate());
 	}
 
-	public final synchronized SchemaSnapshot assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
+	public synchronized SchemaSnapshot assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
 		var graph = new Graph();
 		for (var table : registered) {
 			if (!table.isMemory()) {
@@ -77,7 +72,7 @@ public class SchemaAssembler {
 	}
 
 	/** Application 持开表锁串行调用。同一快照内按完整装配规则检查定义，发布成功后才合入。 */
-	public final void openTable(SchemaSnapshot current, String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
+	public void openTable(SchemaSnapshot current, String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
 			throws Exception {
 		var graph = new Graph();
 		synchronized (this) {

@@ -233,7 +233,7 @@ public class App extends Zeze.AppBase {
         }
     }
 
-    public static Class<?>[] redirectModuleClasses() {
+    public static Class<?>[] moduleClasses() {
         return new Class[] {
             demo.Game.ModuleGame.class,
             demo.web.ModuleWeb.class,
@@ -250,9 +250,8 @@ public class App extends Zeze.AppBase {
     public void createModules() throws Exception {
         lock();
         try {
-            getZeze().setSchemas(new demo.Schemas());
             getZeze().initialize(this);
-            var _modules_ = createRedirectModules(redirectModuleClasses());
+            var _modules_ = createModules(moduleClasses());
 
             demo_Game = (demo.Game.ModuleGame)_modules_[0];
             demo_Game.Initialize(this);

@@ -52,7 +52,6 @@ public class TestCollectionAssignCopyToData {
 		dbConf.setDatabaseUrl("coll_assign_" + tag + "_" + serverId);
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestCollectionAssignCopyToData@" + serverId, conf);
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_tflush")).getDatabaseName(), new tflush());
 		app.start();
 		return app;

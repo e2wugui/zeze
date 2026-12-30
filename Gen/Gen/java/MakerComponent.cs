@@ -81,7 +81,7 @@ namespace Zeze.Gen.java
                 sw.WriteLine($"    public static final int ModuleId = {presentModule.Id};");
                 sw.WriteLine($"    public static final String ModuleName = \"{Project.Name}\";");
                 sw.WriteLine($"    public static final String ModuleFullName = \"{ns + "." + Project.Name}\";");
-                Schemas.WriteModuleSchema(sw, Project, Project.AllOrderDefineModules, true);
+                Schemas.WriteModuleSchema(sw, Project.AllOrderDefineModules);
                 sw.WriteLine();
                 sw.WriteLine($"    @Override public int getId() {{ return ModuleId; }}");
                 sw.WriteLine($"    @Override public String getName() {{ return ModuleName; }}");

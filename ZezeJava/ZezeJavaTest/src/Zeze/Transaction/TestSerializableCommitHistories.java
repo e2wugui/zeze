@@ -34,7 +34,6 @@ public class TestSerializableCommitHistories {
 			database.setDatabaseUrl("serializable_histories_" + config.getServerId());
 			config.getDatabaseConfMap().put("", database);
 			app = new Application("SerializableHistories" + config.getServerId(), config);
-			app.setSchemas(new demo.Schemas());
 			app.addTable("", table);
 			app.start();
 		}

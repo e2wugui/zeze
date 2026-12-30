@@ -744,7 +744,7 @@ namespace Zeze.Gen.java
             sw.WriteLine($"    public static final int ModuleId = {module.Id};");
             sw.WriteLine($"    public static final String ModuleName = \"{moduleName}\";");
             sw.WriteLine($"    public static final String ModuleFullName = \"{module.Path()}\";");
-            Schemas.WriteModuleSchema(sw, project, new[] { module });
+            Schemas.WriteModuleSchema(sw, new[] { module });
             sw.WriteLine();
             sw.WriteLine($"    @Override public int getId() {{ return ModuleId; }}");
             sw.WriteLine($"    @Override public String getName() {{ return ModuleName; }}");

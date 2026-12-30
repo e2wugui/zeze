@@ -81,7 +81,6 @@ public class TestDynamicBeanCollect {
 		dbConf.setDatabaseUrl("test_dynamic_collect_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf); // Memory库，独立url=独立存储
 		var app = new Application("TestDynamicBeanCollect" + conf.getServerId(), conf);
-		app.setSchemas(new demo.Schemas());
 		// 生成的Module注册依赖完整demo.App（协议工厂等），这里直接注册本测试用到的表；
 		// 表注册必须在app.start()（打开数据库）之前完成。
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_Table1")).getDatabaseName(), new Table1());

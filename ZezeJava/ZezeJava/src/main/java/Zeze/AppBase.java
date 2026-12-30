@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Arch.Gen.GenModule;
+import Zeze.Metadata.Schema;
 import Zeze.Netty.HttpServer;
 import org.jspecify.annotations.Nullable;
 
@@ -20,8 +21,16 @@ public abstract class AppBase extends ReentrantLock {
 		return app;
 	}
 
-	/** 运行时装载/生成redirect子类并实例化；构建期源码生成走GenModule.generateRedirectSources。 */
-	public IModule [] createRedirectModules(Class<?> [] moduleClasses) {
+	/** 按模块类清单注册静态动态扩展并实例化模块（含按需装载/生成 redirect 子类）。 */
+	public IModule[] createModules(Class<?>[] moduleClasses) {
+		var zeze = getZeze();
+		if (zeze != null) {
+			for (var moduleClass : moduleClasses) {
+				var def = Schema.moduleDefOf(moduleClass);
+				if (def != null && !def.extensions().isEmpty())
+					zeze.registerExtensions(def.extensions());
+			}
+		}
 		return GenModule.instance.createRedirectModules(this, moduleClasses);
 	}
 

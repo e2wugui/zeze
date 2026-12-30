@@ -34,7 +34,6 @@ public class TestPMap2CopyDeep {
 		dbConf.setDatabaseUrl("pmap2_copy_deep_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestT24CopyDeep" + conf.getServerId(), conf);
-		app.setSchemas(new demo.Schemas());
 		app.addTable(requireNonNull(conf.getTableConf("demo_Module1_tflush")).getDatabaseName(), new tflush());
 		app.start();
 		var table = (tflush)app.getTable("demo_Module1_tflush");
