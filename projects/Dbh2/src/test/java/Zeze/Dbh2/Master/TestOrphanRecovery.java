@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -13,6 +14,8 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import Zeze.Builtin.Dbh2.BBucketMeta;
+import Zeze.Builtin.Dbh2.BPrepareBatch;
+import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Dbh2.Bucket;
 import Zeze.Dbh2.Dbh2;
 import Zeze.Dbh2.Dbh2Agent;
@@ -87,7 +90,15 @@ public class TestOrphanRecovery {
 	}
 
 	private static boolean persisted(MasterDatabase database, long id) throws Exception {
-		var field = MasterDatabase.class.getDeclaredField("rocksPendingDestroy");
+		return hasRecord(database, "rocksPendingDestroy", id);
+	}
+
+	private boolean retired(long id) throws Exception {
+		return hasRecord(db, "rocksRetiredMoveSources", id);
+	}
+
+	private static boolean hasRecord(MasterDatabase database, String column, long id) throws Exception {
+		var field = MasterDatabase.class.getDeclaredField(column);
 		field.setAccessible(true);
 		var key = new byte[8];
 		ByteBuffer.longBeHandler.set(key, 0, id);
@@ -287,8 +298,14 @@ public class TestOrphanRecovery {
 		}
 	}
 
-	@Test
 	@SuppressWarnings("unchecked")
+	private static Dbh2 replica(Dbh2Manager manager, String names) throws Exception {
+		var field = Dbh2Manager.class.getDeclaredField("dbh2s");
+		field.setAccessible(true);
+		return requireNonNull(((Map<String, Dbh2>)field.get(manager)).get(names));
+	}
+
+	@Test
 	void committedMoveKeepsNewReplicasAndDeadSourceAfterRestart() throws Exception {
 		try (var tx = requireNonNull(env.database).beginTransaction()) {
 			env.tables.getFirst().replace(tx, ByteBuffer.Wrap(new byte[]{42}), env.value);
@@ -296,27 +313,109 @@ public class TestOrphanRecovery {
 		}
 		var source = requireNonNull(db.locateBucket(TABLE, Binary.Empty));
 		var names = RaftConfig.loadFromString(source.getRaftConfig()).getSortedNames();
-		var field = Dbh2Manager.class.getDeclaredField("dbh2s");
-		field.setAccessible(true);
 		var replicas = new ArrayList<Dbh2>();
 		for (var manager : env.managers)
-			replicas.add(requireNonNull(((Map<String, Dbh2>)field.get(manager)).get(names)));
+			replicas.add(replica(manager, names));
 		var leader = replicas.stream().filter(b -> b.getRaft().isLeaderReady()).findFirst().orElseThrow();
 		leader.tryStartMigration(true);
 		await(() -> requireNonNull(leader.getStateMachine().getBucket()).getState() == Bucket.State.DEAD);
 		var target = requireNonNull(db.locateBucket(TABLE, Binary.Empty));
 		assertNotEquals(source.getBucketId(), target.getBucketId());
+		assertTrue(retired(source.getBucketId()));
 		restartMaster();
 		await(() -> master.shadowReadyManager().length == 3);
 		db.retryPendingDestroys();
 		assertFalse(persisted(target.getBucketId()));
 		assertFalse(persisted(source.getBucketId()));
+		assertTrue(retired(source.getBucketId()));
+		assertFalse(retired(target.getBucketId()));
 		assertEquals(target.getBucketId(), requireNonNull(db.locateBucket(TABLE, Binary.Empty)).getBucketId());
 		assertEquals(env.value, env.tables.getFirst().find(ByteBuffer.Wrap(new byte[]{42})));
 		for (int i = 0; i < 3; i++) {
 			directory(i, target);
 			directory(i, source);
 		}
+	}
+
+	@Test
+	void offlinePreparedFollowerIsReclaimedWithoutOldQuorum() throws Exception {
+		var source = requireNonNull(db.locateBucket(TABLE, Binary.Empty));
+		var names = RaftConfig.loadFromString(source.getRaftConfig()).getSortedNames();
+		var replicas = new ArrayList<Dbh2>();
+		var dirs = new ArrayList<Path>();
+		for (int i = 0; i < 3; i++) {
+			replicas.add(replica(env.managers.get(i), names));
+			dirs.add(directory(i, source));
+		}
+		var leader = replicas.stream().filter(b -> b.getRaft().isLeaderReady()).findFirst().orElseThrow();
+		int offline = (replicas.indexOf(leader) + 1) % 3;
+		var config = env.managerHome(3).resolveSibling("fourth.xml");
+		try (var socket = new ServerSocket(0)) {
+			Files.writeString(config, Files.readString(Path.of("zeze2.xml"))
+					.replace("7785", Integer.toString(socket.getLocalPort())));
+		}
+		var fourth = new Dbh2Manager(env.managerHome(3).toString(), config.toString());
+		env.managers.add(fourth);
+		fourth.getMasterAgent().getService().getConfig().forEachConnector(c -> c.setAutoReconnect(true));
+		fourth.start();
+		await(() -> master.shadowReadyManager().length == 4);
+
+		// 等旧 Follower 持久化 Prepare，再让剩余多数派完成 Commit 和 Move。
+		var server = requireNonNull(env.commitServer);
+		var rocks = requireNonNull(server.getRocks());
+		var address = server.getAcceptorAddress();
+		var batches = new BPrepareBatches.Data();
+		var batch = new BPrepareBatch.Data("127.0.0.1_11000", DB, TABLE, source.getBucketId(), source.getEpoch(), null);
+		var key = new Binary(new byte[]{42});
+		batch.getBatch().getPuts().put(key, new Binary(env.value.Copy()));
+		batches.getDatas().put(source.getRaftConfig(), batch);
+		var decision = rocks.commitDecide(address.getKey(), address.getValue(), batches);
+		await(() -> replicas.get(offline).getStateMachine().getTransactions().containsKey(decision.tid));
+		env.managers.get(offline).stop();
+		await(() -> master.shadowReadyManager().length == 3);
+		rocks.commitDeliver(decision);
+		leader.tryStartMigration(true);
+		await(() -> requireNonNull(leader.getStateMachine().getBucket()).getState() == Bucket.State.DEAD);
+		var target = requireNonNull(db.locateBucket(TABLE, key));
+		assertNotEquals(source.getBucketId(), target.getBucketId());
+		assertTrue(retired(source.getBucketId()));
+		assertFalse(retired(target.getBucketId()));
+		// 一份由 Manager 自主回收，另一份交给 Master，重复销毁必须幂等。
+		var reclaim = Dbh2Manager.class.getDeclaredMethod("reclaimDeadBucket", String.class, Dbh2.class);
+		reclaim.setAccessible(true);
+		assertEquals(true, reclaim.invoke(leader.getManager(), names, leader));
+		db.retryPendingDestroys(System.nanoTime() + TimeUnit.MINUTES.toNanos(31));
+		for (int i = 0; i < 3; i++) {
+			var dir = dirs.get(i);
+			if (i != offline)
+				await(() -> !Files.exists(dir));
+		}
+		assertTrue(Files.exists(dirs.get(offline)));
+		assertTrue(retired(source.getBucketId()));
+
+		restartMaster();
+		await(() -> master.shadowReadyManager().length == 3);
+		var replacement = new Dbh2Manager(env.managerHome(offline).toString(), "zeze" + offline + ".xml");
+		env.managers.set(offline, replacement);
+		replacement.start();
+		await(() -> master.shadowReadyManager().length == 4);
+		var stale = replica(replacement, names);
+		assertFalse(stale.getRaft().isLeaderReady());
+		assertTrue(stale.getStateMachine().getTransactions().containsKey(decision.tid));
+		db.retryPendingDestroys(System.nanoTime() + TimeUnit.MINUTES.toNanos(29));
+		assertTrue(retired(source.getBucketId()));
+		assertTrue(Files.exists(dirs.get(offline)));
+		db.retryPendingDestroys(System.nanoTime() + TimeUnit.MINUTES.toNanos(31));
+		await(() -> !Files.exists(dirs.get(offline)));
+		for (int i = 0; i < 100 && retired(source.getBucketId()); i++)
+			Thread.sleep(50);
+		assertFalse(retired(source.getBucketId()));
+		assertEquals(target.getBucketId(), requireNonNull(db.locateBucket(TABLE, key)).getBucketId());
+		assertEquals(env.value, server.openBucket(target.getRaftConfig())
+				.get(DB, TABLE, key, target.getBucketId(), target.getEpoch()).value());
+		for (int i = 0; i < 4; i++)
+			if (i != offline)
+				directory(i, target);
 	}
 
 	@Test
@@ -356,6 +455,7 @@ public class TestOrphanRecovery {
 		await(() -> !Files.exists(first) && !Files.exists(second));
 		assertTrue(Files.exists(last));
 		assertTrue(persisted(target.getBucketId()));
+		assertFalse(retired(source.getBucketId()));
 		if (explicit)
 			restartMaster();
 		assertTrue(requireNonNull(db.getTable(TABLE)).activeMigrations.isEmpty());

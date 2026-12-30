@@ -204,9 +204,15 @@ CommitServer 的 `drain()` 用于临时停机和重启。当前不支持协调�
 
 1. Master 登记在途迁移。源桶通过 `LogBeginMigration` 进入 `MIGRATING`，目标桶以 `IMPORTING` 接收快照。源桶持续记录脏键，目标桶通过 `LogImportBatch` 导入数据。
 2. 源桶通过 `LogFreezeMigration` 进入 `FROZEN`，拒绝新的 Prepare，等待已有事务结束。增量同步覆盖更新和删除，完成后通过 `LogActivateBucket` 激活目标桶。
-3. Master 原子发布新拓扑并持久保存迁移提交历史，按表、源桶 ID 和源 epoch 确认迁移 ID。源桶通过 `LogFinalizeMigration` 收尾。Split 后源桶缩小范围并恢复服务，Move 后源桶退出主拓扑，进入 `DEAD`，等待 30 分钟宽限期且无存活事务后方可回收。
+3. Master 原子发布新拓扑并持久保存迁移提交历史，按表、源桶 ID 和源 epoch 确认迁移 ID。源桶通过 `LogFinalizeMigration` 收尾。Split 后源桶缩小范围并恢复服务。Move 后源桶退出主拓扑，Master 在发布拓扑的同一批次将旧源桶的完整副本配置写入 `retired_move_sources`。
 
 恢复中先向 Master 核实发布结果，已发布的迁移继续收尾，确认中止的迁移通过 `LogAbortMigration` 恢复源桶。迁移结束时以 `DeleteRange` 清理脏键。Master 每 60 秒检查迁移进展，重启后重新给予观察时间。创建目标桶前先登记 `pending_destroy_buckets`，发布成功时原子移除登记。中止或超时时尝试销毁未发布的副本，离线节点就绪后重试，所有副本确认后清除回收记录。
+
+### Move 后的旧副本回收
+
+Manager 继续自主回收本地副本，从首次观察到桶处于 `DEAD` 且无存活事务时开始计时。Master 从 Move 提交时开始计时，重启后重新给予完整宽限期。两者各自取 30 分钟与本进程 `BucketMaxTime` 中的较大值。若 Manager 配置了超过 30 分钟的保留要求，Master 的 `BucketMaxTime` 也应至少达到该值。
+
+宽限期结束后，Master 在原有的 60 秒巡检中按旧副本身份重试销毁，全部确认后清除退役记录。长期离线的副本即使错过最终日志、无法再组成旧 Raft 多数派，也能在重新注册就绪后被回收。升级前已完成的 Move 没有这条记录，仍依赖原有本地回收流程。
 
 ## Raft 集成
 
