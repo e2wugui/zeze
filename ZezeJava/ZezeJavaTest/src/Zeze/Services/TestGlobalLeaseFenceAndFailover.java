@@ -2924,7 +2924,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			Assertions.assertEquals(4, readField(globalConf, "shardCount"));
 			Assertions.assertEquals("h0,h1,h2,h3", readField(globalConf, "topologySpec"));
 
-			// 4. P1-4 & P1-5: MongoDB TableMongoDb.find 使用 LINEARIZABLE，walk/getSize 使用 MAJORITY，
+			// 4. P1-4 & P1-5: MongoDB 控制面使用 LINEARIZABLE，普通点查默认 MAJORITY，
 			//    且 revokeFenceEpochPerSlot 事务强制 ReadPreference.primary()
 			var mockClient = org.mockito.Mockito.mock(com.mongodb.client.MongoClient.class);
 			var mockMongoDb = org.mockito.Mockito.mock(com.mongodb.client.MongoDatabase.class);
@@ -2974,15 +2974,15 @@ public class TestGlobalLeaseFenceAndFailover {
 			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
 			try {
 				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{9}));
+				org.mockito.Mockito.verify(mockCol).withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
 				var tbl = (Zeze.Transaction.DatabaseMongoDb.TableMongoDb)mongoDb.openTable("t_r11_test", 1);
 				tbl.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1}));
-				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
-						.withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
-				org.mockito.Mockito.verify(mockFind, org.mockito.Mockito.atLeast(2))
+				org.mockito.Mockito.verify(mockCol).withReadConcern(com.mongodb.ReadConcern.MAJORITY);
+				org.mockito.Mockito.verify(mockFind, org.mockito.Mockito.times(2))
 						.maxTime(5_000L, TimeUnit.MILLISECONDS);
 				tbl.walk((k, v) -> true);
 				tbl.getSize();
-				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeast(2))
+				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.times(3))
 						.withReadConcern(com.mongodb.ReadConcern.MAJORITY);
 
 				var perSlot = Zeze.Transaction.DatabaseMongoDb.class.getDeclaredMethod(
@@ -2997,6 +2997,20 @@ public class TestGlobalLeaseFenceAndFailover {
 						"revokeFenceEpochPerSlot must enforce ReadPreference.primary()");
 			} finally {
 				mongoDb.close();
+			}
+
+			org.mockito.Mockito.clearInvocations(mockCol, mockFind);
+			mongoConf.setMongoFindReadConcern(Config.MongoFindReadConcern.LINEARIZABLE);
+			var strictDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			try {
+				var tbl = (Zeze.Transaction.DatabaseMongoDb.TableMongoDb)strictDb.openTable("t_strict", 2);
+				tbl.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1}));
+				org.mockito.Mockito.verify(mockCol).withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
+				org.mockito.Mockito.verify(mockFind).maxTime(5_000L, TimeUnit.MILLISECONDS);
+				tbl.getSize();
+				org.mockito.Mockito.verify(mockCol).withReadConcern(com.mongodb.ReadConcern.MAJORITY);
+			} finally {
+				strictDb.close();
 			}
 		} finally {
 			db.close();

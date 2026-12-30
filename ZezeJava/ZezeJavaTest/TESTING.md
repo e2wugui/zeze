@@ -82,6 +82,13 @@ Dbh2 扩展从类路径读取 [dbh2.xml](../../projects/Dbh2/src/testFixtures/re
 
 直接启动测试 JVM 时，可先运行 `gradlew.bat :ZezeJavaTest:copyTestLib -PzezeTestDatabase=Dbh2` 准备依赖。运行时类路径需包含 Dbh2 主 JAR 和 `-test-fixtures.jar`，并传入 `-Dzeze.test.database=Dbh2`。
 
+MongoDB 普通表的单键 `find` 默认使用主节点 `MAJORITY` 读。若需在主节点切换或网络分区时避免旧主返回较旧的已提交版本，可按库设置 `MongoFindReadConcern="LINEARIZABLE"`，代价是每次点查都需要额外确认。此选项不影响 global 控制记录的线性一致读、遍历与计数的多数派读以及事务的快照读。
+
+```xml
+<DatabaseConf Name="" DatabaseType="MongoDB" DatabaseUrl="mongodb://127.0.0.1:27017/?replicaSet=rs0"
+              MongoFindReadConcern="LINEARIZABLE"/>
+```
+
 需要让共享测试应用改用 JDBC 数据库时，可运行以下命令。
 
 ```powershell

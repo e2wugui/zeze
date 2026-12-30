@@ -40,6 +40,12 @@ public final class Config {
 		void parse(Element self);
 	}
 
+	/** MongoDB 普通表点查的读级别，不影响 global 控制面。 */
+	public enum MongoFindReadConcern {
+		MAJORITY,
+		LINEARIZABLE,
+	}
+
 	public enum DbType {
 		Memory,
 		MySql,
@@ -963,6 +969,7 @@ public final class Config {
 	public static final class DatabaseConf {
 		private String name = "";
 		private String databaseName = "zeze_mongodb";
+		private MongoFindReadConcern mongoFindReadConcern = MongoFindReadConcern.MAJORITY;
 		private DbType databaseType = DbType.Memory;
 		private String databaseUrl = "";
 		private @Nullable DruidConf druidConf; // 仅 jdbc (mysql/sqlserver) 有效
@@ -980,6 +987,14 @@ public final class Config {
 
 		public void setDatabaseName(String value) {
 			databaseName  = value.isBlank() ? "zeze_mongodb" : value;
+		}
+
+		public MongoFindReadConcern getMongoFindReadConcern() {
+			return mongoFindReadConcern;
+		}
+
+		public void setMongoFindReadConcern(MongoFindReadConcern value) {
+			mongoFindReadConcern = java.util.Objects.requireNonNull(value);
 		}
 
 		public void setName(@Nullable String name) {
@@ -1077,6 +1092,9 @@ public final class Config {
 				break;
 			case "MongoDB":
 				databaseType = DbType.MongoDb;
+				var concern = self.getAttribute("MongoFindReadConcern").trim();
+				if (!concern.isEmpty())
+					setMongoFindReadConcern(MongoFindReadConcern.valueOf(concern.toUpperCase(java.util.Locale.ROOT)));
 				break;
 			default:
 				throw new UnsupportedOperationException("unknown database type.");

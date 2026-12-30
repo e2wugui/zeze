@@ -45,6 +45,7 @@ import org.jspecify.annotations.Nullable;
 public class DatabaseMongoDb extends Database {
 	final MongoClient mongoClient;
 	final MongoDatabase mongoDatabase;
+	private final ReadConcern findReadConcern;
 
 	public DatabaseMongoDb(@Nullable Application zeze, Config.DatabaseConf conf) {
 		this(zeze, conf, MongoClients.create(conf.getDatabaseUrl()));
@@ -54,6 +55,10 @@ public class DatabaseMongoDb extends Database {
 		super(zeze, conf);
 		mongoClient = client;
 		try {
+			findReadConcern = switch (conf.getMongoFindReadConcern()) {
+			case MAJORITY -> ReadConcern.MAJORITY;
+			case LINEARIZABLE -> ReadConcern.LINEARIZABLE;
+			};
 			mongoDatabase = client.getDatabase(conf.getDatabaseName());
 			setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesMongoDb());
 		} catch (Throwable failure) {
@@ -447,7 +452,7 @@ public class DatabaseMongoDb extends Database {
 	}
 
 	// 多数派失联或分区旧 Primary 下 LINEARIZABLE 读会阻塞，设置服务端上限避免驱动默认 socketTimeoutMS=0 无限挂死
-	private static final long LINEARIZABLE_READ_MAX_TIME_MS = 5_000L;
+	private static final long POINT_READ_MAX_TIME_MS = 5_000L;
 
 	private boolean supportsLinearizableRead() {
 		var desc = mongoClient.getClusterDescription();
@@ -487,7 +492,7 @@ public class DatabaseMongoDb extends Database {
 		private @Nullable ByteBuffer findControlData(ByteBuffer key) {
 			var iterable = readControlCollection().find(Filters.eq("_id", key.CopyIf()));
 			if (supportsLinearizableRead()) {
-				var timed = iterable.maxTime(LINEARIZABLE_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
+				var timed = iterable.maxTime(POINT_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
 				if (timed != null)
 					iterable = timed;
 			}
@@ -621,24 +626,17 @@ public class DatabaseMongoDb extends Database {
 			this.collection = prim != null ? prim : col;
 		}
 
-		private MongoCollection<Document> linearizableReadCollection() {
-			// 副本集/分片/负载均衡集群对单文档读强制 LINEARIZABLE，防分区旧 Primary 退位前返回陈旧数据
+		private MongoCollection<Document> readCollection(ReadConcern concern) {
 			if (supportsLinearizableRead()) {
-				var lin = collection.withReadConcern(ReadConcern.LINEARIZABLE);
-				if (lin != null)
-					return lin;
+				var col = collection.withReadConcern(concern);
+				if (col != null)
+					return col;
 			}
 			return collection;
 		}
 
 		private MongoCollection<Document> majorityReadCollection() {
-			// 副本集/分片/负载均衡集群对多文档遍历/计数强制 MAJORITY，避免读到未多数派提交的回滚脏数据
-			if (supportsLinearizableRead()) {
-				var maj = collection.withReadConcern(ReadConcern.MAJORITY);
-				if (maj != null)
-					return maj;
-			}
-			return collection;
+			return readCollection(ReadConcern.MAJORITY);
 		}
 
 		@Override
@@ -647,9 +645,9 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var filter = Filters.eq("_id", key.CopyIf());
-			var iterable = linearizableReadCollection().find(filter);
+			var iterable = readCollection(findReadConcern).find(filter);
 			if (supportsLinearizableRead()) {
-				var timed = iterable.maxTime(LINEARIZABLE_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
+				var timed = iterable.maxTime(POINT_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
 				if (timed != null)
 					iterable = timed;
 			}
