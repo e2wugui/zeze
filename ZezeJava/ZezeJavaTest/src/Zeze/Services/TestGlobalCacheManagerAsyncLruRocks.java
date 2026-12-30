@@ -1276,4 +1276,222 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	@Timeout(45)
+	public void testOldReclaimFailureOrSuccessCallbackDoesNotFreezeOrRefreshRecoveredSession() throws Exception {
+		var config = isolatedMemoryDbConfig("old_reclaim_cb");
+		String dep = "reclaim_cb_" + UUID.randomUUID();
+		var seed = GcmLeaseCoordinator.open(config, null, null, dep, 0, 1, "local", 30000, 35000, 4);
+		long epoch;
+		try {
+			epoch = seed.allocateEpochAndRegister(27621, 9001L);
+		} finally {
+			seed.close();
+		}
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta(dep, 0, 1, "local");
+		gcm.setLeaseTimeouts(30000, 35000);
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, config);
+		try (var client1 = new TestClient("ReclaimOld.S1", portOf(gcm), true);
+			 var client2 = new TestClient("ReclaimOld.S2", portOf(gcm), true)) {
+			var sessionMgrField = GlobalCacheManagerAsyncServer.class.getDeclaredField("sessionManager");
+			sessionMgrField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var sessionManager = (GcmSessionManager<GlobalCacheManagerAsyncServer.CacheHolder>)sessionMgrField.get(gcm);
+
+			// 1. 连接 S1 ReLogin 绑定旧会话
+			var conn1 = new Connector("127.0.0.1", portOf(gcm), false);
+			client1.getConfig().addConnector(conn1);
+			client1.start();
+			var so1 = conn1.WaitReady();
+			client1.socket = so1;
+			var relogin1 = new ReLogin();
+			relogin1.Argument.serverId = 27621;
+			relogin1.Argument.instanceId = 9001L;
+			relogin1.Argument.permissionEpoch = epoch;
+			Assertions.assertTrue(relogin1.SendForWait(so1, 5000).await(5000));
+			Assertions.assertEquals(0, relogin1.getResultCode());
+			Assertions.assertTrue(relogin1.Result.needReclaim);
+
+			var holder = holderOf(gcm, 27621);
+			var serverField = GlobalCacheManagerAsyncServer.class.getDeclaredField("server");
+			serverField.setAccessible(true);
+			var gcmServer = (Service)serverField.get(gcm);
+			Assertions.assertNotNull(gcmServer);
+			var serverSo1 = gcmServer.GetSocket(holder.sessionId());
+			Assertions.assertNotNull(serverSo1);
+
+			// 构造挂在旧连接 S1 上的旧 Reclaim 批次
+			var oldFailRpc = new Reclaim() {
+				@Override
+				protected boolean sendResultCode(long code, @Nullable Binary result) {
+					setResultCode(code);
+					return true;
+				}
+			};
+			oldFailRpc.setSender(serverSo1);
+			oldFailRpc.Argument.serverId = 27621;
+			oldFailRpc.Argument.instanceId = 9001L;
+			oldFailRpc.Argument.permissionEpoch = epoch;
+			oldFailRpc.Argument.gcmTerm = relogin1.Result.gcmTerm;
+			oldFailRpc.Argument.fillBatch(java.util.List.of(keyOf("old-reclaim", 1)), 0, 4096);
+			Assertions.assertTrue(holder.reclaimProgress().begin(serverSo1.getSessionId(), oldFailRpc));
+
+			// 2. 连接 S2 通过真实 ReLogin 替换连接，并以同一 epoch 完成新一轮 Reclaim
+			var conn2 = new Connector("127.0.0.1", portOf(gcm), false);
+			client2.getConfig().addConnector(conn2);
+			client2.start();
+			var so2 = conn2.WaitReady();
+			client2.socket = so2;
+			var relogin2 = new ReLogin();
+			relogin2.Argument.serverId = 27621;
+			relogin2.Argument.instanceId = 9001L;
+			relogin2.Argument.permissionEpoch = epoch;
+			Assertions.assertTrue(relogin2.SendForWait(so2, 5000).await(5000));
+			Assertions.assertEquals(0, relogin2.getResultCode());
+			Assertions.assertTrue(relogin2.Result.needReclaim);
+
+			// 2a. 在 S2 尚未完成 Reclaim 前，注入旧批次 installReclaimKey，不应为旧批次安装键状态
+			var installMethod = GlobalCacheManagerAsyncServer.class.getDeclaredMethod(
+					"installReclaimKey", GlobalStateStore.class, GlobalCacheManagerAsyncServer.CacheHolder.class,
+					Reclaim.class, long.class, GcmLeaseCoordinator.class, Binary.class,
+					java.util.concurrent.atomic.AtomicBoolean.class, GlobalCacheManagerAsyncServer.CountDownFuture.class);
+			installMethod.setAccessible(true);
+			var staleKey = keyOf("old-reclaim-stale-install", 1);
+			var staleConflict = new java.util.concurrent.atomic.AtomicBoolean(false);
+			var staleFuture = new GlobalCacheManagerAsyncServer.CountDownFuture().createOne();
+			installMethod.invoke(gcm, gcm.getGlobalStoreForTest(), holder, oldFailRpc, serverSo1.getSessionId(),
+					gcm.getLeaseCoordinatorOrNull(), staleKey, staleConflict, staleFuture);
+			var installDone = new CountDownLatch(1);
+			staleFuture.then(__ -> installDone.countDown());
+			Assertions.assertTrue(installDone.await(5, TimeUnit.SECONDS));
+			Assertions.assertFalse(staleConflict.get());
+			Assertions.assertEquals(StateInvalid, gcm.getKeyStateForTest(holder, staleKey),
+					"old batch installReclaimKey must not install keys after ReLogin replaced socket");
+
+			// 2b. S2 完成空批次 Reclaim，会话恢复为 ACTIVE 且 reclaimPending == false
+			var s2Reclaim = new Reclaim();
+			s2Reclaim.Argument.serverId = 27621;
+			s2Reclaim.Argument.instanceId = 9001L;
+			s2Reclaim.Argument.permissionEpoch = epoch;
+			s2Reclaim.Argument.gcmTerm = relogin2.Result.gcmTerm;
+			s2Reclaim.Argument.totalKeys = 0;
+			Assertions.assertTrue(s2Reclaim.SendForWait(so2, 5000).await(5000));
+			Assertions.assertEquals(0, s2Reclaim.getResultCode());
+			Assertions.assertTrue(holder.isActive());
+			Assertions.assertFalse(holder.reclaimPending());
+
+			// 3. 注入旧批次冲突完成回调：不得冻结已恢复的新会话，返回 BindConflict
+			long activeBefore = holder.activeBootNanos();
+			Thread.sleep(5);
+			sessionManager.finishReclaim(holder, oldFailRpc, true);
+			Assertions.assertEquals(BindConflict, oldFailRpc.getResultCode(),
+					"old batch conflict callback must return BindConflict");
+			Assertions.assertTrue(holder.isActive(), "recovered session must stay ACTIVE after old batch conflict");
+			Assertions.assertEquals(holder, holderOf(gcm, 27621), "recovered session must stay registered");
+			Assertions.assertEquals(activeBefore, holder.activeBootNanos(),
+					"old batch conflict callback must not refresh activeBootNanos");
+
+			// 4. 注入旧批次成功完成回调：同样不得刷新活跃时间，返回 BindConflict
+			var oldOkRpc = new Reclaim() {
+				@Override
+				protected boolean sendResultCode(long code, @Nullable Binary result) {
+					setResultCode(code);
+					return true;
+				}
+			};
+			oldOkRpc.setSender(serverSo1);
+			sessionManager.finishReclaim(holder, oldOkRpc, false);
+			Assertions.assertEquals(BindConflict, oldOkRpc.getResultCode(),
+					"old batch success callback must return BindConflict");
+			Assertions.assertEquals(activeBefore, holder.activeBootNanos(),
+					"old batch success callback must not refresh activeBootNanos");
+
+			// 确认 S2 仍可正常申请权限
+			Assertions.assertEquals(0, client2.acquire(keyOf("after-old-reclaim", 1), StateModify).getResultCode());
+		} finally {
+			gcm.stop();
+		}
+	}
+
+	@Test
+	@Timeout(45)
+	public void testCurrentReclaimBatchConflictStillFreezesSession() throws Exception {
+		var config = isolatedMemoryDbConfig("curr_reclaim_conflict");
+		String dep = "reclaim_conflict_" + UUID.randomUUID();
+		var seed = GcmLeaseCoordinator.open(config, null, null, dep, 0, 1, "local", 30000, 35000, 4);
+		long epoch1;
+		long epoch2;
+		try {
+			epoch1 = seed.allocateEpochAndRegister(27631, 9101L);
+			epoch2 = seed.allocateEpochAndRegister(27632, 9102L);
+		} finally {
+			seed.close();
+		}
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setShardMeta(dep, 0, 1, "local");
+		gcm.setLeaseTimeouts(30000, 35000);
+		gcm.setCacheCapacity(0);
+		gcm.start(InetAddress.getLoopbackAddress(), 0, config);
+		try (var client1 = new TestClient("ReclaimConf.1", portOf(gcm), true);
+			 var client2 = new TestClient("ReclaimConf.2", portOf(gcm), true)) {
+			var sharedKey = keyOf("conflict-key", 1);
+
+			// 客户端 1 先 ReLogin 并上报 sharedKey
+			var conn1 = new Connector("127.0.0.1", portOf(gcm), false);
+			client1.getConfig().addConnector(conn1);
+			client1.start();
+			var so1 = conn1.WaitReady();
+			var rl1 = new ReLogin();
+			rl1.Argument.serverId = 27631;
+			rl1.Argument.instanceId = 9101L;
+			rl1.Argument.permissionEpoch = epoch1;
+			Assertions.assertTrue(rl1.SendForWait(so1, 5000).await(5000));
+			Assertions.assertEquals(0, rl1.getResultCode());
+
+			var rc1 = new Reclaim();
+			rc1.Argument.serverId = 27631;
+			rc1.Argument.instanceId = 9101L;
+			rc1.Argument.permissionEpoch = epoch1;
+			rc1.Argument.gcmTerm = rl1.Result.gcmTerm;
+			rc1.Argument.fillBatch(java.util.List.of(sharedKey), 0, 4096);
+			Assertions.assertTrue(rc1.SendForWait(so1, 5000).await(5000));
+			Assertions.assertEquals(0, rc1.getResultCode());
+
+			// 客户端 2 以当前有效连接上报同一个 Modify key，必须命中真实冲突并冻结吊销
+			var conn2 = new Connector("127.0.0.1", portOf(gcm), false);
+			client2.getConfig().addConnector(conn2);
+			client2.start();
+			var so2 = conn2.WaitReady();
+			var rl2 = new ReLogin();
+			rl2.Argument.serverId = 27632;
+			rl2.Argument.instanceId = 9102L;
+			rl2.Argument.permissionEpoch = epoch2;
+			Assertions.assertTrue(rl2.SendForWait(so2, 5000).await(5000));
+			Assertions.assertEquals(0, rl2.getResultCode());
+			var holder2 = holderOf(gcm, 27632);
+
+			var rc2 = new Reclaim();
+			rc2.Argument.serverId = 27632;
+			rc2.Argument.instanceId = 9102L;
+			rc2.Argument.permissionEpoch = epoch2;
+			rc2.Argument.gcmTerm = rl2.Result.gcmTerm;
+			rc2.Argument.fillBatch(java.util.List.of(sharedKey), 0, 4096);
+			try {
+				Assertions.assertTrue(rc2.SendForWait(so2, 5000).await(5000));
+				Assertions.assertEquals(SessionRevoked, rc2.getResultCode(),
+						"real conflict on current Reclaim batch must revoke session");
+			} catch (java.util.concurrent.CompletionException ex) {
+				// 冻结时会先踢出连接再回包，客户端可能观测到连接断开异常
+				Assertions.assertInstanceOf(Zeze.Net.RpcSocketDisposedException.class, ex.getCause());
+			}
+			Assertions.assertFalse(holder2.isActive(), "conflicted session must be frozen");
+			Assertions.assertTrue(java.util.Objects.requireNonNull(gcm.getLeaseCoordinatorOrNull())
+					.isEpochRevokedLocal(epoch2), "conflicted epoch must be locally revoked");
+		} finally {
+			gcm.stop();
+		}
+	}
 }

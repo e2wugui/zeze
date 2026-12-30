@@ -577,6 +577,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		var sender = sessionManager.precheckReclaim(rpc, CacheHolder.class);
 		if (sender == null)
 			return 0;
+		var reqSocket = rpc.getSender();
+		long reqSessionId = reqSocket != null ? reqSocket.getSessionId() : 0L;
 		var coord = getLeaseCoordinator();
 		var operationGlobal = getGlobal();
 		var keys = rpc.Argument.modifyKeys;
@@ -590,15 +592,16 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 			if (conflictDetected.get())
 				break;
 			allInstalled.createOne();
-			installReclaimKey(operationGlobal, sender, coord, k, conflictDetected, allInstalled);
+			installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, k, conflictDetected, allInstalled);
 		}
 		allInstalled.then(__ -> sessionManager.finishReclaim(sender, rpc, conflictDetected.get()));
 		return 0;
 	}
 
 	private void installReclaimKey(GlobalStateStore operationGlobal,
-								   CacheHolder sender, GcmLeaseCoordinator coord,
-								   Binary key, java.util.concurrent.atomic.AtomicBoolean conflictDetected,
+								   CacheHolder sender, Reclaim rpc, long reqSessionId,
+								   GcmLeaseCoordinator coord, Binary key,
+								   java.util.concurrent.atomic.AtomicBoolean conflictDetected,
 								   CountDownFuture allInstalled) {
 		if (conflictDetected.get()) {
 			allInstalled.finishOne();
@@ -607,7 +610,7 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 		var cs = operationGlobal.getOrCreate(key);
 		cs.lock.enter(() -> {
 			int storeStatus = prepareStoreStateLocked(operationGlobal, cs,
-					() -> installReclaimKey(operationGlobal, sender, coord, key, conflictDetected, allInstalled));
+					() -> installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, key, conflictDetected, allInstalled));
 			if (storeStatus == STORE_DEFERRED)
 				return;
 			if (storeStatus == STORE_LOAD_FAILED) {
@@ -624,6 +627,8 @@ public final class GlobalCacheManagerAsyncServer extends ReentrantLock implement
 				sender.lock();
 				try {
 					if (!conflictDetected.get() && sender.leaseState == LeaseState.ACTIVE && sender.reclaimPending
+							&& sender.sessionId == reqSessionId
+							&& sender.reclaimProgress().isInFlight(reqSessionId, rpc)
 							&& !coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 						// 任意非自身 Modify（含 REVOKING 尚在吊销落盘中）或非空 Share 均视为硬冲突，绝不覆盖！
 						if ((cs.modify != null && cs.modify != sender) || !cs.share.isEmpty()) {

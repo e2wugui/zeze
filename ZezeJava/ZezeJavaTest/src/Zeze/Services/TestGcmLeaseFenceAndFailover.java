@@ -3604,6 +3604,32 @@ public class TestGcmLeaseFenceAndFailover {
 				@SuppressWarnings({"unchecked", "rawtypes"})
 				var holderConflict = ((GcmSessionManager.Host)readField(sm, "host"))
 						.newHolder(sidConflict, sidConflict * 100L, epConflict, coord.getGcmTerm(), 0);
+				var conflictSocket = new Zeze.Net.AsyncSocket(null) {
+					@Override
+					public Type getType() {
+						return Type.eServerSocket;
+					}
+
+					@Override
+					protected void doClose(Throwable ex, boolean gracefully) {
+					}
+
+					@Override
+					public boolean Send(byte[] bytes, int offset, int length) {
+						return true;
+					}
+
+					@Override
+					public Zeze.Util.TimeThrottle getTimeThrottle() {
+						return null;
+					}
+
+					@Override
+					public java.net.SocketAddress getRemoteAddress() {
+						return null;
+					}
+				};
+				Assertions.assertTrue(holderConflict.bindInitialSocket(conflictSocket));
 				holderConflict.setReclaimPending(true);
 				sessions.put(sidConflict, holderConflict);
 				var reclaimRpc1 = new Zeze.Services.GlobalCacheManager.Reclaim() {
@@ -3611,6 +3637,8 @@ public class TestGcmLeaseFenceAndFailover {
 					public void SendResult(Zeze.Net.Binary result) {
 					}
 				};
+				reclaimRpc1.setSender(conflictSocket);
+				Assertions.assertTrue(holderConflict.reclaimProgress().begin(conflictSocket.getSessionId(), reclaimRpc1));
 				@SuppressWarnings({"unchecked", "rawtypes"})
 				var smRaw = (GcmSessionManager)sm;
 				smRaw.finishReclaim(holderConflict, reclaimRpc1, true);

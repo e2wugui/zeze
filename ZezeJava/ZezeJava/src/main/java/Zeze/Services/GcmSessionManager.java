@@ -73,6 +73,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 			return true;
 		}
 
+		boolean isInFlight(long socketId, Reclaim rpc) {
+			return socketId != 0L && socketId == sessionId && rpc == inFlight;
+		}
+
 		boolean finish(long socketId, Reclaim rpc) {
 			if (socketId != sessionId || rpc != inFlight)
 				return false;
@@ -862,8 +866,11 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 
 	void finishReclaim(H sender, Reclaim rpc, boolean conflict) {
 		var coord = host.getLeaseCoordinator();
+		var reqSocket = rpc.getSender();
+		long reqSessionId = reqSocket != null ? reqSocket.getSessionId() : 0L;
 		boolean revoked = false;
 		boolean notLeader = false;
+		boolean bindConflict = false;
 		boolean frozen = false;
 		// 统一持 serverSlotLock 与 freezeReclaimEpoch / freezeAndRevoke 严格互斥，消除无锁抢占窗口与 IN_FLIGHT_RETRY 中间态；
 		// 判定吊销时在同一次 slotLock + sender.lock() 内直接完成冻结登记与摘除，杜绝释放锁后被并发 Reclaim 重试抢先完成
@@ -876,15 +883,22 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 				long nowBoot = BootClock.bootTimeNanos();
 				boolean alreadyExpired = sender.isExpired(nowBoot);
 				boolean revokedLocal = coord.isEpochRevokedLocal(sender.permissionEpoch());
+				// 旧连接/旧批次回调（无论成功还是冲突/读盘失败）必须先于 conflict 与 !reclaimPending 判定拦截，
+				// 严禁冻结已恢复会话或借旧回调刷新活跃时间；真实的过期与已吊销检查仍保持独立。
+				boolean staleBatch = reqSessionId == 0L
+						|| sender.sessionId() != reqSessionId
+						|| !sender.reclaimPending()
+						|| !sender.reclaimProgress().isInFlight(reqSessionId, rpc);
 				if (!revokedLocal && !coord.isLeaderAuthorityValid()) {
 					notLeader = true;
-				} else if (conflict || !sender.isActive() || alreadyExpired || revokedLocal) {
+				} else if (!sender.isActive() || alreadyExpired || revokedLocal) {
 					revoked = true;
-				} else if (!sender.reclaimPending()) {
-					sender.refreshActiveLocked(nowBoot);
-				} else if (!sender.reclaimProgress().finish(sender.sessionId(), rpc)) {
-					rpc.SendResultCode(BindConflict);
-					return;
+				} else if (staleBatch) {
+					bindConflict = true;
+				} else if (conflict) {
+					revoked = true;
+				} else if (!sender.reclaimProgress().finish(reqSessionId, rpc)) {
+					bindConflict = true;
 				} else if (!sender.reclaimProgress().complete()) {
 					// 中间批仅确认已安装，保留会话和全局 RECLAIM 门禁。
 					sender.refreshActiveLocked(nowBoot);
@@ -918,6 +932,10 @@ final class GcmSessionManager<H extends GcmSessionManager.SessionHandle> {
 		}
 		if (notLeader) {
 			rpc.SendResultCode(GcmNotLeader);
+			return;
+		}
+		if (bindConflict) {
+			rpc.SendResultCode(BindConflict);
 			return;
 		}
 		if (revoked) {
