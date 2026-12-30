@@ -73,7 +73,7 @@ public final class GlobalClient extends Service {
 		login.setTimeout(zeze.getConfig().getGlobalCacheManagerLoginTimeout());
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.debug("GlobalClient Send Login: {}", login.Argument);
-		login.Send(so, (ThisRpc) -> {
+		if (!login.Send(so, (ThisRpc) -> {
 			if (login.isTimeout() || login.getResultCode() != 0) {
 				logger.error("GlobalClient Recv Login. isTimeout={}, resultCode={}",
 						login.isTimeout(), login.getResultCode());
@@ -91,7 +91,9 @@ public final class GlobalClient extends Service {
 				}
 			}
 			return 0;
-		});
+		})) {
+			so.close(loginException);
+		}
 	}
 
 	private void sendReLogin(AsyncSocket so, GlobalAgent.Agent agent, boolean debugBypass) {
@@ -136,7 +138,7 @@ public final class GlobalClient extends Service {
 		reLogin.setTimeout(loginTimeout);
 		long sendBoot = BootClock.bootTimeNanos();
 		logger.debug("GlobalClient Send ReLogin: {}", reLogin.Argument);
-		reLogin.Send(so, (ThisRpc) -> {
+		if (!reLogin.Send(so, (ThisRpc) -> {
 			if (agent.isActiveClose()) {
 				so.close(reloginTimeoutException);
 				return 0;
@@ -185,7 +187,9 @@ public final class GlobalClient extends Service {
 				so.close(reloginTimeoutException);
 			}
 			return 0;
-		});
+		})) {
+			so.close(reloginTimeoutException);
+		}
 	}
 
 	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long gcmTerm,
