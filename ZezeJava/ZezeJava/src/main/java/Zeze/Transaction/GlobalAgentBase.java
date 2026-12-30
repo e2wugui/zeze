@@ -180,6 +180,8 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 		long coalesceWindow = dur > 0L ? Math.min(LEASE_RENEW_COALESCE_NANOS, dur >>> 2) : LEASE_RENEW_COALESCE_NANOS;
 		return curDeadline != Long.MAX_VALUE
 				&& curDeadline != Long.MIN_VALUE
+				&& lastErrorTime == 0L
+				&& !softProtectTriggered.get()
 				&& curDeadline - nowBoot > (dur >>> 1)
 				&& (s == GlobalAgent.LeaseState.ACTIVE || s == GlobalAgent.LeaseState.DRAINING)
 				&& sendBootNanos - lastConfirmedSendBootNanos < coalesceWindow;

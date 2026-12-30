@@ -1959,4 +1959,55 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	public void testCanCoalesceLeaseRenewDoesNotSkipClearFastFail() {
+		var probe = new Zeze.Transaction.GlobalAgentBase(null) {
+			@Override
+			public void keepAlive() {
+			}
+
+			void init(long sendBoot) {
+				lock();
+				try {
+					initBoundLeaseLocked(1L, "dep", 30_000, 4, sendBoot);
+				} finally {
+					unlock();
+				}
+			}
+
+			boolean canCoalesce(long sendBoot) {
+				return canCoalesceLeaseRenew(sendBoot);
+			}
+
+			void renew(long sendBoot) {
+				lock();
+				try {
+					renewLeaseLocked(sendBoot);
+				} finally {
+					unlock();
+				}
+			}
+
+			void markSoftProtect() {
+				softProtectTriggered.set(true);
+			}
+		};
+		long t0 = Zeze.Util.BootClock.bootTimeNanos();
+		probe.init(t0);
+		Assertions.assertTrue(probe.canCoalesce(t0 + TimeUnit.MILLISECONDS.toNanos(20)),
+				"healthy lease within coalesce window should coalesce");
+
+		// 触发 fastFail 后，即便处于 250ms 合并窗内也必须返回 false，确保成功回包立即执行 clearFastFail()
+		probe.setFastFail();
+		Assertions.assertFalse(probe.canCoalesce(t0 + TimeUnit.MILLISECONDS.toNanos(30)),
+				"canCoalesceLeaseRenew must NOT skip clearFastFail when lastErrorTime != 0");
+		probe.renew(t0 + TimeUnit.MILLISECONDS.toNanos(30));
+		Assertions.assertTrue(probe.canCoalesce(t0 + TimeUnit.MILLISECONDS.toNanos(40)),
+				"after renew clears fastFail, coalesce should resume");
+
+		probe.markSoftProtect();
+		Assertions.assertFalse(probe.canCoalesce(t0 + TimeUnit.MILLISECONDS.toNanos(50)),
+				"canCoalesceLeaseRenew must NOT skip softProtectTriggered reset");
+	}
 }
