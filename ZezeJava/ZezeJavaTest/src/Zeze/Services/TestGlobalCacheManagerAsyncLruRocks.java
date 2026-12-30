@@ -1494,4 +1494,71 @@ public class TestGlobalCacheManagerAsyncLruRocks {
 			gcm.stop();
 		}
 	}
+
+	@Test
+	@Timeout(60)
+	public void testCloseUnderInterruptDrainsActiveIoWithoutNativeCrash(@TempDir Path tempDir) throws Exception {
+		var gcm = new GlobalCacheManagerAsyncServer();
+		gcm.setCacheCapacity(4);
+		gcm.setSpillRocksDbPath(tempDir.toString());
+		gcm.start(InetAddress.getLoopbackAddress(), 0, isolatedMemoryDbConfig("close_under_interrupt"));
+		var store = (LruRocksGlobalStateStore)gcm.getGlobalStoreForTest();
+		try (var clientA = new TestClient("CloseInt.A", portOf(gcm), true)) {
+			clientA.connectAndLogin(27701);
+			var targetKey = keyOf("close-int-target", 0);
+			Assertions.assertEquals(0, clientA.acquire(targetKey, StateModify).getResultCode());
+			for (int i = 0; i < 32; i++)
+				Assertions.assertEquals(0, clientA.acquire(keyOf("close-int-pad", i), StateModify).getResultCode());
+			store.triggerEvictNowForTest();
+			Assertions.assertTrue(store.hasSpilledToDb());
+			Assertions.assertNull(store.getIfPresent(targetKey));
+
+			var ioEntered = new CountDownLatch(1);
+			var ioFinished = new java.util.concurrent.atomic.AtomicBoolean(false);
+			var table = store.getRocksTableForTest();
+			store.loadReaderOverrideForTest = k -> {
+				if (k.equals(targetKey)) {
+					ioEntered.countDown();
+					try {
+						Thread.sleep(200);
+					} catch (InterruptedException ignored) {
+					}
+					byte[] raw;
+					try {
+						raw = table.get(k.bytesUnsafe(), k.getOffset(), k.size());
+					} catch (Exception e) {
+						throw new RuntimeException(e);
+					}
+					ioFinished.set(true);
+					return raw;
+				}
+				try {
+					return table.get(k.bytesUnsafe(), k.getOffset(), k.size());
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			};
+			try {
+				var req = new Acquire(targetKey, StateShare);
+				req.SendForWait(clientA.socket, 10_000);
+				Assertions.assertTrue(ioEntered.await(5, TimeUnit.SECONDS), "doLoad must enter storeIoPool");
+
+				// 模拟调用线程已带中断标志关闭 store：必须等待在飞 RocksDB 读取完成再关库，最后恢复中断标志
+				Thread.currentThread().interrupt();
+				try {
+					store.close();
+					Assertions.assertTrue(ioFinished.get(),
+							"close() under interrupt must wait for in-flight RocksDB worker before closing DB");
+					Assertions.assertTrue(Thread.interrupted(),
+							"close() must restore caller thread interrupt status after safe close");
+				} finally {
+					Thread.interrupted();
+				}
+			} finally {
+				store.loadReaderOverrideForTest = null;
+			}
+		} finally {
+			gcm.stop();
+		}
+	}
 }

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -958,26 +959,61 @@ final class LruRocksGlobalStateStore implements GlobalStateStore {
 			return;
 		maintenanceTimer.stop();
 		storeIoPool.shutdown();
+		// 先清除并保存调用线程中断标志，延迟至 rocksDb.close() 与 sweepReadOptions.close() 完成后再恢复，
+		// 防止 RocksDatabase.close() 的排空循环在 Thread.sleep(1) 立即被中断跳出引发原生 C++ UAF/SIGSEGV。
+		boolean interrupted = Thread.interrupted();
+		List<Runnable> dropped = Collections.emptyList();
 		try {
-			if (!storeIoPool.awaitTermination(15, TimeUnit.SECONDS)) {
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+			boolean terminated = false;
+			while (!terminated) {
+				long remainNanos = deadline - System.nanoTime();
+				if (remainNanos <= 0L)
+					break;
+				try {
+					terminated = storeIoPool.awaitTermination(remainNanos, TimeUnit.NANOSECONDS);
+				} catch (InterruptedException e) {
+					interrupted = true;
+				}
+			}
+			if (!terminated) {
 				logger.warn("LruRocksGlobalStateStore storeIoPool shutdown timeout, forcing shutdownNow");
-				storeIoPool.shutdownNow();
-				storeIoPool.awaitTermination(5, TimeUnit.SECONDS);
+				dropped = storeIoPool.shutdownNow();
+				long forceDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (true) {
+					long remainNanos = forceDeadline - System.nanoTime();
+					if (remainNanos <= 0L)
+						break;
+					try {
+						if (storeIoPool.awaitTermination(remainNanos, TimeUnit.NANOSECONDS))
+							break;
+					} catch (InterruptedException e) {
+						interrupted = true;
+					}
+				}
 			}
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			storeIoPool.shutdownNow();
-		}
-		// 必须先 close rocksDb（内部排空所有 openIterators），再关闭 sweepReadOptions，防排空超时/中断下 native UAF。
-		try {
-			rocksDb.close();
-		} finally {
+			// 必须先 close rocksDb（内部排空所有 openIterators），再关闭 sweepReadOptions，防排空超时/中断下 native UAF。
 			try {
-				sweepReadOptions.close();
-			} catch (Throwable e) {
-				logger.warn("close sweepReadOptions failed", e);
+				rocksDb.close();
+			} finally {
+				try {
+					sweepReadOptions.close();
+				} catch (Throwable e) {
+					logger.warn("close sweepReadOptions failed", e);
+				}
+				deleteDirectoryQuietly(instanceDir);
 			}
-			deleteDirectoryQuietly(instanceDir);
+			// 执行被 shutdownNow() 丢弃的排队任务：此时 closed==true 不会访问 RocksDB，仅走失败收口唤醒 IO_LOADING/IO_EVICTING 等待者。
+			for (var task : dropped) {
+				try {
+					task.run();
+				} catch (Throwable e) {
+					logger.warn("LruRocksGlobalStateStore drain dropped task failed", e);
+				}
+			}
+		} finally {
+			if (interrupted)
+				Thread.currentThread().interrupt();
 		}
 	}
 
