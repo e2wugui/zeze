@@ -28,7 +28,8 @@ public final class SchemaAssembler {
 	}
 
 	// 配置按注册批次替换，已经装配的表和后续增量始终使用同一份扩展定义。
-	private record Bindings(Map<DynamicDef, LinkedHashSet<BeanDef>> extensions, Map<String, Definition> names) {
+	private record Bindings(Map<DynamicDef, LinkedHashSet<BeanDef>> extensions,
+							Map<String, Definition> names) {
 	}
 
 	private final @Nullable SchemaSnapshot manual;
@@ -188,38 +189,38 @@ public final class SchemaAssembler {
 
 		private String visit(TypeRef type, @Nullable FieldBuilder field) {
 			return switch (type) {
-				case Scalar(var name) -> name;
-				case Ref(var target) -> switch (Schema.requireStatic(target, "SCHEMA", Definition.class)) {
-					case BeanDef b -> {
-						visitBean(b);
-						yield b.name;
-					}
-					case DynamicDef d -> {
-						if (field == null)
-							throw new IllegalStateException("Invalid dynamic field " + d.name());
-						visitDynamic(d, field);
-						yield BuiltinType.DYNAMIC.wireName;
-					}
-				};
-				case CollectionRef(var name, var value) -> {
-					if (field != null)
-						field.valueName = visit(value, field);
-					yield name;
+			case Scalar(var name) -> name;
+			case Ref(var target) -> switch (Schema.requireStatic(target, "SCHEMA", Definition.class)) {
+			case BeanDef b -> {
+				visitBean(b);
+				yield b.name;
+			}
+			case DynamicDef d -> {
+				if (field == null)
+					throw new IllegalStateException("Invalid dynamic field " + d.name());
+				visitDynamic(d, field);
+				yield BuiltinType.DYNAMIC.wireName;
+			}
+			};
+			case CollectionRef(var name, var value) -> {
+				if (field != null)
+					field.valueName = visit(value, field);
+				yield name;
+			}
+			case MapRef(var name, var key, var value) -> {
+				if (field != null) {
+					field.keyName = visit(key, null);
+					field.valueName = visit(value, field);
 				}
-				case MapRef(var name, var key, var value) -> {
-					if (field != null) {
-						field.keyName = visit(key, null);
-						field.valueName = visit(value, field);
-					}
-					yield name;
+				yield name;
+			}
+			case GridRef(var rowKey, var colKey, var value) -> {
+				if (field != null) {
+					field.keyName = visit(rowKey, null) + "," + visit(colKey, null);
+					field.valueName = visit(value, field);
 				}
-				case GridRef(var rowKey, var colKey, var value) -> {
-					if (field != null) {
-						field.keyName = visit(rowKey, null) + "," + visit(colKey, null);
-						field.valueName = visit(value, field);
-					}
-					yield BuiltinType.GTABLE.wireName;
-				}
+				yield BuiltinType.GTABLE.wireName;
+			}
 			};
 		}
 

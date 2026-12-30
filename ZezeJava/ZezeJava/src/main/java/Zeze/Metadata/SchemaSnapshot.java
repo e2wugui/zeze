@@ -8,25 +8,18 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /** 不可变的持久化逻辑结构。索引只用于查找，V4 编码顺序由 SchemaCodecV4 定义。 */
-public record SchemaSnapshot(long appVersion, Map<String, Table> tables, Map<String, Bean> beans) {
+public record SchemaSnapshot(long appVersion,
+							 Map<String, Table> tables,
+							 Map<String, Bean> beans) {
 	public SchemaSnapshot {
 		tables = freeze(tables, Table::name);
 		beans = freeze(beans, Bean::name);
 	}
 
-	// 公开的 record 构造器也必须保证查找键与实际编码的名称或字段 ID 一致。
-	private static <K, V> Map<K, V> freeze(Map<K, V> source, Function<V, K> keyOf) {
-		if (source.isEmpty())
-			return Map.of();
-		var copy = HashMap.<K, V>newHashMap(source.size());
-		source.forEach((key, value) -> {
-			if (!keyOf.apply(value).equals(key) || copy.putIfAbsent(key, value) != null)
-				throw new IllegalArgumentException("Invalid schema index key " + key);
-		});
-		return Collections.unmodifiableMap(copy);
-	}
-
-	public record Table(String name, String keyName, String valueName, int version) {
+	public record Table(String name,
+						String keyName,
+						String valueName,
+						int version) {
 		public Table {
 			if (name.isBlank())
 				throw new IllegalArgumentException("table name is blank");
@@ -39,7 +32,11 @@ public record SchemaSnapshot(long appVersion, Map<String, Table> tables, Map<Str
 		}
 	}
 
-	public record Field(int id, String name, String typeName, String keyName, String valueName,
+	public record Field(int id,
+						String name,
+						String typeName,
+						String keyName,
+						String valueName,
 						Map<Long, String> dynamicBeans) {
 		public Field {
 			// V4 的空字符串有含义，WriteString(null) 会丢失 null 与空串的区别。
@@ -55,7 +52,10 @@ public record SchemaSnapshot(long appVersion, Map<String, Table> tables, Map<Str
 		}
 	}
 
-	public record Bean(String name, boolean isBeanKey, Map<Integer, Field> fields, Map<Integer, Field> deletedFields) {
+	public record Bean(String name,
+					   boolean isBeanKey,
+					   Map<Integer, Field> fields,
+					   Map<Integer, Field> deletedFields) {
 		public Bean {
 			Objects.requireNonNull(name);
 			fields = freeze(fields, Field::id);
@@ -82,6 +82,18 @@ public record SchemaSnapshot(long appVersion, Map<String, Table> tables, Map<Str
 			}
 			return result;
 		}
+	}
+
+	// 公开的 record 构造器也必须保证查找键与实际编码的名称或字段 ID 一致。
+	private static <K, V> Map<K, V> freeze(Map<K, V> source, Function<V, K> keyOf) {
+		if (source.isEmpty())
+			return Map.of();
+		var copy = HashMap.<K, V>newHashMap(source.size());
+		source.forEach((key, value) -> {
+			if (!keyOf.apply(value).equals(key) || copy.putIfAbsent(key, value) != null)
+				throw new IllegalArgumentException("Invalid schema index key " + key);
+		});
+		return Collections.unmodifiableMap(copy);
 	}
 
 	public static final class Builder {
