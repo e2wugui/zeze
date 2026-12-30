@@ -328,7 +328,7 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 				return false;
 			int active = commit.getActiveCommitCount();
 			int inFlight = r.getInFlightCount();
-			int pending = r.countPendingCommits();
+			int pending = r.countPendingCommits(1);
 			if (pending < 0 || stopped)
 				return false;
 			if (active == 0 && inFlight == 0 && pending == 0) {
@@ -336,8 +336,8 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 				return true;
 			}
 			if ((deadline - System.nanoTime()) <= 0) {
-				logger.warn("CommitServer drain timeout ({}ms): remaining active={} inFlight={} pending={}",
-						timeoutMs, active, inFlight, pending);
+				logger.warn("CommitServer drain timeout ({}ms): remaining active={} inFlight={} hasPending={}",
+						timeoutMs, active, inFlight, pending > 0);
 				return false;
 			}
 			//noinspection BusyWait

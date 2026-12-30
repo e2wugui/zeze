@@ -140,14 +140,23 @@ public class CommitRocks {
 	}
 
 	public int countPendingCommits() throws RocksDBException {
+		return countPendingCommits(Integer.MAX_VALUE);
+	}
+
+	/** 最多计数 limit 条，关闭时返回 -1。drain 只需判断索引是否为空。 */
+	int countPendingCommits(int limit) throws RocksDBException {
+		if (limit <= 0)
+			throw new IllegalArgumentException("limit must be positive");
 		dbCloseLock.readLock().lock();
 		try {
 			if (closed)
 				return -1;
 			int count = 0;
 			try (var it = commitIndex.iterator()) {
-				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
-					count++;
+				for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next()) {
+					if (++count == limit)
+						break;
+				}
 			}
 			return closed ? -1 : count;
 		} finally {

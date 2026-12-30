@@ -213,6 +213,29 @@ public class TestTransactionOrdering {
 	}
 
 	@Test
+	void boundedPendingCountPreservesExactCountAndClosedState() throws Exception {
+		var rocks = requireNonNull(first.getRocks());
+		assertEquals(0, rocks.countPendingCommits(1));
+		assertThrows(IllegalArgumentException.class, () -> rocks.countPendingCommits(0));
+		var a = decide(first, write(1, 10, 0));
+		var b = decide(first, write(2, 20, 0));
+		var c = decide(first, write(3, 30, 0));
+		assertEquals(1, rocks.countPendingCommits(1));
+		assertEquals(2, rocks.countPendingCommits(2));
+		assertEquals(3, rocks.countPendingCommits(4));
+		assertEquals(3, first.countPendingCommits());
+		rocks.commitDeliver(a);
+		rocks.commitDeliver(b);
+		rocks.commitDeliver(c);
+		assertTrue(first.drain(2_000));
+		assertEquals(0, rocks.countPendingCommits(1));
+		assertEquals(0, first.countPendingCommits());
+		first.close();
+		assertEquals(-1, rocks.countPendingCommits(1));
+		assertEquals(-1, rocks.countPendingCommits());
+	}
+
+	@Test
 	void redoFromDifferentCoordinatorsPreservesLatestValue() throws Exception {
 		var a = write(1, 10, 0);
 		var b = write(1, 20, 0);
@@ -238,6 +261,9 @@ public class TestTransactionOrdering {
 		}) {
 			try {
 				assertTrue(entered.await(15, TimeUnit.SECONDS));
+				// 重启后没有前台事务，仅持久化的提交点仍须阻止 drain 成功。
+				assertEquals(0, restarted.getInFlightCount());
+				assertFalse(restarted.drain(100));
 				decide(second, b);
 				restartAndRedo(second, 102);
 				check(0, 1, 20);
