@@ -54,6 +54,10 @@ CommitServer 通过 `MasterAgent` 申请 `Dbh2.TransactionId` 号段，再逐个
 
 每个 Manager 承载多个桶副本，向 Master 注册并报告负载。重启时使用原来的 `home`，保留共享的 Raft 存储、各桶目录及其 `raft.xml`。每个桶有独立的 Raft 复制组，由该组自行选举 Leader。
 
+**只支持 Manager 创建的标准桶目录布局。** 每个副本的配置文件位于 `<home>/<数据库名>/<表名>/<portId>/<节点目录>/raft.xml`。其中 `portId` 是 Raft 名称末尾的数字编号，节点目录名由 Raft 名称中的冒号替换为下划线得到。例如 `<home>/db1/table1/25501/127.0.0.1_25501/raft.xml`。
+
+禁止手动移动或重命名桶目录、改变目录层级或单独迁移 `raft.xml`。备份和恢复时必须保留各副本相对于 `home` 的原始路径。Manager 启动时会递归查找 `raft.xml`，但处理 Master 的销毁请求时按标准路径定位桶目录。改变层级可能导致回收遗漏实际目录，重启时再次加载已退役的副本。Manager 自主回收时对非标准路径的保护仅用于防止误删父目录。
+
 ### Dbh2Agent
 
 应用通过 `Dbh2AgentManager` 缓存表的分桶路由，按键定位桶，读取数据并将事务提交给 CommitServer。同一应用的多个数据库应使用同一集群。
