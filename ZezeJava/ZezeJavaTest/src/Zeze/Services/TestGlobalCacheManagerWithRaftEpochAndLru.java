@@ -1060,7 +1060,8 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 				Assertions.assertEquals(StateModify, bAfter.Result.getState());
 
 				// Case B：模拟 holderC 置 REVOKING 并从 sessions 摘除，但 SessionLease 仍为 ACTIVE（日志未提交）。
-				// 对账必须把 holderC 保持 REVOKING 补放回 sessions，交由守护线程继续落盘，绝不退回 ACTIVE。
+				// 对账必须把 holderC 保持 REVOKING 补放回 sessions，交由守护线程继续落盘，绝不退回 ACTIVE；
+				// 且 reconcileSessionsOnNewLeaderTerm 不得从 sessionsByEpoch 剥离同任期 REVOKING 句柄。
 				var holderC = Objects.requireNonNull(sessions.get(36303));
 				leaseStateField.set(holderC, revokingEnum);
 				sessions.remove(36303, holderC);
@@ -1070,6 +1071,30 @@ public class TestGlobalCacheManagerWithRaftEpochAndLru {
 				Assertions.assertEquals(revokingEnum, leaseStateField.get(holderC),
 						"restored REVOKING holder must NOT regress back to ACTIVE");
 				Assertions.assertSame(holderC, sessionsByEpoch.get(epochC));
+
+				var reconcileTermMethod = GlobalCacheManagerWithRaft.class.getDeclaredMethod(
+						"reconcileSessionsOnNewLeaderTerm", long.class);
+				reconcileTermMethod.setAccessible(true);
+				reconcileTermMethod.invoke(gcm, liveTerm);
+				Assertions.assertSame(holderC, sessionsByEpoch.get(epochC),
+						"reconcileSessionsOnNewLeaderTerm must preserve same-term REVOKING holder in sessionsByEpoch");
+
+				// Case C：模拟空会话（everGranted=false）在 CLOSING 期间离开 sessions 后，即使跳过 pendingTerminals
+				// （如刚退出 inFlightRevokes），leaseCandidates 也不得新建 ACTIVE(everGranted=true) 覆写 sessionsByEpoch。
+				@SuppressWarnings({"unchecked", "rawtypes"})
+				var closingEnum = Enum.valueOf((Class<Enum>)leaseStateField.getType(), "CLOSING");
+				var everGrantedField = cacheHolderClass.getDeclaredField("everGranted");
+				everGrantedField.setAccessible(true);
+				leaseStateField.set(holderC, closingEnum);
+				everGrantedField.setBoolean(holderC, false);
+				sessions.remove(36303, holderC);
+				Assertions.assertEquals(Boolean.TRUE, rebuildMethod.invoke(gcm, liveTerm, false));
+				Assertions.assertSame(holderC, sessions.get(36303));
+				Assertions.assertSame(holderC, sessionsByEpoch.get(epochC));
+				Assertions.assertEquals(closingEnum, leaseStateField.get(holderC),
+						"rebuild must preserve CLOSING state instead of resurrecting ACTIVE");
+				Assertions.assertFalse(everGrantedField.getBoolean(holderC),
+						"rebuild must preserve everGranted=false on existing same-term holder");
 			}
 		}
 	}

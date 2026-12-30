@@ -497,7 +497,8 @@ public class GlobalCacheManagerWithRaft
 						&& stored != null
 						&& stored.getState() == LEASE_STATE_ACTIVE
 						&& stored.getPermissionEpoch() == holder.permissionEpoch
-						&& (holder.leaseState == LeaseState.ACTIVE || holder.leaseState == LeaseState.CLOSING);
+						&& (holder.leaseState == LeaseState.ACTIVE || holder.leaseState == LeaseState.CLOSING
+						|| holder.leaseState == LeaseState.REVOKING);
 				if (!stillMatchesActive) {
 					holder.lock();
 					try {
@@ -936,14 +937,20 @@ public class GlobalCacheManagerWithRaft
 					cur = null;
 				}
 				if (cur == null) {
-					var restored = new CacheHolder(this, serverId, liveLease.getInstanceId(), ep, expectedTerm);
-					// 从持久化恢复的会话切主前已持有权限，严禁在重复 Login 时误判 !everGranted 走免吊销捷径
-					restored.everGranted = true;
-					sessionsByEpoch.put(ep, restored);
-					if (sessions.putIfAbsent(serverId, restored) == null)
-						++rebuilt;
-					else
-						sessionsByEpoch.remove(ep, restored);
+					var existingEp = sessionsByEpoch.get(ep);
+					if (existingEp != null && existingEp.leaderTerm == expectedTerm && existingEp.serverId == serverId) {
+						// 复用同任期已存在的 CLOSING/REVOKING/ACTIVE 句柄，绝不新建 ACTIVE(everGranted=true) 覆写退化状态。
+						sessions.putIfAbsent(serverId, existingEp);
+					} else {
+						var restored = new CacheHolder(this, serverId, liveLease.getInstanceId(), ep, expectedTerm);
+						// 从持久化恢复的会话切主前已持有权限，严禁在重复 Login 时误判 !everGranted 走免吊销捷径
+						restored.everGranted = true;
+						sessionsByEpoch.put(ep, restored);
+						if (sessions.putIfAbsent(serverId, restored) == null)
+							++rebuilt;
+						else
+							sessionsByEpoch.remove(ep, restored);
+					}
 				} else if (cur.permissionEpoch > 0) {
 					sessionsByEpoch.putIfAbsent(cur.permissionEpoch, cur);
 				}
@@ -2312,8 +2319,9 @@ public class GlobalCacheManagerWithRaft
 					claimedOldEpoch = oldEpochToRevoke;
 				}
 
-				boolean oldRevoked = false;
-				if (oldEpochToRevoke > 0 && oldHadGrants) {
+				boolean oldRevoked = (old != null && old.leaseState == LeaseState.REVOKING)
+						|| (oldEpochToRevoke > 0 && leaseCoordinator.isEpochRevokedLocal(oldEpochToRevoke));
+				if (oldEpochToRevoke > 0 && oldHadGrants && !oldRevoked) {
 					if (!isActiveFreshLeader(raft, term)) {
 						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 						return 0;
