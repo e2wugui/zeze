@@ -541,7 +541,6 @@ public final class GcmLeaseCoordinator {
 			return false;
 		TermPreemptedException preemptedToDepose = null;
 		boolean committed = false;
-		boolean needKick = false;
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
@@ -562,7 +561,6 @@ public final class GcmLeaseCoordinator {
 					return new EpochEntry(ep, existing != null ? existing.reclaimRecord : null,
 							EpochStage.CLEAN_CLOSING, false, 0L, null);
 				});
-				needKick = true;
 			}
 			logger.error("markClosedCleanlySync failed, queued in reconciler: epoch={}", permissionEpoch, ex);
 		} finally {
@@ -570,8 +568,6 @@ public final class GcmLeaseCoordinator {
 		}
 		if (preemptedToDepose != null && !closed.get())
 			markDeposed(preemptedToDepose.getMessage());
-		else if (needKick && !closed.get() && !deposed.get())
-			kickReconciler();
 		return committed;
 	}
 
