@@ -124,6 +124,7 @@ public class CommitRocks {
 	}
 
 	private enum RedoOutcome {
+		NEXT_STAGE,
 		DONE,
 		FAILED_COMMITTING,
 		FAILED_ABORTED,
@@ -417,7 +418,14 @@ public class CommitRocks {
 				finishRedo(tid, Set.of());
 				return;
 			}
-			var buckets = Set.copyOf(state.getBuckets());
+			Set<String> buckets;
+			var fences = state.getFenceBuckets();
+			if (state.getState() == Commit.eCommitting && !fences.isEmpty()) {
+				var business = new HashSet<>(state.getBuckets());
+				business.removeAll(fences);
+				buckets = business.isEmpty() ? Set.of(fences.get(0)) : business;
+			} else
+				buckets = Set.copyOf(state.getBuckets());
 			waiter = new RedoWaiter(buckets, () -> runRedo(key, tid, backoff, state, buckets));
 		} catch (Throwable ex) {
 			finishRedo(tid, Set.of());
@@ -437,7 +445,7 @@ public class CommitRocks {
 		waiter.action().run();
 	}
 
-	// 整笔事务一次性预占所有参与桶。遇到满额桶只在该桶排队，不占线程或其他桶的额度。
+	// 只为当前交付阶段一次性预占参与桶。遇到满额桶只在该桶排队，不占线程或其他桶的额度。
 	private boolean reserveRedoBucketsLocked(RedoWaiter waiter) {
 		for (var bucket : waiter.buckets()) {
 			if (redoBucketUsage.getOrDefault(bucket, 0) >= MAX_REDO_PER_BUCKET) {
@@ -451,6 +459,10 @@ public class CommitRocks {
 	}
 
 	private void finishRedo(long tid, Set<String> reserved) {
+		finishRedo(tid, reserved, null);
+	}
+
+	private void finishRedo(long tid, Set<String> reserved, @Nullable Runnable nextStage) {
 		redoLock.lock();
 		try {
 			for (var bucket : reserved) {
@@ -469,6 +481,11 @@ public class CommitRocks {
 						redoWaiters.remove(bucket);
 				}
 			}
+			// 切换阶段前释放所有名额。保留同一个 tid 和完成信号，阻止扫描重复调度。
+			if (nextStage != null && !closed) {
+				redoWorkers.execute(nextStage);
+				return;
+			}
 			var done = redoTasks.remove(tid);
 			if (done != null)
 				done.complete(null);
@@ -480,10 +497,15 @@ public class CommitRocks {
 	private void runRedo(byte[] key, long tid, @Nullable RedoBackoff backoff,
 						 BTransactionState.Data state, Set<String> reserved) {
 		long retryMs = -1;
+		Runnable nextStage = null;
 		try {
 			if (closed)
 				return;
 			var outcome = deliverRedo(key, tid, state);
+			if (outcome == RedoOutcome.NEXT_STAGE) {
+				nextStage = () -> prepareRedo(key, tid, backoff);
+				return;
+			}
 			if (outcome == RedoOutcome.DONE) {
 				redoBackoffs.remove(tid);
 				return;
@@ -507,7 +529,7 @@ public class CommitRocks {
 				retryMs = REDO_BACKOFF_MIN_MS;
 			}
 		} finally {
-			finishRedo(tid, reserved);
+			finishRedo(tid, reserved, nextStage);
 			if (retryMs >= 0)
 				scheduleFastRedo(retryMs);
 		}
@@ -531,8 +553,14 @@ public class CommitRocks {
 	}
 
 	private boolean redo(byte[] key, long tid) throws RocksDBException {
-		var state = loadRedoState(key, tid);
-		return state == null || deliverRedo(key, tid, state) == RedoOutcome.DONE;
+		RedoOutcome outcome;
+		do {
+			var state = loadRedoState(key, tid);
+			if (state == null)
+				return true;
+			outcome = deliverRedo(key, tid, state);
+		} while (outcome == RedoOutcome.NEXT_STAGE);
+		return outcome == RedoOutcome.DONE;
 	}
 
 	private BTransactionState.@Nullable Data loadRedoState(byte[] key, long tid) throws RocksDBException {
@@ -559,12 +587,15 @@ public class CommitRocks {
 		try {
 			if (state.getState() == Commit.eCommitting) {
 				try {
-					deliverCommitsOrdered(tid, key, state, NO_DEADLINE);
+					if (!deliverCommitsOrdered(tid, key, state, NO_DEADLINE))
+						return RedoOutcome.NEXT_STAGE;
 				} catch (Exception ex) {
 					if (closed || ex instanceof RocksDBException || interrupted(ex) || !pruneRetiredBuckets(tid, key, state))
 						throw ex;
-					// 仅在确认有参与桶退役后再交付一次，仍失败则按原策略退避。
-					deliverCommitsOrdered(tid, key, state, NO_DEADLINE);
+					// 剩余业务桶仍在本轮额度内，只补试一次。切到栅栏时必须重新排队。
+					if (!state.getBuckets().isEmpty() && (state.getBuckets().size() == state.getFenceBuckets().size()
+							|| !deliverCommitsOrdered(tid, key, state, NO_DEADLINE)))
+						return RedoOutcome.NEXT_STAGE;
 				}
 			} else {
 				undoAll(tid, key, state, NO_DEADLINE);
@@ -999,7 +1030,8 @@ public class CommitRocks {
 			throw new CancellationException("CommitRocks redo stopped");
 	}
 
-	private void deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state, long deadline)
+	// 前台一次交付全部阶段。后台每轮只交付已获得额度的阶段，返回 false 表示仍有后续阶段。
+	private boolean deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state, long deadline)
 			throws RocksDBException {
 		if (deadline != NO_DEADLINE && deadline - System.nanoTime() <= 0)
 			throw new RuntimeException("commit delivery deadline exceeded tid=" + tid);
@@ -1027,7 +1059,7 @@ public class CommitRocks {
 				}
 				rethrowCommitError(firstError);
 			}
-			return;
+			return true;
 		}
 		var fenceSet = new HashSet<>(fenceBuckets);
 		var bizFutures = new ArrayList<BucketCommitFuture>();
@@ -1056,6 +1088,8 @@ public class CommitRocks {
 			}
 			if (bizError != null)
 				rethrowCommitError(bizError);
+			if (deadline == NO_DEADLINE)
+				return false;
 		}
 		// 按序提交栅栏桶，确保末尾 eFenceCheckFloor 桶最后释放 floor 共享锁；多跳栅栏每确认一跳即裁剪落盘
 		var remainingFence = new ArrayList<>(state.getFenceBuckets());
@@ -1068,9 +1102,13 @@ public class CommitRocks {
 			var firstError = awaitCommitFuturesPartial(single, confirmed, "commit", deadline);
 			if (firstError != null)
 				rethrowCommitError(firstError);
-			if (i + 1 < remainingFence.size())
+			if (i + 1 < remainingFence.size()) {
 				pruneConfirmedBucketsLocked(tid, tidBytes, state, List.of(bucket), true, Commit.eCommitting);
+				if (deadline == NO_DEADLINE)
+					return false;
+			}
 		}
+		return true;
 	}
 
 	private void pruneConfirmedBucketsLocked(long tid, byte[] tidBytes, BTransactionState.Data state,
