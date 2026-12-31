@@ -361,6 +361,10 @@ public final class GlobalLeaseCoordinator {
 		return shardIndex;
 	}
 
+	public int getShardCount() {
+		return shardCount;
+	}
+
 	public long getGlobalTerm() {
 		return globalTerm;
 	}
@@ -1097,7 +1101,7 @@ public final class GlobalLeaseCoordinator {
 			binding = raftBinding;
 			if (binding != null && binding.raftTerm() == expectedRaftTerm && binding.controlTerm() > 0L)
 				return binding.controlTerm();
-			var snap = controlPlane.electRaftLeader(deploymentId, shardIndex, expectedRaftTerm, fenceSlotCount);
+			var snap = controlPlane.electRaftLeader(deploymentId, shardIndex, shardCount, expectedRaftTerm, fenceSlotCount);
 			if (expectedRaftTerm <= raftSteppedDownTerm.get() || expectedRaftTerm < raftLatestTerm.get()) {
 				throw new TermPreemptedException("Raft leader term stepped down during electRaftLeader: expected="
 						+ expectedRaftTerm + ", latest=" + raftLatestTerm.get()

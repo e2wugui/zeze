@@ -20,6 +20,8 @@ public class BLoginParam implements Serializable {
 	public long permissionEpoch;
 	/** ReLogin 携带上次绑定的 GlobalCoordinator 任期号；Login 为 0。 */
 	public long globalTerm;
+	/** 客户端配置的分片总数（>=1；0 表示未携带，仅单分片部署兼容）。 */
+	public int shardCount;
 
 	@Override
 	public void decode(IByteBuffer bb) {
@@ -30,6 +32,7 @@ public class BLoginParam implements Serializable {
 		exitedInstanceId = bb.ReadLong8();
 		permissionEpoch = bb.ReadLong();
 		globalTerm = bb.ReadLong();
+		shardCount = bb.size() > 0 ? bb.ReadInt() : 0;
 	}
 
 	@Override
@@ -41,11 +44,12 @@ public class BLoginParam implements Serializable {
 		bb.WriteLong8(exitedInstanceId);
 		bb.WriteLong(permissionEpoch);
 		bb.WriteLong(globalTerm);
+		bb.WriteInt(shardCount);
 	}
 
 	@Override
 	public int preAllocSize() {
-		return 5 + 5 + 1 + 8 + 8 + 9 + 9;
+		return 5 + 5 + 1 + 8 + 8 + 9 + 9 + 5;
 	}
 
 	@Override
@@ -56,6 +60,7 @@ public class BLoginParam implements Serializable {
 				+ ",instanceId=" + instanceId
 				+ ",exitedInstanceId=" + exitedInstanceId
 				+ ",permissionEpoch=" + permissionEpoch
-				+ ",globalTerm=" + globalTerm + '}';
+				+ ",globalTerm=" + globalTerm
+				+ ",shardCount=" + shardCount + '}';
 	}
 }

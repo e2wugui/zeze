@@ -25,4 +25,6 @@ public interface BAchillesHeelConfigReadOnly {
     int getLeaseDurationMs();
     int getFenceSlotCount();
     String getDeploymentId();
+    int getShardIndex();
+    int getShardCount();
 }

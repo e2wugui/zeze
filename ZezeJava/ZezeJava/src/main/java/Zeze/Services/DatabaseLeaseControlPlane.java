@@ -158,9 +158,9 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, long raftTerm, int maxSlots) {
+	public RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int shardCount, long raftTerm, int maxSlots) {
 		var outcome = updateControl(deploymentId,
-				state -> state.electRaftLeader(shardIndex, raftTerm, maxSlots));
+				state -> state.electRaftLeader(shardIndex, shardCount, raftTerm, maxSlots));
 		drainEpochsInFenceDatabases(deploymentId, outcome.pendingToRevoke(), outcome.effectiveSlots());
 		return outcome.snapshot();
 	}

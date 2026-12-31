@@ -434,6 +434,15 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			rpc.SendResultCode(GlobalNotLeader);
 			return 0;
 		}
+		if (!GlobalCoordinatorConst.isLoginShardValid(
+				rpc.Argument.globalCoordinatorHashIndex, rpc.Argument.shardCount,
+				coord.getShardIndex(), coord.getShardCount())) {
+			logger.error("ProcessLogin rejected (shard mismatch): serverId={} clientShard={}/{} actualShard={}/{}",
+					rpc.Argument.serverId, rpc.Argument.globalCoordinatorHashIndex, rpc.Argument.shardCount,
+					coord.getShardIndex(), coord.getShardCount());
+			rpc.SendResultCode(ShardMismatch);
+			return 0;
+		}
 		if (rpc.Argument.exitedInstanceId != 0)
 			coord.notifyExitedInstance(rpc.Argument.exitedInstanceId);
 		if (coord.isReclaiming()) {
@@ -601,6 +610,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 				rpc.Result.leaseDurationMs = coord.getLeaseDurationMs();
 				rpc.Result.fenceSlotCount = coord.getFenceSlotCount();
 				rpc.Result.deploymentId = coord.getDeploymentId();
+				rpc.Result.shardIndex = coord.getShardIndex();
+				rpc.Result.shardCount = coord.getShardCount();
 				rpc.SendResultCode(0);
 			} finally {
 				if (inFlightLogins.decrementAndGet() == 0) {
@@ -627,6 +638,15 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		var coord = host.getLeaseCoordinator();
 		if (!coord.isLeaderAuthorityValid() || rpc.Argument.globalTerm > coord.getGlobalTerm()) {
 			rpc.SendResultCode(GlobalNotLeader);
+			return 0;
+		}
+		if (!GlobalCoordinatorConst.isLoginShardValid(
+				rpc.Argument.globalCoordinatorHashIndex, rpc.Argument.shardCount,
+				coord.getShardIndex(), coord.getShardCount())) {
+			logger.error("ProcessReLogin rejected (shard mismatch): serverId={} clientShard={}/{} actualShard={}/{}",
+					serverId, rpc.Argument.globalCoordinatorHashIndex, rpc.Argument.shardCount,
+					coord.getShardIndex(), coord.getShardCount());
+			rpc.SendResultCode(ShardMismatch);
 			return 0;
 		}
 
@@ -809,6 +829,22 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		if (!coord.isLeaderAuthorityValid()) {
 			rpc.SendResultCode(GlobalNotLeader);
 			return null;
+		}
+		if (rpc.Argument.globalCoordinatorHashIndex != coord.getShardIndex()) {
+			logger.error("ProcessReclaim rejected (shard mismatch): serverId={} clientShard={} actualShard={}/{}",
+					rpc.Argument.serverId, rpc.Argument.globalCoordinatorHashIndex,
+					coord.getShardIndex(), coord.getShardCount());
+			rpc.SendResultCode(ShardMismatch);
+			return null;
+		}
+		for (var k : rpc.Argument.modifyKeys) {
+			if (!GlobalCoordinatorConst.isKeyOwnedByShard(k, coord.getShardIndex(), coord.getShardCount())) {
+				logger.error("ProcessReclaim rejected (wrong shard): key={} expectedShard={} actualShard={}/{} serverId={}",
+						k, GlobalCoordinatorConst.computeShardIndex(k, coord.getShardCount()),
+						coord.getShardIndex(), coord.getShardCount(), rpc.Argument.serverId);
+				rpc.SendResultCode(AcquireWrongShard);
+				return null;
+			}
 		}
 		boolean expiredOrRevoked = false;
 		boolean alreadyReclaimed = false;

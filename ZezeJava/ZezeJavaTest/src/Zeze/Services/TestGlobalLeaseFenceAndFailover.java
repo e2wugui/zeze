@@ -2346,14 +2346,14 @@ public class TestGlobalLeaseFenceAndFailover {
 
 			// 2. DatabaseLeaseControlPlane（Raft 模式）：64 -> 16 同样必须覆盖高槽位 31
 			String depRaft = "dep-shrink-raft-" + seq;
-			var r1 = cp.electRaftLeader(depRaft, 0, 1L, 64);
+			var r1 = cp.electRaftLeader(depRaft, 0, 1, 1L, 64);
 			long epRaft = cp.allocateEpochAndRegisterLease(depRaft, 0, r1.globalTerm(), 102, 1002L, 64);
 			db.activateFenceSlot(depRaft, epRaft, 31);
 			try (var tx = db.beginTransaction()) {
 				db.checkAndAdvanceFence(tx, depRaft, epRaft, 31, 1L);
 				tx.commit();
 			}
-			var r2 = cp.electRaftLeader(depRaft, 0, 2L, 16);
+			var r2 = cp.electRaftLeader(depRaft, 0, 1, 2L, 16);
 			cp.markLeaseRevokedAndFence(depRaft, 0, r2.globalTerm(), epRaft, 16, false);
 			Assertions.assertThrows(LeaseFence.FenceRejectedException.class, () -> {
 				try (var tx = db.beginTransaction()) {
@@ -2437,7 +2437,7 @@ public class TestGlobalLeaseFenceAndFailover {
 		try {
 			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
 			String dep = "dep-r8-f1-" + seq;
-			var rSnap = cp.electRaftLeader(dep, 0, 1L, 0);
+			var rSnap = cp.electRaftLeader(dep, 0, 1, 1L, 0);
 			long epDefault = cp.allocateEpochAndRegisterLease(dep, 0, rSnap.globalTerm(), 301, 3001L, 0);
 			db.activateFenceSlot(dep, epDefault, 31);
 			try (var tx = db.beginTransaction()) {
@@ -3044,12 +3044,12 @@ public class TestGlobalLeaseFenceAndFailover {
 					() -> st.allocateEpoch(0, 0L, 22, 202L, 16, 0L),
 					"expectedGlobalTerm <= 0 must throw TermPreemptedException");
 			Assertions.assertThrows(IllegalStateException.class,
-					() -> st.electRaftLeader(0, 1L, 16),
+					() -> st.electRaftLeader(0, 1, 1L, 16),
 					"Cross-mode NON_RAFT -> RAFT must be rejected with IllegalStateException");
 
 			// 2. RAFT 模式同样拒绝跨模式切向 NON_RAFT
 			var stRaftOnly = new LeaseControlState();
-			var rInit = stRaftOnly.electRaftLeader(0, 1L, 16);
+			var rInit = stRaftOnly.electRaftLeader(0, 1, 1L, 16);
 			long raftEp = stRaftOnly.allocateEpoch(0, rInit.snapshot().globalTerm(), 30, 300L, 16, 0L);
 			Assertions.assertTrue(raftEp > 0);
 			Assertions.assertThrows(IllegalStateException.class,
@@ -3219,10 +3219,10 @@ public class TestGlobalLeaseFenceAndFailover {
 			String depMigNr = "dep-lock-nr-" + seq;
 			cp.electLeaderAndBumpTerm(depMigNr, 0, "H1", 2, 16);
 			Assertions.assertThrows(IllegalStateException.class,
-					() -> cp.electRaftLeader(depMigNr, 0, 1L, 16),
+					() -> cp.electRaftLeader(depMigNr, 0, 1, 1L, 16),
 					"DatabaseLeaseControlPlane must reject NON_RAFT -> RAFT cross-mode takeover");
 			String depMigRaft = "dep-lock-raft-" + seq;
-			cp.electRaftLeader(depMigRaft, 0, 1L, 16);
+			cp.electRaftLeader(depMigRaft, 0, 1, 1L, 16);
 			Assertions.assertThrows(IllegalStateException.class,
 					() -> cp.electLeaderAndBumpTerm(depMigRaft, 0, "H1", 2, 16),
 					"DatabaseLeaseControlPlane must reject RAFT -> NON_RAFT cross-mode takeover");
@@ -3321,14 +3321,14 @@ public class TestGlobalLeaseFenceAndFailover {
 
 			// 1. electRaftLeader 强制单调 Raft 任期：同任期幂等返回，低任期旧主必遭 TermPreemptedException
 			String depTerm = "dep-raft-mono-" + seq;
-			var snap3 = cp.electRaftLeader(depTerm, 0, 3L, 16);
-			var snap3Again = cp.electRaftLeader(depTerm, 0, 3L, 16);
+			var snap3 = cp.electRaftLeader(depTerm, 0, 1, 3L, 16);
+			var snap3Again = cp.electRaftLeader(depTerm, 0, 1, 3L, 16);
 			Assertions.assertEquals(snap3.globalTerm(), snap3Again.globalTerm(),
 					"Same raftTerm electRaftLeader must be idempotent and return identical control-plane globalTerm");
 			Assertions.assertThrows(LeaseControlPlane.TermPreemptedException.class,
-					() -> cp.electRaftLeader(depTerm, 0, 2L, 16),
+					() -> cp.electRaftLeader(depTerm, 0, 1, 2L, 16),
 					"Stale raftTerm < curRaftTerm must be rejected with TermPreemptedException");
-			var snap4 = cp.electRaftLeader(depTerm, 0, 4L, 16);
+			var snap4 = cp.electRaftLeader(depTerm, 0, 1, 4L, 16);
 			Assertions.assertTrue(snap4.globalTerm() > snap3.globalTerm(),
 					"Higher raftTerm must advance control-plane globalTerm");
 
@@ -3338,7 +3338,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			long legacyEp = cp.allocateEpochAndRegisterLease(depMig, 0, nrSnap.globalTerm(), 501, 5010L, 16);
 			Assertions.assertTrue(legacyEp > 0);
 			Assertions.assertThrows(IllegalStateException.class,
-					() -> cp.electRaftLeader(depMig, 0, 1L, 16),
+					() -> cp.electRaftLeader(depMig, 0, 1, 1L, 16),
 					"Cross-mode NON_RAFT -> RAFT must be rejected with IllegalStateException");
 
 			// 3. trackedEpochs 保护在途吊销代次不被周期孤儿对账误走 cleanClose 绕过写库墓碑

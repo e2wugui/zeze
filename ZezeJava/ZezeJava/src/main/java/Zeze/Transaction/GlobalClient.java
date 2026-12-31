@@ -66,6 +66,7 @@ public final class GlobalClient extends Service {
 		var login = new Login();
 		login.Argument.serverId = zeze.getConfig().getServerId();
 		login.Argument.globalCoordinatorHashIndex = agent.getGlobalCoordinatorHashIndex();
+		login.Argument.shardCount = globalAgent.getAgentCount();
 		login.Argument.debugMode = debugBypass;
 		login.Argument.instanceId = zeze.getInstanceId();
 		login.Argument.exitedInstanceId = zeze.getExitedInstanceId();
@@ -77,6 +78,10 @@ public final class GlobalClient extends Service {
 			if (login.isTimeout() || login.getResultCode() != 0) {
 				logger.error("GlobalClient Recv Login. isTimeout={}, resultCode={}",
 						login.isTimeout(), login.getResultCode());
+				if (!login.isTimeout() && login.getResultCode() == GlobalCoordinatorConst.ShardMismatch) {
+					agent.markPermanentLoginFailure("GlobalCoordinator Login rejected (ShardMismatch): clientShard="
+							+ agent.getGlobalCoordinatorHashIndex() + "/" + globalAgent.getAgentCount());
+				}
 				so.close(loginException);
 			} else {
 				logger.debug("GlobalClient Recv Login success epoch={} term={}",
@@ -106,6 +111,7 @@ public final class GlobalClient extends Service {
 		var reLogin = new ReLogin();
 		reLogin.Argument.serverId = zeze.getConfig().getServerId();
 		reLogin.Argument.globalCoordinatorHashIndex = agent.getGlobalCoordinatorHashIndex();
+		reLogin.Argument.shardCount = globalAgent.getAgentCount();
 		reLogin.Argument.debugMode = debugBypass;
 		reLogin.Argument.instanceId = zeze.getInstanceId();
 		reLogin.Argument.permissionEpoch = agent.getPermissionEpoch();
@@ -151,7 +157,8 @@ public final class GlobalClient extends Service {
 			if (rc != 0) {
 				if (rc == GlobalCoordinatorConst.SessionRevoked
 						|| rc == GlobalCoordinatorConst.EpochMismatch
-						|| rc == GlobalCoordinatorConst.ReLoginBindSocketFail) {
+						|| rc == GlobalCoordinatorConst.ReLoginBindSocketFail
+						|| rc == GlobalCoordinatorConst.ShardMismatch) {
 					// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
 					agent.markTaintedBeforeClose();
 					so.close(new IOException("GlobalAgent.ReLogin Fail code=" + rc));
@@ -254,7 +261,10 @@ public final class GlobalClient extends Service {
 				return 0;
 			}
 			long rc = reclaim.getResultCode();
-			if (rc == GlobalCoordinatorConst.SessionRevoked || rc == GlobalCoordinatorConst.EpochMismatch) {
+			if (rc == GlobalCoordinatorConst.SessionRevoked
+					|| rc == GlobalCoordinatorConst.EpochMismatch
+					|| rc == GlobalCoordinatorConst.ShardMismatch
+					|| rc == GlobalCoordinatorConst.AcquireWrongShard) {
 				// 先发布污点态再关闭连接唤醒等待线程，防止 connect() 阻塞者在 halt 生效前通过 finalRollback 逃逸
 				agent.markTaintedBeforeClose();
 				so.close(reclaimFailedException);

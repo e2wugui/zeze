@@ -23,4 +23,5 @@ public interface BLoginParamReadOnly {
     long getInstanceId();
     long getExitedInstanceId();
     long getPermissionEpoch();
+    int getShardCount();
 }

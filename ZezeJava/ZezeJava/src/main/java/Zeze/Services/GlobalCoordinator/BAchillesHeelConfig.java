@@ -21,6 +21,10 @@ public class BAchillesHeelConfig implements Serializable {
 	public int fenceSlotCount;
 	/** 部署标识（用于 _ZezeLeaseFence_ 主键隔离）。 */
 	public String deploymentId = "";
+	/** 服务端自身配置的分片索引（0-based）。 */
+	public int shardIndex;
+	/** 服务端自身配置的分片总数（>= 1）。 */
+	public int shardCount;
 
 	@Override
 	public void encode(ByteBuffer bb) {
@@ -33,6 +37,8 @@ public class BAchillesHeelConfig implements Serializable {
 		bb.WriteInt(leaseDurationMs);
 		bb.WriteInt(fenceSlotCount);
 		bb.WriteString(deploymentId);
+		bb.WriteInt(shardIndex);
+		bb.WriteInt(shardCount);
 	}
 
 	@Override
@@ -46,11 +52,18 @@ public class BAchillesHeelConfig implements Serializable {
 		leaseDurationMs = bb.ReadInt();
 		fenceSlotCount = bb.ReadInt();
 		deploymentId = bb.ReadString();
+		if (bb.size() > 0) {
+			shardIndex = bb.ReadInt();
+			shardCount = bb.ReadInt();
+		} else {
+			shardIndex = 0;
+			shardCount = 0;
+		}
 	}
 
 	@Override
 	public int preAllocSize() {
-		return 5 + 5 + 5 + 1 + 9 + 9 + 5 + 5 + 16;
+		return 5 + 5 + 5 + 1 + 9 + 9 + 5 + 5 + 16 + 5 + 5;
 	}
 
 	@Override
@@ -63,6 +76,8 @@ public class BAchillesHeelConfig implements Serializable {
 				+ ",globalTerm=" + globalTerm
 				+ ",leaseDurationMs=" + leaseDurationMs
 				+ ",fenceSlotCount=" + fenceSlotCount
-				+ ",deploymentId='" + deploymentId + "'}";
+				+ ",deploymentId='" + deploymentId + '\''
+				+ ",shardIndex=" + shardIndex
+				+ ",shardCount=" + shardCount + '}';
 	}
 }

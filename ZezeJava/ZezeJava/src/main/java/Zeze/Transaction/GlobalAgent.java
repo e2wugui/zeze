@@ -58,7 +58,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		private final Connector connector;
 		private volatile boolean reclaimPending;
 		private volatile long globalTerm;
+		private volatile @Nullable String permanentLoginFailure;
 		private final ConcurrentHashMap.KeySetView<Binary, Boolean> modifyKeys = ConcurrentHashMap.newKeySet();
+
+		void markPermanentLoginFailure(String reason) {
+			permanentLoginFailure = reason;
+			connector.setAutoReconnect(false);
+		}
 
 		public Agent(GlobalAgent owner, Application zeze, GlobalClient client, String host, int port,
 					 int globalCoordinatorHashIndex) {
@@ -152,6 +158,13 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				} else if (!res.leaseEnabled || res.permissionEpoch <= 0) {
 					logger.error("Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
 							globalCoordinatorHashIndex, res.permissionEpoch);
+					return false;
+				} else if (res.shardCount > 0
+						&& (res.shardIndex != globalCoordinatorHashIndex || res.shardCount != owner.getAgentCount())) {
+					var msg = "Login rejected (shard mismatch): clientShard=" + globalCoordinatorHashIndex
+							+ "/" + owner.getAgentCount() + ", serverShard=" + res.shardIndex + "/" + res.shardCount;
+					logger.error(msg);
+					markPermanentLoginFailure(msg);
 					return false;
 				} else {
 					globalTerm = res.globalTerm;
@@ -358,6 +371,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			Throwable lastErr = null;
 			while (true) {
 				owner.assertAllLeasesValidOrHalt();
+				var permErr = permanentLoginFailure;
+				if (permErr != null)
+					throw new IllegalStateException(permErr);
 				if (activeClose)
 					throwException("GlobalAgent Closed", lastErr);
 				var so = connector.TryGetReadySocket();
@@ -396,6 +412,9 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 					// 唤醒异常（如 onLoginSuccess 过期 halt 或 ReLogin 永久拒绝关连接）前先查本分片与全局污点，防 GlobalAgent.start 吞异常启动污点进程
 					assertLeaseValidOrHalt();
 					owner.assertAllLeasesValidOrHalt();
+					var permErrAfter = permanentLoginFailure;
+					if (permErrAfter != null)
+						throw new IllegalStateException(permErrAfter);
 					if (isInterruptedThrowable(e)) {
 						Thread.currentThread().interrupt();
 						throwException("GlobalAgent Login Failed", e);
@@ -665,9 +684,11 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		}
 
 		if (rc == GlobalCoordinatorConst.AcquireModifyFailed
-				|| rc == GlobalCoordinatorConst.AcquireShareFailed) {
+				|| rc == GlobalCoordinatorConst.AcquireShareFailed
+				|| rc == GlobalCoordinatorConst.AcquireWrongShard
+				|| rc == GlobalCoordinatorConst.ShardMismatch) {
 			var tableId = (int)ByteBuffer.ToLong(gkey.bytesUnsafe(), gkey.getOffset(), Math.min(4, gkey.size()));
-			var msg = "Acquire Failed: " + gkey + " tableId=" + tableId;
+			var msg = "Acquire Failed: code=" + rc + " key=" + gkey + " tableId=" + tableId;
 			var trans = Transaction.getCurrent();
 			if (trans == null || trans.isCompleted())
 				throw new GoBackZeze(msg);
@@ -763,6 +784,16 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 
 			for (var agent : agents)
 				agent.connect();
+			if (agents.length > 1) {
+				String expectedDep = agents[0].getDeploymentId();
+				for (int i = 1; i < agents.length; i++) {
+					String shardDep = agents[i].getDeploymentId();
+					if (!expectedDep.equals(shardDep)) {
+						throw new IllegalStateException("GlobalCoordinator deploymentId mismatch across shards: shard0="
+								+ expectedDep + ", shard" + i + "=" + shardDep);
+					}
+				}
+			}
 			leaseGuard.markStarted();
 		} finally {
 			unlock();

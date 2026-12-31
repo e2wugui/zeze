@@ -235,6 +235,7 @@ public final class FastServerIds {
 	public static final int TEST_GLOBAL_LEASE_FENCE_AND_FAILOVER = seg("TestGlobalLeaseFenceAndFailover", 8220, 60);
 	public static final int TEST_RAFT_GLOBAL_LEASE_FENCE_AND_FAILOVER = seg("TestRaftGlobalLeaseFenceAndFailover", 8200, 10);
 	public static final int TEST_KEY2_BARRIER_CANCEL = seg("TestTaskOneByOneByKey2BarrierCancel", 8210, 1);
+	public static final int TEST_GLOBAL_COORDINATOR_SHARD_VALIDATION = seg("TestGlobalCoordinatorShardValidation", 8290, 20);
 
 	private FastServerIds() {
 	}

@@ -979,6 +979,16 @@ public class GlobalCoordinatorWithRaft
 				rpc.Result.setState(StateInvalid);
 				rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 				result = 0;
+			} else if (!GlobalCoordinatorConst.isKeyOwnedByShard(
+					rpc.Argument.getGlobalKey(), leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount())) {
+				logger.error("Raft Acquire rejected (wrong shard): key={} expectedShard={} actualShard={}/{} serverId={}",
+						rpc.Argument.getGlobalKey(),
+						GlobalCoordinatorConst.computeShardIndex(
+								rpc.Argument.getGlobalKey(), leaseCoordinator.getShardCount()),
+						leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount(), sender.serverId);
+				rpc.Result.setState(StateInvalid);
+				rpc.SendResultCode(AcquireWrongShard);
+				result = 0;
 			} else {
 				long fireGeneration = -1;
 				boolean expired = false;
@@ -2112,6 +2122,15 @@ public class GlobalCoordinatorWithRaft
 		long instanceId = rpc.Argument.getInstanceId();
 		long exitedInstanceId = rpc.Argument.getExitedInstanceId();
 		int hashIndex = rpc.Argument.getGlobalCoordinatorHashIndex();
+		int reqShardCount = rpc.Argument.getShardCount();
+		if (!GlobalCoordinatorConst.isLoginShardValid(
+				hashIndex, reqShardCount, leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount())) {
+			logger.error("Raft Login rejected (shard mismatch): serverId={} clientShard={}/{} actualShard={}/{}",
+					serverId, hashIndex, reqShardCount,
+					leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount());
+			rpc.SendResultCode(ShardMismatch);
+			return 0;
+		}
 
 		var slotLock = serverSlotLock(serverId);
 		slotLock.lock();
@@ -2474,6 +2493,8 @@ public class GlobalCoordinatorWithRaft
 		rpc.Result.setLeaseDurationMs(leaseCoordinator.getLeaseDurationMs());
 		rpc.Result.setFenceSlotCount(leaseCoordinator.getFenceSlotCount());
 		rpc.Result.setDeploymentId(leaseCoordinator.getDeploymentId());
+		rpc.Result.setShardIndex(leaseCoordinator.getShardIndex());
+		rpc.Result.setShardCount(leaseCoordinator.getShardCount());
 	}
 
 	@Override
@@ -2488,6 +2509,16 @@ public class GlobalCoordinatorWithRaft
 		int serverId = rpc.Argument.getServerId();
 		long instanceId = rpc.Argument.getInstanceId();
 		long reqEpoch = rpc.Argument.getPermissionEpoch();
+		int reqHashIndex = rpc.Argument.getGlobalCoordinatorHashIndex();
+		int reqShardCount = rpc.Argument.getShardCount();
+		if (!GlobalCoordinatorConst.isLoginShardValid(
+				reqHashIndex, reqShardCount, leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount())) {
+			logger.error("Raft ReLogin rejected (shard mismatch): serverId={} clientShard={}/{} actualShard={}/{}",
+					serverId, reqHashIndex, reqShardCount,
+					leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount());
+			rpc.SendResultCode(ShardMismatch);
+			return 0;
+		}
 		if (reqEpoch > 0) {
 			try {
 				if (leaseCoordinator.isEpochRevoked(reqEpoch)) {

@@ -63,6 +63,7 @@
 				<variable id="4" name="InstanceId" type="long"/>
 				<variable id="5" name="ExitedInstanceId" type="long"/>
 				<variable id="6" name="PermissionEpoch" type="long"/>
+				<variable id="7" name="ShardCount" type="int"/>
 			</bean>
 
 			<bean name="BAchillesHeel">
@@ -80,6 +81,8 @@
 				<variable id="6" name="LeaseDurationMs" type="int"/>
 				<variable id="7" name="FenceSlotCount" type="int"/>
 				<variable id="8" name="DeploymentId" type="string"/>
+				<variable id="9" name="ShardIndex" type="int"/>
+				<variable id="10" name="ShardCount" type="int"/>
 			</bean>
 
 			<rpc name="Acquire" argument="BAcquireParam" result="BReduceParam" base="Zeze.Raft.RaftRpc" handle="server" />

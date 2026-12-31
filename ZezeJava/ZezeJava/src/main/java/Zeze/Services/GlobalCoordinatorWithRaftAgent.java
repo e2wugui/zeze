@@ -135,6 +135,16 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 
 			for (var agent : agents)
 				agent.waitLoginSuccess();
+			if (agents.length > 1) {
+				String expectedDep = agents[0].getDeploymentId();
+				for (int i = 1; i < agents.length; i++) {
+					String shardDep = agents[i].getDeploymentId();
+					if (!expectedDep.equals(shardDep)) {
+						throw new IllegalStateException("Raft GlobalCoordinator deploymentId mismatch across shards: shard0="
+								+ expectedDep + ", shard" + i + "=" + shardDep);
+					}
+				}
+			}
 			leaseGuard.markStarted();
 		} finally {
 			unlock();
@@ -324,7 +334,9 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 		}
 
 		if (rc < 0 || rc == GlobalCoordinatorConst.AcquireModifyFailed
-				|| rc == GlobalCoordinatorConst.AcquireShareFailed) {
+				|| rc == GlobalCoordinatorConst.AcquireShareFailed
+				|| rc == GlobalCoordinatorConst.AcquireWrongShard
+				|| rc == GlobalCoordinatorConst.ShardMismatch) {
 			Transaction trans = Transaction.getCurrent();
 			var msg = "GlobalAgent.Acquire Failed: " + rc;
 			if (trans == null || trans.isCompleted())
@@ -377,6 +389,13 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				} else if (!res.isLeaseEnabled() || res.getPermissionEpoch() <= 0) {
 					logger.error("Raft Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
 							globalCoordinatorHashIndex, res.getPermissionEpoch());
+					return false;
+				} else if (res.getShardCount() > 0
+						&& (res.getShardIndex() != globalCoordinatorHashIndex
+						|| res.getShardCount() != globalCoordinatorWithRaftAgent.getAgentCount())) {
+					logger.error("Raft Login rejected (shard mismatch): clientShard={}/{}, serverShard={}/{}",
+							globalCoordinatorHashIndex, globalCoordinatorWithRaftAgent.getAgentCount(),
+							res.getShardIndex(), res.getShardCount());
 					return false;
 				} else {
 					initBoundLeaseLocked(res.getPermissionEpoch(), res.getDeploymentId(),
@@ -803,6 +822,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				var login = new Login();
 				login.Argument.setServerId(config.getServerId());
 				login.Argument.setGlobalCoordinatorHashIndex(globalCoordinatorHashIndex);
+				login.Argument.setShardCount(globalCoordinatorWithRaftAgent.getAgentCount());
 				login.Argument.setDebugMode(debugFlag);
 				login.Argument.setInstanceId(zeze.getInstanceId());
 				login.Argument.setExitedInstanceId(zeze.getExitedInstanceId());
@@ -880,6 +900,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				var relogin = new ReLogin();
 				relogin.Argument.setServerId(config.getServerId());
 				relogin.Argument.setGlobalCoordinatorHashIndex(globalCoordinatorHashIndex);
+				relogin.Argument.setShardCount(globalCoordinatorWithRaftAgent.getAgentCount());
 				relogin.Argument.setDebugMode(debugFlag);
 				relogin.Argument.setInstanceId(zeze.getInstanceId());
 				relogin.Argument.setPermissionEpoch(permissionEpoch);
@@ -896,7 +917,8 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 					var rc = rpc.getResultCode();
 					if (rc == GlobalCoordinatorConst.SessionRevoked
 							|| rc == GlobalCoordinatorConst.EpochMismatch
-							|| rc == GlobalCoordinatorConst.ReLoginBindSocketFail) {
+							|| rc == GlobalCoordinatorConst.ReLoginBindSocketFail
+							|| rc == GlobalCoordinatorConst.ShardMismatch) {
 						// 先置 tainted 摘要再唤醒等待线程，阻止等待者在 halt 生效前通过 finalRollback 逃逸
 						markTaintedBeforeWakeup();
 						future.setException(new IllegalStateException("Raft ReLogin permanently rejected: code=" + rc));

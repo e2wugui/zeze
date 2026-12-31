@@ -90,10 +90,10 @@ public interface LeaseControlPlane {
 										  String topologyHash, int shardCount, int maxSlots);
 
 	/**
-	 * Raft GlobalCoordinator 选主就绪时按单调 {@code raftTerm (> 0)} 推进本分片控制面任期：
-	 * 低任期抛 {@link TermPreemptedException}，同任期幂等返回当前 {@code globalTerm}。
+	 * Raft GlobalCoordinator 选主就绪时按单调 {@code raftTerm (> 0)} 推进本分片控制面任期，并绑定校验部署级 {@code shardCount}：
+	 * 低任期抛 {@link TermPreemptedException}，同任期幂等返回当前 {@code globalTerm}，分片总数不一致或越界直接拒绝。
 	 */
-	RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, long raftTerm, int maxSlots);
+	RaftLeaderSnapshot electRaftLeader(String deploymentId, int shardIndex, int shardCount, long raftTerm, int maxSlots);
 
 	/** 查询控制面中本分片当前登记的活跃租约列表（供周期性孤儿代次对账清理）。 */
 	List<ActiveLeaseRecord> listShardActiveLeases(String deploymentId, int shardIndex);

@@ -18,6 +18,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             .field(6, "LeaseDurationMs", "int")
             .field(7, "FenceSlotCount", "int")
             .field(8, "DeploymentId", "string")
+            .field(9, "ShardIndex", "int")
+            .field(10, "ShardCount", "int")
             .build();
 
     private int _MaxNetPing;
@@ -28,6 +30,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
     private int _LeaseDurationMs;
     private int _FenceSlotCount;
     private String _DeploymentId;
+    private int _ShardIndex;
+    private int _ShardCount;
 
     private static final java.lang.invoke.VarHandle vh_MaxNetPing;
     private static final java.lang.invoke.VarHandle vh_ServerProcessTime;
@@ -37,6 +41,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
     private static final java.lang.invoke.VarHandle vh_LeaseDurationMs;
     private static final java.lang.invoke.VarHandle vh_FenceSlotCount;
     private static final java.lang.invoke.VarHandle vh_DeploymentId;
+    private static final java.lang.invoke.VarHandle vh_ShardIndex;
+    private static final java.lang.invoke.VarHandle vh_ShardCount;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -49,6 +55,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             vh_LeaseDurationMs = _l_.findVarHandle(BAchillesHeelConfig.class, "_LeaseDurationMs", int.class);
             vh_FenceSlotCount = _l_.findVarHandle(BAchillesHeelConfig.class, "_FenceSlotCount", int.class);
             vh_DeploymentId = _l_.findVarHandle(BAchillesHeelConfig.class, "_DeploymentId", String.class);
+            vh_ShardIndex = _l_.findVarHandle(BAchillesHeelConfig.class, "_ShardIndex", int.class);
+            vh_ShardCount = _l_.findVarHandle(BAchillesHeelConfig.class, "_ShardCount", int.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -216,11 +224,51 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 8, vh_DeploymentId, _v_));
     }
 
+    @Override
+    public int getShardIndex() {
+        if (!isManaged())
+            return _ShardIndex;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ShardIndex;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 9);
+        return log != null ? log.value : _ShardIndex;
+    }
+
+    public void setShardIndex(int _v_) {
+        if (!isManaged()) {
+            _ShardIndex = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 9, vh_ShardIndex, _v_));
+    }
+
+    @Override
+    public int getShardCount() {
+        if (!isManaged())
+            return _ShardCount;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ShardCount;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 10);
+        return log != null ? log.value : _ShardCount;
+    }
+
+    public void setShardCount(int _v_) {
+        if (!isManaged()) {
+            _ShardCount = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 10, vh_ShardCount, _v_));
+    }
+
     public BAchillesHeelConfig() {
         _DeploymentId = "";
     }
 
-    public BAchillesHeelConfig(int _MaxNetPing_, int _ServerProcessTime_, int _ServerReleaseTimeout_, boolean _LeaseEnabled_, long _PermissionEpoch_, int _LeaseDurationMs_, int _FenceSlotCount_, @Nullable String _DeploymentId_) {
+    public BAchillesHeelConfig(int _MaxNetPing_, int _ServerProcessTime_, int _ServerReleaseTimeout_, boolean _LeaseEnabled_, long _PermissionEpoch_, int _LeaseDurationMs_, int _FenceSlotCount_, @Nullable String _DeploymentId_, int _ShardIndex_, int _ShardCount_) {
         _MaxNetPing = _MaxNetPing_;
         _ServerProcessTime = _ServerProcessTime_;
         _ServerReleaseTimeout = _ServerReleaseTimeout_;
@@ -231,6 +279,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         if (_DeploymentId_ == null)
             _DeploymentId_ = "";
         _DeploymentId = _DeploymentId_;
+        _ShardIndex = _ShardIndex_;
+        _ShardCount = _ShardCount_;
     }
 
     @Override
@@ -243,6 +293,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         setLeaseDurationMs(0);
         setFenceSlotCount(0);
         setDeploymentId("");
+        setShardIndex(0);
+        setShardCount(0);
         _unknown_ = null;
     }
 
@@ -257,6 +309,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         setLeaseDurationMs(_o_.getLeaseDurationMs());
         setFenceSlotCount(_o_.getFenceSlotCount());
         setDeploymentId(_o_.getDeploymentId());
+        setShardIndex(_o_.getShardIndex());
+        setShardCount(_o_.getShardCount());
         _unknown_ = _o_._unknown_;
     }
 
@@ -300,7 +354,9 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _s_.append(_i1_).append("PermissionEpoch=").append(getPermissionEpoch()).append(",\n");
         _s_.append(_i1_).append("LeaseDurationMs=").append(getLeaseDurationMs()).append(",\n");
         _s_.append(_i1_).append("FenceSlotCount=").append(getFenceSlotCount()).append(",\n");
-        _s_.append(_i1_).append("DeploymentId=").append(getDeploymentId()).append('\n');
+        _s_.append(_i1_).append("DeploymentId=").append(getDeploymentId()).append(",\n");
+        _s_.append(_i1_).append("ShardIndex=").append(getShardIndex()).append(",\n");
+        _s_.append(_i1_).append("ShardCount=").append(getShardCount()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -388,6 +444,20 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
                 _o_.WriteString(_x_);
             }
         }
+        {
+            int _x_ = getShardIndex();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 9, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
+        {
+            int _x_ = getShardCount();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 10, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -437,6 +507,16 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setDeploymentId("");
+        if (_i_ == 9) {
+            setShardIndex(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setShardIndex(0);
+        if (_i_ == 10) {
+            setShardCount(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setShardCount(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -465,6 +545,10 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             return false;
         if (!getDeploymentId().equals(_b_.getDeploymentId()))
             return false;
+        if (getShardIndex() != _b_.getShardIndex())
+            return false;
+        if (getShardCount() != _b_.getShardCount())
+            return false;
         return true;
     }
 
@@ -482,6 +566,10 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
             return true;
         if (getFenceSlotCount() < 0)
             return true;
+        if (getShardIndex() < 0)
+            return true;
+        if (getShardCount() < 0)
+            return true;
         return false;
     }
 
@@ -496,6 +584,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         case 6: _LeaseDurationMs = _o_.ReadInt(_t_); return true;
         case 7: _FenceSlotCount = _o_.ReadInt(_t_); return true;
         case 8: _DeploymentId = _o_.ReadString(_t_); return true;
+        case 9: _ShardIndex = _o_.ReadInt(_t_); return true;
+        case 10: _ShardCount = _o_.ReadInt(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -513,6 +603,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         setDeploymentId(_r_.getString(_pn_ + "DeploymentId"));
         if (getDeploymentId() == null)
             setDeploymentId("");
+        setShardIndex(_r_.getInt(_pn_ + "ShardIndex"));
+        setShardCount(_r_.getInt(_pn_ + "ShardCount"));
     }
 
     @Override
@@ -526,6 +618,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _s_.appendInt(_pn_ + "LeaseDurationMs", getLeaseDurationMs());
         _s_.appendInt(_pn_ + "FenceSlotCount", getFenceSlotCount());
         _s_.appendString(_pn_ + "DeploymentId", getDeploymentId());
+        _s_.appendInt(_pn_ + "ShardIndex", getShardIndex());
+        _s_.appendInt(_pn_ + "ShardCount", getShardCount());
     }
 
     @Override
@@ -539,6 +633,8 @@ public final class BAchillesHeelConfig extends Zeze.Transaction.Bean implements 
         _v_.add(new Zeze.Transaction.VariableMeta(6, "LeaseDurationMs", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(7, "FenceSlotCount", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(8, "DeploymentId", "string", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(9, "ShardIndex", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(10, "ShardCount", "int", "", ""));
         return _v_;
     }
 }

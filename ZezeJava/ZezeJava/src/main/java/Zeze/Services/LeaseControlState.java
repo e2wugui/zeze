@@ -187,16 +187,20 @@ final class LeaseControlState implements Serializable {
 				effectiveSlots(maxSlots));
 	}
 
-	RaftElectOutcome electRaftLeader(int shardIndex, long raftTerm, int maxSlots) {
-		if (shardIndex < 0)
-			throw new IllegalArgumentException("LeaseControlState electRaftLeader shardIndex (" + shardIndex + ") must be >= 0");
+	RaftElectOutcome electRaftLeader(int shardIndex, int newShardCount, long raftTerm, int maxSlots) {
+		validateShardIndexRange(shardIndex, newShardCount);
 		if (raftTerm <= 0L)
 			throw new IllegalArgumentException("LeaseControlState electRaftLeader raftTerm (" + raftTerm + ") must be > 0");
 		if (mode == ControlMode.NON_RAFT) {
 			throw new IllegalStateException(
 					"LeaseControlPlane deployment is locked in NON_RAFT mode; RAFT leader election is forbidden");
 		}
+		if (shardCount > 0 && shardCount != newShardCount) {
+			throw new IllegalStateException("LeaseControlState electRaftLeader shardCount mismatch: bound="
+					+ shardCount + ", requested=" + newShardCount + " (shardIndex=" + shardIndex + ")");
+		}
 		mode = ControlMode.RAFT;
+		shardCount = newShardCount;
 		recordSlotCount(maxSlots);
 
 		long curRaftTerm = shardRaftTerms.getOrDefault(shardIndex, 0L);
@@ -234,7 +238,7 @@ final class LeaseControlState implements Serializable {
 		if (shardIndex < 0)
 			throw new IllegalArgumentException("LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") must be >= 0");
 		requireTerm(shardIndex, expectedGlobalTerm, "allocate");
-		if (mode == ControlMode.NON_RAFT && shardCount > 0 && shardIndex >= shardCount) {
+		if (shardCount > 0 && shardIndex >= shardCount) {
 			throw new IllegalArgumentException(
 					"LeaseControlState allocateEpoch shardIndex (" + shardIndex + ") out of range for shardCount=" + shardCount);
 		}

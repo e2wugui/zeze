@@ -1,6 +1,7 @@
 package Zeze.Services;
 
 import java.io.IOException;
+import Zeze.Net.Binary;
 
 /**
  * 全局缓存管理器协议共用的锁状态码与Acquire/Reduce/Cleanup错误码常量。
@@ -32,6 +33,8 @@ public interface GlobalCoordinatorConst {
 	int AcquireInvalidFailed = 29;
 	int AcquireNotLogin = 30;
 	int AcquireFreshSource = 31;
+	/** Acquire/Reclaim 目标全局键不属于当前分片（hash(gkey) % shardCount != shardIndex）。 */
+	int AcquireWrongShard = 32;
 
 	int ReduceErrorState = 41;
 	int ReduceShareAlreadyIsInvalid = 42;
@@ -60,6 +63,27 @@ public interface GlobalCoordinatorConst {
 	int GlobalReclaiming = 84;
 	/** 当前 GlobalCoordinator 节点任期已被新主抢占。 */
 	int GlobalNotLeader = 85;
+	/** 客户端与服务端的分片编号或分片总数不匹配（永久配置错误）。 */
+	int ShardMismatch = 86;
+
+	static int computeShardIndex(Binary gkey, int shardCount) {
+		return shardCount <= 1 ? 0 : Integer.remainderUnsigned(gkey.hashCode(), shardCount);
+	}
+
+	static boolean isKeyOwnedByShard(Binary gkey, int shardIndex, int shardCount) {
+		return computeShardIndex(gkey, shardCount) == shardIndex;
+	}
+
+	/**
+	 * 校验 Login/ReLogin 携带的分片编号与分片总数：
+	 * reqShardCount == 0 仅在单分片部署下兼容未显式填 shardCount 的直发客户端；
+	 * 多分片部署或客户端显式传入 >0 时，必须与服务端 shardCount 精确一致。
+	 */
+	static boolean isLoginShardValid(int reqShardIndex, int reqShardCount, int actualShardIndex, int actualShardCount) {
+		if (reqShardIndex != actualShardIndex)
+			return false;
+		return reqShardCount == actualShardCount || (reqShardCount == 0 && actualShardCount == 1);
+	}
 
 	int NormalCloseUnbindFail = 100;
 

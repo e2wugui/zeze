@@ -704,6 +704,18 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				getPerf().onAcquireEnd(rpc, acquireState);
 			return 0;
 		}
+		// 最终分片归属兜底校验：拒绝不属于本分片的全局键，防止客户端配置漂移或越权路由造成双 Modify。
+		if (!GlobalCoordinatorConst.isKeyOwnedByShard(rpc.Argument.globalKey, coord.getShardIndex(), coord.getShardCount())) {
+			logger.error("Acquire rejected (wrong shard): key={} expectedShard={} actualShard={}/{} serverId={}",
+					rpc.Argument.globalKey,
+					GlobalCoordinatorConst.computeShardIndex(rpc.Argument.globalKey, coord.getShardCount()),
+					coord.getShardIndex(), coord.getShardCount(), sender.serverId);
+			rpc.Result.state = StateInvalid;
+			rpc.SendResultCode(AcquireWrongShard);
+			if (ENABLE_PERF)
+				getPerf().onAcquireEnd(rpc, acquireState);
+			return 0;
+		}
 
 		long fireGeneration;
 		long requestSeq = 0L;
