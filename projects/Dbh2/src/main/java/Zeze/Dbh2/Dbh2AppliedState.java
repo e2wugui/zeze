@@ -44,27 +44,16 @@ final class Dbh2AppliedState {
 		try {
 			if (database.isClosing())
 				throw new RaftRetryException("Dbh2StateMachine closed/restoring");
-			var table = database.getTableMap().get(uniqueAppliedTableName(rpc.getCreateTime()));
-			if (table == null || table.isDestroyPending()) {
-				if (database.isClosing())
-					throw new RaftRetryException("Dbh2StateMachine closed/restoring");
-				return null; // 只读查询不创建列族，并避开待销毁列族防止悬空 CF 句柄读
-			}
-			var key = ByteBuffer.Allocate();
-			rpc.getUnique().encode(key);
-			byte[] bytes;
 			try {
-				bytes = table.get(key.Bytes, 0, key.WriteIndex);
+				var result = LogSequence.readUniqueRequest(database, UniqueAppliedPrefix, rpc);
+				if (result == null && database.isClosing())
+					throw new RaftRetryException("Dbh2StateMachine closed/restoring");
+				return result;
 			} catch (IllegalStateException ex) {
 				if (database.isClosing())
 					throw new RaftRetryException("Dbh2StateMachine closed/restoring");
 				throw ex;
 			}
-			if (bytes == null)
-				return null;
-			var state = new UniqueRequestState();
-			state.decode(ByteBuffer.Wrap(bytes));
-			return state;
 		} finally {
 			inFlightReads.decrementAndGet();
 		}

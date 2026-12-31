@@ -26,7 +26,7 @@ public class TestRemoveExpiredUniqueRequestSet {
 	@Test
 	public void testTableNameRoundTrip() {
 		// 一天中间的任意时刻。
-		var zone = ZoneId.systemDefault();
+		var zone = java.time.ZoneOffset.UTC;
 		var day = LocalDate.of(2026, 9, 3);
 		var createTime = day.atTime(15, 30, 45).atZone(zone).toInstant().toEpochMilli();
 		var key = LogSequence.toUniqueRequestKey(createTime);

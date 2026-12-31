@@ -225,17 +225,7 @@ public final class Rocks extends StateMachine implements Closeable {
 	/** 终态存根查询（LogSequence.tryGetRequestState双读的状态机侧）。表不存在返回null。 */
 	@Override
 	public @Nullable UniqueRequestState getUniqueAppliedStub(IRaftRpc raftRpc) throws RocksDBException {
-		var table = requireStorage().getTableMap().get(uniqueAppliedTableName(raftRpc.getCreateTime())); // 只读查询不建CF
-		if (table == null)
-			return null;
-		var key = ByteBuffer.Allocate(32);
-		raftRpc.getUnique().encode(key);
-		var bytes = table.get(RocksDatabase.getDefaultReadOptions(), key.Bytes, 0, key.WriteIndex);
-		if (bytes == null)
-			return null;
-		var state = new UniqueRequestState();
-		state.decode(ByteBuffer.Wrap(bytes));
-		return state;
+		return LogSequence.readUniqueRequest(requireStorage(), uniqueAppliedTablePrefix, raftRpc);
 	}
 
 	// 按日期分桶 TTL 清理过期的终态存根表。

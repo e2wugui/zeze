@@ -494,17 +494,6 @@ public class LogSequence {
 				table.delete(writeOptions, key.Bytes, 0, key.WriteIndex);
 		}
 
-		public @Nullable UniqueRequestState getRequestState(IRaftRpc raftRpc) throws RocksDBException {
-			var key = ByteBuffer.Allocate(32);
-			raftRpc.getUnique().encode(key);
-			var val = table.get(RocksDatabase.getDefaultReadOptions(), key.Bytes, 0, key.WriteIndex);
-			if (val == null)
-				return null;
-			var bb = ByteBuffer.Wrap(val);
-			var state = new UniqueRequestState();
-			state.decode(bb);
-			return state;
-		}
 	}
 
 	public static void deleteDirectory(File path) {
@@ -805,7 +794,7 @@ public class LogSequence {
 		var applied = raft.getStateMachine().getUniqueAppliedStub(raftRpc);
 		if (applied != null)
 			return applied;
-		UniqueRequestState state = openUniqueRequests(raftRpc.getCreateTime()).getRequestState(raftRpc);
+		var state = readUniqueRequest(requireDatabase(), raft.getName(), raftRpc);
 		return state != null ? state : UniqueRequestState.NOT_FOUND;
 	}
 
@@ -817,6 +806,37 @@ public class LogSequence {
 		if (create <= now - expiredDays * 86400_000L)
 			return false;
 		return create <= now + 86400_000L;
+	}
+
+	// 新表按 UTC 写。旧表按本地日期命名，同一时刻只可能落在 UTC 当日或相邻两日。
+	private static final long[] requestDayOffsets = {0, -86400_000L, 86400_000L};
+
+	public static @Nullable UniqueRequestState readUniqueRequest(RocksDatabase db, String prefix, IRaftRpc rpc)
+			throws RocksDBException {
+		var key = ByteBuffer.Allocate(32);
+		rpc.getUnique().encode(key);
+		for (var offset : requestDayOffsets) {
+			var name = makeUniqueRequestTableName(prefix, toUniqueRequestKey(rpc.getCreateTime() + offset));
+			var table = db.getTableMap().get(name);
+			if (table == null || table.isDestroyPending())
+				continue;
+			var bytes = table.get(key.Bytes, 0, key.WriteIndex);
+			if (bytes != null) {
+				var state = new UniqueRequestState();
+				state.decode(ByteBuffer.Wrap(bytes));
+				return state;
+			}
+		}
+		return null;
+	}
+
+	// 截断或安装快照也必须覆盖旧时区的未提交记录，避免留下永久的在途状态。
+	private void removePendingRequests(long time, UniqueRequestId id, RocksDatabase.Batch batch) throws RocksDBException {
+		for (var offset : requestDayOffsets) {
+			var date = time + offset;
+			if (requireDatabase().getTableMap().containsKey(makeUniqueRequestTableName(raft.getName(), toUniqueRequestKey(date))))
+				openUniqueRequests(date).removeIfNotApplied(id, batch);
+		}
 	}
 
 	private UniqueRequestSet openUniqueRequests(long time) {
@@ -844,7 +864,7 @@ public class LogSequence {
 
 	// 表名按系统时区分日，保持已有表的命名和过期判断规则。
 	public static @Nullable UniqueRequestDay parseUniqueRequestDay(String raftName, String tableName) {
-		return parseUniqueRequestDay(raftName, tableName, ZoneId.systemDefault());
+		return parseUniqueRequestDay(raftName, tableName, java.time.ZoneOffset.UTC);
 	}
 
 	static @Nullable UniqueRequestDay parseUniqueRequestDay(String raftName, String tableName, ZoneId zone) {
@@ -867,7 +887,7 @@ public class LogSequence {
 	}
 
 	public static long toUniqueRequestKey(long epochMillis) {
-		return toUniqueRequestKey(epochMillis, ZoneId.systemDefault());
+		return toUniqueRequestKey(epochMillis, java.time.ZoneOffset.UTC);
 	}
 
 	static long toUniqueRequestKey(long epochMillis, ZoneId zone) {
@@ -1588,7 +1608,7 @@ public class LogSequence {
 			batch.getWriteBatch().deleteRange(logsTable.getCfHandle(), ByteBuffer.Empty, new byte[]{(byte)0x80});
 			saveLog(boundary, batch);
 			for (var stub : collectUncommittedUniqueRequests())
-				openUniqueRequests(stub.getKey()).removeIfNotApplied(stub.getValue(), batch);
+				removePendingRequests(stub.getKey(), stub.getValue(), batch);
 			var value = ByteBuffer.Allocate(9);
 			value.WriteLong(index);
 			raftsTable.put(batch, raftsFirstIndexKey, 0, raftsFirstIndexKey.length, value.Bytes, 0, value.WriteIndex);
@@ -1845,7 +1865,7 @@ public class LogSequence {
 			requireLogs().delete(batch, key.Bytes, 0, key.WriteIndex);
 			var innerLog = raftLog.requireLog();
 			if (innerLog.getUnique().getRequestId() > 0)
-				openUniqueRequests(innerLog.getCreateTime()).remove(raftLog, batch);
+				removePendingRequests(innerLog.getCreateTime(), innerLog.getUnique(), batch);
 		}
 	}
 
