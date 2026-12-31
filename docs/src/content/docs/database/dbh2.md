@@ -151,7 +151,7 @@ CommitServer 通过 `MasterAgent` 申请 `Dbh2.TransactionId` 号段，再逐个
 | `PrepareMaxTime` | 80000 | 准备阶段时限，至少为 `RpcTimeout + 1000` |
 | `BucketMaxTime` | 140000 | 桶回查悬挂事务的阈值，须至少比调整后的 `PrepareMaxTime` 大 60000 |
 | `MigrationTimeoutMs` | 600000 | 迁移无有效进展的超时，持续推进的迁移允许超过该时长 |
-| `CommitSyncWrite` | true | CommitRocks 的同步写开关 |
+| `CommitSyncWrite` | false | CommitRocks 默认使用普通写。突然掉电可能丢失已确认的提交决定，影响跨桶事务恢复。需要同步刷盘时，在 CommitServer 的 `Dbh2Config` 中显式设置 `CommitSyncWrite="true"`。 |
 
 新桶默认按操作系统级持久化确认日志。如需同步写，在启动 Master 时设置 `-DZeze.Dbh2.Master.SyncWrite=true`。该选项写入新桶的 `raft.xml`，控制 Raft 和桶状态机的写选项。已有桶的配置和 CommitRocks 的同步写开关保持不变。
 

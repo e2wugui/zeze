@@ -23,8 +23,8 @@ public class Dbh2Config implements Config.ICustomize {
 	private int raftClusterCount = 3;
 	// Master 连续未收到有效导入进展的中止时限；源桶据此调整上报间隔，建议两端配置一致。
 	private long migrationTimeoutMs = 600_000;
-	// 2PC 提交点（CommitRocks）默认开启 sync write，严防 CommitServer 掉电丢 eCommitting
-	private boolean commitSyncWrite = true;
+	// 2PC 提交点默认使用普通写。需要在确认提交前同步刷盘时，在 CommitServer 上开启 CommitSyncWrite。
+	private boolean commitSyncWrite = false;
 	// CommitServer 显式持久化目录（非空时优先于系统属性 Dbh2CommitRocksHome + instanceId，彻底解耦业务 ServerId）
 	private String commitRocksHome = "";
 	// 客户端连接单个 CommitServer 的建连超时上限（独立于 210s 级 Commit RPC 超时，便于快速发包前 failover）
