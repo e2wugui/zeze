@@ -162,8 +162,9 @@ public final class GlobalLeaseCoordinator {
 	}
 
 	private static void validateLeaseTimeouts(int leaseDurationMs, int globalReclaimTimeoutMs) {
-		if (leaseDurationMs <= 0)
-			throw new IllegalArgumentException("GlobalCoordinator leaseDurationMs (" + leaseDurationMs + ") must be > 0");
+		if (leaseDurationMs < AchillesHeelConfig.MIN_LEASE_DURATION_MS)
+			throw new IllegalArgumentException("GlobalCoordinator leaseDurationMs (" + leaseDurationMs
+					+ ") must be >= " + AchillesHeelConfig.MIN_LEASE_DURATION_MS + "ms");
 		if (globalReclaimTimeoutMs <= 0)
 			throw new IllegalArgumentException("GlobalCoordinator globalReclaimTimeoutMs (" + globalReclaimTimeoutMs + ") must be > 0");
 		if (!isUnsafeDebugLeaseDisabled() && (long)globalReclaimTimeoutMs - leaseDurationMs < 50L) {

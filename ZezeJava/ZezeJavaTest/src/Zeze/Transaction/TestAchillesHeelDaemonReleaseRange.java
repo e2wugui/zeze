@@ -37,6 +37,40 @@ public class TestAchillesHeelDaemonReleaseRange {
 	private @Nullable SocketAddress daemonAddress;
 	private static final long INSTANCE_ID = 17;
 
+	@Test
+	void idleLeaseSchedulesRenewalBeforeExpiry() throws Exception {
+		var config = new Config();
+		config.setServiceManager("disable");
+		config.setNoDatabase(true);
+		config.setServerId(7311);
+		app = new Application("TestAchillesHeelDaemonReleaseRange", config);
+		for (var window : new int[][]{{500, 100}, {2000, 200}, {30000, 3000}}) {
+			var calls = new AtomicInteger();
+			var agent = new GlobalAgentBase(app) {
+				@Override
+				public void keepAlive() {
+					calls.incrementAndGet();
+				}
+
+				@Override
+				public void markTaintedAndHalt(String reason) {
+					Assertions.fail(reason);
+				}
+			};
+			long start = BootClock.bootTimeNanos();
+			agent.initBoundLeaseLocked(1, "idle", window[0], 4, start);
+			var checker = new AchillesHeelDaemon(app, new GlobalAgentBase[]{agent}, null);
+			long wake = checker.tickLeaseAgent(agent, 0, start);
+			Assertions.assertEquals(start + TimeUnit.MILLISECONDS.toNanos(window[1]), wake);
+			Assertions.assertEquals(0, calls.get());
+			long retry = checker.tickLeaseAgent(agent, 0, wake);
+			Assertions.assertEquals(1, calls.get());
+			Assertions.assertTrue(retry > wake && retry < agent.getLeaseDeadlineBootNanos());
+			checker.tickLeaseAgent(agent, 0, retry);
+			Assertions.assertEquals(2, calls.get());
+		}
+	}
+
 	private GlobalAgentBase setup(AtomicInteger checks, AtomicInteger halts) throws Exception {
 		peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 		peer.setSoTimeout(3000);

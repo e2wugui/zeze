@@ -12,6 +12,9 @@ public class AchillesHeelConfig {
 	public static final int reconnectTimer = 1000;
 	/** 范式 D 默认本地单调读租约时长（30 秒）。 */
 	public static final int DEFAULT_LEASE_DURATION_MS = 30_000;
+	/** 空闲心跳间隔下限。最短租约给首次心跳、调度及确认留出五个间隔。 */
+	public static final int MIN_LEASE_KEEP_ALIVE_IDLE_MS = 100;
+	public static final int MIN_LEASE_DURATION_MS = 5 * MIN_LEASE_KEEP_ALIVE_IDLE_MS;
 	/** 范式 D 外部 Daemon 强杀兜底阈值（33 秒）。 */
 	public static final int DEFAULT_LEASE_KILL_MS = 33_000;
 	/** 默认 40 秒回收，配合 30 秒读租约为非 Raft GlobalCoordinator 留出 5 秒 Leader 授权窗口。 */

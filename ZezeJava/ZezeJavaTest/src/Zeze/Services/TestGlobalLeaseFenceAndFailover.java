@@ -156,6 +156,22 @@ public class TestGlobalLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void leaseWindowMustAllowIdleRenewal() {
+		for (boolean raft : new boolean[]{false, true}) {
+			String dep = "short-window-" + java.util.UUID.randomUUID();
+			String url = "mem_" + dep;
+			for (int lease : new int[]{1, 100, 499})
+				Assertions.assertThrows(IllegalArgumentException.class, () -> openWindow(raft, url, dep, lease, 2000));
+			var coord = openWindow(raft, url, dep, 500, 2000);
+			try {
+				Assertions.assertEquals(500, coord.getLeaseDurationMs());
+			} finally {
+				coord.close();
+			}
+		}
+	}
+
+	@Test
 	public void testLeaseWindowBoundBeforeAsyncAndRaftTakeover() {
 		for (boolean raft : new boolean[]{false, true}) {
 			String dep = "window-" + java.util.UUID.randomUUID();
@@ -1436,7 +1452,7 @@ public class TestGlobalLeaseFenceAndFailover {
 
 			// 1. P0-1a: 拓扑变更强制吊销活跃租约后，即使 shardActiveLeases 为空也必须持久化读租约隔离期，新主不得 0ms 进入 SERVING
 			var coordV1 = GlobalLeaseCoordinator.open(
-					null, cp, List.of(db), dep, 0, 1, "topo-r3-v1", 100, 250, 8);
+					null, cp, List.of(db), dep, 0, 1, "topo-r3-v1", 500, 650, 8);
 			long activeEp;
 			try {
 				activeEp = coordV1.allocateEpochAndRegister(1, 1001L);
@@ -1445,7 +1461,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			}
 			Assertions.assertTrue(activeEp > 0);
 			var coordTopo = GlobalLeaseCoordinator.open(
-					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 100, 250, 8);
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 500, 650, 8);
 			try {
 				Assertions.assertTrue(coordTopo.isReclaiming(),
 						"P0-1: Topology change revoking active leases must keep successor in RECLAIM quarantine");
@@ -1465,7 +1481,7 @@ public class TestGlobalLeaseFenceAndFailover {
 
 			// 2. P0-1b: 非死亡证明早吊销（keepQuarantine=true）在旧 GlobalCoordinator 崩溃切主后，新主必须继承隔离期
 			var coordEarly = GlobalLeaseCoordinator.open(
-					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 100, 250, 8);
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 500, 650, 8);
 			try {
 				long earlyEp = coordEarly.allocateEpochAndRegister(2, 2002L);
 				cp.markLeaseRevokedAndFence(dep, 0, coordEarly.getGlobalTerm(), earlyEp, 8, true);
@@ -1473,7 +1489,7 @@ public class TestGlobalLeaseFenceAndFailover {
 				coordEarly.close();
 			}
 			var coordCrash = GlobalLeaseCoordinator.open(
-					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 100, 250, 8);
+					null, cp, List.of(db), dep, 0, 2, "topo-r3-v2", 500, 650, 8);
 			try {
 				Assertions.assertTrue(coordCrash.isReclaiming(),
 						"P0-1: Non-death-proof early revoke must persist quarantine across GlobalCoordinator crash/failover");
@@ -3442,7 +3458,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			// 1. 非 Raft 主权威截止线必须严格有限（绝不卡在 Long.MAX_VALUE），分区失联超时后必须失效
 			var cpMem = new InMemoryLeaseControlPlane(List.of(db));
 			String depLease = "dep-leader-lease-bound-" + seq;
-			var coordLease = GlobalLeaseCoordinator.open(null, cpMem, List.of(db), depLease, 0, 1, "topo-ll", 100, 200, 8);
+			var coordLease = GlobalLeaseCoordinator.open(null, cpMem, List.of(db), depLease, 0, 1, "topo-ll", 500, 600, 8);
 			try {
 				var deadlineAtomic = (java.util.concurrent.atomic.AtomicLong)readField(coordLease, "leaderLeaseDeadlineBootNanos");
 				long bound = deadlineAtomic.get();

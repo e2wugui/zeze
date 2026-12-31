@@ -101,12 +101,16 @@ public class AchillesHeelDaemon {
 	}
 
 	public void onInitialize(GlobalAgentBase agent) {
-		if (pd != null)
+		// 未登录时巡检间隔为 200ms，短租约生效后必须立刻重算唤醒时间。
+		if (pd != null) {
 			pd.configure(agent);
+			LockSupport.unpark(pd);
+		} else if (td != null)
+			LockSupport.unpark(td);
 	}
 
 	/** 对单个范式 D 分片执行租约到期判定、心跳保活与软保护刷盘；返回建议的下次唤醒单调时刻。 */
-	private long tickLeaseAgent(GlobalAgentBase agent, int index, long nowBoot) {
+	long tickLeaseAgent(GlobalAgentBase agent, int index, long nowBoot) {
 		if (!agent.isLeaseActiveOrDraining())
 			return nowBoot + TimeUnit.MILLISECONDS.toNanos(200);
 		long deadline = agent.getLeaseDeadlineBootNanos();
@@ -122,11 +126,12 @@ public class AchillesHeelDaemon {
 		long lastSend = agent.getLastConfirmedSendBootNanos();
 		long idleNanos = nowBoot - lastSend;
 
-		// 心跳周期：默认 3s，若测试缩短租约则按租约 1/10 自适应（下限 100ms），并对重发做节流避免 50ms 风暴
+		// 与协调器的最短租约校验共用心跳下限，默认 3s。
+		long minIdleNanos = TimeUnit.MILLISECONDS.toNanos(AchillesHeelConfig.MIN_LEASE_KEEP_ALIVE_IDLE_MS);
 		long keepAliveIdleNanos = Math.min(
 				TimeUnit.MILLISECONDS.toNanos(AchillesHeelConfig.DEFAULT_LEASE_KEEP_ALIVE_IDLE_MS),
-				Math.max(TimeUnit.MILLISECONDS.toNanos(100), durNanos / 10));
-		long retrySpacingNanos = Math.min(TimeUnit.SECONDS.toNanos(1), Math.max(TimeUnit.MILLISECONDS.toNanos(50), keepAliveIdleNanos / 2));
+				Math.max(minIdleNanos, durNanos / 10));
+		long retrySpacingNanos = Math.min(TimeUnit.SECONDS.toNanos(1), keepAliveIdleNanos / 2);
 		long lastAttempt = lastKeepAliveAttemptBoot[index];
 		if (idleNanos >= keepAliveIdleNanos && (lastAttempt == 0L || nowBoot - lastAttempt >= retrySpacingNanos)) {
 			lastKeepAliveAttemptBoot[index] = nowBoot;
@@ -150,7 +155,7 @@ public class AchillesHeelDaemon {
 		}
 
 		long nextKeepAlive = Math.max(lastSend + keepAliveIdleNanos, lastKeepAliveAttemptBoot[index] + retrySpacingNanos);
-		long nextWake = Math.min(deadline, Math.max(nowBoot + TimeUnit.MILLISECONDS.toNanos(50), nextKeepAlive));
+		long nextWake = Math.min(deadline, Math.max(nowBoot + minIdleNanos / 2, nextKeepAlive));
 		return nextWake;
 	}
 
