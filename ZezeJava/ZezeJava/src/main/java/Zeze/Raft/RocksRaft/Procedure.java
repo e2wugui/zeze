@@ -17,9 +17,17 @@ import org.apache.logging.log4j.Logger;
 public class Procedure {
 	private static final Logger logger = LogManager.getLogger(Procedure.class);
 
+	/** 顶层存储过程提交命运：区分已确认提交、确定未提交（未写日志或已截断）与命运未决。 */
+	public enum CommitOutcome {
+		UNKNOWN,
+		COMMITTED,
+		NOT_COMMITTED
+	}
+
 	private final Rocks rocks;
 	private @Nullable FuncLong func;
 	private long expectedTerm = -1;
+	private CommitOutcome commitOutcome = CommitOutcome.UNKNOWN;
 
 	/**
 	 * 唯一请求去重绑定：赋入携带 {@code requestId > 0} 的 {@link RaftRpc} 后，事务提交时其 unique 与结果随日志持久化，
@@ -57,6 +65,14 @@ public class Procedure {
 
 	public final long getExpectedTerm() {
 		return expectedTerm;
+	}
+
+	public final CommitOutcome getCommitOutcome() {
+		return commitOutcome;
+	}
+
+	final void setCommitOutcome(CommitOutcome outcome) {
+		commitOutcome = outcome;
 	}
 
 	/**

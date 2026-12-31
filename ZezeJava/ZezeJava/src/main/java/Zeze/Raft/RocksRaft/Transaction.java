@@ -214,29 +214,39 @@ public final class Transaction {
 	}
 
 	public long perform(Procedure procedure) throws Exception {
+		boolean enteredAppend = false;
 		try {
 			var raft = procedure.getRocks().getRaft();
 			if (raft != null && raft.hasUndeterminedPendingLog())
-				throw new RaftRetryException("pending undetermined log not yet resolved");
+				throw RaftRetryException.notCommitted("pending undetermined log not yet resolved");
 			var rc = procedure.call();
 			if (rc == 0) {
 				markDirtyRecords();
+				enteredAppend = true;
 				_final_commit_(procedure);
+				procedure.setCommitOutcome(Procedure.CommitOutcome.COMMITTED);
 			} else {
+				procedure.setCommitOutcome(Procedure.CommitOutcome.NOT_COMMITTED);
 				procedure.setAutoResponseResultCode(rc);
 				_final_rollback_(procedure);
 			}
 			return rc;
 		} catch (ThrowAgainException e) {
+			procedure.setCommitOutcome(enteredAppend
+					? Procedure.CommitOutcome.UNKNOWN : Procedure.CommitOutcome.NOT_COMMITTED);
 			procedure.setAutoResponseResultCode(Zeze.Transaction.Procedure.Exception);
 			_final_rollback_(procedure);
 			throw e;
 		} catch (RaftRetryException e) {
+			procedure.setCommitOutcome(e.isDefinitelyNotCommitted()
+					? Procedure.CommitOutcome.NOT_COMMITTED : Procedure.CommitOutcome.UNKNOWN);
 			procedure.setAutoResponseResultCode(Zeze.Transaction.Procedure.RaftRetry);
 			logger.info("RocksRaft Retry", e);
 			_final_rollback_(procedure);
 			return Zeze.Transaction.Procedure.RaftRetry;
 		} catch (Throwable e) {
+			procedure.setCommitOutcome(enteredAppend
+					? Procedure.CommitOutcome.UNKNOWN : Procedure.CommitOutcome.NOT_COMMITTED);
 			procedure.setAutoResponseResultCode(Zeze.Transaction.Procedure.Exception);
 			logger.error("RocksRaft Call Exception", e);
 			_final_rollback_(procedure);

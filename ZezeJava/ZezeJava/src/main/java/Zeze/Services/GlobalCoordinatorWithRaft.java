@@ -760,8 +760,18 @@ public class GlobalCoordinatorWithRaft
 		}
 	}
 
+	private record PersistLeaseResult(long code, Procedure.CommitOutcome outcome) {
+	}
+
 	private long persistSessionLeaseState(int serverId, long permissionEpoch, long instanceId,
 										  int state, long expectedTerm, long expectedExistingEpoch) throws Exception {
+		return persistSessionLeaseStateWithOutcome(
+				serverId, permissionEpoch, instanceId, state, expectedTerm, expectedExistingEpoch).code();
+	}
+
+	private PersistLeaseResult persistSessionLeaseStateWithOutcome(
+			int serverId, long permissionEpoch, long instanceId,
+			int state, long expectedTerm, long expectedExistingEpoch) throws Exception {
 		var proc = rocks.newProcedure(() -> {
 			if (expectedTerm >= 0) {
 				var curRaft = rocks.getRaft();
@@ -779,7 +789,8 @@ public class GlobalCoordinatorWithRaft
 		});
 		if (expectedTerm >= 0)
 			proc.setExpectedTerm(expectedTerm);
-		return proc.call();
+		long rc = proc.call();
+		return new PersistLeaseResult(rc, proc.getCommitOutcome());
 	}
 
 	public Rocks getRocks() {
@@ -2373,7 +2384,7 @@ public class GlobalCoordinatorWithRaft
 				}
 
 				long allocatedNewEpoch = 0L;
-				boolean newEpochPersisted = false;
+				Procedure.CommitOutcome newEpochOutcome = Procedure.CommitOutcome.NOT_COMMITTED;
 				boolean boundNewLease = false;
 				inFlightLoginAllocations.incrementAndGet();
 				loginAllocationSeq.incrementAndGet();
@@ -2399,12 +2410,14 @@ public class GlobalCoordinatorWithRaft
 						return 0;
 					}
 					allocatedNewEpoch = newEpoch;
-					long leaseRc = persistSessionLeaseState(serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term, 0L);
-					if (leaseRc != 0) {
-						rpc.SendResultCode(leaseRc);
+					newEpochOutcome = Procedure.CommitOutcome.UNKNOWN;
+					var leaseRes = persistSessionLeaseStateWithOutcome(
+							serverId, newEpoch, instanceId, LEASE_STATE_ACTIVE, term, 0L);
+					newEpochOutcome = leaseRes.outcome();
+					if (leaseRes.code() != 0) {
+						rpc.SendResultCode(leaseRes.code());
 						return 0;
 					}
-					newEpochPersisted = true;
 					// 新租约已提交 Raft，无论 old 是否仍在 sessions 中，一律按 oldEpochToRevoke 注销 sessionsByEpoch 僵尸句柄防永久死锁！
 					if (finalizeRetiredOldEpoch(old, oldEpochToRevoke, oldRevoked))
 						retiredOldEpoch = true;
@@ -2426,21 +2439,38 @@ public class GlobalCoordinatorWithRaft
 					logger.info("Login {} {} epoch={}.", raft.getName(), rpc.getSender(), newEpoch);
 					return 0;
 				} finally {
-					// 凡已分配但未成功绑定上线的新 epoch（含 persistSessionLeaseState 抛异常），均必须同步清理，杜绝孤儿活跃租约永久钉死 GC 水位
+					// 凡已分配但未成功绑定上线的新 epoch，必须严格区分 COMMITTED / NOT_COMMITTED / UNKNOWN：
+					// 仅当确定未写入 Raft，或已提交 ACTIVE 且补写 CLOSED 亦确认提交时，才允许注销控制面，
+					// 杜绝“控制面已注销、Raft 仍为或后续变为 ACTIVE”的状态分裂。
 					if (allocatedNewEpoch > 0 && !boundNewLease) {
-						if (newEpochPersisted) {
+						boolean canCleanCloseControlPlane = (newEpochOutcome == Procedure.CommitOutcome.NOT_COMMITTED);
+						if (newEpochOutcome == Procedure.CommitOutcome.COMMITTED) {
 							try {
-								persistSessionLeaseState(serverId, allocatedNewEpoch, instanceId,
+								var closeRes = persistSessionLeaseStateWithOutcome(serverId, allocatedNewEpoch, instanceId,
 										LEASE_STATE_CLOSED, term, allocatedNewEpoch);
+								canCleanCloseControlPlane = closeRes.code() == 0
+										&& closeRes.outcome() == Procedure.CommitOutcome.COMMITTED;
 							} catch (Throwable ex) {
 								logger.warn("Login abort cleanup persistSessionLeaseState(new) failed serverId={} newEpoch={}",
 										serverId, allocatedNewEpoch, ex);
 							}
+							if (!canCleanCloseControlPlane) {
+								// Raft 已落盘 ACTIVE 但补写 CLOSED 未确认成功：不提前注销控制面，
+								// 挂入 CLOSING 句柄交由 rebuildSessionsFromStorage(pendingTerminals) 持续对账收尾。
+								var stranded = new CacheHolder(this, serverId, instanceId, allocatedNewEpoch, term);
+								stranded.leaseState = LeaseState.CLOSING;
+								sessionsByEpoch.putIfAbsent(allocatedNewEpoch, stranded);
+							}
+						} else if (newEpochOutcome == Procedure.CommitOutcome.UNKNOWN) {
+							logger.warn("Login abort with UNKNOWN Raft SessionLease outcome: keep control-plane epoch"
+											+ " active for reconciliation serverId={} newEpoch={} term={}",
+									serverId, allocatedNewEpoch, term);
 						}
-						leaseCoordinator.markClosedCleanlySyncForRaft(term, allocatedNewEpoch);
+						if (canCleanCloseControlPlane)
+							leaseCoordinator.markClosedCleanlySyncForRaft(term, allocatedNewEpoch);
 					}
-					// 若旧租约已完成吊销但新租约尚未落盘即中止，必须落盘推进旧 SessionLease 状态并完成 O(1) 注销，杜绝 ReLogin 复活旧代
-					if (!newEpochPersisted && oldEpochToRevoke > 0) {
+					// 若旧租约已完成吊销但新租约确定未提交即中止，落盘推进旧 SessionLease 状态并完成 O(1) 注销，杜绝 ReLogin 复活旧代
+					if (newEpochOutcome == Procedure.CommitOutcome.NOT_COMMITTED && oldEpochToRevoke > 0) {
 						try {
 							long persistOldRc = persistSessionLeaseState(serverId, oldEpochToRevoke, oldInstanceId,
 									oldRevoked ? LEASE_STATE_REVOKED : LEASE_STATE_CLOSED, term, oldEpochToRevoke);

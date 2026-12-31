@@ -1345,6 +1345,8 @@ public class LogSequence {
 					raft.getRaftConfig().getAppendEntriesTimeout() * 2L + 1000, result.term);
 			if (fate == LogFate.Applied)
 				return result;
+			if (fate == LogFate.Removed)
+				throw RaftRetryException.notCommitted("log truncated or removed");
 			if (fate == LogFate.Undetermined && handleUndeterminedAppendTimeout(result))
 				return result;
 			throw new RaftRetryException("timeout or canceled");
@@ -1454,16 +1456,16 @@ public class LogSequence {
 		raft.lock();
 		try {
 			if (!raft.isWorkingLeader())
-				throw new RaftRetryException("not leader"); // 快速失败
+				throw RaftRetryException.notCommitted("not leader"); // 快速失败
 			// 在锁内校验冻结任期，避免换主重当选后写入过期业务日志或存根。
 			if (expectedTerm >= 0 && term != expectedTerm)
-				throw new RaftRetryException("term changed: expected=" + expectedTerm + ", actual=" + term);
+				throw RaftRetryException.notCommitted("term changed: expected=" + expectedTerm + ", actual=" + term);
 			// 存在未决日志（调用方已释放悲观锁但条目尚未 apply/截断）时阻断新业务日志；
 			// 放行 HeartbeatLog（如新任期 SetLeaderReadyEvent）以间接提交旧日志并解除门禁。
 			if (!(log instanceof HeartbeatLog) && undeterminedPendingIndex > 0) {
 				clearUndeterminedIfResolved();
 				if (undeterminedPendingIndex > 0)
-					throw new RaftRetryException("pending undetermined log not yet resolved: "
+					throw RaftRetryException.notCommitted("pending undetermined log not yet resolved: "
 							+ undeterminedPendingIndex + ", lastApplied=" + lastApplied);
 			}
 

@@ -187,7 +187,7 @@ public final class Table<K, V extends Bean> {
 		currentT.bindRocks(rocks);
 		var raft = rocks.getRaft();
 		if (raft != null && raft.hasUndeterminedPendingLog())
-			throw new RaftRetryException("pending undetermined log not yet resolved");
+			throw RaftRetryException.notCommitted("pending undetermined log not yet resolved");
 		return currentT;
 	}
 
