@@ -160,6 +160,11 @@ public final class Raft {
 		return isLeader() && !isShutdown;
 	}
 
+	/** 节点本地是否存在已释放调用方悲观锁但尚未完成 apply 或截断的未决日志。 */
+	public boolean hasUndeterminedPendingLog() {
+		return logSequence.hasUndeterminedPendingLog();
+	}
+
 	/**
 	 * 无锁判定当前节点是否为已完成本任期 {@code SetLeaderReadyEvent} 应用的就绪 Leader
 	 * （区别于 {@link #isReadyLeader()}：不加锁且不依赖 {@code leaderReadyFuture} 完成，可在 {@code onLeaderReady} 回调内安全调用）。

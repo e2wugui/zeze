@@ -16,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import Zeze.Builtin.GlobalCoordinatorWithRaft.BAcquiredState;
 import Zeze.Config;
 import Zeze.Raft.RocksRaft.Bean;
 import Zeze.Raft.RocksRaft.Changes;
@@ -173,6 +174,51 @@ public class TestLeaderApplyFatalKill {
 
 			// 修复前：IllegalStateException从leaderApply穿出（真实路径上穿到后台apply
 			// 线程仅记日志，lastApplied永久楔死）；修复后：fatalKill并halt，不再继续返回。
+			ts[0].leaderApply(changes, new RaftLog(1, 2, changes));
+			ForkedJvmExtension.unexpectedReturn();
+		}
+	}
+
+	@Test
+	@ForkedJvm.ExpectHalt("leaderApply divergence, fatalKill")
+	public void testLeaderApplyEditOnRemovedRecordFatalKills() throws Exception {
+		try (var rocks = new Rocks(raftName, RocksMode.Pessimism, newRaftConfig(), new Config())) {
+			rocks.registerTableTemplate("tLeaderApplyEditDiverge", Integer.class, BAcquiredState.class);
+			var raft = requireNonNull(rocks.getRaft());
+			var table = requireNonNull(rocks.<Integer, BAcquiredState>getTableTemplate("tLeaderApplyEditDiverge"))
+					.openTable(0);
+
+			// 写入初始记录，使后续事务构造 Edit（无 PutLog）变更。
+			var seed = new BAcquiredState(1);
+			var keyBB = ByteBuffer.Allocate();
+			table.encodeKey(keyBB, 1);
+			var valBB = ByteBuffer.Allocate();
+			seed.encode(valBB);
+			table.getRocksTable().put(keyBB.CopyIf(), valBB.CopyIf());
+
+			final Transaction[] ts = new Transaction[1];
+			var rc = rocks.newProcedure(() -> {
+				ts[0] = requireNonNull(Transaction.getCurrent());
+				requireNonNull(table.get(1)).setState(2);
+				return 0L;
+			}).call();
+			assertEquals(Zeze.Transaction.Procedure.RaftRetry, rc);
+			Changes changes = ts[0].getChanges();
+			assertNotNull(changes);
+			changes.encode(ByteBuffer.Allocate());
+
+			// 模拟未决 Remove 日志抢先通过 followerApply 将同键 Record.value 置为 null。
+			var record = requireNonNull(table.getLruCache()).get(1);
+			assertNotNull(record);
+			record.setValue(null);
+
+			raft.addAtFatalKill(() -> {
+				assertTrue(raft.isShutdown, "fatalKill marks isShutdown");
+				ForkedJvmExtension.fatalCallbackPassed();
+			});
+
+			// 修复前：Edit 对 null Record 静默将 null（delete）flush 进磁盘并返回成功；
+			// 修复后：检测到 Edit 目标记录已分歧，立即 fatalKill。
 			ts[0].leaderApply(changes, new RaftLog(1, 2, changes));
 			ForkedJvmExtension.unexpectedReturn();
 		}

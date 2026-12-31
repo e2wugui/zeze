@@ -4,6 +4,7 @@ import java.lang.invoke.MethodHandle;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import Zeze.Raft.RaftRetryException;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.SerializeHelper;
@@ -184,6 +185,9 @@ public final class Table<K, V extends Bean> {
 			throw new IllegalStateException(
 					"no current transaction: RocksRaft table '" + name + "' requires rocks.newProcedure(...)");
 		currentT.bindRocks(rocks);
+		var raft = rocks.getRaft();
+		if (raft != null && raft.hasUndeterminedPendingLog())
+			throw new RaftRetryException("pending undetermined log not yet resolved");
 		return currentT;
 	}
 

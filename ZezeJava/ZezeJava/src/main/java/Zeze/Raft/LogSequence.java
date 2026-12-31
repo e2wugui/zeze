@@ -104,6 +104,34 @@ public class LogSequence {
 
 	public volatile @Nullable TaskCompletionSource<Boolean> applyFuture; // 后台 apply 任务句柄
 	private final LongConcurrentHashMap<RaftLog> leaderAppendLogs = new LongConcurrentHashMap<>();
+	// 调用方因超时/退位放弃等待并释放悲观锁后，日志库中仍未应用或截断的最高索引；
+	// >0 时阻断新业务事务读写与追加，直至 lastApplied 追平、冲突截断清除或快照替换。
+	private volatile long undeterminedPendingIndex;
+
+	public boolean hasUndeterminedPendingLog() {
+		return undeterminedPendingIndex > 0;
+	}
+
+	public long getUndeterminedPendingIndex() {
+		return undeterminedPendingIndex;
+	}
+
+	private void markUndeterminedPendingIndex(long index) {
+		if (index > lastApplied && index > undeterminedPendingIndex)
+			undeterminedPendingIndex = index;
+	}
+
+	private void clearUndeterminedIfResolved() {
+		if (undeterminedPendingIndex > 0 && lastApplied >= undeterminedPendingIndex)
+			undeterminedPendingIndex = 0;
+	}
+
+	private void onTruncateUndetermined(long truncateStart) {
+		if (undeterminedPendingIndex >= truncateStart) {
+			long remainingMax = truncateStart - 1;
+			undeterminedPendingIndex = lastApplied >= remainingMax ? 0 : remainingMax;
+		}
+	}
 
 	// leader侧InstallSnapshot发送会话登记表（构造仅存引用，运行时经本类延迟读取）。
 	private final SendSnapshotting sendSnapshotting = new SendSnapshotting(this);
@@ -555,6 +583,12 @@ public class LogSequence {
 	}
 
 	void cancelPendingAppendLogFutures() throws Exception {
+		// 退位取消仍在途的 leader 日志时，将未应用条目的最高索引纳入未决门禁（close 后立即清零），
+		// 避免调用方释放悲观锁后与后续延迟 apply 交错。
+		if (!raft.isShutdown) {
+			for (var job : leaderAppendLogs)
+				markUndeterminedPendingIndex(job.getIndex());
+		}
 		for (var job : leaderAppendLogs)
 			job.cancelCallback();
 		leaderAppendLogs.clear();
@@ -568,6 +602,7 @@ public class LogSequence {
 
 		raft.lock();
 		try {
+			undeterminedPendingIndex = 0;
 			if (logs != null) {
 				logger.info("close logs: {}", raft.getRaftConfig().getDbHome());
 				logs = null;
@@ -1141,6 +1176,7 @@ public class LogSequence {
 				}
 			}
 			lastApplied = raftLog.getIndex();
+			clearUndeterminedIfResolved();
 			if (isDebugEnabled && lastIndex - lastApplied < 10) {
 				logger.debug("{}-{} {} RequestId={} LastIndex={} LastApplied={} Count={}",
 						raft.getName(), raft.isLeader(), raft.getRaftConfig().getDbHome(),
@@ -1305,12 +1341,60 @@ public class LogSequence {
 				raft.unlock();
 			}
 			// 超时后日志条目仍留在序列中且命运未决，须等待其确认已应用或已截断后再抛重试异常，避免调用方提前释放锁引发丢失更新。
-			if (waitLogFateDetermined(result.index,
-					raft.getRaftConfig().getAppendEntriesTimeout() * 2L + 1000, result.term) == LogFate.Applied)
+			var fate = waitLogFateDetermined(result.index,
+					raft.getRaftConfig().getAppendEntriesTimeout() * 2L + 1000, result.term);
+			if (fate == LogFate.Applied)
+				return result;
+			if (fate == LogFate.Undetermined && handleUndeterminedAppendTimeout(result))
 				return result;
 			throw new RaftRetryException("timeout or canceled");
 		}
 		return result;
+	}
+
+	/**
+	 * waitLogFateDetermined 返回 Undetermined 时的 fail-closed 收尾：
+	 * 在 Raft 锁内做最终命运复核；若条目仍留在日志序列中且未应用（或读库失败无法证伪），
+	 * 在调用方释放悲观锁前立即登记未决门禁水位并迫使当前任期 Leader 主动退位，
+	 * 阻断同任期后续事务基于旧状态读/写引发丢失更新、数据竞争或状态机分歧。
+	 *
+	 * @return true 表示锁内复核已确认该 (term, index) 条目应用完成。
+	 */
+	private boolean handleUndeterminedAppendTimeout(AppendLogResult result) throws Exception {
+		raft.lock();
+		try {
+			if (raft.isShutdown)
+				return false;
+			try {
+				if (lastApplied >= result.index) {
+					var hdr = readLogHeader(result.index);
+					if (hdr != null && hdr.getTerm() == result.term)
+						return true;
+					// 已被覆盖或快照压实：本条目未来不会再被应用，无需拉起未决门禁，仍按未确认抛 RaftRetry。
+					return false;
+				}
+				var hdr = readLogHeader(result.index);
+				if (hdr == null || hdr.getTerm() != result.term) {
+					// 已被截断或同 index 已被新任期日志覆盖，本条目不可能再被应用。
+					return false;
+				}
+			} catch (RocksDBException e) {
+				logger.error("{} handleUndeterminedAppendTimeout readLogHeader({}) failed, fail-closed step down.",
+						raft.getName(), result.index, e);
+				// 无法确认命运，保守登记未决水位并退位。
+			}
+			if (result.index > undeterminedPendingIndex)
+				undeterminedPendingIndex = result.index;
+			if (raft.isLeader() && term == result.term) {
+				logger.error("{} log(term={}, index={}) still undetermined after wait; fence new transactions"
+								+ " until applied/truncated and step down from Leader to Follower.",
+						raft.getName(), result.term, result.index);
+				raft.convertStateTo(Raft.RaftState.Follower);
+			}
+			return false;
+		} finally {
+			raft.unlock();
+		}
 	}
 
 	/** 等待指定索引日志条目的命运确定（不校验 term）。 */
@@ -1374,6 +1458,14 @@ public class LogSequence {
 			// 在锁内校验冻结任期，避免换主重当选后写入过期业务日志或存根。
 			if (expectedTerm >= 0 && term != expectedTerm)
 				throw new RaftRetryException("term changed: expected=" + expectedTerm + ", actual=" + term);
+			// 存在未决日志（调用方已释放悲观锁但条目尚未 apply/截断）时阻断新业务日志；
+			// 放行 HeartbeatLog（如新任期 SetLeaderReadyEvent）以间接提交旧日志并解除门禁。
+			if (!(log instanceof HeartbeatLog) && undeterminedPendingIndex > 0) {
+				clearUndeterminedIfResolved();
+				if (undeterminedPendingIndex > 0)
+					throw new RaftRetryException("pending undetermined log not yet resolved: "
+							+ undeterminedPendingIndex + ", lastApplied=" + lastApplied);
+			}
 
 			var raftLog = new RaftLog(term, lastIndex + 1, log);
 			Binary encodedLog;
@@ -1452,6 +1544,7 @@ public class LogSequence {
 		if (header.getTerm() != watermark.term() || header.getIndex() != watermark.index())
 			return false;
 		lastApplied = watermark.index();
+		clearUndeterminedIfResolved();
 		// 应用水位证明此前缀已提交，恢复提交下界以保护它不被冲突日志截断。
 		commitIndex = Math.max(commitIndex, lastApplied);
 		logger.info("{} incremental recover from applied watermark: lastApplied={} firstIndex={} lastIndex={}",
@@ -1566,6 +1659,7 @@ public class LogSequence {
 				lastIndex = index;
 				commitIndex = firstIndex;
 				lastApplied = firstIndex;
+				undeterminedPendingIndex = 0;
 
 				// 从已提交快照重建状态机
 				long t = System.nanoTime();
@@ -1978,6 +2072,7 @@ public class LogSequence {
 			if (truncateStart >= 0) {
 				cancelLeaderAppendLogs(truncateStart, lastIndex);
 				lastIndex = truncateStart - 1;
+				onTruncateUndetermined(truncateStart);
 			}
 			copyLogIndex = appendIndex;
 		}

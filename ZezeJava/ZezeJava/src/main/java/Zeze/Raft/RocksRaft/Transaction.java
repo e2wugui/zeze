@@ -49,6 +49,7 @@ public final class Transaction {
 
 	public static final class RecordAccessed extends Bean {
 		private final Record<?> origin;
+		private final @Nullable Bean originValue;
 		private final long timestamp;
 		private boolean dirty;
 		// put/remove 意图（LogBeanKey）仅存于所属事务的 savepoint 日志栈，嵌套回滚时自动回落。
@@ -57,6 +58,7 @@ public final class Transaction {
 		public RecordAccessed(Transaction owner, Record<?> origin) {
 			this.owner = owner;
 			this.origin = origin;
+			originValue = origin.getValue();
 			timestamp = origin.getTimestamp();
 		}
 
@@ -213,6 +215,9 @@ public final class Transaction {
 
 	public long perform(Procedure procedure) throws Exception {
 		try {
+			var raft = procedure.getRocks().getRaft();
+			if (raft != null && raft.hasUndeterminedPendingLog())
+				throw new RaftRetryException("pending undetermined log not yet resolved");
 			var rc = procedure.call();
 			if (rc == 0) {
 				markDirtyRecords();
@@ -280,6 +285,18 @@ public final class Transaction {
 			for (var r : pending)
 				r.endAccess();
 			return;
+		}
+		// Edit 路径防分歧校验：目标记录必须仍指向本事务读取时的同一非空 Bean，
+		// 防止未决 Remove/Put 并发插队后静默将 null 或旧值 flush 进磁盘并与 Follower 产生分歧。
+		for (var ar : accessedRecords.values()) {
+			if (ar.dirty && ar.getPutLog() == null) {
+				var cur = ar.origin.getValue();
+				if (cur == null || cur != ar.originValue) {
+					throw new IllegalStateException("leaderApply edit target diverged. table="
+							+ ar.origin.requireTable().getName() + " key=" + ar.origin.getKey()
+							+ " curNull=" + (cur == null));
+				}
+			}
 		}
 		var it = lastSavepoint("leaderApply").logIterator();
 		if (it != null) {
