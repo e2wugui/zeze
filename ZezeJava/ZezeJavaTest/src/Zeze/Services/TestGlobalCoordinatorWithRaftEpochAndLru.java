@@ -110,11 +110,28 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 		}
 
 		int waitLeaderIndex() throws Exception {
+			return waitLeaderIndex(-1);
+		}
+
+		int failover(int oldLeaderIdx) throws Exception {
+			var rocksList = nodes.stream().map(GlobalCoordinatorWithRaft::getRocks).toList();
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (!RaftClusterWait.converged(rocksList, oldLeaderIdx)) {
+				Assertions.assertTrue(System.nanoTime() < deadline, "followers must converge before failover");
+				Thread.sleep(20);
+			}
+			nodes.get(oldLeaderIdx).close();
+			return waitLeaderIndex(oldLeaderIdx);
+		}
+
+		private int waitLeaderIndex(int closedIndex) throws Exception {
 			var rebuiltField = GlobalCoordinatorWithRaft.class.getDeclaredField("sessionsRebuiltTerm");
 			rebuiltField.setAccessible(true);
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
 			while (System.nanoTime() < deadline) {
 				for (int i = 0; i < nodes.size(); i++) {
+					if (i == closedIndex)
+						continue;
 					var global = nodes.get(i);
 					var raft = global.getRocks().getRaft();
 					if (raft != null && raft.isWorkingLeader() && rebuiltField.getLong(global) > 0L)
@@ -989,6 +1006,38 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 	}
 
 	@Test
+	@Regression
+	@Timeout(90)
+	public void lostLoginResponseCanRetryOnlyBeforeFirstGrantAfterFailover(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("lost_login", tempDir, null)) {
+			int leader = cluster.waitLeaderIndex();
+			var key = new Binary("released-before-failover");
+			long emptyEpoch;
+			try (var empty = new RawRaftClient("LostLogin.Empty", cluster.ports[leader]);
+				 var granted = new RawRaftClient("LostLogin.Granted", cluster.ports[leader])) {
+				// 首次 Login 已提交，模拟响应丢失，重试时客户端不知道旧 epoch。
+				emptyEpoch = empty.connectAndLogin(14102, 14102001L, 0L);
+				granted.connectAndLogin(14103, 14103001L, 0L);
+				Assertions.assertEquals(0L, granted.acquire(key, StateShare).getResultCode());
+				Assertions.assertEquals(0L, granted.acquire(key, StateInvalid).getResultCode());
+			}
+
+			int port = cluster.ports[cluster.failover(leader)];
+			try (var other = new RawRaftClient("LostLogin.Other", port);
+				 var used = new RawRaftClient("LostLogin.Used", port);
+				 var retry = new RawRaftClient("LostLogin.Retry", port)) {
+				Assertions.assertEquals(LoginBindSocketFail,
+						other.connectAndTryLogin(14102, 14102002L, 0L).getResultCode());
+				Assertions.assertEquals(LoginBindSocketFail,
+						used.connectAndTryLogin(14103, 14103001L, 0L).getResultCode(),
+						"releasing the last key must not make a granted lease empty again");
+				Assertions.assertTrue(retry.connectAndLogin(14102, 14102001L, 0L) > emptyEpoch);
+				Assertions.assertEquals(0L, retry.acquire(key, StateModify).getResultCode());
+			}
+		}
+	}
+
+	@Test
 	@Timeout(120)
 	public void testResentAcquireAcrossFailoverAndRevokedSession(@TempDir Path tempDir) throws Exception {
 		try (var cluster = new Cluster("resent_failover", tempDir, null)) {
@@ -1007,35 +1056,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 				Assertions.assertEquals(StateModify, first.Result.getState());
 			}
 
-			// 等待多数派已应用该 Modify 及其终态存根，然后关闭旧 Leader 触发切主
-			var rocksList = cluster.nodes.stream().map(GlobalCoordinatorWithRaft::getRocks).toList();
-			long convergeDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-			while (!RaftClusterWait.converged(rocksList, oldLeaderIdx)) {
-				Assertions.assertTrue(System.nanoTime() < convergeDeadline, "followers must converge before failover");
-				Thread.sleep(20);
-			}
-			cluster.nodes.get(oldLeaderIdx).close();
-
-			// 等待剩余两个节点选出就绪新主
-			var rebuiltField = GlobalCoordinatorWithRaft.class.getDeclaredField("sessionsRebuiltTerm");
-			rebuiltField.setAccessible(true);
-			int newLeaderIdx = -1;
-			long electDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-			while (System.nanoTime() < electDeadline && newLeaderIdx < 0) {
-				for (int i = 0; i < cluster.nodes.size(); i++) {
-					if (i == oldLeaderIdx)
-						continue;
-					var node = cluster.nodes.get(i);
-					var raft = node.getRocks().getRaft();
-					if (raft != null && raft.isWorkingLeader() && rebuiltField.getLong(node) > 0L) {
-						newLeaderIdx = i;
-						break;
-					}
-				}
-				if (newLeaderIdx < 0)
-					Thread.sleep(25);
-			}
-			Assertions.assertTrue(newLeaderIdx >= 0, "new leader must be elected after old leader closes");
+			int newLeaderIdx = cluster.failover(oldLeaderIdx);
 			var newLeader = cluster.nodes.get(newLeaderIdx);
 			int newPort = cluster.ports[newLeaderIdx];
 

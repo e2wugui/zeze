@@ -32,6 +32,7 @@ import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Net.RpcTimeoutException;
 import Zeze.Raft.RaftConfig;
+import Zeze.Raft.RocksRaft.PessimismLock;
 import Zeze.Raft.RocksRaft.Procedure;
 import Zeze.Raft.RocksRaft.Record;
 import Zeze.Raft.RocksRaft.Rocks;
@@ -101,7 +102,9 @@ public class GlobalCoordinatorWithRaft
 	private final LongConcurrentHashMap<CacheHolder> sessions = new LongConcurrentHashMap<>();
 	// 按不可复用 permissionEpoch 索引的会话表：保留本任期 ACTIVE 与 REVOKING，仅在 CLOSED/REVOKED 后注销
 	private final LongConcurrentHashMap<CacheHolder> sessionsByEpoch = new LongConcurrentHashMap<>();
-	private final ReentrantLock[] serverSlotLocks = new ReentrantLock[256];
+	private static final class ServerSlotLock extends ReentrantLock implements PessimismLock {
+	}
+	private final ServerSlotLock[] serverSlotLocks = new ServerSlotLock[256];
 	// 专用于在途吊销互斥（已过期 / 有死亡证明 / 已吊销）：期间禁止放权与续租，并维持 SessionRevoked 语义
 	private final Set<Long> inFlightRevokes = ConcurrentHashMap.newKeySet();
 	// 专用于优雅关停与空会话干净替换互斥（NormalClose / sameEmptyRetry）：拒绝并发续租与放权，但返回 NormalCloseUnbindFail/BindConflict，绝不误发 SessionRevoked 污点客户端
@@ -288,7 +291,7 @@ public class GlobalCoordinatorWithRaft
 			int fenceSlotCount,
 			@Nullable Integer cacheCapacityOverride) throws Exception {
 		for (int i = 0; i < serverSlotLocks.length; i++)
-			serverSlotLocks[i] = new ReentrantLock();
+			serverSlotLocks[i] = new ServerSlotLock();
 
 		if (config == null)
 			config = Config.load();
@@ -430,7 +433,7 @@ public class GlobalCoordinatorWithRaft
 		}
 	}
 
-	private ReentrantLock serverSlotLock(int serverId) {
+	private ServerSlotLock serverSlotLock(int serverId) {
 		return serverSlotLocks[serverId & (serverSlotLocks.length - 1)];
 	}
 
@@ -831,7 +834,7 @@ public class GlobalCoordinatorWithRaft
 				if (cur != null && cur.getPermissionEpoch() != expectedExistingEpoch)
 					return state == LEASE_STATE_CLOSED ? SessionRevoked : 0L;
 			}
-			sessionLeases.put(serverId, new BSessionLease(permissionEpoch, instanceId, state));
+			sessionLeases.put(serverId, new BSessionLease(permissionEpoch, instanceId, state, state == LEASE_STATE_ACTIVE));
 			return 0L;
 		});
 		if (expectedTerm >= 0)
@@ -997,12 +1000,12 @@ public class GlobalCoordinatorWithRaft
 				if (cur == null) {
 					var existingEp = sessionsByEpoch.get(ep);
 					if (existingEp != null && existingEp.leaderTerm == expectedTerm && existingEp.serverId == serverId) {
-						// 复用同任期已存在的 CLOSING/REVOKING/ACTIVE 句柄，绝不新建 ACTIVE(everGranted=true) 覆写退化状态。
+						// 复用同任期已存在的句柄，绝不新建 ACTIVE 覆写退化状态。
 						sessions.putIfAbsent(serverId, existingEp);
 					} else {
 						var restored = new CacheHolder(this, serverId, liveLease.getInstanceId(), ep, expectedTerm);
-						// 从持久化恢复的会话切主前已持有权限，严禁在重复 Login 时误判 !everGranted 走免吊销捷径
-						restored.everGranted = true;
+						// 仅明确记录尚未授权的空会话可重试 Login，缺少标记时保守地视为已授权。
+						restored.everGranted = !liveLease.isGrantPending();
 						sessionsByEpoch.put(ep, restored);
 						if (sessions.putIfAbsent(serverId, restored) == null)
 							++rebuilt;
@@ -2276,6 +2279,7 @@ public class GlobalCoordinatorWithRaft
 			long oldEpochToRevoke = 0L;
 			long oldInstanceId = 0L;
 			boolean oldHadGrants = false;
+			boolean storedCleanRetry = false;
 			if (old != null) {
 				// 先只读预检，未过回收期、无死亡证明且本地尚未标吊销时先查 DB 控制面（兼容切主后 localRevokedEpochs 为空），
 				// 仍未吊销才拒绝，不提前冻结/踢出 old
@@ -2323,7 +2327,9 @@ public class GlobalCoordinatorWithRaft
 					var curLeadership = leadership;
 					boolean windowElapsed = curLeadership != null && curLeadership.reconnectWindowElapsed(
 							term, BootClock.bootTimeNanos(), leaseCoordinator.getGlobalReclaimTimeoutMs());
-					if (!deathProof && !windowElapsed) {
+					storedCleanRetry = storedLease.isGrantPending() && instanceId != 0
+							&& storedLease.getInstanceId() == instanceId && !windowElapsed;
+					if (!storedCleanRetry && !deathProof && !windowElapsed) {
 						boolean revoked;
 						try {
 							revoked = leaseCoordinator.isEpochRevoked(storedLease.getPermissionEpoch());
@@ -2344,7 +2350,7 @@ public class GlobalCoordinatorWithRaft
 					}
 					oldEpochToRevoke = storedLease.getPermissionEpoch();
 					oldInstanceId = storedLease.getInstanceId();
-					oldHadGrants = true;
+					oldHadGrants = !storedLease.isGrantPending();
 				}
 			}
 
@@ -2400,13 +2406,15 @@ public class GlobalCoordinatorWithRaft
 						old.unlock();
 					}
 				} else if (oldEpochToRevoke > 0) {
-					if (!tryClaimInFlightRevoke(oldEpochToRevoke)) {
+					claimedAsClose = storedCleanRetry && !leaseCoordinator.isEpochRevokedLocal(oldEpochToRevoke);
+					boolean claimed = claimedAsClose ? tryClaimInFlightClose(oldEpochToRevoke)
+							: tryClaimInFlightRevoke(oldEpochToRevoke);
+					if (!claimed) {
 						// 后台守护正在吊销同一旧代次：避免重叠操作与状态分叉，返回 BindConflict 由客户端重试
 						rpc.SendResultCode(BindConflict);
 						return 0;
 					}
 					claimedOldEpoch = oldEpochToRevoke;
-					claimedAsClose = false;
 				}
 
 				boolean oldRevoked = (old != null && old.leaseState == LeaseState.REVOKING)
@@ -2701,12 +2709,12 @@ public class GlobalCoordinatorWithRaft
 					}
 					var existingEp = sessionsByEpoch.get(storedEpoch);
 					if (existingEp != null && existingEp.leaderTerm == curTerm && existingEp.serverId == serverId) {
-						// 复用同任期已存在的 CLOSING/REVOKING/ACTIVE 句柄，严禁新建 ACTIVE(everGranted=true) 复活已冻结会话。
+						// 复用同任期已存在的句柄，严禁新建 ACTIVE 复活已冻结会话。
 						active = existingEp;
 						sessions.putIfAbsent(serverId, existingEp);
 					} else {
 						active = new CacheHolder(this, serverId, stored.getInstanceId(), storedEpoch, curTerm);
-						active.everGranted = true;
+						active.everGranted = !stored.isGrantPending();
 						registerSessionLocked(active);
 					}
 				}
@@ -3064,6 +3072,16 @@ public class GlobalCoordinatorWithRaft
 		}
 
 		long checkAliveAndMarkGranted(long nowBootNanos, long expectedSessionId) {
+			var curTxn = Transaction.getCurrent();
+			BSessionLease firstLease = null;
+			// 仅首次授权需要与 Login、NormalClose 以及其他键的首次授权串行化。
+			// 先取槽锁再取会话锁，槽锁由事务持有至提交或回滚，等待后重新检查租约时限。
+			if (curTxn != null && !everGranted) {
+				curTxn.addPessimismLock(globalRaft.serverSlotLock(serverId));
+				if (!everGranted)
+					firstLease = globalRaft.sessionLeases.get(serverId);
+				nowBootNanos = BootClock.bootTimeNanos();
+			}
 			lock();
 			try {
 				if (permissionEpoch > 0 && globalRaft.leaseCoordinator.isEpochRevokedLocal(permissionEpoch))
@@ -3082,21 +3100,29 @@ public class GlobalCoordinatorWithRaft
 					return BindConflict;
 				if (isExpired(nowBootNanos))
 					return SessionRevoked;
-				everGranted = true;
-				var curTxn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
 				if (curTxn != null) {
+					if (!everGranted) {
+						if (firstLease == null || firstLease.getState() != LEASE_STATE_ACTIVE
+								|| firstLease.getPermissionEpoch() != permissionEpoch || firstLease.getInstanceId() != instanceId)
+							return Zeze.Transaction.Procedure.RaftRetry;
+						// 与 Global 记录一同复制，回滚时会话仍可按空会话重试。
+						firstLease.setGrantPending(false);
+					}
+					long grantedAt = nowBootNanos;
 					// 严禁在 raft.appendLog 提交成功前提前续租：仅提交回调生效且未进入在途终结后才推进 activeBootNanos
 					curTxn.runWhileCommit(() -> {
 						lock();
 						try {
+							everGranted = true;
 							if (leaseState == LeaseState.ACTIVE
 									&& !globalRaft.isInFlightTerminal(permissionEpoch))
-								refreshActiveLocked(nowBootNanos);
+								refreshActiveLocked(grantedAt);
 						} finally {
 							unlock();
 						}
 					});
 				} else {
+					everGranted = true;
 					refreshActiveLocked(nowBootNanos);
 				}
 				return 0L;

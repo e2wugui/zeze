@@ -12,6 +12,7 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
     private long _PermissionEpoch;
     private long _InstanceId;
     private int _State; // 1=ACTIVE, 2=REVOKED, 3=CLOSED
+    private boolean _GrantPending; // 仅新登录的空会话为 true，首次授权时与锁记录一同清除。
 
     public long getPermissionEpoch() {
         if (!isManaged())
@@ -76,13 +77,35 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
         txn.putLog(new Zeze.Raft.RocksRaft.Log1.LogInt(this, 3, value));
     }
 
+    public boolean isGrantPending() {
+        if (!isManaged())
+            return _GrantPending;
+        var txn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
+        if (txn == null)
+            return _GrantPending;
+        var log = txn.getLog(objectId() + 4);
+        if (log == null)
+            return _GrantPending;
+        return ((Zeze.Raft.RocksRaft.Log1.LogBool)log).value;
+    }
+
+    public void setGrantPending(boolean value) {
+        if (!isManaged()) {
+            _GrantPending = value;
+            return;
+        }
+        var txn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
+        txn.putLog(new Zeze.Raft.RocksRaft.Log1.LogBool(this, 4, value));
+    }
+
     public BSessionLease() {
     }
 
-    public BSessionLease(long _PermissionEpoch_, long _InstanceId_, int _State_) {
+    public BSessionLease(long _PermissionEpoch_, long _InstanceId_, int _State_, boolean _GrantPending_) {
         _PermissionEpoch = _PermissionEpoch_;
         _InstanceId = _InstanceId_;
         _State = _State_;
+        _GrantPending = _GrantPending_;
     }
 
     public void assign(BSessionLease other) {
@@ -91,6 +114,7 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
         setPermissionEpoch(other.getPermissionEpoch());
         setInstanceId(other.getInstanceId());
         setState(other.getState());
+        setGrantPending(other.isGrantPending());
     }
 
     public BSessionLease copyIfManaged() {
@@ -128,7 +152,8 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
         _s_.append("Zeze.Builtin.GlobalCoordinatorWithRaft.BSessionLease: {\n");
         _s_.append(_i1_).append("PermissionEpoch=").append(getPermissionEpoch()).append(",\n");
         _s_.append(_i1_).append("InstanceId=").append(getInstanceId()).append(",\n");
-        _s_.append(_i1_).append("State=").append(getState()).append('\n');
+        _s_.append(_i1_).append("State=").append(getState()).append(",\n");
+        _s_.append(_i1_).append("GrantPending=").append(isGrantPending()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -168,6 +193,13 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
                 _o_.WriteInt(_x_);
             }
         }
+        {
+            boolean _x_ = isGrantPending();
+            if (_x_) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteByte(1);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -193,6 +225,12 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
         } else {
             _State = 0;
         }
+        if (_i_ == 4) {
+            _GrantPending = _o_.ReadBool(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else {
+            _GrantPending = false;
+        }
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -209,6 +247,7 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
             case 1: _PermissionEpoch = ((Zeze.Raft.RocksRaft.Log1.LogLong)vlog).value; break;
             case 2: _InstanceId = ((Zeze.Raft.RocksRaft.Log1.LogLong)vlog).value; break;
             case 3: _State = ((Zeze.Raft.RocksRaft.Log1.LogInt)vlog).value; break;
+            case 4: _GrantPending = ((Zeze.Raft.RocksRaft.Log1.LogBool)vlog).value; break;
         }
     }
 
@@ -223,6 +262,7 @@ public final class BSessionLease extends Zeze.Raft.RocksRaft.Bean {
                 case 1: _PermissionEpoch = ((Zeze.Raft.RocksRaft.Log1.LogLong)vlog).value; break;
                 case 2: _InstanceId = ((Zeze.Raft.RocksRaft.Log1.LogLong)vlog).value; break;
                 case 3: _State = ((Zeze.Raft.RocksRaft.Log1.LogInt)vlog).value; break;
+                case 4: _GrantPending = ((Zeze.Raft.RocksRaft.Log1.LogBool)vlog).value; break;
             }
         }
     }

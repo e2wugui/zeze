@@ -481,7 +481,7 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 				Assertions.assertSame(liveHolder, sessions.get(baseId),
 						"R3 P0-6: Stale-term reconcile/rebuild must NOT evict healthy current-term session");
 
-				// 6. R4 P1-4 回归：从存储重建的 CacheHolder 必须置 everGranted=true，杜绝重复 Login 走免吊销捷径
+				// 6. 已获权的 CacheHolder 从存储重建后必须保持 everGranted=true，杜绝重复 Login 走免吊销捷径
 				sessions.remove(baseId, liveHolder);
 				rebuildWithTerm.invoke(leader, savedTerm);
 				var r4RebuiltHolder = sessions.get(baseId);
@@ -1143,6 +1143,8 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 					// 严禁在 DB 墓碑落盘前释放 Raft 锁表中的 Modify 锁
 					int vrSid = baseId + 878;
 					long vrEp = coord.allocateEpochForRaft(savedTerm, vrSid, 87801L);
+					Assertions.assertEquals(0L, persistMethod.invoke(leader, vrSid, vrEp, 87801L,
+							GlobalCoordinatorWithRaft.LEASE_STATE_ACTIVE, savedTerm, 0L));
 					var vrHolder = holderCtor5.newInstance(leader, vrSid, 87801L, vrEp, savedTerm);
 					fakeSocket.setUserState(null);
 					Assertions.assertTrue((Boolean)bindInitNc.invoke(vrHolder, fakeSocket, 0));
@@ -1153,6 +1155,15 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 							"ProcessAcquireRequest", Zeze.Builtin.GlobalCoordinatorWithRaft.Acquire.class);
 					procAcquire.setAccessible(true);
 					try {
+						// 首次授权回滚时，内存与持久化记录都必须保持未获权。
+						Assertions.assertEquals(-1L, leader.getRocks().newProcedure(() -> {
+							Assertions.assertEquals(0L, checkAliveMethod.invoke(vrHolder, BootClock.bootTimeNanos()));
+							Assertions.assertFalse(sessionLeasesTbl.get(vrSid).isGrantPending());
+							return -1L;
+						}).call());
+						Assertions.assertFalse(everGrantedField.getBoolean(vrHolder));
+						Assertions.assertTrue(sessionLeasesTbl.selectDirty(vrSid).isGrantPending());
+
 						var acqMod = new Zeze.Builtin.GlobalCoordinatorWithRaft.Acquire() {
 							@Override
 							public void SendResult(Zeze.Net.Binary result) {
@@ -1163,6 +1174,7 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 						acqMod.setSender(fakeSocket);
 						procAcquire.invoke(leader, acqMod);
 						Assertions.assertEquals(0L, acqMod.getResultCode(), "Initial Acquire(Modify) must succeed");
+						Assertions.assertFalse(sessionLeasesTbl.selectDirty(vrSid).isGrantPending());
 
 						inFlight.add(vrEp);
 						var acqRel = new Zeze.Builtin.GlobalCoordinatorWithRaft.Acquire() {
