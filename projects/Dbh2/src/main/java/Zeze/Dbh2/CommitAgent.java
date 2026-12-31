@@ -300,7 +300,7 @@ public class CommitAgent extends AbstractCommitAgent {
 		var ready = entry.connector.TryGetReadySocket();
 		if (ready != null && !ready.isClosed())
 			return ready;
-		long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1_000L, timeoutMs));
+		long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
 		while (true) {
 			if (stopped)
 				throw new IllegalStateException("CommitAgent stopped.");
