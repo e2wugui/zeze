@@ -55,6 +55,11 @@ public class TestAppLifecycleContract {
 			Assertions.assertFalse(field.getAnnotatedType().isAnnotationPresent(Nullable.class),
 					"Game.AbstractApp." + name + " 不得标 @Nullable");
 		}
+		Assertions.assertThrows(NoSuchMethodException.class, () -> AppBase.class.getDeclaredMethod("getHttpServer"));
+		Assertions.assertThrows(NoSuchMethodException.class, () -> AppBase.class.getDeclaredMethod("requireHttpServer"));
+		Assertions.assertThrows(NoSuchMethodException.class, () -> AppBase.class.getDeclaredMethod("startLastModules"));
+		Assertions.assertNotNull(demo.AbstractApp.class.getDeclaredMethod("getHttpServer"));
+		Assertions.assertThrows(NoSuchMethodException.class, () -> Game.AbstractApp.class.getDeclaredMethod("getHttpServer"));
 	}
 
 	@Test

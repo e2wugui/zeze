@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.concurrent.Callable;
-import Zeze.AppBase;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpFileUploadHandle;
 import Zeze.Netty.HttpServer;
@@ -30,18 +29,18 @@ public class RunClassServer implements HttpFileUploadHandle {
 	/**
 	 * 构造RunClassServer（token自动生成，见类注释）。
 	 *
-	 * @param app         应用App实例
+	 * @param httpServer  承载端点的 HttpServer
 	 * @param urlPath     上传文件的urlPath
 	 * @param uploadDir   上传文件的目录
 	 * @param fileVarName 上传文件名查询Key，
 	 *                    比如直接上传的url:/upload?fileVarName=xxx
 	 *                    或者表单中&lt;input type="file" name="fileVarName" multiple&gt;
 	 */
-	public RunClassServer(AppBase app,
+	public RunClassServer(HttpServer httpServer,
 						  String urlPath,
 						  String uploadDir,
 						  String fileVarName) {
-		this(app.requireHttpServer(), urlPath, uploadDir, fileVarName, null);
+		this(httpServer, urlPath, uploadDir, fileVarName, null);
 	}
 
 	/**
@@ -50,21 +49,6 @@ public class RunClassServer implements HttpFileUploadHandle {
 	 * @param token 鉴权token；null/空白时自动生成随机token并打日志（默认强制鉴权、
 	 *              零配置可用）
 	 */
-	public RunClassServer(AppBase app,
-						  String urlPath,
-						  String uploadDir,
-					  String fileVarName,
-					  @Nullable String token) {
-		this(app.requireHttpServer(), urlPath, uploadDir, fileVarName, token);
-	}
-
-	public RunClassServer(HttpServer httpServer,
-						  String urlPath,
-						  String uploadDir,
-						  String fileVarName) {
-		this(httpServer, urlPath, uploadDir, fileVarName, null);
-	}
-
 	public RunClassServer(HttpServer httpServer,
 						  String urlPath,
 						  String uploadDir,

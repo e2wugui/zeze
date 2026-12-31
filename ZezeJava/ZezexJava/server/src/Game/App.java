@@ -158,7 +158,7 @@ public final class App extends AbstractApp {
 			startModules();
 			startComponent(Provider::start, Provider::stop);
 			startService();
-			ProviderApp.startLast(ProviderModuleBinds.load(), modules);
+			ProviderApp.startLast(ProviderModuleBinds.load(), modules, this::startLastModules);
 
 			counterColdTimer = 0;
 			onStop(this::cancelColdTimer);

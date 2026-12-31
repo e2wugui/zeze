@@ -85,6 +85,8 @@ public abstract class AbstractApp extends Zeze.AppBase {
         return Zeze;
     }
 
+    public abstract Zeze.Netty.HttpServer getHttpServer();
+
     public static Class<?>[] moduleClasses() {
         return new Class<?>[] {
             demo.Game.ModuleGame.class,
@@ -110,8 +112,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
         startComponent(() -> demo_ModuleGTable.Start(app), () -> demo_ModuleGTable.Stop(app));
     }
 
-    @Override
-    public void startLastModules() throws Exception {
+    protected final void startLastModules() throws Exception {
         lock();
         try {
             demo_Game.StartLast();

@@ -66,7 +66,7 @@ var wsHandle = new WebsocketHandle("/ws", httpServer);
 serviceConfig.addWebsocket(wsHandle);
 ```
 
-> **注意**：如果不指定 `HttpServer`（如通过 XML 配置），`WebsocketHandle.start()` 会自动通过 `service.getZeze().getAppBase().getHttpServer()` 获取。因此应用需要重载 `AppBase.getHttpServer()` 返回实际实例。
+> **注意**：通过 XML 配置 `<Websocket Path="/websocket"/>` 时，在 `service.start()` 前需显式调用 `service.getConfig().setHttpServer(httpServer)` 绑定承载升级请求的 `HttpServer`。
 
 ### 1.3 WebSocket 生命周期
 

@@ -213,17 +213,14 @@ public class TestProviderInitDisableChoice {
 	@Test
 	void moduleFailureKeepsLinksDisabledAndPreventsRestart() throws Exception {
 		var failure = new Exception("module startup failed");
-		try (var env = new Fixture() {
-			@Override
-			public void startLastModules() throws Exception {
-				assertFalse(providerApp.isHeldByCurrentThread());
-				assertTrue(providerApp.isStartLast());
-				assertFalse(providerApp.isOnlineReady());
-				throw failure;
-			}
-		}) {
+		try (var env = new Fixture()) {
 			var binds = ProviderModuleBinds.load("");
-			assertSame(failure, assertThrows(Exception.class, () -> env.providerApp.startLast(binds, new HashMap<>())));
+			assertSame(failure, assertThrows(Exception.class, () -> env.providerApp.startLast(binds, new HashMap<>(), () -> {
+				assertFalse(env.providerApp.isHeldByCurrentThread());
+				assertTrue(env.providerApp.isStartLast());
+				assertFalse(env.providerApp.isOnlineReady());
+				throw failure;
+			})));
 			assertTrue(env.providerApp.isStartLast());
 			assertFalse(env.providerApp.isOnlineReady());
 			assertTrue(env.providerApp.isUserDisableChoice());

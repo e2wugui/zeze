@@ -122,8 +122,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
         startComponent(() -> Game_LongSet.Start(app), () -> Game_LongSet.Stop(app));
     }
 
-    @Override
-    public void startLastModules() throws Exception {
+    protected final void startLastModules() throws Exception {
         lock();
         try {
             Game_Login.StartLast();

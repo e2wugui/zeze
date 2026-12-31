@@ -811,7 +811,7 @@ namespace Zeze.Gen.java
             if (serv == null || (serv.HandleFlags & Program.HandleServletFlag) == 0)
                 return;
 
-            var httpVar = writtenHeader ? "App.requireHttpServer()" : "httpServer";
+            var httpVar = writtenHeader ? "App.getHttpServer()" : "httpServer";
 
             if (module.Servlets.Count > 0 || module.ServletStreams.Count > 0)
             {
@@ -842,7 +842,7 @@ namespace Zeze.Gen.java
             if (serv == null || (serv.HandleFlags & Program.HandleServletFlag) == 0)
                 return;
 
-            var httpVar = writtenHeader ? "App.requireHttpServer()" : "httpServer";
+            var httpVar = writtenHeader ? "App.getHttpServer()" : "httpServer";
 
             if (module.Servlets.Count > 0 || module.ServletStreams.Count > 0)
             {

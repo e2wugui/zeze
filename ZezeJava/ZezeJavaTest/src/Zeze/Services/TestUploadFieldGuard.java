@@ -37,30 +37,12 @@ public class TestUploadFieldGuard {
 	private static int port;
 	private static final HttpClient client = HttpClient.newHttpClient();
 
-	private static final class StubApp extends Zeze.AppBase {
-		private final HttpServer httpServer;
-
-		StubApp(HttpServer httpServer) {
-			this.httpServer = httpServer;
-		}
-
-		@Override
-		public Zeze.@Nullable Application getZeze() {
-			return null;
-		}
-
-		@Override
-		public HttpServer getHttpServer() {
-			return httpServer;
-		}
-	}
-
 	@BeforeAll
 	public static void setUp(@TempDir Path uploadDir) throws Exception {
 		Task.tryInitThreadPool();
 		netty = new FixtureNetty();
 		server = new HttpServer();
-		new ReloadClassServer(new StubApp(server), "/a5/upload", uploadDir.toString(), "patch", TOKEN);
+		new ReloadClassServer(server, "/a5/upload", uploadDir.toString(), "patch", TOKEN);
 		var channel = server.start(netty, 0).sync().channel();
 		port = ((java.net.InetSocketAddress)channel.localAddress()).getPort();
 	}

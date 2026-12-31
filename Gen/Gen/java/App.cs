@@ -153,11 +153,20 @@ namespace Zeze.Gen.java
             sw.WriteLine("    }");
             sw.WriteLine();
 
+            var hasServlet = false;
+            foreach (Module m in project.AllOrderDefineModules)
+                hasServlet |= ModuleFormatter.HasServlet(m);
+
             sw.WriteLine("    @Override");
             sw.WriteLine("    public final Zeze.Application getZeze() {");
             sw.WriteLine("        return Zeze;");
             sw.WriteLine("    }");
             sw.WriteLine();
+            if (hasServlet)
+            {
+                sw.WriteLine("    public abstract Zeze.Netty.HttpServer getHttpServer();");
+                sw.WriteLine();
+            }
 
             sw.WriteLine("    public static Class<?>[] moduleClasses() {");
             sw.WriteLine("        return new Class<?>[] {");
@@ -179,8 +188,7 @@ namespace Zeze.Gen.java
             sw.WriteLine();
 
             // startLastModules
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public void startLastModules() throws Exception {");
+            sw.WriteLine("    protected final void startLastModules() throws Exception {");
             if (orderedStartModules.Count > 0)
             {
                 sw.WriteLine("        lock();");

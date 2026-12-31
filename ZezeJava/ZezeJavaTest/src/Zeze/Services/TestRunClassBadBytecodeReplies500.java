@@ -35,31 +35,12 @@ public class TestRunClassBadBytecodeReplies500 {
 	private static int port;
 	private static final HttpClient client = HttpClient.newHttpClient();
 
-	private static final class StubApp extends Zeze.AppBase {
-		private final HttpServer httpServer;
-
-		StubApp(HttpServer httpServer) {
-			this.httpServer = httpServer;
-		}
-
-		@Override
-		public Zeze.@Nullable Application getZeze() {
-			return null;
-		}
-
-		@Override
-		public HttpServer getHttpServer() {
-			return httpServer;
-		}
-	}
-
 	@BeforeAll
 	public static void setUp(@TempDir Path uploadDir) throws Exception {
 		Task.tryInitThreadPool();
 		netty = new FixtureNetty();
 		server = new HttpServer();
-		var app = new StubApp(server);
-		new RunClassServer(app, "/wt5/run", uploadDir.resolve("run").toString(), "patch", TOKEN);
+		new RunClassServer(server, "/wt5/run", uploadDir.resolve("run").toString(), "patch", TOKEN);
 		var channel = server.start(netty, 0).sync().channel();
 		port = ((java.net.InetSocketAddress)channel.localAddress()).getPort();
 	}

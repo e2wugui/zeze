@@ -31,21 +31,17 @@ public class WebsocketHandle implements HttpWebSocketHandle {
 		this.path = e.getAttribute("Path");
 	}
 
+	public synchronized @Nullable HttpServer getHttpServer() {
+		return httpServer;
+	}
+
+	public synchronized void setHttpServer(@Nullable HttpServer httpServer) {
+		this.httpServer = httpServer;
+	}
+
 	public synchronized void start() {
-		if (null == httpServer) {
-			var svc = service;
-			if (svc == null)
-				throw new IllegalStateException("WebsocketHandle service is not set");
-			var app = svc.getZeze();
-			if (app == null)
-				throw new IllegalStateException("WebsocketHandle service has no application");
-			var appBase = app.getAppBase();
-			if (appBase == null)
-				throw new IllegalStateException("WebsocketHandle application has no AppBase");
-			httpServer = appBase.getHttpServer();
-		}
 		if (null == httpServer)
-			throw new IllegalStateException("httpServer not found.");
+			throw new IllegalStateException("WebsocketHandle httpServer is not set");
 		var handler = new HttpHandler(TransactionLevel.None, DispatchMode.Direct, this);
 		httpServer.addHandler(path, handler);
 		registeredHandler = handler;

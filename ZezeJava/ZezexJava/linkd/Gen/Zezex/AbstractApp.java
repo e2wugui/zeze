@@ -86,8 +86,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
         startComponent(() -> Zezex_Linkd.Start(app), () -> Zezex_Linkd.Stop(app));
     }
 
-    @Override
-    public void startLastModules() throws Exception {
+    protected final void startLastModules() throws Exception {
         lock();
         try {
             Zezex_Linkd.StartLast();

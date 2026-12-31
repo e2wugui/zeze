@@ -8,7 +8,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Arch.Gen.GenModule;
 import Zeze.Metadata.DynamicRegistry;
 import Zeze.Metadata.Schema;
-import Zeze.Netty.HttpServer;
 import Zeze.Util.Action0;
 import Zeze.Util.Action1;
 import Zeze.Util.Cleanup;
@@ -256,22 +255,5 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 			detach.run();
 			detach = null;
 		}
-	}
-
-	/**
-	 * 兼容扩展点：默认空实现，不抛出异常。
-	 */
-	public void startLastModules() throws Exception {
-	}
-
-	public @Nullable HttpServer getHttpServer() {
-		return null;
-	}
-
-	public final HttpServer requireHttpServer() {
-		var hs = getHttpServer();
-		if (hs == null)
-			throw new IllegalStateException("AppBase HttpServer is not initialized");
-		return hs;
 	}
 }

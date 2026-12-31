@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import Zeze.Config;
+import Zeze.Netty.HttpServer;
 import Zeze.Services.Handshake.KeyExchange;
 import Zeze.Services.HandshakeOptions;
 import Zeze.Util.Action1;
@@ -37,6 +38,7 @@ public final class ServiceConf extends ReentrantLock {
 	private final ConcurrentHashMap<String, Acceptor> acceptors = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Connector> connectors = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, WebsocketHandle> websockets = new ConcurrentHashMap<>();
+	private @Nullable HttpServer httpServer;
 	private int maxConnections = 1024; // 适合绝大多数网络服务，对于连接机，比如Linkd，Gated等需要自己加大。
 	private @Nullable String haProxyKey;
 
@@ -95,10 +97,25 @@ public final class ServiceConf extends ReentrantLock {
 		}
 	}
 
+	public void setHttpServer(HttpServer httpServer) {
+		lock();
+		try {
+			this.httpServer = httpServer;
+			forEachWebsocket(ws -> {
+				if (ws.getHttpServer() == null)
+					ws.setHttpServer(httpServer);
+			});
+		} finally {
+			unlock();
+		}
+	}
+
 	public void addWebsocket(WebsocketHandle websocket) {
 		if (null != websockets.putIfAbsent(websocket.getName(), websocket)) {
 			throw new IllegalStateException("Duplicate Connector=" + websocket.getName());
 		}
+		if (httpServer != null && websocket.getHttpServer() == null)
+			websocket.setHttpServer(httpServer);
 		if (service != null) // Config.parse 阶段 service 尚未赋值，之后由 setService 统一设置
 			websocket.setService(service);
 	}

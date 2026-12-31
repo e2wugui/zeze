@@ -106,8 +106,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
         startComponent(() -> ClientGame_Equip.Start(app), () -> ClientGame_Equip.Stop(app));
     }
 
-    @Override
-    public void startLastModules() throws Exception {
+    protected final void startLastModules() throws Exception {
         lock();
         try {
             Zeze_Builtin_Game_Online.StartLast();

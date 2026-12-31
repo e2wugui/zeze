@@ -18,13 +18,12 @@ sidebar:
 	 *                    比如直接上传的url:/upload?fileVarName=xxx
 	 *                    或者表单中&lt;input type="file" name="fileVarName" multiple&gt;
 	 */
-	public ReloadClassServer(@NotNull AppBase app, @NotNull String urlPath, @NotNull String uploadDir, @NotNull String fileVarName)
-	// 这个服务依赖App.getHttpServer()，需要App定义并初始化HttpServer。
+	public ReloadClassServer(@NotNull HttpServer httpServer, @NotNull String urlPath, @NotNull String uploadDir, @NotNull String fileVarName)
 ```
 2. 在App里面定义变量：private ReloadClassServer reloadClassServer;
 3. 构造并启动
 ```
-reloadClassServer = new ReloadClassServer(this, "/reloadClass", "upload", "filename");
+reloadClassServer = new ReloadClassServer(httpServer, "/reloadClass", "upload", "filename");
 reloadClassServer.start();
 ```
 4. uploadDir是存放上传zip文件的目录，程序启动会自动装载（再次ReloadClass以保持最新）。
@@ -38,19 +37,19 @@ reloadClassServer.start();
 	/**
 	 * 构造RunClassServer
 	 *
-	 * @param app         应用App实例
+	 * @param httpServer  承载端点的 HttpServer
 	 * @param urlPath     上传文件的urlPath
 	 * @param uploadDir   上传文件的目录
 	 * @param fileVarName 上传文件名查询Key，
 	 *                    比如直接上传的url:/upload?fileVarName=xxx
 	 *                    或者表单中&lt;input type="file" name="fileVarName" multiple&gt;
 	 */
-	public RunClassServer(@NotNull AppBase app, @NotNull String urlPath, @NotNull String uploadDir, @NotNull String fileVarName)
+	public RunClassServer(@NotNull HttpServer httpServer, @NotNull String urlPath, @NotNull String uploadDir, @NotNull String fileVarName)
 ```
 2. 在App里面定义变量：private RunClassServer runClassServer;
 3. 构造初始化
 ```
-runClassServer = new RunClassServer(this, "/runClass", "clazz", "filename");
+runClassServer = new RunClassServer(httpServer, "/runClass", "clazz", "filename");
 ```
 4. uploadDir是存放上传的class的目录，重名的class文件会覆盖。重启不会再次执行目录下的class。
 5. RunClass每次上传一个class，每次执行一次。

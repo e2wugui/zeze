@@ -10,6 +10,7 @@ import Zeze.Builtin.Provider.BModule;
 import Zeze.Game.ProviderWithOnline;
 import Zeze.IModule;
 import Zeze.Services.ServiceManager.BEditService;
+import Zeze.Util.Action0;
 import Zeze.Util.IntHashMap;
 import org.jspecify.annotations.Nullable;
 
@@ -202,6 +203,11 @@ public class ProviderApp extends ReentrantLock {
 	 * 即使后续模块启动失败也不能重入。模块与 Online 均启动成功后才发布就绪状态。
 	 */
 	public void startLast(ProviderModuleBinds binds, Map<String, IModule> modules) throws Exception {
+		startLast(binds, modules, null);
+	}
+
+	public void startLast(ProviderModuleBinds binds, Map<String, IModule> modules,
+						  @Nullable Action0 startLastModules) throws Exception {
 		// SM 注册、订阅需要等网络应答。先独占启动权，成功后才允许 Redirect 等待直连就绪。
 		if (!registration.compareAndSet(RegistrationState.eNew, RegistrationState.eRegistering))
 			throw new IllegalStateException("ProviderApp.startLast() already called.");
@@ -224,10 +230,8 @@ public class ProviderApp extends ReentrantLock {
 		// 这些启动步骤可能在事务中等待 selector 收发 GlobalCoordinator 请求，不能持有 ProviderApp 锁。
 		zeze.getTimer().start();
 		zeze.getSafeBatch().start();
-		var appBase = zeze.getAppBase();
-		if (appBase == null)
-			throw new IllegalStateException("zeze AppBase is not initialized");
-		appBase.startLastModules();
+		if (startLastModules != null)
+			startLastModules.run();
 		if (providerImplement instanceof ProviderWithOnline provider) {
 			var online = provider.getOnline();
 			if (online == null)

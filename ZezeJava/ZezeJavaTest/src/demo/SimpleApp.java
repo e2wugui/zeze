@@ -74,7 +74,7 @@ public class SimpleApp extends AppBase {
 			var direct = Objects.requireNonNull(providerApp.providerDirectService);
 			startComponent(direct::start, direct::stop);
 			beforeStartLast();
-			providerApp.startLast(ProviderModuleBinds.load(""), modules);
+			providerApp.startLast(ProviderModuleBinds.load(""), modules, this::startLastModules);
 		});
 	}
 
@@ -84,5 +84,9 @@ public class SimpleApp extends AppBase {
 
 	/** startLast 前的注入点（测试预置 LoginQueueAgent 等场景用）。 */
 	protected void beforeStartLast() throws Exception {
+	}
+
+	/** ProviderApp.startLast 回调的模块后置启动钩子。 */
+	protected void startLastModules() throws Exception {
 	}
 }

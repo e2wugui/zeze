@@ -32,7 +32,6 @@ public final class App extends AbstractApp {
 	public final HttpServer httpServer;
 	private final int webSocketPort;
 
-	@Override
 	public HttpServer getHttpServer() {
 		return httpServer;
 	}
@@ -110,6 +109,7 @@ public final class App extends AbstractApp {
 			// /reloadClass 和 /runClass 能执行上传的代码。生产环境应移除或限制在可信管理网络。
 			new ReloadClassServer(httpServer, "/reloadClass", "upload", "filename").start();
 			new RunClassServer(httpServer, "/runClass", "clazz", "filename");
+			LinkdService.getConfig().setHttpServer(httpServer);
 			startComponent(() -> httpServer.start(webSocketPort).sync(), httpServer::close);
 			startService();
 			startComponent(() -> LinkdApp.registerService(null, httpServer.getPort()), LinkdApp::stop);

@@ -48,7 +48,7 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
         // register servlet
         var _reflect = new Zeze.Util.Reflect(getClass());
-        App.requireHttpServer().addHandler("/demo/web/hellocount", 8192,
+        App.getHttpServer().addHandler("/demo/web/hellocount", 8192,
                 _reflect.getTransactionLevel("OnServlethellocount", Zeze.Transaction.TransactionLevel.Serializable),
                 _reflect.getDispatchMode("OnServlethellocount", Zeze.Transaction.DispatchMode.Normal),
                 this::OnServlethellocount);
@@ -61,6 +61,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tHelloCount.getName()).getDatabaseName(), _tHelloCount);
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
         // unregister servlet
-        App.requireHttpServer().removeHandler("/demo/web/hellocount");
+        App.getHttpServer().removeHandler("/demo/web/hellocount");
     }
 }

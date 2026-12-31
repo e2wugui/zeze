@@ -42,34 +42,15 @@ public class TestRunReloadClassTokenAuth {
 	private static int port;
 	private static final HttpClient client = HttpClient.newHttpClient();
 
-	private static final class StubApp extends Zeze.AppBase {
-		private final HttpServer httpServer;
-
-		StubApp(HttpServer httpServer) {
-			this.httpServer = httpServer;
-		}
-
-		@Override
-		public Zeze.@Nullable Application getZeze() {
-			return null;
-		}
-
-		@Override
-		public HttpServer getHttpServer() {
-			return httpServer;
-		}
-	}
-
 	@BeforeAll
 	public static void setUp(@TempDir Path uploadDir) throws Exception {
 		Task.tryInitThreadPool();
 		netty = new FixtureNetty();
 		server = new HttpServer();
-		var app = new StubApp(server);
-		new ReloadClassServer(app, "/a5/reload", uploadDir.resolve("reload").toString(), "patch", TOKEN);
-		new RunClassServer(app, "/a5/run", uploadDir.resolve("run").toString(), "patch", TOKEN);
+		new ReloadClassServer(server, "/a5/reload", uploadDir.resolve("reload").toString(), "patch", TOKEN);
+		new RunClassServer(server, "/a5/run", uploadDir.resolve("run").toString(), "patch", TOKEN);
 		// 零配置形态：null token自动生成——反射断言非空随机
-		var auto = new ReloadClassServer(app, "/a5/reload2", uploadDir.resolve("reload2").toString(), "patch", null);
+		var auto = new ReloadClassServer(server, "/a5/reload2", uploadDir.resolve("reload2").toString(), "patch", null);
 		var tokenField = ReloadClassServer.class.getDeclaredField("token");
 		tokenField.setAccessible(true);
 		var autoToken = (String)tokenField.get(auto);
