@@ -40,29 +40,7 @@ import harness.Fast;
 import harness.Regression;
 import harness.ForkedJvm;
 
-/**
- * FND3-35：raft GlobalCoordinator release把最后一个持有者清掉后置 transient 的 acquireStatePending
- * =StateRemoved 并remove记录，随后过程返回、提交走raft共识。_final_commit_失败
- * （appendLog超时/重试）回滚时：持有者被事务日志复原（modify/share字段只在apply时改，
- * 回滚即弃日志），但StateRemoved无日志、不会自动复位——回滚后缓存里同一个bean的占位
- * 永久停留StateRemoved，该key上所有后续acquire/release进入无await的continue忙自旋
- * （100% CPU、pLock永久持有），globalLruTryRemove只放行Invalid，毒化bean永不逐出，
- * daemon的walkKey碰到冻结key会停摆整个守护。仅重启可恢复。
- * <p>
- * 修复：事务层_final_rollback_在"过程成功返回但_final_commit_失败"路径同样执行已注册
- * 的回滚动作（此前lastRollbackActions只由rollback()赋值，该路径恒为null）；GlobalCoordinator四处
- * transient占位统一用runWhileRollback注册复位。
- * <p>
- * 构造性场景（3节点进程内raft GlobalCoordinator，时序全部由测试控制）：
- * 1. Peer A 登录leader并真实获取 KEY 的Modify（走raft提交）；
- * 2. 关闭两个follower（集群失去quorum，本实现无quorum主动退位，leader保持isLeader
- *    但appendLog永远等不到多数确认）；
- * 3. release(A, KEY)：过程成功返回，_final_commit_的appendLog按
- *    2*AppendEntriesTimeout+1000 等待回调，再等一次日志命运，超时抛RaftRetryException走回滚；
- * 4. 断言占位复位为Invalid（修复前永久停留StateRemoved）、记录与持有者被复原
- *    （回滚正确性的直接证据）；
- * 5. 再次release必须能完成而不是忙自旋。由外层事务的过期任期触发第二次提交失败。
- */
+/** 先用旧任期触发确定拒绝，再失去多数派触发未决退位，两条回滚路径都必须清理内存占位。 */
 @Fast
 @Regression
 @Order(4)
@@ -246,26 +224,13 @@ public class TestGlobalCoordinatorRaftReleaseRemovedReset {
 		Assertions.fail("A acquire持续RaftRetry(-15)，lastCode=" + lastCode);
 	}
 
-	/** 表读取必须在事务内进行（Table.get需要Transaction.getCurrent()），用只读procedure包一层。 */
-	private static int pendingOf(Binary key) throws Exception {
-		var pending = new int[1];
+	private static BCacheState cachedState() throws Exception {
+		var cached = new BCacheState[1];
 		Assertions.assertEquals(0, requireNonNull(global).getRocks().newProcedure(() -> {
-			var cs = requireNonNull(globalStates).get(key);
-			pending[0] = requireNonNull(cs, "持有中的记录不可消失").getAcquireStatePending();
+			cached[0] = requireNonNull(globalStates).get(KEY);
 			return 0L;
-		}).call(), "读取 pending 事务失败");
-		return pending[0];
-	}
-
-	/** 记录持有者 permissionEpoch（0表示无记录/无持有者），读取理由同pendingOf。 */
-	private static long modifyOf(Binary key) throws Exception {
-		var modify = new long[1];
-		Assertions.assertEquals(0, requireNonNull(global).getRocks().newProcedure(() -> {
-			var cs = requireNonNull(globalStates).get(key);
-			modify[0] = cs != null ? cs.getModify() : 0L;
-			return 0L;
-		}).call(), "读取 modify 事务失败");
-		return modify[0];
+		}).call());
+		return requireNonNull(cached[0]);
 	}
 
 	private static Object sessionOf(int serverId) throws Exception {
@@ -300,7 +265,7 @@ public class TestGlobalCoordinatorRaftReleaseRemovedReset {
 	@Timeout(180)
 	public void testCommitFailMustResetRemovedPending() throws Throwable {
 
-		// 1. A登录leader并真实获取KEY的Modify（走raft提交）
+		// A登录leader并真实获取KEY的Modify（走raft提交）
 		clientA = new Peer("UnitTest.GlobalRaftReset.A");
 		var socketA = clientA.connect(ports[leaderIndex]);
 		sendLogin(socketA, SERVER_ID_A);
@@ -310,20 +275,8 @@ public class TestGlobalCoordinatorRaftReleaseRemovedReset {
 		epochField.setAccessible(true);
 		long epochA = epochField.getLong(holderA);
 		Assertions.assertTrue(epochA > 0L, "A必须分配正数 permissionEpoch");
-		Assertions.assertEquals(GlobalCoordinatorConst.StateInvalid, pendingOf(KEY), "A完成后申请位为Invalid");
-		Assertions.assertEquals(epochA, modifyOf(KEY), "A是Modify持有者");
-
-		// 2. 关闭两个follower：集群失去quorum。本实现无quorum主动退位，leader保持isLeader，
-		//    但appendLog永远等不到多数派确认，按 2*AppendEntriesTimeout+1000 超时抛RaftRetry。
-		for (int i = 0; i < nodes.size(); i++) {
-			if (i != leaderIndex) {
-				nodes.get(i).close();
-				closed[i] = true;
-			}
-		}
-
-		// 3. release(A, KEY)：过程成功返回，_final_commit_的appendLog超时失败走_final_rollback_。
-		//    修复前：lastRollbackActions恒null（该路径不经rollback()），StateRemoved滞留。
+		Assertions.assertEquals(GlobalCoordinatorConst.StateInvalid, cachedState().getAcquireStatePending(), "A完成后申请位为Invalid");
+		Assertions.assertEquals(epochA, cachedState().getModify(), "A是Modify持有者");
 		final Method release = findReleaseMethod();
 		Assertions.assertNotNull(release, "release(CacheHolder,Binary)方法必须存在");
 		release.setAccessible(true);
@@ -331,12 +284,19 @@ public class TestGlobalCoordinatorRaftReleaseRemovedReset {
 		var raft = requireNonNull(rocks.getRaft());
 		var log = raft.getLogSequence();
 		long startIndex = leaderLastIndex(raft);
-		// 第二次仍执行同一 release，但由顶层事务控制最终提交。保留第一次真实的无多数派
-		// 超时，第二次用冻结的旧任期在 append 锁内拒绝写入，验证回滚动作跨 savepoint 传递。
-		for (int attempt = 1; attempt <= 2; attempt++) {
-			boolean retry = attempt == 2;
+		for (boolean loseQuorum : new boolean[]{false, true}) {
+			// 未决后事务门禁禁止再次调用 Table.get，必须保留原对象检查 transient 占位。
+			var cached = cachedState();
+			if (loseQuorum) {
+				for (int i = 0; i < nodes.size(); i++) {
+					if (i != leaderIndex) {
+						nodes.get(i).close();
+						closed[i] = true;
+					}
+				}
+			}
 			var result = new FutureTask<Long>(() -> {
-				if (!retry)
+				if (loseQuorum)
 					return (long)release.invoke(global, holderA, KEY);
 				var outer = rocks.newProcedure(() -> {
 					Assertions.assertEquals(0L, (long)release.invoke(global, holderA, KEY));
@@ -347,21 +307,33 @@ public class TestGlobalCoordinatorRaftReleaseRemovedReset {
 				outer.setExpectedTerm(log.getTerm() - 1);
 				return outer.call();
 			});
-			var worker = new Thread(result, "GlobalRelease-" + attempt);
+			var worker = new Thread(result, "GlobalRelease-" + loseQuorum);
 			worker.setDaemon(true);
 			worker.start();
 			try {
 				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, result.get(30, TimeUnit.SECONDS),
-						"无多数派时释放必须返回 RaftRetry，轮次=" + attempt);
+						"释放必须返回 RaftRetry，loseQuorum=" + loseQuorum);
 			} finally {
 				result.cancel(true);
 				worker.join(5_000);
 				Assertions.assertFalse(worker.isAlive(), "release worker must stop");
 			}
-			Assertions.assertEquals(startIndex + 1, leaderLastIndex(raft), "只有首次超时释放实际追加日志");
-			Assertions.assertEquals(GlobalCoordinatorConst.StateInvalid, pendingOf(KEY),
-					"回滚后占位必须复位，轮次=" + attempt);
-			Assertions.assertEquals(epochA, modifyOf(KEY), "回滚后持有者必须复原，轮次=" + attempt);
+			Assertions.assertEquals(GlobalCoordinatorConst.StateInvalid, cached.getAcquireStatePending());
+			Assertions.assertEquals(epochA, cached.getModify());
+			var stored = requireNonNull(globalStates).selectDirty(KEY);
+			Assertions.assertEquals(epochA, requireNonNull(stored).getModify());
+			if (loseQuorum) {
+				Assertions.assertFalse(raft.isLeader());
+				Assertions.assertEquals(startIndex + 1, log.getLastIndex());
+				Assertions.assertEquals(startIndex + 1, log.getUndeterminedPendingIndex());
+				Assertions.assertTrue(log.getLastApplied() < log.getLastIndex());
+				Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry,
+						rocks.newProcedure(() -> Assertions.fail("未决期间不得进入新事务")).call());
+			} else {
+				Assertions.assertEquals(startIndex, leaderLastIndex(raft));
+				Assertions.assertFalse(log.hasUndeterminedPendingLog());
+				Assertions.assertSame(cached, cachedState());
+			}
 		}
 	}
 }
