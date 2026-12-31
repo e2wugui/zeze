@@ -259,25 +259,34 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	}
 
 	public ChannelFuture start(@Nullable String host, int port, int nThreads) throws Exception {
-		lock();
-		try {
-			// Future 的等待者可能先于失败监听器醒来。
-			var previous = channelFuture;
-			if (previous != null && previous.isDone() && !previous.isSuccess())
-				rollbackStart();
-			if (scheduler != null)
-				throw new IllegalStateException("already started");
-			// 清理上一次异步绑定失败残留的 EventLoopGroup。
-			if (ownedNetty != null) {
-				var stale = ownedNetty;
-				ownedNetty = null;
-				stale.closeGracefully();
+		while (true) {
+			Netty toClose = null;
+			Throwable failure = null;
+			lock();
+			try {
+				toClose = detachFailedStartUnderLock();
+				if (toClose == null) {
+					if (scheduler != null)
+						throw new IllegalStateException("already started");
+					var netty = new Netty(nThreads);
+					ownedNetty = netty;
+					try {
+						return startLocked(netty, host, port);
+					} catch (Throwable e) {
+						failure = e;
+						toClose = rollbackStart();
+						throw e;
+					}
+				}
+			} finally {
+				unlock();
+				if (toClose != null) {
+					if (failure != null)
+						new Zeze.Util.Cleanup(failure).run(toClose::closeGracefully);
+					else
+						toClose.closeGracefully();
+				}
 			}
-			var netty = new Netty(nThreads);
-			ownedNetty = netty;
-			return start(netty, host, port);
-		} finally {
-			unlock();
 		}
 	}
 
@@ -286,76 +295,110 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	}
 
 	public ChannelFuture start(Netty netty, @Nullable String host, int port) throws Exception {
-		lock();
-		boolean starting = false;
-		try {
-			// Future 的等待者可能先于失败监听器醒来。
-			var previous = channelFuture;
-			if (previous != null && previous.isDone() && !previous.isSuccess())
-				rollbackStart();
-			if (scheduler != null)
-				throw new IllegalStateException("already started");
-			starting = true;
-			if (httpSession != null)
-				httpSession.start();
-			if (task11ExecutorDown) {
-				task11Executor = new TaskOneByOneByKey();
-				task11ExecutorDown = false;
-			}
-			shutdown = false;
-			var eventLoopGroup = netty.getEventLoopGroup();
-			var b = new ServerBootstrap();
-			// 仅 Epoll/IoUring 传输层支持 SO_REUSEPORT
-			if (eventLoopGroup instanceof IoEventLoopGroup ioGroup
-					&& (ioGroup.isIoType(EpollIoHandler.class) || ioGroup.isIoType(IoUringIoHandler.class)))
-				b = b.option(UnixChannelOption.SO_REUSEPORT, true);
-			b = b.group(eventLoopGroup)
-				.option(ChannelOption.SO_BACKLOG, 8192)
-				.option(ChannelOption.SO_REUSEADDR, true)
-				.childOption(ChannelOption.SO_REUSEADDR, true)
-				.childOption(ChannelOption.SO_KEEPALIVE, true)
-				.childOption(ChannelOption.ALLOW_HALF_CLOSURE, true)
-				.channel(IoUring.isAvailable() ? IoUringServerSocketChannel.class
-						: Epoll.isAvailable() ? EpollServerSocketChannel.class : NioServerSocketChannel.class)
-				.childHandler(new ChannelInitializer<SocketChannel>() {
-					@Override
-					public void initChannel(SocketChannel ch) throws Exception {
-						HttpServer.this.initChannel(ch);
-					}
-				});
-			ChannelFuture future;
-			if (host != null && !(host = host.trim()).isEmpty())
-				future = b.bind(host, port);
-			else {
-				future = b.bind(port);
-				host = "any";
-			}
-			channelFuture = future;
-			scheduler = eventLoopGroup.scheduleWithFixedDelay(() -> channels.keySet().forEach(this::checkTimeout),
-				checkIdleInterval, checkIdleInterval, TimeUnit.SECONDS);
-			future.addListener(result -> {
-				if (!result.isSuccess()) {
-					lock();
+		while (true) {
+			Netty toClose = null;
+			Throwable failure = null;
+			lock();
+			try {
+				toClose = detachFailedStartUnderLock();
+				if (toClose == null) {
+					if (scheduler != null)
+						throw new IllegalStateException("already started");
 					try {
-						if (channelFuture == future)
-							rollbackStart();
-					} finally {
-						unlock();
+						return startLocked(netty, host, port);
+					} catch (Throwable e) {
+						failure = e;
+						toClose = rollbackStart();
+						throw e;
 					}
 				}
-			});
-			Netty.logger.info("startServer {} on {}:{}", getClass().getName(), host, port);
-			return future;
-		} catch (Throwable e) {
-			if (starting)
-				rollbackStart();
-			throw e;
-		} finally {
-			unlock();
+			} finally {
+				unlock();
+				if (toClose != null) {
+					if (failure != null)
+						new Zeze.Util.Cleanup(failure).run(toClose::closeGracefully);
+					else
+						toClose.closeGracefully();
+				}
+			}
 		}
 	}
 
-	private void rollbackStart() {
+	private @Nullable Netty detachFailedStartUnderLock() {
+		// Future 的等待者可能先于失败监听器醒来。
+		var previous = channelFuture;
+		if (previous != null && previous.isDone() && !previous.isSuccess()) {
+			var rolled = rollbackStart();
+			if (rolled != null)
+				return rolled;
+		}
+		// 清理上一次异步绑定失败残留的 EventLoopGroup，必须在 unlock() 后等待退出。
+		if (scheduler == null && ownedNetty != null) {
+			var stale = ownedNetty;
+			ownedNetty = null;
+			stale.shutdownGracefullyAsync();
+			return stale;
+		}
+		return null;
+	}
+
+	private ChannelFuture startLocked(Netty netty, @Nullable String host, int port) throws Exception {
+		if (httpSession != null)
+			httpSession.start();
+		if (task11ExecutorDown) {
+			task11Executor = new TaskOneByOneByKey();
+			task11ExecutorDown = false;
+		}
+		shutdown = false;
+		var eventLoopGroup = netty.getEventLoopGroup();
+		var b = new ServerBootstrap();
+		// 仅 Epoll/IoUring 传输层支持 SO_REUSEPORT
+		if (eventLoopGroup instanceof IoEventLoopGroup ioGroup
+				&& (ioGroup.isIoType(EpollIoHandler.class) || ioGroup.isIoType(IoUringIoHandler.class)))
+			b = b.option(UnixChannelOption.SO_REUSEPORT, true);
+		b = b.group(eventLoopGroup)
+			.option(ChannelOption.SO_BACKLOG, 8192)
+			.option(ChannelOption.SO_REUSEADDR, true)
+			.childOption(ChannelOption.SO_REUSEADDR, true)
+			.childOption(ChannelOption.SO_KEEPALIVE, true)
+			.childOption(ChannelOption.ALLOW_HALF_CLOSURE, true)
+			.channel(IoUring.isAvailable() ? IoUringServerSocketChannel.class
+					: Epoll.isAvailable() ? EpollServerSocketChannel.class : NioServerSocketChannel.class)
+			.childHandler(new ChannelInitializer<SocketChannel>() {
+				@Override
+				public void initChannel(SocketChannel ch) throws Exception {
+					HttpServer.this.initChannel(ch);
+				}
+			});
+		ChannelFuture future;
+		if (host != null && !(host = host.trim()).isEmpty())
+			future = b.bind(host, port);
+		else {
+			future = b.bind(port);
+			host = "any";
+		}
+		channelFuture = future;
+		scheduler = eventLoopGroup.scheduleWithFixedDelay(() -> channels.keySet().forEach(this::checkTimeout),
+			checkIdleInterval, checkIdleInterval, TimeUnit.SECONDS);
+		future.addListener(result -> {
+			if (!result.isSuccess()) {
+				Netty nettyToClose = null;
+				lock();
+				try {
+					if (channelFuture == future)
+						nettyToClose = rollbackStart();
+				} finally {
+					unlock();
+				}
+				if (nettyToClose != null)
+					nettyToClose.closeGracefully();
+			}
+		});
+		Netty.logger.info("startServer {} on {}:{}", getClass().getName(), host, port);
+		return future;
+	}
+
+	private @Nullable Netty rollbackStart() {
 		shutdown = true;
 		var failed = channelFuture;
 		channelFuture = null;
@@ -371,15 +414,16 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 				httpSession.stop();
 			var netty = ownedNetty;
 			if (netty != null) {
+				netty.shutdownGracefullyAsync();
 				if (netty.isInEventLoop()) {
-					// 事件线程不能等待自身退出，保留字段供调用方 close() 时同步等待。
-					netty.shutdownGracefullyAsync();
-				} else {
-					ownedNetty = null;
-					netty.closeGracefully();
+					// 事件线程不能等待自身退出，保留字段供调用方 close() 或重试 start() 时同步等待。
+					return null;
 				}
+				ownedNetty = null;
+				return netty;
 			}
 		}
+		return null;
 	}
 
 	public @Nullable ChannelFuture getChannelFuture() {

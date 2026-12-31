@@ -59,6 +59,7 @@ public class Netty implements Closeable {
 		eventLoopGroup.shutdownGracefully(0, 5, TimeUnit.SECONDS);
 	}
 
+	/** 使用 0s quiet period、5s timeout 的快速优雅关闭；在 EventLoop 线程内仅异步触发而不自等。 */
 	public void closeGracefully() {
 		var closed = eventLoopGroup.shutdownGracefully(0, 5, TimeUnit.SECONDS);
 		if (isInEventLoop())
@@ -66,11 +67,16 @@ public class Netty implements Closeable {
 		closed.syncUninterruptibly();
 	}
 
+	/** 使用 Netty 默认优雅关闭参数（2s quiet period、15s timeout）；在 EventLoop 线程内仅异步触发而不自等。 */
 	@Override
 	public void close() {
+		var closed = closeAsync();
+		if (isInEventLoop())
+			return;
 		try {
-			closeAsync().sync();
+			closed.sync();
 		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
 			throw Task.forceThrow(e);
 		}
 	}
