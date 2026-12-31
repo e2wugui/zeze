@@ -671,6 +671,12 @@ public class TestGlobalLeaseFenceAndFailover {
 		throw new IllegalStateException("No free port in [38100, 38200)", lastErr);
 	}
 
+	private static Config smallReclaimConfig(String dbUrl) {
+		var config = globalConfigWithMemoryDb(dbUrl);
+		config.getDefaultServiceConf().getSocketOptions().setInputBufferMaxProtocolSize(128);
+		return config;
+	}
+
 	private static GlobalCoordinatorServer startRebindWithRetry(String depId, int port, String dbUrl)
 			throws Exception {
 		Throwable lastErr = null;
@@ -680,9 +686,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			global.setShardMeta(depId, 0, 1, "127.0.0.1");
 			global.setLeaseTimeouts(4_000, 5_000);
 			try {
-				var config = globalConfigWithMemoryDb(dbUrl);
-				config.getDefaultServiceConf().getSocketOptions().setInputBufferMaxProtocolSize(128);
-				global.start(InetAddress.getLoopbackAddress(), port, config);
+				global.start(InetAddress.getLoopbackAddress(), port, smallReclaimConfig(dbUrl));
 				return global;
 			} catch (Throwable ex) {
 				lastErr = ex;
@@ -715,7 +719,7 @@ public class TestGlobalLeaseFenceAndFailover {
 		// 严格遵守心跳 < 读租约(4s) < GlobalCoordinator 回收/RECLAIM 超时(5s) 的范式 D 不变式
 		global1.setLeaseTimeouts(4_000, 5_000);
 		// 热备重绑复用同一端口：选用非 OS 临时端口段 [38100, 38999] 避免停机瞬间被并行测试出站连接抢占。
-		int port = startOnNonEphemeralPort(global1, globalConfigWithMemoryDb(dbUrl));
+		int port = startOnNonEphemeralPort(global1, smallReclaimConfig(dbUrl));
 
 		GlobalCoordinatorServer global2 = null;
 		try (var a = new Node(baseId, port, dbUrl);
@@ -726,7 +730,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			Assertions.assertEquals(222, a.read(2L));
 			// A 持 key=1 的 Modify（脏未刷盘）
 			a.write(1L, 111);
-			// 备机仅接收 128 字节，迫使真实 GlobalClient 发送多个批次。
+			// 主备均只接收 128 字节，迫使真实 GlobalClient 发送多个批次。
 			for (long key = 10; key < 26; key++)
 				a.write(key, (int)key);
 			// C 持 key=3 的 Modify（脏未刷盘），随后模拟 C 彻底断网失联

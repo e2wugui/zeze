@@ -48,6 +48,7 @@ final class LeaseControlState implements Serializable {
 	private static final int TAG_QUARANTINED_SHARDS = 13;
 	private static final int TAG_LEASE_DURATION_MS = 14;
 	private static final int TAG_RECLAIM_TIMEOUT_MS = 15;
+	private static final int TAG_RECLAIM_KEY_BYTES = 16;
 
 	record ElectOutcome(LeaderSnapshot snapshot, List<Long> pendingToRevoke, int effectiveSlots) {
 	}
@@ -71,6 +72,18 @@ final class LeaseControlState implements Serializable {
 	String topologyHash = "";
 	private int leaseDurationMs;
 	private int reclaimTimeoutMs;
+	private int reclaimKeyBytes;
+
+	// 普通版首次启动固定单键上限。更大的备机仍按原上限授权，保证可以切回。
+	int bindDeployment(int lease, int reclaim, int keyBytes) {
+		if (keyBytes < 0 || (keyBytes > 0 && keyBytes < reclaimKeyBytes))
+			throw new IllegalStateException("GlobalCoordinator Reclaim key capacity too small: required="
+					+ reclaimKeyBytes + ", available=" + keyBytes);
+		bindLeaseTimeouts(lease, reclaim);
+		if (reclaimKeyBytes == 0)
+			reclaimKeyBytes = keyBytes;
+		return reclaimKeyBytes;
+	}
 
 	void bindLeaseTimeouts(int lease, int reclaim) {
 		if (lease <= 0 || reclaim <= 0)
@@ -399,6 +412,7 @@ final class LeaseControlState implements Serializable {
 		quarantinedShards.clear();
 		leaseDurationMs = 0;
 		reclaimTimeoutMs = 0;
+		reclaimKeyBytes = 0;
 	}
 
 	@Override
@@ -485,8 +499,12 @@ final class LeaseControlState implements Serializable {
 			bb.WriteInt(leaseDurationMs);
 		}
 		if (reclaimTimeoutMs != 0) {
-			bb.WriteTag(lastId, TAG_RECLAIM_TIMEOUT_MS, ByteBuffer.INTEGER);
+			lastId = bb.WriteTag(lastId, TAG_RECLAIM_TIMEOUT_MS, ByteBuffer.INTEGER);
 			bb.WriteInt(reclaimTimeoutMs);
+		}
+		if (reclaimKeyBytes != 0) {
+			bb.WriteTag(lastId, TAG_RECLAIM_KEY_BYTES, ByteBuffer.INTEGER);
+			bb.WriteInt(reclaimKeyBytes);
 		}
 		bb.WriteByte(0);
 	}
@@ -579,6 +597,7 @@ final class LeaseControlState implements Serializable {
 				}
 			}
 			case TAG_LEASE_DURATION_MS -> leaseDurationMs = bb.ReadInt(t);
+			case TAG_RECLAIM_KEY_BYTES -> reclaimKeyBytes = bb.ReadInt(t);
 			case TAG_RECLAIM_TIMEOUT_MS -> reclaimTimeoutMs = bb.ReadInt(t);
 			default -> bb.SkipUnknownField(t);
 			}

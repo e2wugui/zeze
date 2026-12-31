@@ -38,10 +38,10 @@ public final class InMemoryLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs) {
+	public int bindDeployment(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs, int keyBytes) {
 		lock.lock();
 		try {
-			getOrCreate(deploymentId).bindLeaseTimeouts(leaseDurationMs, reclaimTimeoutMs);
+			return getOrCreate(deploymentId).bindDeployment(leaseDurationMs, reclaimTimeoutMs, keyBytes);
 		} finally {
 			lock.unlock();
 		}

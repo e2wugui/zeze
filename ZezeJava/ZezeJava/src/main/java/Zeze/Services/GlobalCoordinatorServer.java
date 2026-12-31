@@ -352,7 +352,6 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 									+ " reclaim budget ({}) for max KV global key ({} bytes); larger keys will be rejected on Acquire",
 							maxProtocolSize, recommendedMinSize, Database.eMaxKeyLength + 4);
 				}
-				maxReclaimableKeyBytes = maxKeyBytes;
 
 				getServer().AddFactoryHandle(Acquire.TypeId_, new Service.ProtocolFactoryHandle<>(
 						Acquire::new, this::processAcquireRequest, TransactionLevel.None, DispatchMode.Direct));
@@ -377,7 +376,11 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				var coord = GlobalLeaseCoordinator.open(
 						config, configuredControlPlane, configuredFenceDatabases,
 						effDeployId, effShardIndex, effShardCount, effTopology,
-						effLeaseMs, effReclaimMs, effSlots);
+						effLeaseMs, effReclaimMs, effSlots, maxKeyBytes);
+				maxReclaimableKeyBytes = coord.reclaimKeyBytes;
+				if (maxReclaimableKeyBytes < maxKeyBytes)
+					logger.info("GlobalCoordinator uses deployment Reclaim key limit {} bytes (local capacity {})",
+							maxReclaimableKeyBytes, maxKeyBytes);
 				coord.setOnReclaimFreeze(sessionManager::freezeReclaimEpoch);
 				coord.setOnDeposed(this::onCoordinatorDeposed);
 				coord.setLiveActiveEpochsSupplier(sessionManager::snapshotLiveActiveEpochs);

@@ -116,7 +116,12 @@ public interface LeaseControlPlane {
 	}
 
 	/** 首次启动原子绑定部署的租约参数。后续节点必须在选主或启动 Raft 之前验证一致。 */
-	void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs);
+	default void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs) {
+		bindDeployment(deploymentId, leaseDurationMs, reclaimTimeoutMs, 0);
+	}
+
+	/** 同时绑定租期和普通版单键预算，返回部署的授权上限。无 Reclaim 协议的调用传 0。 */
+	int bindDeployment(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs, int keyBytes);
 
 	/**
 	 * 非 Raft 分片 GlobalCoordinator 启动/切主时推进 {@code globalTerm} 并单调记录 {@code maxSlots}；
