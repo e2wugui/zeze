@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.*;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
@@ -47,6 +48,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 
 	private static final Logger logger = LogManager.getLogger(ServiceManagerWithRaft.class);
 	private final Rocks rocks;
+	private static final long ReloginGraceMs = 5_000;
+	private volatile long reconcileNotBefore;
 	private final DaemonTimer reconcileDaemon = new DaemonTimer("ServiceManagerWithRaft.reconcileSessions", 60_000, this::reconcileSessions);
 	// 停机标记：SM 锁内的 Raft 任务体首查此位，置位后直接退出不再访问 rocks
 	private volatile boolean closed;
@@ -82,9 +85,19 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			tableLoadObservers = this.<String, BLoadObservers>requireTableTemplate("tLoadObservers").openTable();
 			tableServerState = this.<String, BServerState>requireTableTemplate("tServerState").openTable();
 			// 处理器可能在start返回前运行，依赖表必须先全部就绪。
-			rocks.getRaft().getServer().start();
+			var raft = rocks.requireRaft();
+			raft.setOnLeaderReady(() -> {
+				// 回调持有 Raft 锁，只排期。旧 Leader 的断连重试无法清理新任期继承的失效会话。
+				long term = raft.getLogSequence().getTerm();
+				reconcileNotBefore = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ReloginGraceMs);
+				TaskSpec.ofAction(() -> {
+					if (!closed && !reconcileDaemon.isShutdown())
+						TaskSpec.ofAction(() -> reconcileSessions(term)).runNow();
+				}).scheduleNow(ReloginGraceMs);
+			});
+			raft.getServer().start();
 
-			// 会话清理对账：60s粒度足够，快速路径由closeSession的退避重试承担。
+			// 保留周期兜底，覆盖断连重试或换主后首次对账未能提交的情况。
 			reconcileDaemon.start();
 		} catch (Exception e) {
 			try {
@@ -137,15 +150,22 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		return procedure;
 	}
 
-	// Leader 周期对账：在 SM 锁内扫描并清理连接已断但尚未落库清理的残留会话行
 	private void reconcileSessions() throws Exception {
-		var raft = rocks.getRaft();
+		var raft = rocks.requireRaft();
+		long term = raft.getLogSequence().getTerm();
+		// 周期任务也须避开新 Leader 的重登窗口。isReadyLeader 在就绪回调结束后才返回 true。
+		if (raft.isReadyLeader() && System.nanoTime() - reconcileNotBefore >= 0)
+			reconcileSessions(term);
+	}
+
+	private void reconcileSessions(long term) throws Exception {
 		lock();
 		try {
 			// closed 检查与 rocks 访问同在 SM 锁内，与 close() 锁屏障互斥
 			if (closed)
 				return;
-			if (raft == null || !raft.isWorkingLeader())
+			var raft = rocks.requireRaft();
+			if (!raft.isLeaderReady() || raft.getLogSequence().getTerm() != term)
 				return;
 			var server = raft.getServer();
 			record DeadSession(String name, long sessionId) {
@@ -160,6 +180,9 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			if (dead.isEmpty())
 				return;
 			var rc = newProcedure(() -> {
+				// 扫描期间可能换主；newProcedure 已限定追加时的任期。
+				if (raft.getLogSequence().getTerm() != term)
+					return Zeze.Transaction.Procedure.RaftRetry;
 				for (var d : dead)
 					cleanupSessionRow(d.name(), d.sessionId());
 				return 0L;

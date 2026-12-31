@@ -156,7 +156,8 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 				// 误判"未选出新leader"（~20%假红）。
 				var newLeaderIdx = currentLeaderIdx(oldLeaderIdx);
 				Assertions.assertTrue(newLeaderIdx >= 0 && newLeaderIdx != oldLeaderIdx, "应选出新leader");
-				var newLeaderName = requireNonNull(rocksList.get(newLeaderIdx).getRaft()).getName();
+				var newLeader = requireNonNull(rocksList.get(newLeaderIdx).getRaft());
+				var newLeaderName = newLeader.getName();
 
 				// FND5-32核心断言：订阅者必须感知新leader（探测周期30s，含迁移余量给45s）。
 				long deadline = System.currentTimeMillis() + 45_000;
@@ -177,11 +178,11 @@ public class TestServiceManagerWithRaftLeaderSwitchSubscribe {
 				// 09-19 TakeoverSuspect 同款范式违例）。
 				waitSubscriberSessionLive(newLeaderIdx, "UnitTest.LeaderSwitch.Subscriber", 30_000);
 
-				// 确定性走判死路径：反射直调新leader的reconcileSessions（周期60s）。
+				// 已确认重登，直接执行本任期对账，避免重登窗口使周期检查跳过扫描。
 				// 迁移完成后行必须存活：GetSocket(新sessionId)非空，不会被清除。
-				var reconcile = ServiceManagerWithRaft.class.getDeclaredMethod("reconcileSessions");
+				var reconcile = ServiceManagerWithRaft.class.getDeclaredMethod("reconcileSessions", long.class);
 				reconcile.setAccessible(true);
-				reconcile.invoke(servers.get(newLeaderIdx));
+				reconcile.invoke(servers.get(newLeaderIdx), newLeader.getLogSequence().getTerm());
 
 				var registrar2 = newAgent("UnitTest.LeaderSwitch.RegB");
 				try {

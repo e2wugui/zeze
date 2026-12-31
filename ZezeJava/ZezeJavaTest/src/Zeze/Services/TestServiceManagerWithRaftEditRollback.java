@@ -144,7 +144,6 @@ public class TestServiceManagerWithRaftEditRollback {
 	public void newLeaderReconcilesDisconnectedSessionAndRegistration() throws Exception {
 		RaftClusterWait.prepareSmSelectors();
 		try (var cluster = new SmRaftTestCluster(RaftTestPorts.EDIT_ROLLBACK)) {
-			cluster.stopPeriodicReconciliation();
 			var nodes = cluster.nodes();
 			var old = nodes.get(RaftClusterWait.awaitLeader(nodes));
 			var peer = cluster.login(AGENT);
@@ -158,26 +157,17 @@ public class TestServiceManagerWithRaftEditRollback {
 			try {
 				requireNonNull(old.getRaft()).getServer().stop();
 				try {
-					RaftClusterWait.awaitLeader(nodes.stream().filter(n -> n != old).toList());
+					var active = nodes.stream().filter(n -> n != old).toList();
+					var leader = active.get(RaftClusterWait.awaitLeader(active));
+					Assertions.assertTrue(hasSession(leader), "重登窗口内应保留断连会话");
+					Assertions.assertTrue(hasRegistration(leader), "重登窗口内应保留注册");
+					await(() -> !hasSession(leader) && !hasRegistration(leader),
+							20_000, "新 Leader 应主动对账，无需等到 60 秒周期或旧 Leader 恢复");
 				} finally {
 					restart(old);
 				}
 				int next = RaftClusterWait.awaitLeader(nodes);
-				var leader = nodes.get(next);
-				Assertions.assertNotSame(old, leader);
-				var progress = new CommitNotice();
-				await(() -> {
-					nodes.forEach(progress::send);
-					return RaftClusterWait.converged(nodes, next);
-				}, 30_000, "对账前所有节点应在新 Leader 下追平日志");
-				Assertions.assertTrue(hasSession(leader), "对账前新 Leader 应保留断连会话");
-				Assertions.assertTrue(hasRegistration(leader), "对账前新 Leader 应保留注册");
-
-				var reconcile = ServiceManagerWithRaft.class.getDeclaredMethod("reconcileSessions");
-				reconcile.setAccessible(true);
-				reconcile.invoke(cluster.leaderServer());
-				Assertions.assertFalse(hasSession(leader), "对账应提交会话删除");
-				Assertions.assertFalse(hasRegistration(leader), "对账应提交注册删除");
+				Assertions.assertNotSame(old, nodes.get(next));
 				waitSessionsCleaned(nodes, next);
 			} finally {
 				server.unlock();
