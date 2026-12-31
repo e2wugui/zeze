@@ -3255,6 +3255,9 @@ public class GlobalCoordinatorWithRaft
 					reduce = new Reduce();
 					reduce.setResultCode(fresh);
 					reduce.Argument.setGlobalKey(gkey);
+					// 刻意统一发送 StateInvalid（即使请求方申请的是 StateShare）：
+					// Zeze 事务读改写总是先 TableX.load(StateShare) 再提交升级 StateModify；
+					// 若降为 StateShare，跨服写迁移将触发两次 Reduce RTT 并增加升级死锁重做。
 					reduce.Argument.setState(StateInvalid);
 					if (ENABLE_PERF)
 						globalRaft.perf.onReduceBegin(reduce);

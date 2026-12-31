@@ -2331,6 +2331,9 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 					return null;
 				AsyncSocket peer = owner.getServer().GetSocket(targetSid);
 				if (peer != null) {
+					// 刻意统一发送 StateInvalid（即使请求方申请的是 StateShare）：
+					// Zeze 事务读改写总是先 TableX.load(StateShare) 再提交升级 StateModify；
+					// 若降为 StateShare，跨服写迁移将触发两次 Reduce RTT 并增加升级死锁重做。
 					reduce = new Reduce(gkey, StateInvalid);
 					reduce.setResultCode(fresh);
 					if (ENABLE_PERF)
