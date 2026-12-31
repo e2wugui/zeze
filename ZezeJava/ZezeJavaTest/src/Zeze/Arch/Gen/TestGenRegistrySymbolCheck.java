@@ -113,18 +113,11 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	@TempDir
 	Path tempDir;
 
-	private final AppBase dummyApp = new AppBase() {
-		@Override
-		public @Nullable Application getZeze() {
-			return null; // 文件模式只读app.getClass()匹配构造器，不触碰zeze
-		}
-	};
-
 	/** 无beanRegistry：生成期拒绝，带模块名/方法名/修复提示，且不落盘。 */
 	@Test
 	public void testMissingRegistryRejected() {
 		var ex = Assertions.assertThrows(IllegalStateException.class,
-				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{NoFactoryModule.class}, false));
+				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{NoFactoryModule.class}, false));
 		var cause = ex.getCause();
 		Assertions.assertTrue(cause instanceof UnsupportedOperationException, "根因必须是生成期校验异常");
 		Assertions.assertTrue(cause.getMessage().contains(NoFactoryModule.class.getName()), "须含模块类名");
@@ -138,7 +131,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	@Test
 	public void testPrivateRegistryRejected() {
 		var ex = Assertions.assertThrows(IllegalStateException.class,
-				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{PrivateFactoryModule.class}, false));
+				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{PrivateFactoryModule.class}, false));
 		var cause = ex.getCause();
 		Assertions.assertTrue(cause instanceof UnsupportedOperationException, cause.toString());
 		Assertions.assertTrue(cause.getMessage().contains("beanRegistry") && cause.getMessage().contains(PrivateFactoryModule.class.getName()),
@@ -149,7 +142,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	/** protected beanRegistry与无Bean形参的模块：照常生成不误伤。 */
 	@Test
 	public void testValidModulesStillGenerate() {
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp,
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class,
 				new Class<?>[]{ProtectedFactoryModule.class, PlainModule.class}, false);
 		Assertions.assertTrue(genFileExists(ProtectedFactoryModule.class), "合法模块必须照常生成");
 		Assertions.assertTrue(genFileExists(PlainModule.class), "无Bean形参模块不触发校验");
@@ -159,7 +152,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	@Test
 	public void testMissingDataRegistryRejected() {
 		var ex = Assertions.assertThrows(IllegalStateException.class,
-				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp,
+				() -> GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class,
 						new Class<?>[]{MissingDataRegistryModule.class}, false));
 		var cause = ex.getCause();
 		Assertions.assertTrue(cause instanceof UnsupportedOperationException, cause.toString());
@@ -172,7 +165,7 @@ public class TestGenRegistrySymbolCheck implements IModule {
 	/** DynamicRegistry作为dataRegistry：生成requireData调用并通过内存编译。 */
 	@Test
 	public void testDynamicRegistryDataRegistryGeneratesAndCompiles() throws Exception {
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp,
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class,
 				new Class<?>[]{TestGenRegistrySymbolCheck.class}, false);
 		var className = GenModule.REDIRECT_PREFIX + TestGenRegistrySymbolCheck.class.getName().replace('.', '_');
 		var genFile = tempDir.resolve(className + ".java");

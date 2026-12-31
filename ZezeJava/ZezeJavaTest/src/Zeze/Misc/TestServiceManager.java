@@ -34,8 +34,8 @@ public class TestServiceManager {
 	@Test
 	@SuppressWarnings("unchecked")
 	public void loadAndRegistrationNotificationsAreDistinct() throws Exception {
-		App.Instance.Start();
-		var agent = requireNonNull(requireNonNull(App.Instance.Zeze).getServiceManager());
+		App.startInstance();
+		var agent = requireNonNull(App.getInstance().Zeze.getServiceManager());
 		var name = "TestServiceManager_" + UUID.randomUUID();
 		var first = new BServiceInfo(name, "1", 0, "127.0.0.1", 1234);
 		var second = new BServiceInfo(name, "2");

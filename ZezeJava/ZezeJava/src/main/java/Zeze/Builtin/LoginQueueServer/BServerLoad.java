@@ -14,16 +14,19 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
             .field(2, "ServiceIp", "string")
             .field(3, "ServicePort", "int")
             .field(4, "Load", Zeze.Builtin.Provider.BLoad.class)
+            .field(5, "WebSocketPort", "int")
             .build();
 
     private int _ServerId;
     private String _ServiceIp; // LinkdService公开给客户端的Ip或者ProviderIp(Redirect)。
     private int _ServicePort;
     private final Zeze.Transaction.Collections.CollOne<Zeze.Builtin.Provider.BLoad> _Load;
+    private int _WebSocketPort;
 
     private static final java.lang.invoke.VarHandle vh_ServerId;
     private static final java.lang.invoke.VarHandle vh_ServiceIp;
     private static final java.lang.invoke.VarHandle vh_ServicePort;
+    private static final java.lang.invoke.VarHandle vh_WebSocketPort;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -31,6 +34,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
             vh_ServerId = _l_.findVarHandle(BServerLoad.class, "_ServerId", int.class);
             vh_ServiceIp = _l_.findVarHandle(BServerLoad.class, "_ServiceIp", String.class);
             vh_ServicePort = _l_.findVarHandle(BServerLoad.class, "_ServicePort", int.class);
+            vh_WebSocketPort = _l_.findVarHandle(BServerLoad.class, "_WebSocketPort", int.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -111,18 +115,39 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         return _Load.getValue();
     }
 
+    @Override
+    public int getWebSocketPort() {
+        if (!isManaged())
+            return _WebSocketPort;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _WebSocketPort;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 5);
+        return log != null ? log.value : _WebSocketPort;
+    }
+
+    public void setWebSocketPort(int _v_) {
+        if (!isManaged()) {
+            _WebSocketPort = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 5, vh_WebSocketPort, _v_));
+    }
+
     public BServerLoad() {
         _ServiceIp = "";
         _Load = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
     }
 
-    public BServerLoad(int _ServerId_, @Nullable String _ServiceIp_, int _ServicePort_) {
+    public BServerLoad(int _ServerId_, @Nullable String _ServiceIp_, int _ServicePort_, int _WebSocketPort_) {
         _ServerId = _ServerId_;
         if (_ServiceIp_ == null)
             _ServiceIp_ = "";
         _ServiceIp = _ServiceIp_;
         _ServicePort = _ServicePort_;
         _Load = new Zeze.Transaction.Collections.CollOne<>(4, new Zeze.Builtin.Provider.BLoad(), Zeze.Builtin.Provider.BLoad::new);
+        _WebSocketPort = _WebSocketPort_;
     }
 
     @Override
@@ -131,6 +156,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         setServiceIp("");
         setServicePort(0);
         _Load.reset();
+        setWebSocketPort(0);
         _unknown_ = null;
     }
 
@@ -153,6 +179,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         var _d__Load = new Zeze.Builtin.Provider.BLoad();
         _d__Load.assign(_o_._Load);
         _Load.setValue(_d__Load);
+        setWebSocketPort(_o_._WebSocketPort);
         _unknown_ = null;
     }
 
@@ -163,6 +190,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         setServiceIp(_o_.getServiceIp());
         setServicePort(_o_.getServicePort());
         _Load.assign(_o_._Load);
+        setWebSocketPort(_o_.getWebSocketPort());
         _unknown_ = _o_._unknown_;
     }
 
@@ -171,6 +199,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         setServiceIp(_o_.getServiceIp());
         setServicePort(_o_.getServicePort());
         _Load = new Zeze.Transaction.Collections.CollOne<>(4, _o_._Load.getValue().copy(), Zeze.Builtin.Provider.BLoad::new);
+        setWebSocketPort(_o_.getWebSocketPort());
         _unknown_ = _o_._unknown_;
     }
 
@@ -210,7 +239,8 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _s_.append(_i1_).append("ServicePort=").append(getServicePort()).append(",\n");
         _s_.append(_i1_).append("Load=");
         _Load.buildString(_s_, _l_ + 8);
-        _s_.append('\n');
+        _s_.append(",\n");
+        _s_.append(_i1_).append("WebSocketPort=").append(getWebSocketPort()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -273,6 +303,13 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
             else
                 _i_ = _j_;
         }
+        {
+            int _x_ = getWebSocketPort();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -302,6 +339,11 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             ByteBuffer.decodeEmptyBean(getLoad());
+        if (_i_ == 5) {
+            setWebSocketPort(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setWebSocketPort(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -321,6 +363,8 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         if (getServicePort() != _b_.getServicePort())
             return false;
         if (!_Load.equals(_b_._Load))
+            return false;
+        if (getWebSocketPort() != _b_.getWebSocketPort())
             return false;
         return true;
     }
@@ -343,6 +387,8 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
             return true;
         if (_Load.negativeCheck())
             return true;
+        if (getWebSocketPort() < 0)
+            return true;
         return false;
     }
 
@@ -353,6 +399,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         case 2: _ServiceIp = _o_.ReadString(_t_); return true;
         case 3: _ServicePort = _o_.ReadInt(_t_); return true;
         case 4: _Load.applyDelta(_t_, _o_); return true;
+        case 5: _WebSocketPort = _o_.ReadInt(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -368,6 +415,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _p_.add("Load");
         _Load.decodeResultSet(_p_, _r_);
         _p_.removeLast();
+        setWebSocketPort(_r_.getInt(_pn_ + "WebSocketPort"));
     }
 
     @Override
@@ -379,6 +427,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _p_.add("Load");
         _Load.encodeSQLStatement(_p_, _s_);
         _p_.removeLast();
+        _s_.appendInt(_pn_ + "WebSocketPort", getWebSocketPort());
     }
 
     @Override
@@ -388,6 +437,7 @@ public final class BServerLoad extends Zeze.Transaction.Bean implements BServerL
         _v_.add(new Zeze.Transaction.VariableMeta(2, "ServiceIp", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "ServicePort", "int", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Load", "Zeze.Builtin.Provider.BLoad", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "WebSocketPort", "int", "", ""));
         return _v_;
     }
 
@@ -399,6 +449,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private String _ServiceIp; // LinkdService公开给客户端的Ip或者ProviderIp(Redirect)。
     private int _ServicePort;
     private Zeze.Builtin.Provider.BLoad.Data _Load;
+    private int _WebSocketPort;
 
     public int getServerId() {
         return _ServerId;
@@ -436,12 +487,20 @@ public static final class Data extends Zeze.Transaction.Data {
         _Load = _v_;
     }
 
+    public int getWebSocketPort() {
+        return _WebSocketPort;
+    }
+
+    public void setWebSocketPort(int _v_) {
+        _WebSocketPort = _v_;
+    }
+
     public Data() {
         _ServiceIp = "";
         _Load = new Zeze.Builtin.Provider.BLoad.Data();
     }
 
-    public Data(int _ServerId_, @Nullable String _ServiceIp_, int _ServicePort_, Zeze.Builtin.Provider.BLoad.@Nullable Data _Load_) {
+    public Data(int _ServerId_, @Nullable String _ServiceIp_, int _ServicePort_, Zeze.Builtin.Provider.BLoad.@Nullable Data _Load_, int _WebSocketPort_) {
         _ServerId = _ServerId_;
         if (_ServiceIp_ == null)
             _ServiceIp_ = "";
@@ -450,6 +509,7 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_Load_ == null)
             _Load_ = new Zeze.Builtin.Provider.BLoad.Data();
         _Load = _Load_;
+        _WebSocketPort = _WebSocketPort_;
     }
 
     @Override
@@ -458,6 +518,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _ServiceIp = "";
         _ServicePort = 0;
         _Load.reset();
+        _WebSocketPort = 0;
     }
 
     @Override
@@ -477,6 +538,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _ServiceIp = _o_.getServiceIp();
         _ServicePort = _o_.getServicePort();
         _Load.assign(_o_._Load.getValue());
+        _WebSocketPort = _o_.getWebSocketPort();
     }
 
     public void assign(BServerLoad.Data _o_) {
@@ -486,6 +548,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _ServiceIp = _o_._ServiceIp;
         _ServicePort = _o_._ServicePort;
         _Load.assign(_o_._Load);
+        _WebSocketPort = _o_._WebSocketPort;
     }
 
     @Override
@@ -527,7 +590,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append(_i1_).append("ServicePort=").append(_ServicePort).append(",\n");
         _s_.append(_i1_).append("Load=");
         _Load.buildString(_s_, _l_ + 8);
-        _s_.append('\n');
+        _s_.append(",\n");
+        _s_.append(_i1_).append("WebSocketPort=").append(_WebSocketPort).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -575,6 +639,13 @@ public static final class Data extends Zeze.Transaction.Data {
             else
                 _i_ = _j_;
         }
+        {
+            int _x_ = _WebSocketPort;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -602,6 +673,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             ByteBuffer.decodeEmptyBean(_Load);
+        if (_i_ == 5) {
+            _WebSocketPort = _o_.ReadInt(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _WebSocketPort = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -623,6 +699,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (_ServicePort != _b_._ServicePort)
             return false;
         if (!_Load.equals(_b_._Load))
+            return false;
+        if (_WebSocketPort != _b_._WebSocketPort)
             return false;
         return true;
     }

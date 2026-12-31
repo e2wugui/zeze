@@ -14,21 +14,21 @@ import org.junit.jupiter.api.Test;
 public class TestSortedMap {
 	@BeforeEach
 	public void before() throws Exception {
-		App.getInstance().Start();
+		App.startInstance();
 	}
 
 	@org.junit.jupiter.api.AfterEach
 	void cleanup() {
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			requireNonNull(App.Instance.demo_Module1).getTable1().remove(9182394L);
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			App.getInstance().demo_Module1.getTable1().remove(9182394L);
 			return Procedure.Success;
 		}, "sortedMap.cleanup").call());
 	}
 
 	@Test
 	public void testSortedMap() {
-		var table = requireNonNull(App.Instance.demo_Module1).getTable1();
-		var app = App.Instance.getZeze();
+		var table = App.getInstance().demo_Module1.getTable1();
+		var app = App.getInstance().getZeze();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			table.remove(9182394L);
 			return Procedure.Success;

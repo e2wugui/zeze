@@ -35,12 +35,12 @@ public class GCacheThrashing {
 
 	@Test
 	public void testBenchmark() throws Exception {
-		App.Instance.Stop();
+		App.stopInstance();
 		var cfg = Config.load("zeze.xml");
 		configure(cfg);
-		try (AutoCloseable stop = App.Instance::Stop) {
-			App.Instance.Start(cfg);
-			var table = requireNonNull(App.Instance.demo_Module1).getTable1();
+		try (AutoCloseable stop = App::stopInstance) {
+			App.startInstance(cfg);
+			var table = App.getInstance().demo_Module1.getTable1();
 			Assertions.assertEquals(Capacity, table.getTableConf().getRealCacheCapacity());
 			try (AutoCloseable cleanup = () -> clearAll(table)) {
 				clearAll(table);

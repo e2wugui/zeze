@@ -39,23 +39,23 @@ public class TestRocketMQ {
 		// 启用联调时用 zezeTestDatabase/zezeTestDatabaseUrl 配置持久库，再创建 Application。
 		// 默认 Memory 配置不满足 Producer.start() 的 tSent 持久化要求。
 		var config = TestDatabaseConfig.apply(Config.load());
-		App.Instance.Start(config);
+		App.startInstance(config);
 	}
 
 	@AfterEach
 	public void after() throws Exception {
-		App.Instance.Stop();
+		App.stopInstance();
 	}
 
 	@Test
 	public void testProducer() throws Exception {
-		var producer = requireNonNull(App.Instance.RocketMQProducer);
+		var producer = App.getInstance().RocketMQProducer;
 		var id = java.util.UUID.randomUUID().toString();
 		var expected = ConcurrentHashMap.<String>newKeySet();
 		expected.add(id + "-plain");
 		expected.add(id + "-commit");
 		var received = new java.util.concurrent.CountDownLatch(expected.size());
-		var consumer = new Consumer(requireNonNull(App.Instance.Zeze), "testRocketMQ_" + id, new ClientConfig());
+		var consumer = new Consumer(App.getInstance().Zeze, "testRocketMQ_" + id, new ClientConfig());
 		consumer.setMessageListener((MessageListenerConcurrently)(msgs, context) -> {
 			for (MessageExt msg : msgs) {
 				if (expected.remove(new String(msg.getBody(), StandardCharsets.UTF_8)))

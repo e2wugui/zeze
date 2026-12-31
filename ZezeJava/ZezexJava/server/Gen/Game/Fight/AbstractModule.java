@@ -30,8 +30,7 @@ public abstract class AbstractModule implements Zeze.IModule {
     public AbstractModule(Game.App app) {
         _tfighters = new Game.Fight.tfighters();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
@@ -46,9 +45,7 @@ public abstract class AbstractModule implements Zeze.IModule {
             App.Server.AddFactoryHandle(17679878184L, factoryHandle); // 4, 500009000
         }
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tfighters.getName()).getDatabaseName(), _tfighters);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tfighters.getName()).getDatabaseName(), _tfighters);
         // register servlet
     }
 

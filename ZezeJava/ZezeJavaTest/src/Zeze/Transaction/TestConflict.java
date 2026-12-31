@@ -20,13 +20,13 @@ public class TestConflict {
 
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@Test
 	public final void testConflictAdd() throws Exception {
-		var app = requireNonNull(demo.App.getInstance().Zeze);
-		var table = requireNonNull(demo.App.getInstance().demo_Module1).getTable1();
+		var app = demo.App.getInstance().Zeze;
+		var table = demo.App.getInstance().demo_Module1.getTable1();
 		var read = new CountDownLatch(1);
 		var published = new CountDownLatch(1);
 		var tasks = new ArrayList<Future<Long>>();
@@ -80,14 +80,14 @@ public class TestConflict {
 	}
 
 	private static long increment() {
-		var value = requireNonNull(requireNonNull(demo.App.getInstance().demo_Module1).getTable1().get(KEY));
+		var value = requireNonNull(demo.App.getInstance().demo_Module1.getTable1().get(KEY));
 		value.setInt_1(value.getInt_1() + 1);
 		return Procedure.Success;
 	}
 
 	private static void checkValue(int expected) {
-		var app = requireNonNull(demo.App.getInstance().Zeze);
-		var table = requireNonNull(demo.App.getInstance().demo_Module1).getTable1();
+		var app = demo.App.getInstance().Zeze;
+		var table = demo.App.getInstance().demo_Module1.getTable1();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			Assertions.assertEquals(expected, requireNonNull(table.get(KEY)).getInt_1());
 			return Procedure.Success;

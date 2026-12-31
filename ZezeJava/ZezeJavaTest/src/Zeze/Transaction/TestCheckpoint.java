@@ -17,34 +17,34 @@ import org.junit.jupiter.api.Test;
 public class TestCheckpoint {
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@Test
 	public final void testModeTable() throws Exception {
-		var table = App.Instance.demo_Module1.getTable1();
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		var table = App.getInstance().demo_Module1.getTable1();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			for (long key = 731101; key <= 731104; key++)
 				table.getOrAdd(key).setInt_1(-1);
 			return Procedure.Success;
 		}, "checkpoint.seed").call());
-		App.Instance.Zeze.checkpointRun();
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		App.getInstance().Zeze.checkpointRun();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			table.get(731101L);
 			table.getOrAdd(731102L).setInt_1(222);
 			return 0L;
 		}, "12").call());
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			table.get(731103L);
 			table.getOrAdd(731104L).setInt_1(444);
 			return 0L;
 		}, "34").call());
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			table.get(731102L);
 			table.getOrAdd(731103L).setInt_1(333);
 			return 0L;
 		}, "23").call());
-		App.Instance.Zeze.checkpointRun();
+		App.getInstance().Zeze.checkpointRun();
 
 		Assertions.assertEquals(-1, table.selectFromDatabase(731101L).getInt_1());
 		Assertions.assertEquals(222, table.selectFromDatabase(731102L).getInt_1());

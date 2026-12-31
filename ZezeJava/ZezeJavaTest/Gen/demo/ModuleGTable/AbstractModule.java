@@ -36,18 +36,15 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tGTable = new demo.ModuleGTable.tGTable();
         _tGTable2 = new demo.ModuleGTable.tGTable2();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
     public void Register() {
         // register protocol factory and handles
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGTable.getName()).getDatabaseName(), _tGTable);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGTable2.getName()).getDatabaseName(), _tGTable2);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGTable.getName()).getDatabaseName(), _tGTable);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGTable2.getName()).getDatabaseName(), _tGTable2);
         // register servlet
     }
 

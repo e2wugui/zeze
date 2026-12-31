@@ -107,6 +107,10 @@ public class LinkdApp {
 	}
 
 	public void registerService(@Nullable Data extra) throws Exception {
+		registerService(extra, 0);
+	}
+
+	public void registerService(@Nullable Data extra, int webSocketPort) throws Exception {
 		commandConsoleService.start();
 		var linkInfo = extra;
 		if (null == linkInfo)
@@ -127,15 +131,23 @@ public class LinkdApp {
 		zeze.requireServiceManager().editService(edit);
 
 		// 启动load服务和LoginQueueAgent网络服务。
-		// LinkdApp没有stop，不停止这两个服务。
 		var load = linkdLoad;
 		if (null != load) {
 			var agent = load.getLoginQueueAgent();
 			if (agent == null)
 				throw new IllegalStateException("LinkdLoad LoginQueueAgent is not initialized");
+			load.setPorts(linkInfo.getPort(), webSocketPort);
 			agent.start();
 			load.start();
 		}
+	}
+
+	public void stop() {
+		var errors = new Zeze.Util.Cleanup();
+		if (linkdLoad != null)
+			errors.run(linkdLoad::stop);
+		errors.run(commandConsoleService::stop);
+		errors.throwIfFailed();
 	}
 
 	public @Nullable LinkdLoad getLinkdLoad() {

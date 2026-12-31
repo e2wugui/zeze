@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Zeze.Util;
 
@@ -19,15 +20,204 @@ namespace Zeze.Gen.java
 
         public void Make()
         {
-            FileChunkGen fcg = new();
-            string fullDir = project.Solution.GetFullPath(srcDir);
-            string fullFileName = Path.Combine(fullDir, $"App.java");
-            if (fcg.LoadFile(fullFileName))
-            {
-                fcg.SaveFile(fullFileName, GenChunkByName);
+            MakeAbstractApp();
+            MakeStarterApp();
+        }
+
+        void MakeAbstractApp()
+        {
+            JSpecify.GenPackageInfo(project.Solution, genDir);
+            using StreamWriter sw = project.Solution.OpenWriter(genDir, "AbstractApp.java");
+            if (sw == null)
                 return;
+
+            var orderedStartModules = new List<Module>(project.AllOrderDefineModules.Count);
+            var seen = new HashSet<Module>();
+            foreach (var m in project.ModuleStartOrder)
+            {
+                if (!seen.Add(m))
+                    throw new InvalidOperationException($"Duplicate ModuleStartOrder: {m.Path(".")}");
+                orderedStartModules.Add(m);
             }
-            // new file
+            foreach (Module m in project.AllOrderDefineModules)
+            {
+                if (seen.Add(m))
+                    orderedStartModules.Add(m);
+            }
+
+            sw.WriteLine("// auto-generated @formatter:off");
+            sw.WriteLine("package " + project.Solution.Path() + ";");
+            sw.WriteLine();
+            sw.WriteLine("import org.jspecify.annotations.Nullable;");
+            sw.WriteLine();
+            sw.WriteLine("public abstract class AbstractApp extends Zeze.ManagedApp {");
+            sw.WriteLine("    @FunctionalInterface");
+            sw.WriteLine("    public interface PreModuleInit {");
+            sw.WriteLine("        void init(App app) throws Exception;");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            // Core: pre-assemble Zeze + Services before constructing App subclasses
+            sw.WriteLine("    public static final class Core {");
+            sw.WriteLine("        public final Zeze.Application Zeze;");
+            foreach (Service m in project.Services.Values)
+                sw.WriteLine($"        public final {m.FullName} {m.Name};");
+            sw.WriteLine();
+            sw.WriteLine("        public Core() throws Exception {");
+            sw.WriteLine("            this(null);");
+            sw.WriteLine("        }");
+            sw.WriteLine();
+            sw.WriteLine("        public Core(Zeze.@Nullable Config config) throws Exception {");
+            sw.WriteLine($"            this.Zeze = new Zeze.Application(\"{project.Name}\", config);");
+            if (project.Services.Count > 0)
+            {
+                sw.WriteLine("            try {");
+                foreach (Service m in project.Services.Values)
+                    sw.WriteLine($"                this.{m.Name} = new {m.FullName}(this.Zeze);");
+                sw.WriteLine("            } catch (Throwable e) {");
+                sw.WriteLine("                this.Zeze.closeUninitialized(e);");
+                sw.WriteLine("                throw e;");
+                sw.WriteLine("            }");
+            }
+            sw.WriteLine("        }");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            // Final non-null fields
+            sw.WriteLine("    public final Zeze.Application Zeze;");
+            if (project.Services.Count > 0)
+            {
+                sw.WriteLine();
+                foreach (Service m in project.Services.Values)
+                    sw.WriteLine($"    public final {m.FullName} {m.Name};");
+            }
+            if (project.AllOrderDefineModules.Count > 0)
+            {
+                sw.WriteLine();
+                foreach (Module m in project.AllOrderDefineModules)
+                {
+                    string moduleName = Program.Upper1(m.Name);
+                    var fullname = m.Path("_");
+                    sw.WriteLine($"    public final {m.Path(".", $"Module{moduleName}")} {fullname};");
+                }
+            }
+            sw.WriteLine();
+
+            // Constructors
+            sw.WriteLine("    protected AbstractApp(Zeze.@Nullable Config config) throws Exception {");
+            sw.WriteLine("        this(new Core(config), null, null);");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    protected AbstractApp(Core core) throws Exception {");
+            sw.WriteLine("        this(core, null, null);");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    protected AbstractApp(Core core, Zeze.Netty.@Nullable HttpServer httpServer, @Nullable PreModuleInit beforeCreateModules) throws Exception {");
+            sw.WriteLine("        super(httpServer);");
+            sw.WriteLine("        this.Zeze = core.Zeze;");
+            foreach (Service m in project.Services.Values)
+                sw.WriteLine($"        this.{m.Name} = core.{m.Name};");
+            sw.WriteLine("        try {");
+            sw.WriteLine("            this.Zeze.initialize(this);");
+            sw.WriteLine("            if (beforeCreateModules != null)");
+            sw.WriteLine("                beforeCreateModules.init((App)this);");
+            if (project.AllOrderDefineModules.Count > 0)
+            {
+                sw.WriteLine("            var _modules_ = createModules(moduleClasses());");
+                int index = 0;
+                foreach (Module m in project.AllOrderDefineModules)
+                {
+                    string className = m.Path(".", "Module" + Program.Upper1(m.Name));
+                    var fullname = m.Path("_");
+                    sw.WriteLine($"            this.{fullname} = ({className})_modules_[{index}];");
+                    index++;
+                }
+            }
+            sw.WriteLine("        } catch (Throwable e) {");
+            sw.WriteLine("            this.Zeze.closeUninitialized(e);");
+            sw.WriteLine("            throw e;");
+            sw.WriteLine("        }");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            // Initialize may depend on final fields assigned by the concrete App constructor.
+            sw.WriteLine("    protected static App assemble(App app) throws Exception {");
+            var names = new List<string>();
+            foreach (Module m in project.AllOrderDefineModules)
+                names.Add("app." + m.Path("_"));
+            sw.WriteLine($"        app.initializeModules({string.Join(", ", names)});");
+            sw.WriteLine("        return app;");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            sw.WriteLine("    @Override");
+            sw.WriteLine("    public final Zeze.Application getZeze() {");
+            sw.WriteLine("        return Zeze;");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            sw.WriteLine("    public static Class<?>[] moduleClasses() {");
+            sw.WriteLine("        return new Class<?>[] {");
+            foreach (Module m in project.AllOrderDefineModules)
+                sw.WriteLine($"            {m.Path(".", "Module" + Program.Upper1(m.Name))}.class,");
+            sw.WriteLine("        };");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            sw.WriteLine("    protected final void startModules() throws Exception {");
+            if (orderedStartModules.Count > 0)
+                sw.WriteLine("        var app = (App)this;");
+            foreach (var m in orderedStartModules)
+            {
+                var name = m.Path("_");
+                sw.WriteLine($"        startComponent(() -> {name}.Start(app), () -> {name}.Stop(app));");
+            }
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            // startLastModules
+            sw.WriteLine("    @Override");
+            sw.WriteLine("    public void startLastModules() throws Exception {");
+            if (orderedStartModules.Count > 0)
+            {
+                sw.WriteLine("        lock();");
+                sw.WriteLine("        try {");
+                foreach (var m in orderedStartModules)
+                    sw.WriteLine($"            {m.Path("_")}.StartLast();");
+                sw.WriteLine("        } finally {");
+                sw.WriteLine("            unlock();");
+                sw.WriteLine("        }");
+            }
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            sw.WriteLine("    public final void stopBeforeModules() throws Exception {");
+            if (orderedStartModules.Count > 0)
+            {
+                sw.WriteLine("        runBeforeStop(");
+                for (int i = orderedStartModules.Count - 1; i >= 0; --i)
+                {
+                    var end = i == 0 ? ");" : ",";
+                    sw.WriteLine($"                {orderedStartModules[i].Path("_")}::StopBefore{end}");
+                }
+            }
+            sw.WriteLine("    }");
+            sw.WriteLine();
+
+            sw.WriteLine("    protected final void startService() throws Exception {");
+            foreach (Service m in project.Services.Values)
+                sw.WriteLine($"        startComponent({m.Name}::start, {m.Name}::stop);");
+            sw.WriteLine("    }");
+            sw.WriteLine("}");
+        }
+
+        void MakeStarterApp()
+        {
+            string fullDir = project.Solution.GetFullPath(srcDir);
+            string fullFileName = Path.Combine(fullDir, "App.java");
+            if (File.Exists(fullFileName))
+                return;
+
             FileSystem.CreateDirectory(fullDir);
             using StreamWriter sw = Program.OpenStreamWriter(fullFileName);
             if (sw == null)
@@ -36,302 +226,63 @@ namespace Zeze.Gen.java
             sw.WriteLine("package " + project.Solution.Path() + ";");
             sw.WriteLine();
             sw.WriteLine("import Zeze.Config;");
-            sw.WriteLine();
-            // sw.WriteLine(fcg.ChunkStartTag + " " + ChunkNameImport + " @formatter:off");
-            // ImportGen(sw);
-            // sw.WriteLine(fcg.ChunkEndTag + " " + ChunkNameImport + " @formatter:on");
-            // sw.WriteLine();
-            sw.WriteLine("public class App extends Zeze.AppBase {");
-            sw.WriteLine("    // private static final Logger logger = LogManager.getLogger(App.class);");
-            sw.WriteLine("    public static final App instance = new App();");
-            sw.WriteLine();
-            sw.WriteLine("    public void start() throws Exception {");
-            sw.WriteLine("        createZeze(Config.load(\"zeze.xml\"));");
-            sw.WriteLine("        createService();");
-            sw.WriteLine("        // new ProviderApp/LinkdApp");
-            sw.WriteLine("        createModules();");
-            sw.WriteLine("        Zeze.start(); // 启动数据库");
-            sw.WriteLine("        startModules(); // 启动模块,装载配置");
-            sw.WriteLine("        startService(); // 启动网络");
-            sw.WriteLine("        // logger.info(\"server started!\");");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void stop() throws Exception {");
-            sw.WriteLine("        stopService(); // 关闭网络");
-            sw.WriteLine("        stopModules(); // 关闭模块,卸载配置");
-            sw.WriteLine("        if (Zeze != null)");
-            sw.WriteLine("            Zeze.stop(); // 关闭数据库");
-            sw.WriteLine("        destroyModules();");
-            sw.WriteLine("        destroyServices();");
-            sw.WriteLine("        destroyZeze();");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    " + fcg.ChunkStartTag + " " + ChunkNameAppGen + " @formatter:off");
-            AppGen(sw);
-            sw.WriteLine("    " + fcg.ChunkEndTag + " " + ChunkNameAppGen + " @formatter:on");
-            sw.WriteLine("}");
-        }
-
-        const string ChunkNameAppGen = "GEN APP";
-        const string ChunkNameImport = "IMPORT GEN";
-
-        void GenChunkByName(StreamWriter writer, FileChunkGen.Chunk chunk)
-        {
-            switch (chunk.Name)
-            {
-                case ChunkNameAppGen:
-                    AppGen(writer);
-                    break;
-                case ChunkNameImport:
-                    ImportGen(writer);
-                    break;
-                default:
-                    throw new Exception("unknown Chunk.Name=" + chunk.Name);
-            }
-        }
-
-        void ImportGen(StreamWriter sw)
-        {
-            // sw.WriteLine("import java.util.*;");
-        }
-
-        void AppGen(StreamWriter sw)
-        {
-            sw.WriteLine("    public Zeze.@org.jspecify.annotations.Nullable Application Zeze;");
-            sw.WriteLine();
-
-            foreach (Service m in project.Services.Values)
-                sw.WriteLine("    public " + JSpecify.NullableOnLastName(m.FullName).Replace("@Nullable", "@org.jspecify.annotations.Nullable") + " " + m.Name + ";");
-            if (project.Services.Count > 0)
-                sw.WriteLine();
-
+            var http = false;
             foreach (Module m in project.AllOrderDefineModules)
+                http |= ModuleFormatter.HasServlet(m);
+            sw.WriteLine();
+            sw.WriteLine("public class App extends AbstractApp {");
+            sw.WriteLine("    private static final Singleton<App> singleton = new Singleton<>();");
+            sw.WriteLine();
+            sw.WriteLine("    public static App getInstance() {");
+            sw.WriteLine("        return singleton.get();");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    public static App startInstance() throws Exception {");
+            sw.WriteLine("        return singleton.start(() -> create(Config.load(\"zeze.xml\")), App::start);");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    public static App startInstance(Config config) throws Exception {");
+            sw.WriteLine("        return singleton.start(() -> create(config), App::start);");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    public static void stopInstance() throws Exception {");
+            sw.WriteLine("        singleton.stop();");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    public static App create(Config config) throws Exception {");
+            if (http)
             {
-                string moduleName = Program.Upper1(m.Name);
-                var fullname = m.Path("_");
-                sw.WriteLine($"    public {JSpecify.NullableOnLastName(m.Path(".", $"Module{moduleName}")).Replace("@Nullable", "@org.jspecify.annotations.Nullable")} {fullname};");
-            }
-            if (project.AllOrderDefineModules.Count > 0)
-                sw.WriteLine();
-
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public Zeze.Application getZeze() {");
-            sw.WriteLine("        return java.util.Objects.requireNonNull(Zeze, \"Zeze has not been created\");");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void createZeze() throws Exception {");
-            sw.WriteLine("        createZeze(null);");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public void createZeze(Zeze.@org.jspecify.annotations.Nullable Config config) throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            if (Zeze != null)");
-            sw.WriteLine("                throw new IllegalStateException(\"Zeze Has Created!\");");
-            sw.WriteLine();
-            sw.WriteLine($"            Zeze = new Zeze.Application(\"{project.Name}\", config);");
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public void createService() {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            foreach (Service m in project.Services.Values)
-                sw.WriteLine("            " + m.Name + " = new " + m.FullName + "(getZeze());");
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            if (project.AllOrderDefineModules.Count > 0)
-            {
-                sw.WriteLine("    public static Class<?>[] moduleClasses() {");
-                sw.WriteLine("        return new Class[] {");
-                foreach (Module m in project.AllOrderDefineModules)
-                {
-                    sw.WriteLine("            " + m.Path(".", "Module" + Program.Upper1(m.Name)) + ".class,");
-                }
-                sw.WriteLine("        };");
+                sw.WriteLine("        var core = new Core(config);");
+                sw.WriteLine("        try {");
+                sw.WriteLine("            return assemble(new App(core, new Zeze.Netty.HttpServer(core.Zeze)));");
+                sw.WriteLine("        } catch (Throwable failure) {");
+                sw.WriteLine("            core.Zeze.closeUninitialized(failure);");
+                sw.WriteLine("            throw failure;");
+                sw.WriteLine("        }");
                 sw.WriteLine("    }");
                 sw.WriteLine();
+                sw.WriteLine("    private App(Core core, Zeze.Netty.HttpServer server) throws Exception {");
+                sw.WriteLine("        super(core, server, null);");
             }
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public void createModules() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            getZeze().initialize(this);");
-
-            if (project.AllOrderDefineModules.Count > 0)
+            else
             {
-                sw.WriteLine("            var _modules_ = createModules(moduleClasses());");
+                sw.WriteLine("        return assemble(new App(new Core(config)));");
+                sw.WriteLine("    }");
                 sw.WriteLine();
-                int index = 0;
-                foreach (Module m in project.AllOrderDefineModules)
-                {
-                    string className = m.Path(".", "Module" + Program.Upper1(m.Name));
-                    var fullname = m.Path("_");
-                    sw.WriteLine($"            {fullname} = ({className})_modules_[" + index + "];");
-                    sw.WriteLine($"            {fullname}.Initialize(this);");
-                    sw.WriteLine($"            if (modules.put({fullname}.getFullName(), {fullname}) != null)");
-                    sw.WriteLine($"                throw new IllegalStateException(\"duplicate module name: {fullname}\");");
-                    sw.WriteLine();
-                    index++;
-                }
+                sw.WriteLine("    private App(Core core) throws Exception {");
+                sw.WriteLine("        super(core);");
             }
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
             sw.WriteLine("    }");
             sw.WriteLine();
-            sw.WriteLine("    public void destroyModules() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            for (int i = project.AllOrderDefineModules.Count - 1; i >= 0; --i)
-            {
-                var m = project.AllOrderDefineModules[i];
-                var fullname = m.Path("_");
-                sw.WriteLine("            " + fullname + " = null;");
-            }
-            sw.WriteLine("            modules.clear();");
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
+            sw.WriteLine("    public void start() throws Exception {");
+            sw.WriteLine("        startManaged(() -> {");
+            sw.WriteLine("            startModules();");
+            if (http)
+                sw.WriteLine("            startHttp(\"127.0.0.1\", Integer.getInteger(\"zeze.http.port\", 0));");
+            sw.WriteLine("            startService();");
+            sw.WriteLine("        });");
             sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void destroyServices() {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            foreach (Service m in project.Services.Values)
-                sw.WriteLine("            " + m.Name + " = null;");
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void destroyZeze() {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            Zeze = null;");
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void startModules() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            foreach (var m in project.ModuleStartOrder)
-            {
-                sw.WriteLine("            " + "java.util.Objects.requireNonNull(" + m.Path("_") + ").Start(this);");
-            }
-            foreach (Module m in project.AllOrderDefineModules)
-            {
-                if (!project.ModuleStartOrder.Contains(m))
-                    sw.WriteLine("            " + "java.util.Objects.requireNonNull(" + m.Path("_") + ").Start(this);");
-            }
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    @Override");
-            sw.WriteLine("    public void startLastModules() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            foreach (var m in project.ModuleStartOrder)
-            {
-                sw.WriteLine("            " + "java.util.Objects.requireNonNull(" + m.Path("_") + ").StartLast();");
-            }
-            foreach (Module m in project.AllOrderDefineModules)
-            {
-                if (!project.ModuleStartOrder.Contains(m))
-                    sw.WriteLine("            " + "java.util.Objects.requireNonNull(" + m.Path("_") + ").StartLast();");
-            }
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void stopModules() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            if (Zeze == null)");
-            sw.WriteLine("                return;");
-            for (int i = project.AllOrderDefineModules.Count - 1; i >= 0; --i)
-            {
-                var m = project.AllOrderDefineModules[i];
-                if (!project.ModuleStartOrder.Contains(m))
-                {
-                    var name = m.Path("_");
-                    sw.WriteLine("            if (" + name + " != null)");
-                    sw.WriteLine("                " + name + ".Stop(this);");
-                }
-            }
-            for (int i = project.ModuleStartOrder.Count - 1; i >= 0; --i)
-            {
-                var m = project.ModuleStartOrder[i];
-                var name = m.Path("_");
-                sw.WriteLine("            if (" + name + " != null)");
-                sw.WriteLine("                " + name + ".Stop(this);");
-            }
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void stopBeforeModules() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            if (Zeze == null)");
-            sw.WriteLine("                return;");
-            for (int i = project.AllOrderDefineModules.Count - 1; i >= 0; --i)
-            {
-                var m = project.AllOrderDefineModules[i];
-                if (!project.ModuleStartOrder.Contains(m))
-                {
-                    var name = m.Path("_");
-                    sw.WriteLine("            if (" + name + " != null)");
-                    sw.WriteLine("                " + name + ".StopBefore();");
-                }
-            }
-            for (int i = project.ModuleStartOrder.Count - 1; i >= 0; --i)
-            {
-                var m = project.ModuleStartOrder[i];
-                var name = m.Path("_");
-                sw.WriteLine("            if (" + name + " != null)");
-                sw.WriteLine("                " + name + ".StopBefore();");
-            }
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void startService() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            foreach (Service m in project.Services.Values)
-                sw.WriteLine("            " + "java.util.Objects.requireNonNull(" + m.Name + ").start();");
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void stopService() throws Exception {");
-            sw.WriteLine("        lock();");
-            sw.WriteLine("        try {");
-            foreach (Service m in project.Services.Values)
-            {
-                sw.WriteLine("            if (" + m.Name + " != null)");
-                sw.WriteLine("                " + m.Name + ".stop();");
-            }
-            sw.WriteLine("        } finally {");
-            sw.WriteLine("            unlock();");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
+            sw.WriteLine("}");
         }
     }
 }

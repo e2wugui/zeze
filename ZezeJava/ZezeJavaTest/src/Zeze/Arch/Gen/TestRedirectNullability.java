@@ -140,13 +140,7 @@ public class TestRedirectNullability {
 
 	@Test
 	public void builtInOnlineRedirectRetainsItsNullableParameterAndNullMarkedScope() throws Exception {
-		var app = new AppBase() {
-			@Override
-			public @Nullable Application getZeze() {
-				return null;
-			}
-		};
-		GeneratedCodecSupport.newGenerator().generateRedirectSources(tempDir.toString(), app,
+		GeneratedCodecSupport.newGenerator().generateRedirectSources(tempDir.toString(), AppBase.class,
 				new Class<?>[]{Zeze.Game.Online.class}, false);
 		var source = Files.readString(tempDir.resolve("Redirect_Zeze_Game_Online.java"));
 		var compiler = GeneratedCodecSupport.newCompiler();

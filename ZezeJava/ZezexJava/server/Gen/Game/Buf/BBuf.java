@@ -14,16 +14,19 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
             .field(2, "AttachTime", "long")
             .field(3, "ContinueTime", "long")
             .field(4, "Extra", BuffPayload.class)
+            .field(5, "ExpiryTimerId", "string")
             .build();
 
     private int _Id;
     private long _AttachTime; // 加入时间
     private long _ContinueTime; // 持续时间
     private final Game.Buf.BuffPayload _Extra; // 保存具体buf的不同属性
+    private String _ExpiryTimerId;
 
     private static final java.lang.invoke.VarHandle vh_Id;
     private static final java.lang.invoke.VarHandle vh_AttachTime;
     private static final java.lang.invoke.VarHandle vh_ContinueTime;
+    private static final java.lang.invoke.VarHandle vh_ExpiryTimerId;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -31,6 +34,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
             vh_Id = _l_.findVarHandle(BBuf.class, "_Id", int.class);
             vh_AttachTime = _l_.findVarHandle(BBuf.class, "_AttachTime", long.class);
             vh_ContinueTime = _l_.findVarHandle(BBuf.class, "_ContinueTime", long.class);
+            vh_ExpiryTimerId = _l_.findVarHandle(BBuf.class, "_ExpiryTimerId", String.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -118,15 +122,41 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         return (Game.Buf.BBufExtra)_Extra.getBean();
     }
 
-    public BBuf() {
-        _Extra = new Game.Buf.BuffPayload(4);
+    @Override
+    public String getExpiryTimerId() {
+        if (!isManaged())
+            return _ExpiryTimerId;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _ExpiryTimerId;
+        var log = (Zeze.Transaction.Logs.LogString)_t_.getLog(objectId() + 5);
+        return log != null ? log.stringValue() : _ExpiryTimerId;
     }
 
-    public BBuf(int _Id_, long _AttachTime_, long _ContinueTime_) {
+    public void setExpiryTimerId(String _v_) {
+        if (_v_ == null)
+            throw new IllegalArgumentException();
+        if (!isManaged()) {
+            _ExpiryTimerId = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogString(this, 5, vh_ExpiryTimerId, _v_));
+    }
+
+    public BBuf() {
+        _Extra = new Game.Buf.BuffPayload(4);
+        _ExpiryTimerId = "";
+    }
+
+    public BBuf(int _Id_, long _AttachTime_, long _ContinueTime_, @Nullable String _ExpiryTimerId_) {
         _Id = _Id_;
         _AttachTime = _AttachTime_;
         _ContinueTime = _ContinueTime_;
         _Extra = new Game.Buf.BuffPayload(4);
+        if (_ExpiryTimerId_ == null)
+            _ExpiryTimerId_ = "";
+        _ExpiryTimerId = _ExpiryTimerId_;
     }
 
     @Override
@@ -135,6 +165,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         setAttachTime(0);
         setContinueTime(0);
         _Extra.reset();
+        setExpiryTimerId("");
         _unknown_ = null;
     }
 
@@ -145,6 +176,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         setAttachTime(_o_.getAttachTime());
         setContinueTime(_o_.getContinueTime());
         _Extra.assign(_o_._Extra);
+        setExpiryTimerId(_o_.getExpiryTimerId());
         _unknown_ = _o_._unknown_;
     }
 
@@ -153,6 +185,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         setAttachTime(_o_.getAttachTime());
         setContinueTime(_o_.getContinueTime());
         _Extra = _o_._Extra.copy();
+        setExpiryTimerId(_o_.getExpiryTimerId());
         _unknown_ = _o_._unknown_;
     }
 
@@ -192,7 +225,8 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         _s_.append(_i1_).append("ContinueTime=").append(getContinueTime()).append(",\n");
         _s_.append(_i1_).append("Extra=");
         _Extra.buildString(_s_, _l_ + 8);
-        _s_.append('\n');
+        _s_.append(",\n");
+        _s_.append(_i1_).append("ExpiryTimerId=").append(getExpiryTimerId()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -252,6 +286,13 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
                 _x_.encode(_o_);
             }
         }
+        {
+            String _x_ = getExpiryTimerId();
+            if (!_x_.isEmpty()) {
+                _i_ = _o_.WriteTag(_i_, 5, ByteBuffer.BYTES);
+                _o_.WriteString(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -281,6 +322,11 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _Extra.reset();
+        if (_i_ == 5) {
+            setExpiryTimerId(_o_.ReadString(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setExpiryTimerId("");
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -300,6 +346,8 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         if (getContinueTime() != _b_.getContinueTime())
             return false;
         if (!_Extra.equals(_b_._Extra))
+            return false;
+        if (!getExpiryTimerId().equals(_b_.getExpiryTimerId()))
             return false;
         return true;
     }
@@ -332,6 +380,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         case 2: _AttachTime = _o_.ReadLong(_t_); return true;
         case 3: _ContinueTime = _o_.ReadLong(_t_); return true;
         case 4: _Extra.applyDelta(_t_, _o_); return true;
+        case 5: _ExpiryTimerId = _o_.ReadString(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -343,6 +392,9 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         setAttachTime(_r_.getLong(_pn_ + "AttachTime"));
         setContinueTime(_r_.getLong(_pn_ + "ContinueTime"));
         Zeze.Serialize.Helper.decodeJsonDynamic(_Extra, _r_.getString(_pn_ + "Extra"));
+        setExpiryTimerId(_r_.getString(_pn_ + "ExpiryTimerId"));
+        if (getExpiryTimerId() == null)
+            setExpiryTimerId("");
     }
 
     @Override
@@ -352,6 +404,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         _s_.appendLong(_pn_ + "AttachTime", getAttachTime());
         _s_.appendLong(_pn_ + "ContinueTime", getContinueTime());
         _s_.appendString(_pn_ + "Extra", Zeze.Serialize.Helper.encodeJson(_Extra));
+        _s_.appendString(_pn_ + "ExpiryTimerId", getExpiryTimerId());
     }
 
     @Override
@@ -361,6 +414,7 @@ public final class BBuf extends Zeze.Transaction.Collections.MapValueBean implem
         _v_.add(new Zeze.Transaction.VariableMeta(2, "AttachTime", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "ContinueTime", "long", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(4, "Extra", "dynamic", "", "Game.Buf.BBufExtra"));
+        _v_.add(new Zeze.Transaction.VariableMeta(5, "ExpiryTimerId", "string", "", ""));
         return _v_;
     }
 }

@@ -35,7 +35,7 @@ public class TestRoleTimer {
 				env.stopAll();
 			env.prepareNewEnvironment(0, 2, 1);
 		}
-		env.rebuildClients(2, ZezexTestEnv.ClientStartMode.TCP);
+		env.rebuildClients(2, ClientGame.App.Transport.TCP);
 	}
 
 	@AfterAll

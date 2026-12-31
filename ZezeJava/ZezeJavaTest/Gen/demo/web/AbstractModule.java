@@ -38,21 +38,18 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tHelloCount = new demo.web.tHelloCount("__1");
         _tMap2Bean1 = new demo.web.tMap2Bean1();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
     public void Register() {
         // register protocol factory and handles
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tHelloCount.getName()).getDatabaseName(), _tHelloCount);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tHelloCount.getName()).getDatabaseName(), _tHelloCount);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
         // register servlet
         var _reflect = new Zeze.Util.Reflect(getClass());
-        App.getHttpServer().addHandler("/demo/web/hellocount", 8192,
+        App.requireHttpServer().addHandler("/demo/web/hellocount", 8192,
                 _reflect.getTransactionLevel("OnServlethellocount", Zeze.Transaction.TransactionLevel.Serializable),
                 _reflect.getDispatchMode("OnServlethellocount", Zeze.Transaction.DispatchMode.Normal),
                 this::OnServlethellocount);
@@ -65,6 +62,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tHelloCount.getName()).getDatabaseName(), _tHelloCount);
         App.Zeze.removeTable(App.Zeze.getConfig().getTableConf(_tMap2Bean1.getName()).getDatabaseName(), _tMap2Bean1);
         // unregister servlet
-        App.getHttpServer().removeHandler("/demo/web/hellocount");
+        App.requireHttpServer().removeHandler("/demo/web/hellocount");
     }
 }

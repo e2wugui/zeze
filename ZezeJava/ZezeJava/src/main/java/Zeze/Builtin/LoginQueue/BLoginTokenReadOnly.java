@@ -21,4 +21,5 @@ public interface BLoginTokenReadOnly {
     Zeze.Net.Binary getToken();
     String getLinkIp();
     int getLinkPort();
+    int getWebSocketPort();
 }

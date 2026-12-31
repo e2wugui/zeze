@@ -9,7 +9,13 @@ import Zeze.Services.LoginQueueAgent;
 public class LinkdLoad extends LoadBase {
 	private final LinkdApp linkdApp;
 	private final String linkdIp;
-	private final int linkdPort;
+	private int linkdPort;
+	private int webSocketPort;
+
+	void setPorts(int port, int webSocketPort) {
+		linkdPort = port;
+		this.webSocketPort = webSocketPort;
+	}
 
 	public LinkdLoad(LinkdApp linkdApp) {
 		super(linkdApp.zeze);
@@ -56,6 +62,6 @@ public class LinkdLoad extends LoadBase {
 
 	@Override
 	protected void reportLoginQueueLoad(LoginQueueAgent loginQueueAgent, BLoad.Data load) {
-		loginQueueAgent.reportLinkLoad(load);
+		loginQueueAgent.reportLinkLoad(load, linkdPort, webSocketPort);
 	}
 }

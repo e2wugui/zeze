@@ -77,8 +77,7 @@ public class TestCookieSessionConcurrentInit {
 	@Test
 	public void testConcurrentFirstInitSingleSession() throws Exception {
 		Task.tryInitThreadPool();
-		var app = App.getInstance();
-		app.Start();
+		var app = App.startInstance();
 		var server = app.getHttpServer();
 		var handled = new CompletableFuture<Void>();
 		server.addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Normal, x -> {

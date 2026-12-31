@@ -23,19 +23,19 @@ public class CBasicSimpleAddConcurrent {
 
 	@Test
 	public void testBenchmark() throws Exception {
-		App.Instance.Stop();
-		App.Instance.Start();
+		App.stopInstance();
+		App.startInstance();
 		try {
 			MacroBench.run("C_Concurrent", Warmups, Rounds, AddCount, () -> {
 				for (long k = 0; k < ConcurrentLevel; ++k) {
 					final long rk = k;
-					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call());
+					Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> Remove(rk), "remove").call());
 				}
 				var tasks = new ArrayList<Future<Long>>(Batch);
 				for (int i = 0; i < AddCount; ++i) {
 					final long key = i % ConcurrentLevel;
 					tasks.add(TaskSpec.ofProcedure(
-							App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
+							App.getInstance().getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
 					if ((i + 1) % Batch == 0) {
 						for (var task : tasks)
 							Assertions.assertEquals(0L, task.get().longValue());
@@ -46,20 +46,20 @@ public class CBasicSimpleAddConcurrent {
 					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(CBasicSimpleAddConcurrent::Check, "check").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(CBasicSimpleAddConcurrent::Check, "check").call());
 			for (long k = 0; k < ConcurrentLevel; ++k) {
 				final long rk = k;
-				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call());
+				Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> Remove(rk), "remove").call());
 			}
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 
 	private static long Check() {
 		long sum = 0;
 		for (long i = 0; i < ConcurrentLevel; ++i) {
-			var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(i);
+			var r = App.getInstance().demo_Module1.getTable1().getOrAdd(i);
 			Assertions.assertEquals(AddCount / ConcurrentLevel + (i < AddCount % ConcurrentLevel ? 1 : 0),
 					r.getLong2(), "key=" + i);
 			sum += r.getLong2();
@@ -70,19 +70,19 @@ public class CBasicSimpleAddConcurrent {
 
 	@SuppressWarnings("unused")
 	private static long Add() {
-		var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(1L);
+		var r = App.getInstance().demo_Module1.getTable1().getOrAdd(1L);
 		r.setLong2(r.getLong2() + 1);
 		return 0;
 	}
 
 	private static long Add(long key) {
-		var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key);
+		var r = App.getInstance().demo_Module1.getTable1().getOrAdd(key);
 		r.setLong2(r.getLong2() + 1);
 		return 0;
 	}
 
 	private static long Remove(long key) {
-		Objects.requireNonNull(App.Instance.demo_Module1).getTable1().remove(key);
+		App.getInstance().demo_Module1.getTable1().remove(key);
 		return 0;
 	}
 }

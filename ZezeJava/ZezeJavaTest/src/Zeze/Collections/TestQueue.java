@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 public class TestQueue {
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@Test
@@ -26,7 +26,7 @@ public class TestQueue {
 	}
 
 	private static void checkQueue(String name, boolean push) throws Exception {
-		var app = requireNonNull(demo.App.getInstance().Zeze);
+		var app = demo.App.getInstance().Zeze;
 		var queue = app.getQueueModule().open(name, BMyBean.class);
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			queue.clear();
@@ -68,8 +68,8 @@ public class TestQueue {
 		// FND10 coll-01回归：排空（poll清空最后节点）→push→add曾产生零链接尾节点——add的值
 		// 从head不可达（数据丢失）且count虚高。修复后poll排空同步清尾键，衔接后数据全可达。
 		// 先完全排空再做绝对断言，对历史残留数据免疫。
-		var ret = requireNonNull(demo.App.getInstance().Zeze).newProcedure(() -> {
-			var queue = requireNonNull(demo.App.getInstance().Zeze).getQueueModule().open("test7", BMyBean.class);
+		var ret = demo.App.getInstance().Zeze.newProcedure(() -> {
+			var queue = demo.App.getInstance().Zeze.getQueueModule().open("test7", BMyBean.class);
 			for (int round = 0; round < 3; round++) { // 多轮覆盖"再排空再灌"的循环路径
 				while (queue.poll() != null) {
 					// 完全排空

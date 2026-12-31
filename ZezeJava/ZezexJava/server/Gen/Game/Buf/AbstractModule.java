@@ -8,7 +8,9 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final int ModuleId = 6;
     public static final String ModuleName = "Buf";
     public static final String ModuleFullName = "Game.Buf";
-    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
+            .extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, Game.Buf.BBuffExpiry.SCHEMA)
+            .build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }
@@ -30,17 +32,14 @@ public abstract class AbstractModule implements Zeze.IModule {
     public AbstractModule(Game.App app) {
         _tbufs = new Game.Buf.tbufs();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
     public void Register() {
         // register protocol factory and handles
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tbufs.getName()).getDatabaseName(), _tbufs);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tbufs.getName()).getDatabaseName(), _tbufs);
         // register servlet
     }
 

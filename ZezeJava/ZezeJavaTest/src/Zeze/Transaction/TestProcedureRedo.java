@@ -23,13 +23,13 @@ public class TestProcedureRedo {
 
 	@BeforeEach
 	public final void testInit() throws Exception {
-		App.getInstance().Start();
+		App.startInstance();
 	}
 
 	@AfterEach
 	public void testCleanup() {
 		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
-			java.util.Objects.requireNonNull(App.getInstance().demo_Module1).getTable1().remove(16785L);
+			App.getInstance().demo_Module1.getTable1().remove(16785L);
 			return Procedure.Success;
 		}, "redo.cleanup").call());
 	}
@@ -37,7 +37,7 @@ public class TestProcedureRedo {
 	@Test
 	public void testProcedureRedo() throws Exception {
 		var app = App.getInstance().getZeze();
-		var table = java.util.Objects.requireNonNull(App.getInstance().demo_Module1).getTable1();
+		var table = App.getInstance().demo_Module1.getTable1();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			var row = table.getOrAdd(16785L);
 			row.setLong2(1L);

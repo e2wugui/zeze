@@ -276,22 +276,16 @@ public class TestGenAbstractSerializablePredicate {
 	@Test
 	public void testFileModeTryCompile(@TempDir Path tempDir) throws Exception {
 		var generator = GeneratedCodecSupport.newGenerator();
-		var dummyApp = new AppBase() {
-			@Override
-			public @Nullable Application getZeze() {
-				return null; // 文件模式只读app.getClass()匹配构造器，不触碰zeze
-			}
-		};
 
 		// 正路径：顶层模块类可编译，照常写盘
-		generator.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{TrialCompileTopModule.class}, true);
+		generator.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{TrialCompileTopModule.class}, true);
 		var goodFile = tempDir.resolve(GenModule.REDIRECT_PREFIX
 				+ TrialCompileTopModule.class.getName().replace('.', '_') + ".java");
 		Assertions.assertTrue(Files.exists(goodFile), "可编译产物必须写盘");
 
 		// 负路径：嵌套fixture类的生成源码（extends含$）不可编译——写盘前必须拦下
 		var ex = Assertions.assertThrows(IllegalStateException.class,
-				() -> generator.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{NestModule.class}, true));
+				() -> generator.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{NestModule.class}, true));
 		Assertions.assertTrue(String.valueOf(ex.getCause()).contains("Unable to compile")
 						&& ex.getMessage().contains(NestModule.class.getName()),
 				"试编译失败须带编译诊断与模块上下文: " + ex);

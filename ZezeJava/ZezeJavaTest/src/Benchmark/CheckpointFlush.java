@@ -35,18 +35,18 @@ public class CheckpointFlush {
 	}
 
 	private static void bench(CheckpointFlushMode mode) throws Exception {
-		App.Instance.Stop();
+		App.stopInstance();
 		var cfg = Config.load("zeze.xml");
 		cfg.setCheckpointPeriod(Integer.MAX_VALUE); // disable auto flush
 		cfg.setCheckpointFlushMode(mode);
-		App.Instance.Start(cfg);
+		App.startInstance(cfg);
 		try {
 			var count = 1_0000;
 			var futures = new ArrayList<Future<Long>>();
 			for (int i = 0; i < count; ++i) {
 				long key = i;
-				futures.add(TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-					Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key).setLong2(key);
+				futures.add(TaskSpec.ofProcedure(App.getInstance().getZeze().newProcedure(() -> {
+					App.getInstance().demo_Module1.getTable1().getOrAdd(key).setLong2(key);
 					return 0;
 				}, "modify")).submitNow());
 				if ((i+1) % 100 == 0) {
@@ -58,12 +58,12 @@ public class CheckpointFlush {
 			for (var future : futures)
 				Assertions.assertEquals(0L, future.get().longValue());
 			var b = new Zeze.Util.Benchmark();
-			App.Instance.getZeze().checkpointRun();
+			App.getInstance().getZeze().checkpointRun();
 			var name = "flush " + mode;
 			b.report(name, count);
 			System.out.println(ZezeCounter.instance.snapshotAndReset().formattedLog());
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 }

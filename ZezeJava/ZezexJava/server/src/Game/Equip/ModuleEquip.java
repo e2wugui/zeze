@@ -11,7 +11,7 @@ import Zeze.Transaction.Collections.Map2Change;
 
 public final class ModuleEquip extends AbstractModule {
 	public void Start(App app) {
-		_tequip.getChangeListenerMap().addListener(new ItemsChangeListener());
+		_tequip.getChangeListenerMap().addListener(new ItemsChangeListener(app));
 	}
 
 	public void Stop(App app) {
@@ -19,6 +19,11 @@ public final class ModuleEquip extends AbstractModule {
 
 	private static class ItemsChangeListener implements ChangeListener {
 		private static final String Name = "Game.Equip.Items";
+		private final Game.App app;
+
+		ItemsChangeListener(Game.App app) {
+			this.app = app;
+		}
 
 		public static String getName() {
 			return Name;
@@ -35,7 +40,7 @@ public final class ModuleEquip extends AbstractModule {
 				changed.Argument.setChangeTag(BChangedResult.ChangeTagRecordChanged);
 				changed.Argument.getItemsReplace().putAll(Objects.requireNonNull(bequips).getItems());
 
-				OnlineSpec.ofReliableNotify(Objects.requireNonNull(Game.App.Instance.getProvider().getOnline()), (Long)key, getName()).send(changed);
+				OnlineSpec.ofReliableNotify(Objects.requireNonNull(app.Provider.getOnline()), (Long)key, getName()).send(changed);
 				break;
 			case Changes.Record.Edit:
 				// 增量变化，通知变更。
@@ -47,13 +52,13 @@ public final class ModuleEquip extends AbstractModule {
 					var replacements = changed2.Argument.getItemsReplace();
 					notemap2.forEachModified(replacements::put, changed2.Argument.getItemsRemove()::add);
 					notemap2.forEachChanged((k, value, child) -> replacements.put(k, value));
-					OnlineSpec.ofReliableNotify(Objects.requireNonNull(Game.App.Instance.getProvider().getOnline()), (Long)key, getName()).send(changed2);
+					OnlineSpec.ofReliableNotify(Objects.requireNonNull(app.Provider.getOnline()), (Long)key, getName()).send(changed2);
 				}
 				break;
 			case Changes.Record.Remove:
 				SEquipement changed3 = new SEquipement();
 				changed3.Argument.setChangeTag(BChangedResult.ChangeTagRecordIsRemoved);
-				OnlineSpec.ofReliableNotify(Objects.requireNonNull(Game.App.Instance.getProvider().getOnline()), (Long)key, getName()).send(changed3);
+				OnlineSpec.ofReliableNotify(Objects.requireNonNull(app.Provider.getOnline()), (Long)key, getName()).send(changed3);
 				break;
 			}
 		}

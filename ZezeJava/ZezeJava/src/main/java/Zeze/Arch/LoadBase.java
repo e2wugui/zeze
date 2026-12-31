@@ -8,6 +8,7 @@ import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.LoginQueueAgent;
 import Zeze.Services.ServiceManager.BServerLoad;
+import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 
 /**
@@ -58,6 +59,11 @@ public abstract class LoadBase {
 		return overload;
 	}
 
+	public final void startProvider() {
+		overload.register(Task.getThreadPool(), zeze.getConfig());
+		start();
+	}
+
 	public final void start() {
 		start(getLoadConfig().getDigestionDelayExSeconds());
 	}
@@ -76,12 +82,19 @@ public abstract class LoadBase {
 	}
 
 	public final void stop() throws Exception {
-		// 靠 stopped 标志让自续定时链自然终止，避免与重排竞争。
-		stopped = true;
-		overload.close();
+		synchronized (this) {
+			stopped = true;
+			if (timerTask != null) {
+				timerTask.cancel(false);
+				timerTask = null;
+			}
+		}
+		var errors = new Zeze.Util.Cleanup();
+		errors.run(overload::close);
 		var agent = loginQueueAgent;
 		if (agent != null)
-			agent.stop();
+			errors.run(agent::stop);
+		errors.throwIfFailed();
 	}
 
 	public abstract int getOnlineLocalCount();

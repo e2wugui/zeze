@@ -47,8 +47,7 @@ public abstract class AbstractModule implements Zeze.IModule {
         _trole = new Game.Login.trole();
         _trolename = new Game.Login.trolename();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
@@ -72,11 +71,9 @@ public abstract class AbstractModule implements Zeze.IModule {
             App.Server.AddFactoryHandle(4551632983L, factoryHandle); // 1, 256665687
         }
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_taccount.getName()).getDatabaseName(), _taccount);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_trole.getName()).getDatabaseName(), _trole);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_trolename.getName()).getDatabaseName(), _trolename);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_taccount.getName()).getDatabaseName(), _taccount);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_trole.getName()).getDatabaseName(), _trole);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_trolename.getName()).getDatabaseName(), _trolename);
         // register servlet
     }
 

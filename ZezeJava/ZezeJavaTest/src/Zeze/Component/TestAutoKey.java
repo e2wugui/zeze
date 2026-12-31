@@ -1,7 +1,5 @@
 package Zeze.Component;
 
-import static java.util.Objects.requireNonNull;
-
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Procedure;
@@ -22,21 +20,21 @@ public class TestAutoKey {
 
 	@Test
 	public void restartResumesAtReservedWatermark() throws Exception {
-		var app = App.getInstance();
-		app.Stop();
+		App.stopInstance();
 		Config.DatabaseConf database = null;
 		long watermark = -1;
 		for (int round = 0; round < 3; round++) {
+			var config = Config.load();
+			// 重启要重建网络服务，但 RocksDb 必须重新打开首轮分配的目录。
+			if (database != null && database.getDatabaseType() == Config.DbType.RocksDb) {
+				config.getDatabaseConfMap().put("", database);
+				config.setGlobalCoordinatorHostNameOrAddress(null);
+			}
+			var app = App.create(config);
 			try {
-				var config = Config.load();
-				// 重启要重建网络服务，但 RocksDb 必须重新打开首轮分配的目录。
-				if (database != null && database.getDatabaseType() == Config.DbType.RocksDb) {
-					config.getDatabaseConfMap().put("", database);
-					config.setGlobalCoordinatorHostNameOrAddress(null);
-				}
-				app.Start(config);
+				app.start();
 				database = config.getDatabaseConfMap().get("");
-				var zeze = requireNonNull(app.Zeze);
+				var zeze = app.Zeze;
 				var serverId = zeze.getConfig().getServerId();
 				var key = zeze.getAutoKey("test1");
 				var seed = key.getSeed();
@@ -54,7 +52,7 @@ public class TestAutoKey {
 				}
 				Assertions.assertEquals(watermark, key.getSeed(), "reserved round=" + round);
 			} finally {
-				app.Stop();
+				app.stop();
 			}
 		}
 	}

@@ -14,13 +14,13 @@ import org.junit.jupiter.api.Test;
 public class TestMemorySize {
 	@BeforeEach
 	public void before() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@Test
 	public void testMemorySize() throws Exception {
-		var table = requireNonNull(App.Instance.demo_Module1).tMemorySize();
-		var app = requireNonNull(App.Instance.Zeze);
+		var table = App.getInstance().demo_Module1.tMemorySize();
+		var app = App.getInstance().Zeze;
 		Assertions.assertEquals(0, table.getCacheSize());
 		for (long key : new long[]{1, 2}) {
 			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
@@ -40,8 +40,8 @@ public class TestMemorySize {
 
 	@Test
 	public void testMemoryCache() {
-		var table = requireNonNull(App.Instance.demo_Module1).tMemorySize();
-		var app = requireNonNull(App.Instance.Zeze);
+		var table = App.getInstance().demo_Module1.tMemorySize();
+		var app = App.getInstance().Zeze;
 		Assertions.assertEquals(0, app.newProcedure(() -> {
 			table.remove(9L);
 			return 0;

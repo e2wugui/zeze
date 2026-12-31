@@ -12,6 +12,7 @@ namespace Zeze.Builtin.LoginQueue
         public Zeze.Net.Binary Token;
         public string LinkIp;
         public int LinkPort;
+        public int WebSocketPort;
 
         public BLoginToken()
         {
@@ -36,7 +37,8 @@ namespace Zeze.Builtin.LoginQueue
             level += 4;
             sb.Append(Zeze.Util.Str.Indent(level)).Append("Token").Append('=').Append(Token).Append(',').Append(Environment.NewLine);
             sb.Append(Zeze.Util.Str.Indent(level)).Append("LinkIp").Append('=').Append(LinkIp).Append(',').Append(Environment.NewLine);
-            sb.Append(Zeze.Util.Str.Indent(level)).Append("LinkPort").Append('=').Append(LinkPort).Append(Environment.NewLine);
+            sb.Append(Zeze.Util.Str.Indent(level)).Append("LinkPort").Append('=').Append(LinkPort).Append(',').Append(Environment.NewLine);
+            sb.Append(Zeze.Util.Str.Indent(level)).Append("WebSocketPort").Append('=').Append(WebSocketPort).Append(Environment.NewLine);
             level -= 4;
             sb.Append(Zeze.Util.Str.Indent(level)).Append('}');
         }
@@ -68,6 +70,14 @@ namespace Zeze.Builtin.LoginQueue
                     _o_.WriteInt(_x_);
                 }
             }
+            {
+                int _x_ = WebSocketPort;
+                if (_x_ != 0)
+                {
+                    _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                    _o_.WriteInt(_x_);
+                }
+            }
             _o_.WriteByte(0);
         }
 
@@ -90,6 +100,11 @@ namespace Zeze.Builtin.LoginQueue
                 LinkPort = _o_.ReadInt(_t_);
                 _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
             }
+            if (_i_ == 4)
+            {
+                WebSocketPort = _o_.ReadInt(_t_);
+                _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+            }
             while (_t_ != 0)
             {
                 _o_.SkipUnknownField(_t_);
@@ -110,6 +125,9 @@ namespace Zeze.Builtin.LoginQueue
             case 3:
                 LinkPort = _o_.ReadInt(_t_);
                 return true;
+            case 4:
+                WebSocketPort = _o_.ReadInt(_t_);
+                return true;
             default: return base.ApplyDeltaField(_i_, _t_, _o_);
             }
         }
@@ -119,6 +137,7 @@ namespace Zeze.Builtin.LoginQueue
             Token = Zeze.Net.Binary.Empty;
             LinkIp = "";
             LinkPort = 0;
+            WebSocketPort = 0;
         }
     }
 }

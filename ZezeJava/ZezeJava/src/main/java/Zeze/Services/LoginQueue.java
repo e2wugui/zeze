@@ -235,6 +235,7 @@ public class LoginQueue extends AbstractLoginQueue {
 		var p = new PutLoginToken();
 		p.Argument.setLinkIp(link.getServiceIp());
 		p.Argument.setLinkPort(link.getServicePort());
+		p.Argument.setWebSocketPort(link.getWebSocketPort());
 		var token = new BToken.Data();
 		token.setServerId(providerServerId);
 		token.setExpireTime(System.currentTimeMillis() + eLoginTokenExpireTime);

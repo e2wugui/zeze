@@ -42,19 +42,16 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tNodeRoot = new Game.LongSet.tNodeRoot();
         _tNodes = new Game.LongSet.tNodes();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
     public void Register() {
         // register protocol factory and handles
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tIndexs.getName()).getDatabaseName(), _tIndexs);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tNodeRoot.getName()).getDatabaseName(), _tNodeRoot);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tNodes.getName()).getDatabaseName(), _tNodes);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tIndexs.getName()).getDatabaseName(), _tIndexs);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tNodeRoot.getName()).getDatabaseName(), _tNodeRoot);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tNodes.getName()).getDatabaseName(), _tNodes);
         // register servlet
     }
 

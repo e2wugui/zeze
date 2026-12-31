@@ -61,17 +61,9 @@ public class TestGenModuleInheritedRedirect {
 	@TempDir
 	Path tempDir;
 
-	private final AppBase dummyApp = new AppBase() {
-		@Override
-		public @Nullable Application getZeze() {
-			return null; // 离线生成模式只读app.getClass()匹配构造器，不触碰zeze
-		}
-	};
-
-	/** 继承的redirect方法必须触发生成：拦截方法覆盖+handles注册。 */
 	@Test
 	public void testInheritedRedirectGenerated() throws Exception {
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{LeafModule.class}, false);
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{LeafModule.class}, false);
 
 		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX
 				+ LeafModule.class.getName().replace('.', '_') + ".java");
@@ -89,7 +81,7 @@ public class TestGenModuleInheritedRedirect {
 	/** 派生类重声明同签名：去重后只生成一次（重复生成会产生重复方法无法编译）。 */
 	@Test
 	public void testOverriddenSignatureNotDuplicated() throws Exception {
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{OverrideLeafModule.class}, false);
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{OverrideLeafModule.class}, false);
 
 		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX
 				+ OverrideLeafModule.class.getName().replace('.', '_') + ".java");

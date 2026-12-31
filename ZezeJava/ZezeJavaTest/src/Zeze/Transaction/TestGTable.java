@@ -24,15 +24,15 @@ import org.junit.jupiter.api.Test;
 public class TestGTable {
 	@Test
 	public void testGTable1Basic() throws Exception {
-		App.getInstance().Start();
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable();
+		App.startInstance();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable();
 			table.remove(1L);
 			return 0;
 		}, "Remove Record").call());
 		// putGTable
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable();
 			var gTable1 = table.getOrAdd(1L);
 			Assertions.assertNull(gTable1.getGTable().get(1, 1));
 			gTable1.getGTable().put(1, 1, 1);
@@ -43,8 +43,8 @@ public class TestGTable {
 			return 0;
 		}, "putGTable").call());
 		// check and put 2 and rollback
-		Assertions.assertEquals(Procedure.LogicError, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable();
+		Assertions.assertEquals(Procedure.LogicError, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable();
 			var gTable1 = table.getOrAdd(1L);
 			Assertions.assertNull(gTable1.getGTable().get(2, 2));
 			gTable1.getGTable().put(2, 2, 2);
@@ -52,8 +52,8 @@ public class TestGTable {
 			return Procedure.LogicError; // rollback
 		}, "putGTableRollback").call());
 		// check 1 exist and 2 null
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable();
 			var gTable1 = table.getOrAdd(1L);
 			Assertions.assertNotNull(gTable1.getGTable().get(1, 1));
 			Assertions.assertNull(gTable1.getGTable().get(2, 2));
@@ -63,15 +63,15 @@ public class TestGTable {
 
 	@Test
 	public void testGTable2Basic() throws Exception {
-		App.getInstance().Start();
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable2();
+		App.startInstance();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable2();
 			table.remove(1L);
 			return 0;
 		}, "Remove Record").call());
 		// putGTable
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable2();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable2();
 			var gTable1 = table.getOrAdd(1L);
 			Assertions.assertNull(gTable1.getGTable().get(1, 1));
 			gTable1.getGTable().put(1, 1, new Bean1());
@@ -79,8 +79,8 @@ public class TestGTable {
 			return 0;
 		}, "putGTable").call());
 		// check and put 2 and rollback
-		Assertions.assertEquals(Procedure.LogicError, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable2();
+		Assertions.assertEquals(Procedure.LogicError, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable2();
 			var gTable1 = table.getOrAdd(1L);
 			Assertions.assertNull(gTable1.getGTable().get(2, 2));
 			gTable1.getGTable().put(2, 2, new Bean1());
@@ -88,23 +88,23 @@ public class TestGTable {
 			return Procedure.LogicError; // rollback
 		}, "putGTableRollback").call());
 		// check 1 exist and 2 null
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable2();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable2();
 			var gTable1 = table.getOrAdd(1L);
 			Assertions.assertNotNull(gTable1.getGTable().get(1, 1));
 			Assertions.assertNull(gTable1.getGTable().get(2, 2));
 			return 0; // readonly and commit
 		}, "checkGTable").call());
-		Assertions.assertEquals(Procedure.LogicError, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable2();
+		Assertions.assertEquals(Procedure.LogicError, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable2();
 			var gTable1 = table.getOrAdd(1L);
 			var bean1 = gTable1.getGTable().get(1, 1);
 			Assertions.assertNotNull(bean1);
 			bean1.setIntVar(123);
 			return Procedure.LogicError; // rollback
 		}, "setGTableBeanRollback").call());
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable2();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable2();
 			var gTable1 = table.getOrAdd(1L);
 			var bean1 = gTable1.getGTable().get(1, 1);
 			Assertions.assertNotNull(bean1);
@@ -154,14 +154,14 @@ public class TestGTable {
 
 	@Test
 	public void testGTableRowCol() throws Exception {
-		App.getInstance().Start();
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable();
+		App.startInstance();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable();
 			table.remove(1L);
 			return 0;
 		}, "Remove Record").call());
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.getInstance().demo_ModuleGTable).getGTable();
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var table = App.getInstance().demo_ModuleGTable.getGTable();
 			var gTable1 = table.getOrAdd(1L);
 			gTable1.getGTable().put(1, 1, 11);
 			gTable1.getGTable().put(1, 2, 12);

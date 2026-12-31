@@ -61,8 +61,6 @@ public class TestGlobal {
 
 	@Test
 	public final void test2App() throws Exception {
-		demo.App app1 = new demo.App();
-		demo.App app2 = new demo.App();
 		var config1 = Config.load("zeze.xml");
 		config1.setServerId(1);
 		var config2 = Config.load("zeze.xml");
@@ -73,21 +71,21 @@ public class TestGlobal {
 		harness.TestDatabaseConfig.keepOriginal(config1, Zeze.Config.DbType.RocksDb);
 		harness.TestDatabaseConfig.keepOriginal(config2, Zeze.Config.DbType.RocksDb);
 
-		try {
-			app1.Start(config1);
-			app2.Start(config2);
-			Assertions.assertEquals(Procedure.Success, requireNonNull(app1.Zeze).newProcedure(() -> {
-				requireNonNull(app1.demo_Module1).getTable1().getOrAdd(6785L);
+		try (var app1 = demo.App.create(config1); var app2 = demo.App.create(config2)) {
+			app1.start();
+			app2.start();
+			Assertions.assertEquals(Procedure.Success, app1.Zeze.newProcedure(() -> {
+				app1.demo_Module1.getTable1().getOrAdd(6785L);
 				return Procedure.Success;
 			}, "RemoveClean").call());
-			Assertions.assertEquals(Procedure.Success, requireNonNull(app2.Zeze).newProcedure(() -> {
-				requireNonNull(app2.demo_Module1).getTable1().getOrAdd(6785L);
+			Assertions.assertEquals(Procedure.Success, app2.Zeze.newProcedure(() -> {
+				app2.demo_Module1.getTable1().getOrAdd(6785L);
 				return Procedure.Success;
 			}, "RemoveClean").call());
 
 			// 只删除一个app里面的记录就够了。
-			Assertions.assertEquals(Procedure.Success, requireNonNull(app1.Zeze).newProcedure(() -> {
-				requireNonNull(app1.demo_Module1).getTable1().remove(6785L);
+			Assertions.assertEquals(Procedure.Success, app1.Zeze.newProcedure(() -> {
+				app1.demo_Module1.getTable1().remove(6785L);
 				return Procedure.Success;
 			}, "RemoveClean").call());
 
@@ -110,22 +108,16 @@ public class TestGlobal {
 				first.cancel(true);
 			}
 
-			Assertions.assertEquals(Procedure.Success, requireNonNull(app1.Zeze).newProcedure(() -> {
-				int last1 = Objects.requireNonNull(requireNonNull(app1.demo_Module1).getTable1().get(6785L)).getInt_1();
+			Assertions.assertEquals(Procedure.Success, app1.Zeze.newProcedure(() -> {
+				int last1 = Objects.requireNonNull(app1.demo_Module1.getTable1().get(6785L)).getInt_1();
 				Assertions.assertEquals(countAll, last1);
 				return Procedure.Success;
 			}, "CheckResult1").call());
-			Assertions.assertEquals(Procedure.Success, requireNonNull(app2.Zeze).newProcedure(() -> {
-				int last2 = Objects.requireNonNull(requireNonNull(app2.demo_Module1).getTable1().get(6785L)).getInt_1();
+			Assertions.assertEquals(Procedure.Success, app2.Zeze.newProcedure(() -> {
+				int last2 = Objects.requireNonNull(app2.demo_Module1.getTable1().get(6785L)).getInt_1();
 				Assertions.assertEquals(countAll, last2);
 				return Procedure.Success;
 			}, "CheckResult2").call());
-		} finally {
-			try {
-				app2.Stop();
-			} finally {
-				app1.Stop();
-			}
 		}
 	}
 
@@ -145,8 +137,8 @@ public class TestGlobal {
 			Future<Long>[] tasks = new Future[n];
 			try {
 				for (int i = 0; i < n; ++i) {
-					tasks[i] = Zeze.Util.TaskSpec.ofProcedure(requireNonNull(app.Zeze).newProcedure(() -> {
-						BValue b = requireNonNull(app.demo_Module1).getTable1().getOrAdd(6785L);
+					tasks[i] = Zeze.Util.TaskSpec.ofProcedure(app.Zeze.newProcedure(() -> {
+						BValue b = app.demo_Module1.getTable1().getOrAdd(6785L);
 						b.setInt_1(b.getInt_1() + 1);
 						PrintLog log = new PrintLog(b, b, appId);
 						//noinspection DataFlowIssue

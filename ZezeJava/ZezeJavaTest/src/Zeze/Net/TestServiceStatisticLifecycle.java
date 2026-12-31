@@ -27,6 +27,8 @@ public class TestServiceStatisticLifecycle {
 		try {
 			var service = new Service(name);
 			try {
+				assertNull(current(service), "construction must not start periodic work");
+				service.start();
 				var first = current(service);
 				assertNotNull(first);
 				service.start();

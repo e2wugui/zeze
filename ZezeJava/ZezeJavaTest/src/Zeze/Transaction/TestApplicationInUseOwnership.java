@@ -112,7 +112,9 @@ public class TestApplicationInUseOwnership {
 			assertThrows(IllegalStateException.class, app::start);
 			assertEquals(2, attempts.size());
 			assertNotSame(attempts.get(0), attempts.get(1));
-			assertTrue(attempts.get(0).held);
+			assertEquals(Application.StartState.eStopped, app.getStartState());
+			assertFalse(attempts.get(0).held);
+			assertEquals(1, attempts.get(0).clears);
 		} finally {
 			app.stop();
 		}

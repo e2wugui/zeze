@@ -86,25 +86,22 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tRoleSocial = new demo.Game.tRoleSocial();
         _tSession = new demo.Game.tSession();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
     public void Register() {
         // register protocol factory and handles
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAuctionOrder.getName()).getDatabaseName(), _tAuctionOrder);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAuctionShard.getName()).getDatabaseName(), _tAuctionShard);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGuild.getName()).getDatabaseName(), _tGuild);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMail.getName()).getDatabaseName(), _tMail);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRole.getName()).getDatabaseName(), _tRole);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleBag.getName()).getDatabaseName(), _tRoleBag);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleQuest.getName()).getDatabaseName(), _tRoleQuest);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleSocial.getName()).getDatabaseName(), _tRoleSocial);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tSession.getName()).getDatabaseName(), _tSession);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAuctionOrder.getName()).getDatabaseName(), _tAuctionOrder);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tAuctionShard.getName()).getDatabaseName(), _tAuctionShard);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tGuild.getName()).getDatabaseName(), _tGuild);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tMail.getName()).getDatabaseName(), _tMail);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRole.getName()).getDatabaseName(), _tRole);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleBag.getName()).getDatabaseName(), _tRoleBag);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleQuest.getName()).getDatabaseName(), _tRoleQuest);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRoleSocial.getName()).getDatabaseName(), _tRoleSocial);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tSession.getName()).getDatabaseName(), _tSession);
         // register servlet
     }
 

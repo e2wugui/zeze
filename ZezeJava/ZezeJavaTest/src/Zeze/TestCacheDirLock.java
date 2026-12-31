@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,10 +56,8 @@ public class TestCacheDirLock {
 					"同serverId第二实例必须在删目录前被锁拒绝（修复前deleteDirectory互删活跃目录）");
 			assertTrue(ex.getMessage().contains("serverId=" + SERVER_ID),
 					"报错必须带serverId与路径上下文便于定位，实际: " + ex.getMessage());
-			try {
-				app2.stop(); // eStarting滞留实例的清理路径（锁未获取，释放为空操作）
-			} catch (Throwable ignored) {
-			}
+			assertEquals(Application.StartState.eStopped, app2.getStartState());
+			app2.stop();
 
 			// 首实例不受影响：目录未被误删，事务照常。
 			var rc = app1.newProcedure(() -> 0L, "CacheDirLock.StillAlive").call();
@@ -102,17 +101,38 @@ public class TestCacheDirLock {
 	public void testStopsAndDeletesLocalDatabaseAfterTableStartupFailure() throws Exception {
 		var directory = Path.of("zeze_local_" + SERVER_ID);
 		var app = new Application("LocalDatabasePartialStart", newConf());
-		// 启动完成本地库初始化后，默认数据库查找失败，终止统一开表流程。
-		app.addTable("", new demo.Module1.tMemorySize());
-		var missing = app.getDatabases().remove("");
+		// 在开表锁处注入失败，验证错误发生时本地库已打开，start 返回前已释放。
+		var failure = new IllegalStateException("injected table lock failure");
+		var failing = new Zeze.Transaction.Database(null, new Config.DatabaseConf()) {
+			{
+				setDirectOperates(new NullOperates() {
+					@Override
+					public boolean tryLock() {
+						assertTrue(Files.isRegularFile(directory.resolve("CURRENT")));
+						throw failure;
+					}
+				});
+			}
+
+			@Override
+			public Table openTable(String name, int id) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Transaction beginTransaction() {
+				throw new UnsupportedOperationException();
+			}
+		};
+		app.getDatabases().put("original", app.getDatabase(""));
+		app.getDatabases().put("", failing);
 		try {
-			assertThrows(IllegalStateException.class, app::start);
-			assertTrue(Files.isRegularFile(directory.resolve("CURRENT")), "失败前本地库必须已经实际打开");
+			assertSame(failure, assertThrows(IllegalStateException.class, app::start));
+			assertEquals(Application.StartState.eStopped, app.getStartState());
+			assertFalse(Files.exists(directory));
 		} finally {
-			app.getDatabases().put("", missing); // 恢复注册，让停机流程可以注销内建表并关闭原库。
 			app.stop();
 		}
-		assertFalse(Files.exists(directory));
 		try (var ignored = FileMutex.acquire(directory + ".lock", "test after failed start")) {
 			assertEquals(Application.StartState.eStopped, app.getStartState());
 		}

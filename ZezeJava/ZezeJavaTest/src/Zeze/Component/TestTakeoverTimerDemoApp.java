@@ -125,13 +125,13 @@ public class TestTakeoverTimerDemoApp {
 
 	@BeforeEach
 	public void setUp() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 	}
 
 	@Test
 	@Timeout(60)
 	public void testTimerTakeoverFires() throws Exception {
-		var app = App.Instance.Zeze;
+		var app = App.getInstance().Zeze;
 		Assertions.assertNotNull(requireNonNull(app).getTimer(), "demo.App的Timer必须已由ProviderApp.startLast启动");
 		Assertions.assertNotEquals("off", app.getTakeover().getMode(), "demo.App的Takeover必须启用（默认on）");
 
@@ -194,7 +194,7 @@ public class TestTakeoverTimerDemoApp {
 	@Test
 	@Timeout(60)
 	public void testTimerTakeoverViaSuspectBroadcast() throws Exception {
-		var app = App.Instance.Zeze;
+		var app = App.getInstance().Zeze;
 		Assertions.assertNotNull(requireNonNull(app).getTimer());
 
 		// 1. 死者的SM会话：轻量Agent连接demo.App所连的同一个SM（默认127.0.0.1:5001，

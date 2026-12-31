@@ -30,17 +30,14 @@ public abstract class AbstractModule implements Zeze.IModule {
     public AbstractModule(Game.App app) {
         _tskills = new Game.Skill.tskills();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
     public void Register() {
         // register protocol factory and handles
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tskills.getName()).getDatabaseName(), _tskills);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tskills.getName()).getDatabaseName(), _tskills);
         // register servlet
     }
 

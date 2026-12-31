@@ -37,8 +37,8 @@ public class TestGlobalCoordinatorWithRaft {
 
 	private static String ConfigFileName = "global.raft.xml";
 
-	private final App App1 = new App();
-	private final App App2 = new App();
+	private @Nullable App App1;
+	private @Nullable App App2;
 
 	private final LongHashMap<Long> Errors = new LongHashMap<>();
 	private final ArrayList<FailAction> FailActions = new ArrayList<>();
@@ -107,16 +107,14 @@ public class TestGlobalCoordinatorWithRaft {
 		harness.TestDatabaseConfig.keepOriginal(conf1, Zeze.Config.DbType.RocksDb);
 		harness.TestDatabaseConfig.keepOriginal(conf2, Zeze.Config.DbType.RocksDb);
 
-		App1.Start(conf1);
-		App2.Start(conf2);
-
-		ClearCurrentCount();
-
-		try {
+		try (var first = App.create(conf1); var second = App.create(conf2)) {
+			App1 = first;
+			App2 = second;
+			App1.start();
+			App2.start();
+			ClearCurrentCount();
 			RunTrace();
 		} finally {
-			//App1.Stop();
-			//App2.Stop();
 			for (var globalRaft : GlobalRafts.values())
 				globalRaft.Stop();
 		}
@@ -290,13 +288,15 @@ public class TestGlobalCoordinatorWithRaft {
 		AtomicInteger finalCount1 = new AtomicInteger();
 		AtomicInteger finalCount2 = new AtomicInteger();
 
-		task2[0] = TaskSpec.ofProcedure(requireNonNull(App1.Zeze).newProcedure(() -> {
-			finalCount1.set(TestConcurrency(App1, count, 1));
+		var app1 = requireNonNull(App1);
+		var app2 = requireNonNull(App2);
+		task2[0] = TaskSpec.ofProcedure(app1.Zeze.newProcedure(() -> {
+			finalCount1.set(TestConcurrency(app1, count, 1));
 			return Procedure.Success;
 		}, testName)).submitNow();
 
-		task2[1] = TaskSpec.ofProcedure(requireNonNull(App2.Zeze).newProcedure(() -> {
-			finalCount2.set(TestConcurrency(App2, count, 2));
+		task2[1] = TaskSpec.ofProcedure(app2.Zeze.newProcedure(() -> {
+			finalCount2.set(TestConcurrency(app2, count, 2));
 			return Procedure.Success;
 		}, testName)).submitNow();
 
@@ -317,8 +317,8 @@ public class TestGlobalCoordinatorWithRaft {
 	private static int TestConcurrency(App app, int count, int appId) {
 		Future<?>[] tasks = new Future[count];
 		for (int i = 0; i < tasks.length; i++) {
-			tasks[i] = TaskSpec.ofProcedure(requireNonNull(app.Zeze).newProcedure(() -> {
-				var v = requireNonNull(app.demo_Module1).getTable1().getOrAdd(99L);
+			tasks[i] = TaskSpec.ofProcedure(app.Zeze.newProcedure(() -> {
+				var v = app.demo_Module1.getTable1().getOrAdd(99L);
 				v.setInt_1(v.getInt_1() + 1);
 
 				System.out.printf("appId %d value %d timestamp %s%n", appId, v.getInt_1(), System.currentTimeMillis());
@@ -354,11 +354,12 @@ public class TestGlobalCoordinatorWithRaft {
 	private long GetCurrentCount() {
 		AtomicLong count = new AtomicLong();
 		int tryCount = 30;
+		var app1 = requireNonNull(App1);
 		for (int i = 0; i < tryCount; i++) {
-			var result = requireNonNull(App1.Zeze).newProcedure(() -> {
-				if (0 == requireNonNull(App1.demo_Module1).getTable1().getOrAdd(99L).getInt_1() && 0 != this.ExpectCount.get())
+			var result = app1.Zeze.newProcedure(() -> {
+				if (0 == app1.demo_Module1.getTable1().getOrAdd(99L).getInt_1() && 0 != this.ExpectCount.get())
 					return Procedure.LogicError;
-				count.set(App1.demo_Module1.getTable1().getOrAdd(99L).getInt_1());
+				count.set(app1.demo_Module1.getTable1().getOrAdd(99L).getInt_1());
 				return Procedure.Success;
 			}, "GetCurrentCount").call();
 			if (result == Procedure.Success)
@@ -369,10 +370,11 @@ public class TestGlobalCoordinatorWithRaft {
 
 	private void ClearCurrentCount() {
 		try {
-			requireNonNull(App1.Zeze).newProcedure(() -> {
-				var val = requireNonNull(App1.demo_Module1).getTable1().get(99L);
+			var app1 = requireNonNull(App1);
+			app1.Zeze.newProcedure(() -> {
+				var val = app1.demo_Module1.getTable1().get(99L);
 				if (val != null) {
-					App1.demo_Module1.getTable1().remove(99L);
+					app1.demo_Module1.getTable1().remove(99L);
 				}
 				return Procedure.Success;
 			}, "ClearData").call();

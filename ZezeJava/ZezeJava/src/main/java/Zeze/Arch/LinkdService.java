@@ -43,29 +43,23 @@ public class LinkdService extends HandshakeServer {
 	private final AtomicLong loginTimes = new AtomicLong();
 	private final LongAdder busyParseFailures = new LongAdder();
 	private volatile long lastBusyParseWarnTime;
-	private final @Nullable TimerFuture<Long> limitSpeedFuture; // 限速周期任务句柄：stop时cancel
 
 	public LinkdService(String name, Application zeze) {
 		super(name, zeze);
 		setNoProcedure(true); // 不启用事务。
-
-		if (getSocketOptions().getOverBandwidth() != null) {
-			var lastSendSize = new OutLong();
-			limitSpeedFuture = TaskSpec.ofAction(() -> {
-				updateRecvSendSize();
-				long sendSize = getSendSize();
-				curSendSpeed = sendSize - lastSendSize.value;
-				lastSendSize.value = sendSize;
-			}).schedulePeriodNow(1000, 1000);
-		} else
-			limitSpeedFuture = null;
 	}
 
 	@Override
-	public void stop() throws Exception {
-		if (limitSpeedFuture != null)
-			limitSpeedFuture.cancel(false);
-		super.stop();
+	protected @Nullable TimerFuture<Long> startServiceTask() {
+		if (getSocketOptions().getOverBandwidth() == null)
+			return null;
+		var lastSendSize = new OutLong();
+		return TaskSpec.ofAction(() -> {
+			updateRecvSendSize();
+			long sendSize = getSendSize();
+			curSendSpeed = sendSize - lastSendSize.value;
+			lastSendSize.value = sendSize;
+		}).schedulePeriodNow(1000, 1000);
 	}
 
 	public long getLoginTimes() {

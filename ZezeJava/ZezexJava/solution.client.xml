@@ -94,6 +94,7 @@
 			<variable id="2" name="AttachTime" type="long"/> 加入时间
 			<variable id="3" name="ContinueTime" type="long"/> 持续时间
 			<variable id="4" name="Extra" type="BuffPayload"/> 保存具体buf的不同属性
+			<variable id="5" name="ExpiryTimerId" type="string"/>
 		</bean>
 		<bean name="BBufs">
 			<variable id="1" name="Bufs" type="map" key="int" value="BBuf"/>

@@ -22,4 +22,5 @@ public interface BServerLoadReadOnly {
     String getServiceIp();
     int getServicePort();
     Zeze.Builtin.Provider.BLoadReadOnly getLoadReadOnly();
+    int getWebSocketPort();
 }

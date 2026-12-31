@@ -30,8 +30,8 @@ public class FDispatchPoolThroughput {
 	@Test
 	public void testBenchmark() throws Exception {
 		var virtual = PropertiesHelper.getBool("useVirtualThread", true);
-		App.Instance.Stop();
-		App.Instance.Start();
+		App.stopInstance();
+		App.startInstance();
 		try {
 			MacroBench.run("F_DispatchPool_" + (virtual ? "Virtual" : "Platform"), Warmups, Rounds, AddCount, () -> {
 				removeAll();
@@ -39,7 +39,7 @@ public class FDispatchPoolThroughput {
 				for (int i = 0; i < AddCount; ++i) {
 					final long key = i % ConcurrentLevel;
 					tasks.add(TaskSpec.ofProcedure(
-							App.Instance.getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
+							App.getInstance().getZeze().newProcedure(() -> Add(key), "Add")).submitNow());
 					if ((i + 1) % Batch == 0) {
 						for (var task : tasks)
 							Assertions.assertEquals(0L, task.get().longValue());
@@ -50,10 +50,10 @@ public class FDispatchPoolThroughput {
 					Assertions.assertEquals(0L, task.get().longValue());
 			});
 			System.out.println(Zeze.Util.ZezeCounter.instance.snapshotAndReset().formattedLog());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(FDispatchPoolThroughput::Check, "check").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(FDispatchPoolThroughput::Check, "check").call());
 			removeAll();
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 
@@ -82,7 +82,7 @@ public class FDispatchPoolThroughput {
 	private static long Check() {
 		long sum = 0;
 		for (long key = 0; key < ConcurrentLevel; ++key) {
-			var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key);
+			var r = App.getInstance().demo_Module1.getTable1().getOrAdd(key);
 			sum += r.getLong2();
 		}
 		Assertions.assertEquals(AddCount, sum);
@@ -90,7 +90,7 @@ public class FDispatchPoolThroughput {
 	}
 
 	private static long Add(long key) {
-		var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key);
+		var r = App.getInstance().demo_Module1.getTable1().getOrAdd(key);
 		r.setLong2(r.getLong2() + 1);
 		return 0;
 	}
@@ -98,12 +98,12 @@ public class FDispatchPoolThroughput {
 	private static void removeAll() throws Exception {
 		for (long key = 0; key < ConcurrentLevel; ++key) {
 			final long rk = key;
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> Remove(rk), "remove").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> Remove(rk), "remove").call());
 		}
 	}
 
 	private static long Remove(long key) {
-		Objects.requireNonNull(App.Instance.demo_Module1).getTable1().remove(key);
+		App.getInstance().demo_Module1.getTable1().remove(key);
 		return 0;
 	}
 }

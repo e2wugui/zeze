@@ -22,25 +22,25 @@ public class DBasicContainerTransaction {
 
 	@Test
 	public void testBenchmark() throws Exception {
-		App.Instance.Stop();
-		App.Instance.Start();
+		App.stopInstance();
+		App.startInstance();
 		try {
 			MacroBench.run("D_ContainerTransaction", Warmups, Rounds, TxnCount, () -> {
 				clearAll();
 				for (int i = 0; i < TxnCount; ++i) {
 					final int key = i % Keys;
 					final int value = i;
-					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> add(key, value), "add").call());
+					Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> add(key, value), "add").call());
 				}
 			});
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(DBasicContainerTransaction::check, "check").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(DBasicContainerTransaction::check, "check").call());
 		} finally {
 			clearAll();
 		}
 	}
 
 	private static long add(long key, int i) {
-		var bean = Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().getOrAdd(key);
+		var bean = App.getInstance().demo_web.getMap2Bean1().getOrAdd(key);
 		var b1 = new demo.Bean1();
 		b1.setV1(i);
 		for (int j = 0; j < 4; ++j)
@@ -52,7 +52,7 @@ public class DBasicContainerTransaction {
 	private static long check() {
 		int entries = 0;
 		for (long key = 0; key < Keys; ++key) {
-			var bean = Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().getOrAdd(key);
+			var bean = App.getInstance().demo_web.getMap2Bean1().getOrAdd(key);
 			entries += bean.getMap2().size();
 			var b1 = Objects.requireNonNull(bean.getMap2().get((int)key));
 			int last = TxnCount - 1 - (TxnCount - 1 - (int)key) % Keys;
@@ -66,9 +66,9 @@ public class DBasicContainerTransaction {
 	}
 
 	private static void clearAll() throws Exception {
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
 			for (long key = 0; key < Keys; ++key)
-				Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().remove(key);
+				App.getInstance().demo_web.getMap2Bean1().remove(key);
 			return 0L;
 		}, "clear").call());
 	}

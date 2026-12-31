@@ -46,6 +46,7 @@ public class TestRpc {
 			Assertions.assertEquals(1234, first.Result.getInt_1());
 		} finally {
 			// 原先成功路径也不清理（2026-09-20审核）：selector/监听端口泄漏至JVM退出
+			listener.close(); // 手动创建的监听不在 ServiceConf 的 Acceptor 清单中。
 			if (client != null)
 				client.stop();
 			server.stop();

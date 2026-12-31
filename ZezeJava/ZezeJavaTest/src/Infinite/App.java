@@ -14,11 +14,11 @@ import org.apache.logging.log4j.Logger;
 
 public class App {
 	private static final Logger logger = LogManager.getLogger(App.class);
-	final demo.App app = new demo.App();
+	final demo.App app;
 	private final Config config;
 	final CollectionWorkload collectionWorkload;
 
-	public App(int serverId) {
+	public App(int serverId) throws Exception {
 		config = Config.load("zeze.xml");
 		// Simulate起AppCount个App同进程双活：仅RocksDb目标豁免重定向（每库独立目录=5 App
 		// 各自孤立存储破坏集群语义，且目录锁不支持同进程多App）；MySQL/PG/MongoDb/Dbh2
@@ -61,13 +61,14 @@ public class App {
 		tflush.setCacheFactor(1.0f);
 
 		config.getServiceConfMap().remove("TestServer");
-		collectionWorkload = new CollectionWorkload(this.app);
 
 		for (var dbCfg : config.getDatabaseConfMap().values()) {
 			var dc = dbCfg.getDruidConf();
 			if (dc != null && (dc.maxActive == null || dc.maxActive > 4))
 				dc.maxActive = 4;
 		}
+		this.app = demo.App.create(config);
+		collectionWorkload = new CollectionWorkload(this.app);
 	}
 
 	public int getServerId() {
@@ -75,11 +76,11 @@ public class App {
 	}
 
 	public void Start() throws Exception {
-		app.Start(config);
+		app.start();
 	}
 
 	public void Stop() throws Exception {
-		app.Stop();
+		app.stop();
 	}
 
 	void Run(Tasks.Task task) {

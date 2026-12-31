@@ -36,11 +36,11 @@ public class KCheckpointUnderCommitFlood {
 
 	@Test
 	public void benchFlood() throws Exception {
-		App.Instance.Stop();
+		App.stopInstance();
 		var cfg = Config.load("zeze.xml");
 		cfg.setCheckpointPeriod(Integer.MAX_VALUE); // 关自动周期，flush 节奏由本场景显式驱动
 		cfg.setCheckpointFlushMode(CheckpointFlushMode.MultiThreadMerge);
-		App.Instance.Start(cfg);
+		App.startInstance(cfg);
 		try {
 			prepare();
 			var flushIterations = new AtomicLong();
@@ -52,7 +52,7 @@ public class KCheckpointUnderCommitFlood {
 					while (!stop.get()) {
 						var t0 = System.nanoTime();
 						try {
-							App.Instance.getZeze().checkpointRun();
+							App.getInstance().getZeze().checkpointRun();
 						} catch (Exception e) {
 							throw Task.forceThrow(e);
 						}
@@ -71,8 +71,8 @@ public class KCheckpointUnderCommitFlood {
 					for (int done = 0; done < TxnCount; done++) {
 						while (submitted < TxnCount && submitted - done < InFlight) {
 							final long key = submitted++ % Keys;
-							var task = TaskSpec.ofProcedure(App.Instance.getZeze().newProcedure(() -> {
-								var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key);
+							var task = TaskSpec.ofProcedure(App.getInstance().getZeze().newProcedure(() -> {
+								var r = App.getInstance().demo_Module1.getTable1().getOrAdd(key);
 								r.setLong2(r.getLong2() + 1);
 								return 0L;
 							}, "floodWrite"));
@@ -94,9 +94,9 @@ public class KCheckpointUnderCommitFlood {
 			// 活性断言：任何一轮里 flusher 都必须持续推进（迭代数随轮次单调增长是软信号；
 			// 硬故障形态是饥饿导致的停顿，由上面的 maxFlushMs 与 flushLockWait 分布呈报）。
 			Assertions.assertTrue(flushIterations.get() >= Rounds, "flusher 整轮未推进，疑似饿死");
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(KCheckpointUnderCommitFlood::Check, "check").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(KCheckpointUnderCommitFlood::Check, "check").call());
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 
@@ -106,7 +106,7 @@ public class KCheckpointUnderCommitFlood {
 		long base = TxnCount / Keys, rem = TxnCount % Keys;
 		for (long k = 0; k < Keys; ++k) {
 			long expectPerKey = (long)(Warmups + Rounds) * (base + (k < rem ? 1 : 0));
-			Assertions.assertEquals(expectPerKey, Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(k).getLong2(),
+			Assertions.assertEquals(expectPerKey, App.getInstance().demo_Module1.getTable1().getOrAdd(k).getLong2(),
 					"key=" + k);
 		}
 		return 0;
@@ -117,11 +117,11 @@ public class KCheckpointUnderCommitFlood {
 		// 随后冲散，让测量轮从干净编组状态开始。
 		for (long key = 0; key < Keys; ++key) {
 			final long k = key;
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(k).setLong2(0L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				App.getInstance().demo_Module1.getTable1().getOrAdd(k).setLong2(0L);
 				return 0L;
 			}, "prepare").call());
 		}
-		App.Instance.getZeze().checkpointRun();
+		App.getInstance().getZeze().checkpointRun();
 	}
 }

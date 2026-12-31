@@ -20,23 +20,26 @@ public class ModuleRedirectRank {
 
 	@BeforeEach
 	protected void setUp() throws Exception {
-		app1 = App.Instance;
-		app2 = new App();
+		app1 = App.create(new String[]{"-ServerId", "30"});
+		app2 = App.create(new String[]{"-ServerId", "31", "-ProviderDirectPort", "20002"});
 
-		app1.Start(new String[]{"-ServerId", "30"});
-		app2.Start(new String[]{"-ServerId", "31", "-ProviderDirectPort", "20002"});
-		harness.TestEnv.waitServerRegistered(app1.getZeze(), 30, 31);
-		harness.TestEnv.waitServerRegistered(app2.getZeze(), 30, 31);
+		app1.start();
+		app2.start();
+		harness.TestEnv.waitServerRegistered(app1.Zeze, 30, 31);
+		harness.TestEnv.waitServerRegistered(app2.Zeze, 30, 31);
 	}
 
 	@AfterEach
-	protected void tearDown() {
-		assertAll(app2::stopBeforeModules, app1::stopBeforeModules, app2::Stop, app1::Stop);
+	protected void tearDown() throws Exception {
+		if (app2 != null)
+			assertAll(app2::stopBeforeModules, app1::stopBeforeModules, app2::stop, app1::stop);
+		else if (app1 != null)
+			app1.stop();
 	}
 
 	@Test
 	public void testRedirect() throws Exception {
-		var rank = Objects.requireNonNull(app1.Game_Rank);
+		var rank = app1.Game_Rank;
 		checkServer(rank, 30, 111);
 		checkServer(rank, 31, 222);
 		checkServer(rank, 30, 333);

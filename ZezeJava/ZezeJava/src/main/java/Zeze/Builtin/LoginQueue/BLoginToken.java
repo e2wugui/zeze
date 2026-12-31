@@ -13,15 +13,18 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
             .field(1, "Token", "binary")
             .field(2, "LinkIp", "string")
             .field(3, "LinkPort", "int")
+            .field(4, "WebSocketPort", "int")
             .build();
 
     private Zeze.Net.Binary _Token;
     private String _LinkIp;
     private int _LinkPort;
+    private int _WebSocketPort;
 
     private static final java.lang.invoke.VarHandle vh_Token;
     private static final java.lang.invoke.VarHandle vh_LinkIp;
     private static final java.lang.invoke.VarHandle vh_LinkPort;
+    private static final java.lang.invoke.VarHandle vh_WebSocketPort;
 
     static {
         var _l_ = java.lang.invoke.MethodHandles.lookup();
@@ -29,6 +32,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
             vh_Token = _l_.findVarHandle(BLoginToken.class, "_Token", Zeze.Net.Binary.class);
             vh_LinkIp = _l_.findVarHandle(BLoginToken.class, "_LinkIp", String.class);
             vh_LinkPort = _l_.findVarHandle(BLoginToken.class, "_LinkPort", int.class);
+            vh_WebSocketPort = _l_.findVarHandle(BLoginToken.class, "_WebSocketPort", int.class);
         } catch (ReflectiveOperationException _e_) {
             throw Zeze.Util.Task.forceThrow(_e_);
         }
@@ -98,12 +102,32 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 3, vh_LinkPort, _v_));
     }
 
+    @Override
+    public int getWebSocketPort() {
+        if (!isManaged())
+            return _WebSocketPort;
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyRead(this);
+        if (_t_ == null)
+            return _WebSocketPort;
+        var log = (Zeze.Transaction.Logs.LogInt)_t_.getLog(objectId() + 4);
+        return log != null ? log.value : _WebSocketPort;
+    }
+
+    public void setWebSocketPort(int _v_) {
+        if (!isManaged()) {
+            _WebSocketPort = _v_;
+            return;
+        }
+        var _t_ = Zeze.Transaction.Transaction.getCurrentVerifyWrite(this);
+        _t_.putLog(new Zeze.Transaction.Logs.LogInt(this, 4, vh_WebSocketPort, _v_));
+    }
+
     public BLoginToken() {
         _Token = Zeze.Net.Binary.Empty;
         _LinkIp = "";
     }
 
-    public BLoginToken(Zeze.Net.@Nullable Binary _Token_, @Nullable String _LinkIp_, int _LinkPort_) {
+    public BLoginToken(Zeze.Net.@Nullable Binary _Token_, @Nullable String _LinkIp_, int _LinkPort_, int _WebSocketPort_) {
         if (_Token_ == null)
             _Token_ = Zeze.Net.Binary.Empty;
         _Token = _Token_;
@@ -111,6 +135,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
             _LinkIp_ = "";
         _LinkIp = _LinkIp_;
         _LinkPort = _LinkPort_;
+        _WebSocketPort = _WebSocketPort_;
     }
 
     @Override
@@ -118,6 +143,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         setToken(Zeze.Net.Binary.Empty);
         setLinkIp("");
         setLinkPort(0);
+        setWebSocketPort(0);
         _unknown_ = null;
     }
 
@@ -137,6 +163,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         setToken(_o_._Token);
         setLinkIp(_o_._LinkIp);
         setLinkPort(_o_._LinkPort);
+        setWebSocketPort(_o_._WebSocketPort);
         _unknown_ = null;
     }
 
@@ -146,6 +173,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         setToken(_o_.getToken());
         setLinkIp(_o_.getLinkIp());
         setLinkPort(_o_.getLinkPort());
+        setWebSocketPort(_o_.getWebSocketPort());
         _unknown_ = _o_._unknown_;
     }
 
@@ -184,7 +212,8 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _s_.append("Zeze.Builtin.LoginQueue.BLoginToken: {\n");
         _s_.append(_i1_).append("Token=").append(getToken()).append(",\n");
         _s_.append(_i1_).append("LinkIp=").append(getLinkIp()).append(",\n");
-        _s_.append(_i1_).append("LinkPort=").append(getLinkPort()).append('\n');
+        _s_.append(_i1_).append("LinkPort=").append(getLinkPort()).append(",\n");
+        _s_.append(_i1_).append("WebSocketPort=").append(getWebSocketPort()).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -237,6 +266,13 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
                 _o_.WriteInt(_x_);
             }
         }
+        {
+            int _x_ = getWebSocketPort();
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
         _o_.writeAllUnknownFields(_i_, _ui_, _u_);
         _o_.WriteByte(0);
     }
@@ -261,6 +297,11 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             setLinkPort(0);
+        if (_i_ == 4) {
+            setWebSocketPort(_o_.ReadInt(_t_));
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            setWebSocketPort(0);
         //noinspection ConstantValue
         _unknown_ = _o_.readAllUnknownFields(_i_, _t_, _u_);
     }
@@ -279,12 +320,16 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
             return false;
         if (getLinkPort() != _b_.getLinkPort())
             return false;
+        if (getWebSocketPort() != _b_.getWebSocketPort())
+            return false;
         return true;
     }
 
     @Override
     public boolean negativeCheck() {
         if (getLinkPort() < 0)
+            return true;
+        if (getWebSocketPort() < 0)
             return true;
         return false;
     }
@@ -295,6 +340,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         case 1: _Token = _o_.ReadBinary(_t_); return true;
         case 2: _LinkIp = _o_.ReadString(_t_); return true;
         case 3: _LinkPort = _o_.ReadInt(_t_); return true;
+        case 4: _WebSocketPort = _o_.ReadInt(_t_); return true;
         default: return super.applyDeltaField(_i_, _t_, _o_);
         }
     }
@@ -310,6 +356,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         if (getLinkIp() == null)
             setLinkIp("");
         setLinkPort(_r_.getInt(_pn_ + "LinkPort"));
+        setWebSocketPort(_r_.getInt(_pn_ + "WebSocketPort"));
     }
 
     @Override
@@ -318,6 +365,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _s_.appendBinary(_pn_ + "Token", getToken());
         _s_.appendString(_pn_ + "LinkIp", getLinkIp());
         _s_.appendInt(_pn_ + "LinkPort", getLinkPort());
+        _s_.appendInt(_pn_ + "WebSocketPort", getWebSocketPort());
     }
 
     @Override
@@ -326,6 +374,7 @@ public final class BLoginToken extends Zeze.Transaction.Bean implements BLoginTo
         _v_.add(new Zeze.Transaction.VariableMeta(1, "Token", "binary", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(2, "LinkIp", "string", "", ""));
         _v_.add(new Zeze.Transaction.VariableMeta(3, "LinkPort", "int", "", ""));
+        _v_.add(new Zeze.Transaction.VariableMeta(4, "WebSocketPort", "int", "", ""));
         return _v_;
     }
 
@@ -336,6 +385,7 @@ public static final class Data extends Zeze.Transaction.Data {
     private Zeze.Net.Binary _Token;
     private String _LinkIp;
     private int _LinkPort;
+    private int _WebSocketPort;
 
     public Zeze.Net.Binary getToken() {
         return _Token;
@@ -365,12 +415,20 @@ public static final class Data extends Zeze.Transaction.Data {
         _LinkPort = _v_;
     }
 
+    public int getWebSocketPort() {
+        return _WebSocketPort;
+    }
+
+    public void setWebSocketPort(int _v_) {
+        _WebSocketPort = _v_;
+    }
+
     public Data() {
         _Token = Zeze.Net.Binary.Empty;
         _LinkIp = "";
     }
 
-    public Data(Zeze.Net.@Nullable Binary _Token_, @Nullable String _LinkIp_, int _LinkPort_) {
+    public Data(Zeze.Net.@Nullable Binary _Token_, @Nullable String _LinkIp_, int _LinkPort_, int _WebSocketPort_) {
         if (_Token_ == null)
             _Token_ = Zeze.Net.Binary.Empty;
         _Token = _Token_;
@@ -378,6 +436,7 @@ public static final class Data extends Zeze.Transaction.Data {
             _LinkIp_ = "";
         _LinkIp = _LinkIp_;
         _LinkPort = _LinkPort_;
+        _WebSocketPort = _WebSocketPort_;
     }
 
     @Override
@@ -385,6 +444,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Token = Zeze.Net.Binary.Empty;
         _LinkIp = "";
         _LinkPort = 0;
+        _WebSocketPort = 0;
     }
 
     @Override
@@ -403,6 +463,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Token = _o_.getToken();
         _LinkIp = _o_.getLinkIp();
         _LinkPort = _o_.getLinkPort();
+        _WebSocketPort = _o_.getWebSocketPort();
     }
 
     public void assign(BLoginToken.Data _o_) {
@@ -411,6 +472,7 @@ public static final class Data extends Zeze.Transaction.Data {
         _Token = _o_._Token;
         _LinkIp = _o_._LinkIp;
         _LinkPort = _o_._LinkPort;
+        _WebSocketPort = _o_._WebSocketPort;
     }
 
     @Override
@@ -449,7 +511,8 @@ public static final class Data extends Zeze.Transaction.Data {
         _s_.append("Zeze.Builtin.LoginQueue.BLoginToken: {\n");
         _s_.append(_i1_).append("Token=").append(_Token).append(",\n");
         _s_.append(_i1_).append("LinkIp=").append(_LinkIp).append(",\n");
-        _s_.append(_i1_).append("LinkPort=").append(_LinkPort).append('\n');
+        _s_.append(_i1_).append("LinkPort=").append(_LinkPort).append(",\n");
+        _s_.append(_i1_).append("WebSocketPort=").append(_WebSocketPort).append('\n');
         _s_.append(Zeze.Util.Str.indent(_l_)).append('}');
     }
 
@@ -487,6 +550,13 @@ public static final class Data extends Zeze.Transaction.Data {
                 _o_.WriteInt(_x_);
             }
         }
+        {
+            int _x_ = _WebSocketPort;
+            if (_x_ != 0) {
+                _i_ = _o_.WriteTag(_i_, 4, ByteBuffer.INTEGER);
+                _o_.WriteInt(_x_);
+            }
+        }
         _o_.WriteByte(0);
     }
 
@@ -509,6 +579,11 @@ public static final class Data extends Zeze.Transaction.Data {
             _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
         } else
             _LinkPort = 0;
+        if (_i_ == 4) {
+            _WebSocketPort = _o_.ReadInt(_t_);
+            _i_ += _o_.ReadTagSize(_t_ = _o_.ReadByte());
+        } else
+            _WebSocketPort = 0;
         while (_t_ != 0) {
             _o_.SkipUnknownField(_t_);
             _o_.ReadTagSize(_t_ = _o_.ReadByte());
@@ -528,6 +603,8 @@ public static final class Data extends Zeze.Transaction.Data {
         if (!_LinkIp.equals(_b_._LinkIp))
             return false;
         if (_LinkPort != _b_._LinkPort)
+            return false;
+        if (_WebSocketPort != _b_._WebSocketPort)
             return false;
         return true;
     }

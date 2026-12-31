@@ -1,19 +1,19 @@
 package Game.Buf;
 
 import org.jspecify.annotations.Nullable;
-import java.util.Objects;
-import Game.*;
-import Zeze.Util.TaskSpec;
 
 public class Bufs implements IBufs {
-	private final long RoleId;
-	public final long getRoleId() {
-		return RoleId;
-	}
+	private final ModuleBuf module;
+	private final long roleId;
 	private final BBufs bean;
 
-	public Bufs(long roleId, BBufs bean) {
-		this.RoleId = roleId;
+	public long getRoleId() {
+		return roleId;
+	}
+
+	Bufs(ModuleBuf module, long roleId, BBufs bean) {
+		this.module = module;
+		this.roleId = roleId;
 		this.bean = bean;
 	}
 
@@ -30,9 +30,10 @@ public class Bufs implements IBufs {
 	}
 
 	public final void detach(int id) {
-		if (bean.getBufs().remove(id) != null) {
-			// 因为没有取消Scheduler，所以可能发生删除不存在的buf。
-			Objects.requireNonNull(App.Instance.Game_Fight).StartCalculateFighter(getRoleId());
+		var old = bean.getBufs().remove(id);
+		if (old != null) {
+			module.cancelExpiry(old);
+			module.recalculate(roleId);
 		}
 	}
 
@@ -49,10 +50,11 @@ public class Bufs implements IBufs {
 
 	public final void attach(Buf buf) {
 		// config: conflict 等
-		bean.getBufs().put(buf.getId(), buf.getBean());
-
-		TaskSpec.ofAction(() -> detach(buf.getId())).schedule(buf.getContinueTime());
-		Objects.requireNonNull(App.Instance.Game_Fight).StartCalculateFighter(getRoleId());
+		var old = bean.getBufs().put(buf.getId(), buf.getBean());
+		if (old != null)
+			module.cancelExpiry(old);
+		module.scheduleExpiry(roleId, buf.getBean());
+		module.recalculate(roleId);
 	}
 
 	@Override

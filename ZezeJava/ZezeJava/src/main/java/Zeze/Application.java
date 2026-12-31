@@ -56,6 +56,7 @@ import Zeze.Transaction.Table;
 import Zeze.Transaction.TableKey;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action0;
+import Zeze.Util.Cleanup;
 import Zeze.Util.BootClock;
 import Zeze.Util.DeadlockBreaker;
 import Zeze.Util.FileMutex;
@@ -231,31 +232,22 @@ public final class Application extends ReentrantLock {
 				takeover = new Takeover(this);
 			}
 		} catch (Throwable failure) {
-			closeConstructionResources(failure, databasesCreated);
+			closeConstructionResources(new Cleanup(failure), databasesCreated);
 			throw failure;
 		}
 	}
 
-	private void closeConstructionResources(Throwable failure, boolean databasesCreated) {
+	private void closeConstructionResources(Cleanup errors, boolean databasesCreated) {
 		if (databasesCreated) {
 			// 先逆序关闭数据库，再关闭后端共享资源和应用的服务管理器。
 			var acquired = new ArrayList<>(databases.values());
 			for (int i = acquired.size() - 1; i >= 0; --i)
-				cleanupAfterFailure(failure, acquired.get(i)::close);
+				errors.run(acquired.get(i)::close);
 		}
 		for (var provider : databaseProviders.values())
-			cleanupAfterFailure(failure, provider::stop);
+			errors.run(provider::stop);
 		if (serviceManager != null)
-			cleanupAfterFailure(failure, serviceManager::close);
-	}
-
-	private static void cleanupAfterFailure(Throwable failure, Action0 close) {
-		try {
-			close.run();
-		} catch (Throwable cleanupFailure) {
-			if (failure != cleanupFailure)
-				failure.addSuppressed(cleanupFailure);
-		}
+			errors.run(serviceManager::close);
 	}
 
 	public @Nullable AppBase getAppBase() {
@@ -512,7 +504,7 @@ public final class Application extends ReentrantLock {
 					TableKey.tables.replace(table.getId(), table.getName(), previousName);
 				else
 					TableKey.tables.remove(table.getId(), table.getName());
-				cleanupAfterFailure(failure, () -> database.removeTable(table));
+				new Cleanup(failure).run(() -> database.removeTable(table));
 				throw failure;
 			}
 		} finally {
@@ -794,10 +786,17 @@ public final class Application extends ReentrantLock {
 		return logged;
 	}
 
+	void shutdown() throws Exception {
+		if (getAppBase() instanceof ManagedApp managed)
+			managed.stop();
+		else
+			stop();
+	}
+
 	private void addShutdownHook() {
 		ShutdownHook.add(this, () -> {
 			logger.info("zeze({}) ShutdownHook begin", this.projectName);
-			stop();
+			shutdown();
 			logger.info("zeze({}) ShutdownHook end", this.projectName);
 		});
 	}
@@ -812,7 +811,13 @@ public final class Application extends ReentrantLock {
 					+ " startState = " + startState);
 			startState = StartState.eStarting;
 
-			startUnderLock();
+			try {
+				startUnderLock();
+			} catch (Throwable failure) {
+				// 从首次 setInUse 起就可能持有资源，包括尚未进入 Checkpoint 阶段的失败。
+				new Cleanup(failure).run(this::stop);
+				throw failure;
+			}
 
 			startState = StartState.eStarted;
 
@@ -833,6 +838,31 @@ public final class Application extends ReentrantLock {
 
 			unregisterBuiltinTables();
 			startState = StartState.eStopped;
+		} finally {
+			unlock();
+		}
+	}
+
+	/** 正常放弃尚未启动的应用时，将清理失败报告给调用者。 */
+	public void closeUninitialized() {
+		var errors = new Cleanup();
+		closeUninitialized(errors);
+		errors.throwIfFailed();
+	}
+
+	/** 构造/组装失败回滚：仅当尚未 start（eUninitialized）时释放构造期创建的数据库与服务管理器，幂等转入 eStopped。 */
+	public void closeUninitialized(Throwable failure) {
+		closeUninitialized(new Cleanup(failure));
+	}
+
+	private void closeUninitialized(Cleanup errors) {
+		lock();
+		try {
+			if (startState != StartState.eUninitialized)
+				return;
+			startState = StartState.eStopped;
+			unregisterBuiltinTables();
+			closeConstructionResources(errors, true);
 		} finally {
 			unlock();
 		}
@@ -903,54 +933,44 @@ public final class Application extends ReentrantLock {
 			checkpoint = cp;
 			cp.start(conf.getCheckpointPeriod());
 
-			try {
-				if (hosts.length > 0) {
-					var isRaft = hosts[0].endsWith(".xml");
-					if (!isRaft) {
-						var impl = new GlobalAgent(this, hosts, conf.getGlobalCoordinatorPort());
-						globalAgent = impl;
-						achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
-						achillesHeelDaemon.startThreadDaemonEarly();
-						impl.start();
-					} else {
-						var impl = new GlobalCoordinatorWithRaftAgent(this, hosts);
-						globalAgent = impl;
-						achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
-						achillesHeelDaemon.startThreadDaemonEarly();
-						impl.start();
-					}
+			if (hosts.length > 0) {
+				var isRaft = hosts[0].endsWith(".xml");
+				if (!isRaft) {
+					var impl = new GlobalAgent(this, hosts, conf.getGlobalCoordinatorPort());
+					globalAgent = impl;
+					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
+					achillesHeelDaemon.startThreadDaemonEarly();
+					impl.start();
+				} else {
+					var impl = new GlobalCoordinatorWithRaftAgent(this, hosts);
+					globalAgent = impl;
+					achillesHeelDaemon = new AchillesHeelDaemon(this, impl.getAgents());
+					achillesHeelDaemon.startThreadDaemonEarly();
+					impl.start();
 				}
-
-				// 外部监管确认（ProcessDaemon）及兜底启动。
-				if (achillesHeelDaemon != null)
-					achillesHeelDaemon.start();
-
-				// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
-				var tk = takeover;
-				if (tk != null) {
-					tk.start();
-					// 会话断开时 SM 广播 Suspect，触发故障接管。
-					var sm = serviceManager;
-					if (sm != null)
-						sm.setOnSuspect(deadServerId -> tk.tryTransfer(deadServerId));
-				}
-
-				var dr = delayRemove;
-				if (dr != null)
-					dr.start();
-				if (timer != null)
-					timer.loadCustomClassAnd();
-				if (deadlockBreaker != null)
-					deadlockBreaker.start();
-			} catch (Throwable e) {
-				// GlobalCoordinator 建连或后续组件启动失败时统一撤回部分启动，避免残留存活租约、守护线程、setInUse 与 FileMutex。
-				try {
-					stop();
-				} catch (Throwable stopError) {
-					e.addSuppressed(stopError);
-				}
-				throw e;
 			}
+
+			// 外部监管确认（ProcessDaemon）及兜底启动。
+			if (achillesHeelDaemon != null)
+				achillesHeelDaemon.start();
+
+			// 启动返回前完成租约 claim，依赖已建立的 Checkpoint；后续组件通过 addScope 注册。
+			var tk = takeover;
+			if (tk != null) {
+				tk.start();
+				// 会话断开时 SM 广播 Suspect，触发故障接管。
+				var sm = serviceManager;
+				if (sm != null)
+					sm.setOnSuspect(deadServerId -> tk.tryTransfer(deadServerId));
+			}
+
+			var dr = delayRemove;
+			if (dr != null)
+				dr.start();
+			if (timer != null)
+				timer.loadCustomClassAnd();
+			if (deadlockBreaker != null)
+				deadlockBreaker.start();
 		}
 	}
 

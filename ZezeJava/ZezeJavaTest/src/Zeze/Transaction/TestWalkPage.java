@@ -20,14 +20,14 @@ import org.junit.jupiter.api.Test;
 public class TestWalkPage {
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@Test
 	public void testFind() {
-		var t = requireNonNull(App.Instance.demo_Module1).getTable1();
+		var t = App.getInstance().demo_Module1.getTable1();
 		// 原先写入后零校验、rc忽略（2026-09-20审核）：写入必须生效且事务成功
-		var rc = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+		var rc = App.getInstance().Zeze.newProcedure(() -> {
 			t.remove(-731180L);
 			t.getOrAdd(-731180L).setInt_1(1);
 			return 0;
@@ -36,7 +36,7 @@ public class TestWalkPage {
 		// TableX.get断言必须在事务内调用（TableX.java:678 assert currentT!=null，30轮压测
 		// 30/30确定性假红）：读回须在过程内取值、过程外断言（对齐TestSafeBatch.queryBatch的out模式）。
 		var int1 = new int[1];
-		var rcVerify = App.Instance.Zeze.newProcedure(() -> {
+		var rcVerify = App.getInstance().Zeze.newProcedure(() -> {
 			int1[0] = requireNonNull(t.get(-731180L)).getInt_1();
 			t.remove(-731180L);
 			return 0;
@@ -255,8 +255,8 @@ public class TestWalkPage {
 	}
 
 	private static tWalkPage prepareTable(int... keys) {
-		var t = requireNonNull(App.getInstance().demo_Module1).tWalkPage();
-		var app = requireNonNull(App.getInstance().Zeze);
+		var t = App.getInstance().demo_Module1.tWalkPage();
+		var app = App.getInstance().Zeze;
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			for (int key : keys) {
 				var value = new Bean1();

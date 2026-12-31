@@ -27,7 +27,7 @@ public final class ModuleFight extends AbstractModule {
 	}
 
 	public void Start(App app) {
-		loginEventCanceler = Objects.requireNonNull(Objects.requireNonNull(app.Provider).getOnline()).getLoginEvents()
+		loginEventCanceler = Objects.requireNonNull(app.Provider.getOnline()).getLoginEvents()
 				.add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
 					var online = (Online)sender;
 					var login = (LoginArgument)arg;
@@ -57,8 +57,8 @@ public final class ModuleFight extends AbstractModule {
 		Fighter fighter = new Fighter(fighterId, new BFighter());
 		switch (fighterId.getType()) {
 		case BFighterId.TypeRole:
-			Objects.requireNonNull(App.Game_Buf).getBufs(fighterId.getInstanceId()).calculateFighter(fighter);
-			Objects.requireNonNull(App.Game_Equip).calculateFighter(fighter);
+			App.Game_Buf.getBufs(fighterId.getInstanceId()).calculateFighter(fighter);
+			App.Game_Equip.calculateFighter(fighter);
 			break;
 		}
 		_tfighters.getOrAdd(fighterId).assign(fighter.getBean());
@@ -67,7 +67,7 @@ public final class ModuleFight extends AbstractModule {
 
 	public void StartCalculateFighter(long roleId) {
 		BFighterId fighterId = new BFighterId(BFighterId.TypeRole, roleId);
-		TaskSpec.ofProcedure(Objects.requireNonNull(Game.App.getInstance().Zeze).newProcedure(() -> CalculateFighter(fighterId),
+		TaskSpec.ofProcedure(App.Zeze.newProcedure(() -> CalculateFighter(fighterId),
 				"CalculateFighter")).run();
 	}
 

@@ -33,6 +33,7 @@ import Zeze.Util.LongHashMap;
 import Zeze.Util.LongHashSet;
 import Zeze.Util.OutObject;
 import Zeze.Util.Random;
+import Zeze.Util.Cleanup;
 import Zeze.Util.Task;
 import Zeze.Util.TaskSpec;
 import Zeze.Util.ZezeCounter;
@@ -99,6 +100,14 @@ public class Service extends ReentrantLock {
 
 	// 停机屏障：stop 最前置位、start 复位，addSocket 登记后复查以防迟到连接泄漏。
 	private volatile boolean stopped;
+	private final java.util.concurrent.locks.ReentrantLock lifecycle = new java.util.concurrent.locks.ReentrantLock();
+	private boolean stopCompleted;
+	private @Nullable Future<?> serviceTask;
+
+	/** 子类随监听一起启动的周期任务，由基类在启动回滚和停机时取消。 */
+	protected @Nullable Future<?> startServiceTask() {
+		return null;
+	}
 
 	public Service(String name) {
 		this(name, null, null);
@@ -125,7 +134,6 @@ public class Service extends ReentrantLock {
 		var stat = System.getProperty(name + ".stat");
 		if (stat != null && !stat.isBlank())
 			automaticStatisticPeriod = Integer.parseInt(stat);
-		tryStartStatisticLog();
 	}
 
 	private static volatile @Nullable LongSupplier defaultSessionIdGenFunc;
@@ -336,12 +344,32 @@ public class Service extends ReentrantLock {
 	}
 
 	public void start() throws Exception {
+		if (lifecycle.isHeldByCurrentThread())
+			throw new IllegalStateException("Reentrant Service.start");
+		lifecycle.lock();
+		try {
+			startInternal();
+		} finally {
+			lifecycle.unlock();
+		}
+	}
+
+	private void startInternal() throws Exception {
+		stopCompleted = false;
 		stopped = false;
 		keepAliveCheckStopped = false;
-		tryStartKeepAliveCheckTimer();
-		config.start();
-		tryStartStatisticLog();
-		ZezeCounter.instance.serviceStart(this);
+		try {
+			tryStartKeepAliveCheckTimer();
+			config.start();
+			if (serviceTask == null)
+				serviceTask = startServiceTask();
+			tryStartStatisticLog();
+			ZezeCounter.instance.serviceStart(this);
+		} catch (Throwable failure) {
+			// 一个 Service 可以同时绑定多个端口，后一个绑定失败也要撤销前面的监听。
+			new Cleanup(failure).run(this::stopInternal);
+			throw failure;
+		}
 	}
 
 	/**
@@ -350,14 +378,33 @@ public class Service extends ReentrantLock {
 	 * keepCheckTimer 的 cancel 在锁外执行，避免与在飞心跳回调死锁。
 	 */
 	public void stop() throws Exception {
+		if (lifecycle.isHeldByCurrentThread())
+			return;
+		lifecycle.lock();
+		try {
+			stopInternal();
+		} finally {
+			lifecycle.unlock();
+		}
+	}
+
+	// 基类启动失败时只撤销本层资源，不回调尚未启动完毕的子类。上层仍可安全执行 stop。
+	private void stopInternal() {
+		if (stopped && stopCompleted)
+			return;
 		stopped = true;
-		config.stop();
+		var errors = new Cleanup();
+		var task = serviceTask;
+		serviceTask = null;
+		if (task != null)
+			errors.run(() -> task.cancel(false));
+		errors.run(config::stop);
 		Future<?> keepTimer;
 		ServiceStatisticLog automaticLog = null;
 		lock();
 		try {
 			for (AsyncSocket as : socketMap)
-				as.close(serviceStoppedException); // remove in callback OnSocketClose
+				errors.run(() -> as.close(serviceStoppedException)); // remove in callback OnSocketClose
 
 			// 不清除 rpcContexts：让 Rpc 超时或 OnSocketDisposed 正常收尾，避免卡死同步等待。
 
@@ -369,15 +416,17 @@ public class Service extends ReentrantLock {
 				servicePerf = null;
 			}
 
-			ZezeCounter.instance.serviceStop(this);
+			errors.run(() -> ZezeCounter.instance.serviceStop(this));
 		} finally {
 			unlock();
 		}
 		// 锁外 cancel 定时器，避免与正停在子类 OnSocketClose 的在飞心跳任务死锁。
 		if (automaticLog != null)
-			automaticLog.cancelStartStatisticLog();
+			errors.run(automaticLog::cancelStartStatisticLog);
 		if (keepTimer != null)
-			keepTimer.cancel(true);
+			errors.run(() -> keepTimer.cancel(true));
+		errors.throwIfFailed();
+		stopCompleted = true;
 	}
 
 	public final AsyncSocket newServerSocket(@Nullable String ipaddress, int port,
@@ -953,6 +1002,11 @@ public class Service extends ReentrantLock {
 			// 获得最后一个配置的ip,port。
 			ip[0] = a.getIp();
 			port[0] = a.getPort();
+			if (port[0] == 0 && a.getSocket() instanceof TcpSocket socket) {
+				var address = socket.getLocalInet();
+				if (address != null)
+					port[0] = address.getPort();
+			}
 			return true;
 		});
 

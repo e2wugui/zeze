@@ -282,23 +282,23 @@ public class TestTaskSpec {
 	@Test
 	@SuppressWarnings("DataFlowIssue")
 	public void testProcedureOutRejectsNullHolder() throws Exception {
-		App.Instance.Start();
-		var procedure = requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.nullOutProtocol");
+		App.startInstance();
+		var procedure = App.getInstance().Zeze.newProcedure(() -> 0L, "TestTaskSpec.nullOutProtocol");
 		Assertions.assertThrows(NullPointerException.class, () -> TaskSpec.ofProcedureOut(procedure, null, null));
 	}
 
 	@Test
 	public void testOfProcedure() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 		var calls = new ArrayList<String>();
 		Assertions.assertEquals(0L, (long)TaskSpec.ofProcedure(
-				requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+				App.getInstance().Zeze.newProcedure(() -> {
 					calls.add("call");
 					return 0L;
 				}, "TestTaskSpec.ofProcedure.call")).call());
 
 		var future = TaskSpec.ofProcedure(
-				App.Instance.Zeze.newProcedure(() -> {
+				App.getInstance().Zeze.newProcedure(() -> {
 					calls.add("submitNow");
 					return 0L;
 				}, "TestTaskSpec.ofProcedure.submitNow")).submitNow();
@@ -306,14 +306,14 @@ public class TestTaskSpec {
 
 		// from 版（from 为 null 等价无协议）
 		Assertions.assertEquals(0L, (long)TaskSpec.ofProcedure(
-				App.Instance.Zeze.newProcedure(() -> {
+				App.getInstance().Zeze.newProcedure(() -> {
 					calls.add("from");
 					return 0L;
 				}, "TestTaskSpec.ofProcedure.from"), null).call());
 		// outProtocol 分支（value 未被过程设置时 from 为 null）
 		var out = new OutObject<Protocol<?>>();
 		Assertions.assertEquals(0L, (long)TaskSpec.ofProcedureOut(
-				App.Instance.Zeze.newProcedure(() -> {
+				App.getInstance().Zeze.newProcedure(() -> {
 					calls.add("outProtocol");
 					return 0L;
 				}, "TestTaskSpec.ofProcedure.outProtocol"), out, null).call());
@@ -326,17 +326,17 @@ public class TestTaskSpec {
 	 */
 	@Test
 	public void testOfProcedureProtocolDirectInTxnRejected() throws Exception {
-		App.Instance.Start();
-		var result = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+		App.startInstance();
+		var result = App.getInstance().Zeze.newProcedure(() -> {
 			try {
-				TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.protoProc"), null)
+				TaskSpec.ofProcedure(App.getInstance().Zeze.newProcedure(() -> 0L, "TestTaskSpec.protoProc"), null)
 						.dispatchMode(DispatchMode.Direct).run();
 				Assertions.fail();
 			} catch (IllegalArgumentException expected) {
 				// 预期拒绝
 			}
 			try {
-				TaskSpec.ofProcedureOut(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.protoProcOut"),
+				TaskSpec.ofProcedureOut(App.getInstance().Zeze.newProcedure(() -> 0L, "TestTaskSpec.protoProcOut"),
 						new OutObject<>(), null).dispatchMode(DispatchMode.Direct).run();
 				Assertions.fail();
 			} catch (IllegalArgumentException expected) {
@@ -349,11 +349,11 @@ public class TestTaskSpec {
 
 	@Test
 	public void testRunDeferInTransaction() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 		var order = new ArrayList<String>();
 		var txnThread = new AtomicLong();
 		var deferredThread = new CompletableFuture<Long>();
-		var result = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+		var result = App.getInstance().Zeze.newProcedure(() -> {
 			// 运行中的事务内 run：应延迟到事务提交后异步执行
 			txnThread.set(Thread.currentThread().threadId());
 			TaskSpec.ofAction(() -> {
@@ -379,11 +379,11 @@ public class TestTaskSpec {
 
 	@Test
 	public void testOfProcedureRunDeferInTransaction() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 		var called = new TaskCompletionSource<Boolean>();
-		var result = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+		var result = App.getInstance().Zeze.newProcedure(() -> {
 			// 运行中的事务内 ofProcedure().run()：延迟到提交后执行
-			TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+			TaskSpec.ofProcedure(App.getInstance().Zeze.newProcedure(() -> {
 				called.setResult(true);
 				return 0L;
 			}, "TestTaskSpec.deferredProc")).run();
@@ -396,11 +396,11 @@ public class TestTaskSpec {
 
 	@Test
 	public void testRunDirectDeferInTransaction() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 		var order = new ArrayList<String>();
 		var txnThread = new AtomicLong();
 		var deferredThread = new AtomicLong();
-		var result = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+		var result = App.getInstance().Zeze.newProcedure(() -> {
 			// Direct 不再跳过事务：运行中的事务内 run() 同样延迟到事务提交后执行
 			txnThread.set(Thread.currentThread().threadId());
 			TaskSpec.ofAction(() -> {
@@ -424,11 +424,11 @@ public class TestTaskSpec {
 
 	@Test
 	public void testRunDirectProcedureInTxnRejected() throws Exception {
-		App.Instance.Start();
-		var result = requireNonNull(App.Instance.Zeze).newProcedure(() -> {
+		App.startInstance();
+		var result = App.getInstance().Zeze.newProcedure(() -> {
 			// ofProcedure + Direct 在事务内 run()：commit 回调中无法再开事务，fail-fast 拒绝
 			try {
-				TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.guardProc"))
+				TaskSpec.ofProcedure(App.getInstance().Zeze.newProcedure(() -> 0L, "TestTaskSpec.guardProc"))
 						.dispatchMode(DispatchMode.Direct).run();
 				Assertions.fail();
 			} catch (IllegalArgumentException expected) {
@@ -486,9 +486,9 @@ public class TestTaskSpec {
 			period.cancel(true);
 		}
 		// Procedure 载荷
-		App.Instance.Start();
+		App.startInstance();
 		var procCount = new AtomicLong();
-		TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(procCount::incrementAndGet,
+		TaskSpec.ofProcedure(App.getInstance().Zeze.newProcedure(procCount::incrementAndGet,
 				"TestTaskSpec.scheduleProc")).scheduleNow(10).get(10, TimeUnit.SECONDS);
 		Assertions.assertEquals(1L, procCount.get());
 	}
@@ -613,7 +613,7 @@ public class TestTaskSpec {
 	 */
 	@Test
 	public void testOneByOneNameDefaultExplicitAndProcedure() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 		var oo = new TaskOneByOneByKey(2048, r -> {
 		}); // no-op executor：任务入队后不执行
 		var counter = new AtomicInteger();
@@ -621,7 +621,7 @@ public class TestTaskSpec {
 		TaskSpec.ofAction(unnamed).executeOneByOne("k1", oo);
 		TaskSpec.ofAction(counter::incrementAndGet).name("TestTaskSpec.OneByOneNamedAction").executeOneByOne("k2", oo);
 		TaskSpec.ofFunc(() -> 0L).name("TestTaskSpec.OneByOneNamedFunc").executeOneByOne(3, oo);
-		TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.OneByOneProcActionName"))
+		TaskSpec.ofProcedure(App.getInstance().Zeze.newProcedure(() -> 0L, "TestTaskSpec.OneByOneProcActionName"))
 				.executeOneByOne("k4", oo);
 		var dump = oo.toString();
 		Assertions.assertTrue(dump.contains(unnamed.getClass().getName()), dump);
@@ -684,12 +684,12 @@ public class TestTaskSpec {
 		} catch (IllegalArgumentException ignored) {
 		}
 
-		App.Instance.Start();
+		App.startInstance();
 		var noop = new TaskOneByOneByKey2(1024, r -> {
 		}); // no-op executor：任务入队后不执行
 		TaskSpec.ofAction(() -> {}).name("TestTaskSpec.Key2NamedAction").executeOneByOne("k1", noop);
 		TaskSpec.ofFunc0(() -> 0).name("TestTaskSpec.Key2NamedFunc0").executeOneByOne(7, noop);
-		TaskSpec.ofProcedure(requireNonNull(App.Instance.Zeze).newProcedure(() -> 0L, "TestTaskSpec.Key2ProcActionName"))
+		TaskSpec.ofProcedure(App.getInstance().Zeze.newProcedure(() -> 0L, "TestTaskSpec.Key2ProcActionName"))
 				.executeOneByOne("k3", noop);
 		var dump = noop.toString();
 		Assertions.assertTrue(dump.contains("TestTaskSpec.Key2NamedAction"), dump);

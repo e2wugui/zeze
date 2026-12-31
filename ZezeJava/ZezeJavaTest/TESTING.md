@@ -28,7 +28,7 @@
 `integrationTest` 串行执行 `(!fast | extra) & !bench & !jdbc`。带有 `@Fast` 和 `@Extra` 的用例仍属于集成测试。
 混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GlobalCoordinator 和所选数据库的配套服务。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
 
-跨用例共享的应用可参照 `demo.App.Instance`，启动后调用 `TestEnvLauncherListener.closeWithSession(this::Stop)`。会话结束时按注册逆序释放资源，确保应用完成最后一次检查点后再关闭数据库服务、GlobalCoordinator 和 SM。
+跨用例共享的应用可调用 `demo.App.startInstance()`，该入口会登记 `TestEnvLauncherListener.closeWithSession(this::stop)`。多实例测试使用 `try (var app = App.create(config))` 管理实例并在块内调用 `app.start()`。独立实例使用系统分配的 HTTP 端口，启动后通过 `app.getHttpServer().getPort()` 读取。无参单例入口保留 10000 端口。会话结束时按注册逆序释放资源，确保应用完成最后一次检查点后再关闭数据库服务、GlobalCoordinator 和 SM。
 
 两个模块各有独立入口，依次执行本模块的 `allFastTest`、`integrationTest` 和 `bench`。以下命令从仓库根目录运行。
 
@@ -98,7 +98,7 @@ MongoDB 普通表的单键 `find` 默认使用主节点 `MAJORITY` 读。若需�
 
 `build.gradle` 将两个参数传入测试 JVM 的 `zeze.test.database` 和 `zeze.test.database.url`。IDEA 或直接运行测试程序时，也可以用同名 `-D` 参数。
 
-后端选择由测试工程的 `harness.TestDatabaseConfig.apply(config)` 完成，必须在创建 `Application` 之前调用。`demo.App.Start`、`demo.SimpleApp` 和 `ZezexTestEnv` 已接入，使用这些入口的集成测试和基准测试沿用同一开关。`ZezexTestEnv` 向 `Game.App.Start(Config, ...)`、`Zezex.App.Start(Config, ...)` 传入准备好的配置；这些启动重载接受普通配置，不读取测试属性。
+后端选择由测试工程的 `harness.TestDatabaseConfig.apply(config)` 完成，必须在创建 `Application` 之前调用。`demo.App.create`、`demo.SimpleApp` 和 `ZezexTestEnv` 已接入，使用这些入口的集成测试和基准测试沿用同一开关。`ZezexTestEnv` 向 `Game.App.create(Config, ...)`、`Zezex.App.create(Config, ...)` 传入准备好的配置；这些工厂方法接受普通配置，不读取测试属性。
 
 助手仅切换空 URL 的 Memory 配置，保留数据库名、分布式事务和 `DisableOperates` 等原配置，同时设置 JDBC 驱动和测试连接池参数。独立 Memory 桶及其他后端保持原配置。选择了 JDBC 后端但未提供 URL 时立即报错。
 

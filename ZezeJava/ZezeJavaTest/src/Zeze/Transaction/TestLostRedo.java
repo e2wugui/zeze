@@ -23,14 +23,14 @@ import org.junit.jupiter.api.Test;
 public class TestLostRedo {
 	@BeforeEach
 	public void before() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 	}
 
 	private final java.util.Set<Long> committed = ConcurrentHashMap.newKeySet();
 
 	private void runBatch(int count, FuncLong action) throws Exception {
 		var done = new CountDownLatch(count);
-		var app = requireNonNull(App.Instance.Zeze);
+		var app = App.getInstance().Zeze;
 		var futures = new ArrayList<Future<Long>>();
 		for (int base = 0; base < count; base += 200) {
 			try {
@@ -65,8 +65,8 @@ public class TestLostRedo {
 
 	@Test
 	public void test() throws Exception {
-		var app = requireNonNull(App.Instance.Zeze);
-		var module = requireNonNull(App.Instance.demo_Module1);
+		var app = App.getInstance().Zeze;
+		var module = App.getInstance().demo_Module1;
 		var table = module.getTable1();
 		var rows = module.getTable3();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
@@ -100,14 +100,14 @@ public class TestLostRedo {
 
 	@Test
 	public void testAutoKeyConflict() throws Exception {
-		var app = requireNonNull(App.Instance.Zeze);
+		var app = App.getInstance().Zeze;
 		runBatch(10_000, () -> app.getAutoKey("conflict.autokey").nextId());
 	}
 
 	@Test
 	public void teatAutoKeyWithInsert() throws Exception {
-		var app = requireNonNull(App.Instance.Zeze);
-		var table = requireNonNull(App.Instance.demo_Module1).getTable1();
+		var app = App.getInstance().Zeze;
+		var table = App.getInstance().demo_Module1.getTable1();
 		runBatch(1000, () -> {
 			long id = app.getAutoKey("insert.autokey").nextId();
 			var row = new BValue();

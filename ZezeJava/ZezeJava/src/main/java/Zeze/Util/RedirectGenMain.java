@@ -1,11 +1,9 @@
 package Zeze.Util;
 
 import Zeze.AppBase;
-import Zeze.Application;
 import Zeze.Arch.Gen.GenModule;
 import Zeze.Component.Timer;
 import Zeze.Game.Rank;
-import org.jspecify.annotations.Nullable;
 
 /**
  * 1. 所有需要Redirect支持的内建模块在这里生成代码。
@@ -24,14 +22,7 @@ public final class RedirectGenMain {
 			return;
 		}
 
-		var app = new AppBase() {
-			@Override
-			public @Nullable Application getZeze() {
-				return null;
-			}
-		};
-
-		GenModule.instance.generateRedirectSources(srcRoot, app, new Class[]{
+		GenModule.instance.generateRedirectSources(srcRoot, AppBase.class, new Class[]{
 				Zeze.Arch.Online.class,
 				Zeze.Game.Online.class,
 				Rank.class,

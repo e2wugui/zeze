@@ -179,7 +179,7 @@ public final class Tasks {
 		@Override
 		long process() {
 			var key = Keys.iterator().next();
-			var value = Objects.requireNonNull(getApp().demo_ModuleGTable).getGTable().getOrAdd(key);
+			var value = getApp().demo_ModuleGTable.getGTable().getOrAdd(key);
 			value.getGTable().put(
 				Random.getInstance().nextInt(5),
 				Random.getInstance().nextInt(5),
@@ -215,7 +215,7 @@ public final class Tasks {
 		@Override
 		long process() {
 			var key = Keys.iterator().next();
-			var value = Objects.requireNonNull(getApp().demo_Module1).getTable1().getOrAdd(key);
+			var value = getApp().demo_Module1.getTable1().getOrAdd(key);
 			value.getMap15().put(0L, Random.getInstance().nextLong()); // map<long, long>
 			value.getMap41().put(0L, new BSimple()); // map<long, BSimple>
 			value.getSortedmap1().put(1, Random.getInstance().nextInt());
@@ -231,7 +231,7 @@ public final class Tasks {
 			var app = Simulate.getInstance().randApp().app;
 			app.getZeze().newProcedure(() -> {
 				for (long key = 0; key < Simulate.AccessKeyBound; key++)
-					Objects.requireNonNull(app.demo_Module1).getTable1().remove(key);
+					app.demo_Module1.getTable1().remove(key);
 				return 0L;
 			}, Table1Long2Add1.class.getName() + ".prepare").call();
 			app.getZeze().checkpointRun();
@@ -242,12 +242,12 @@ public final class Tasks {
 		@Override
 		long process() {
 			var key = Keys.iterator().next();
-			var value = Objects.requireNonNull(getApp().demo_Module1).getTable1().getOrAdd(key);
+			var value = getApp().demo_Module1.getTable1().getOrAdd(key);
 			var oldV = value.getLong2();
 			value.setLong2(oldV + 1);
 			var newV = value.getLong2();
 			Transaction.whileCommit(() -> {
-				var newV2 = Objects.requireNonNull(getApp().demo_Module1).getTable1().getOrAdd(key).getLong2();
+				var newV2 = getApp().demo_Module1.getTable1().getOrAdd(key).getLong2();
 				var level = oldV + 1 != newV || newV != newV2 ? Level.ERROR : Level.INFO;
 				if (level == Level.ERROR || debugTradeSum)
 					Simulate.logger.log(level, "{} --- key:{}, value:{}->{}->{}",
@@ -270,7 +270,7 @@ public final class Tasks {
 				for (int tryCount = 10; ; ) {
 					try {
 						var key = it.next();
-						var v1 = Objects.requireNonNull(app.demo_Module1).getTable1().selectDirty(key);
+						var v1 = app.demo_Module1.getTable1().selectDirty(key);
 						if (v1 == null)
 							Simulate.logger.warn("app.demo_Module1.getTable1().selectDirty({}) = null", key);
 						else {
@@ -294,7 +294,7 @@ public final class Tasks {
 			}
 			if (success != sum) {
 				var a = new OutLong();
-				Objects.requireNonNull(app.demo_Module1).getTable1().walk((k, v) -> {
+				app.demo_Module1.getTable1().walk((k, v) -> {
 					a.value += v.getLong2();
 					return true;
 				});
@@ -309,7 +309,7 @@ public final class Tasks {
 	static class Table1List9AddOrRemove extends Task {
 		@Override
 		long process() {
-			var value = Objects.requireNonNull(getApp().demo_Module1).getTable1().getOrAdd(Keys.iterator().next());
+			var value = getApp().demo_Module1.getTable1().getOrAdd(Keys.iterator().next());
 			// 使用 bool4 变量：用来决定添加或者删除。
 			if (value.isBool4()) {
 				// Simulate.logger.error("list9.size={}", value.getList9().size());
@@ -358,7 +358,7 @@ public final class Tasks {
 				k2 = it.next();
 				k1 = it.next();
 			}
-			var v1 = Objects.requireNonNull(getApp().demo_Module1).getTflush().getOrAdd(k1);
+			var v1 = getApp().demo_Module1.getTflush().getOrAdd(k1);
 			var v2 = getApp().demo_Module1.getTflush().getOrAdd(k2);
 			var m1 = v1.getInt_1();
 			var m2 = v2.getInt_1();
@@ -384,7 +384,7 @@ public final class Tasks {
 				for (int tryCount = 10; ; ) {
 					try {
 						try {
-							var value = Objects.requireNonNull(app.demo_Module1).getTable1().selectDirty((long)key);
+							var value = app.demo_Module1.getTable1().selectDirty((long)key);
 							if (value != null)
 								sum += value.getInt_1();
 						} catch (IllegalStateException e) {
@@ -425,7 +425,7 @@ public final class Tasks {
 
 		@Override
 		long process() {
-			var table1 = Objects.requireNonNull(getApp().demo_Module1).getTflush();
+			var table1 = getApp().demo_Module1.getTflush();
 			if (keys == null) {
 				synchronized (tflushInt1TradeConcurrentVerify.class) {
 					if (keys == null) {

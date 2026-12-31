@@ -67,10 +67,15 @@ public class LoginQueueAgent extends AbstractLoginQueueAgent {
 	// 下面两个报告对于一个服务只能二选一。要嘛是link，要嘛是provider。
 
 	public void reportLinkLoad(BLoad.Data load) {
+		reportLinkLoad(load, servicePort, 0);
+	}
+
+	public void reportLinkLoad(BLoad.Data load, int linkPort, int webSocketPort) {
 		var p = new ReportLinkLoad();
+		p.Argument.setWebSocketPort(webSocketPort);
 		p.Argument.setServerId(serverId);
 		p.Argument.setServiceIp(serviceIp);
-		p.Argument.setServicePort(servicePort);
+		p.Argument.setServicePort(linkPort);
 		p.Argument.setLoad(load);
 		p.Send(service.GetSocket());
 	}

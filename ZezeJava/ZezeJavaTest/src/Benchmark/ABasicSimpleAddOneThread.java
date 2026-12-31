@@ -19,34 +19,34 @@ public class ABasicSimpleAddOneThread {
 
 	@Test
 	public void testBenchmark() throws Exception {
-		App.Instance.Stop();
-		App.Instance.Start();
+		App.stopInstance();
+		App.startInstance();
 		try {
 			MacroBench.run("A_SimpleAddOneThread", Warmups, Rounds, AddCount, () -> {
-				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call());
+				Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call());
 				for (int i = 0; i < AddCount; ++i)
-					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Add, "Add").call());
+					Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(ABasicSimpleAddOneThread::Add, "Add").call());
 			});
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Check, "check").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(ABasicSimpleAddOneThread::Check, "check").call());
 		} finally {
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(ABasicSimpleAddOneThread::Remove, "remove").call());
 		}
 	}
 
 	private static long Check() {
-		var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(1L);
+		var r = App.getInstance().demo_Module1.getTable1().getOrAdd(1L);
 		Assertions.assertEquals(AddCount, r.getLong2());
 		return 0;
 	}
 
 	private static long Add() {
-		var r = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(1L);
+		var r = App.getInstance().demo_Module1.getTable1().getOrAdd(1L);
 		r.setLong2(r.getLong2() + 1);
 		return 0;
 	}
 
 	private static long Remove() {
-		Objects.requireNonNull(App.Instance.demo_Module1).getTable1().remove(1L);
+		App.getInstance().demo_Module1.getTable1().remove(1L);
 		return 0;
 	}
 }

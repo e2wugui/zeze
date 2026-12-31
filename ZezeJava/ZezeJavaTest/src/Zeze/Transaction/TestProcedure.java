@@ -19,13 +19,13 @@ import org.junit.jupiter.api.Test;
 public class TestProcedure {
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@AfterEach
 	public final void testCleanup() throws Exception {
 		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
-			var table = requireNonNull(App.Instance.demo_Module1).getTable1();
+			var table = App.getInstance().demo_Module1.getTable1();
 			table.remove(19999L);
 			table.remove(18989L);
 			table.remove(18990L);
@@ -35,23 +35,23 @@ public class TestProcedure {
 
 	@Test
 	public final void testVector() {
-		Assertions.assertEquals(Procedure.Success, requireNonNull(App.getInstance().Zeze).newProcedure(() -> {
-			var v = requireNonNull(App.getInstance().demo_Module1).getTable1().getOrAdd(19999L);
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
+			var v = App.getInstance().demo_Module1.getTable1().getOrAdd(19999L);
 			v.setVector2(new Vector2(1, 2));
 			Assertions.assertEquals(new Vector2(1, 2), v.getVector2());
 			return 0;
 		}, "testVector1").call());
 
-		Assertions.assertEquals(Procedure.LogicError, requireNonNull(App.getInstance().Zeze).newProcedure(() -> {
-			var v = requireNonNull(App.getInstance().demo_Module1).getTable1().getOrAdd(19999L);
+		Assertions.assertEquals(Procedure.LogicError, App.getInstance().Zeze.newProcedure(() -> {
+			var v = App.getInstance().demo_Module1.getTable1().getOrAdd(19999L);
 			Assertions.assertEquals(new Vector2(1, 2), v.getVector2());
 			v.setVector2(new Vector2(3, 4));
 			Assertions.assertEquals(new Vector2(3, 4), v.getVector2());
 			return Procedure.LogicError;
 		}, "testVector2").call());
 
-		Assertions.assertEquals(Procedure.Success, requireNonNull(App.getInstance().Zeze).newProcedure(() -> {
-			var v = requireNonNull(App.getInstance().demo_Module1).getTable1().getOrAdd(19999L);
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
+			var v = App.getInstance().demo_Module1.getTable1().getOrAdd(19999L);
 			Assertions.assertEquals(new Vector2(1, 2), v.getVector2());
 			App.getInstance().demo_Module1.getTable1().remove(19999L);
 			return 0;
@@ -60,8 +60,8 @@ public class TestProcedure {
 
 	@Test
 	public void testNestLogOneLogDynamic() {
-		Assertions.assertEquals(0, requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			var table = requireNonNull(App.Instance.demo_Module1).getTable1();
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var table = App.getInstance().demo_Module1.getTable1();
 			table.remove(18989L);
 			var value = table.getOrAdd(18989L);
 			value.setBean12(new BSimple(1, 0, ""));
@@ -69,8 +69,8 @@ public class TestProcedure {
 			value.getSet10().add(1);
 			value.getMap15().put(1L, 1L);
 			value.getList9().add(new Bean1(1));
-			Assertions.assertEquals(0, requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-				var value2 = requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(18989L);
+			Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+				var value2 = App.getInstance().demo_Module1.getTable1().getOrAdd(18989L);
 				value2.setBean12(new BSimple(2, 0, ""));
 				value2.getDynamic14().setBean(new BSimple(12, 0, ""));
 				value2.getSet10().add(2);
@@ -80,8 +80,8 @@ public class TestProcedure {
 			}, "Nest").call());
 			return 0;
 		}, "testNestLogOneLogDynamic").call());
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
-			var row = requireNonNull(requireNonNull(App.Instance.demo_Module1).getTable1().get(18989L));
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
+			var row = requireNonNull(App.getInstance().demo_Module1.getTable1().get(18989L));
 			Assertions.assertEquals(2, row.getBean12().getInt_1());
 			Assertions.assertEquals(12, Assertions.assertInstanceOf(BSimple.class, row.getDynamic14().getBean()).getInt_1());
 			Assertions.assertEquals(2, row.getSet10().size());
@@ -97,21 +97,21 @@ public class TestProcedure {
 	@Test
 	public void testSortList() {
 		int[] input = {9, -3, 7, 0, Integer.MAX_VALUE, -3, 1, Integer.MIN_VALUE, 0, 5};
-		Assertions.assertEquals(0, requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			var value = requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(18990L);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var value = App.getInstance().demo_Module1.getTable1().getOrAdd(18990L);
 			value.getList9().clear();
 			for (int n : input)
 				value.getList9().add(new Bean1(n));
 			return 0;
 		}, "testSortList1").call());
 
-		Assertions.assertEquals(0, requireNonNull(App.Instance.Zeze).newProcedure(() -> {
-			var value = requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(18990L);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var value = App.getInstance().demo_Module1.getTable1().getOrAdd(18990L);
 			value.getList9().sort(Comparator.comparingInt(Bean1::getV1));
 			return 0;
 		}, "testSortList2").call());
 
-		var b = requireNonNull(App.Instance.demo_Module1).getTable1().selectDirty(18990L);
+		var b = App.getInstance().demo_Module1.getTable1().selectDirty(18990L);
 		Assertions.assertNotNull(b);
 		java.util.Arrays.sort(input);
 		Assertions.assertEquals(input.length, b.getList9().size());

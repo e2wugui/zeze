@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 public class TestTransactionLevelSerializable {
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	private static final long LEFT = -7311931L;
@@ -28,8 +28,8 @@ public class TestTransactionLevelSerializable {
 
 	@Test
 	public final void Test2() throws Exception {
-		var app = requireNonNull(App.Instance.Zeze);
-		var table = requireNonNull(App.Instance.demo_Module1).getTable1();
+		var app = App.getInstance().Zeze;
+		var table = App.getInstance().demo_Module1.getTable1();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			table.getOrAdd(LEFT).setInt_1(100_000);
 			table.getOrAdd(RIGHT).setInt_1(0);
@@ -99,7 +99,7 @@ public class TestTransactionLevelSerializable {
 	}
 
 	private static long trade(int amount) {
-		var table = requireNonNull(App.Instance.demo_Module1).getTable1();
+		var table = App.getInstance().demo_Module1.getTable1();
 		var left = requireNonNull(table.get(LEFT));
 		var right = requireNonNull(table.get(RIGHT));
 		left.setInt_1(left.getInt_1() - amount);

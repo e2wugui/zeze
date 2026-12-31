@@ -57,7 +57,10 @@ public final class GenModule extends ReentrantLock {
 	}
 
 	public static <T extends IModule> Constructor<T> getCtor(Class<?> cls, AppBase app) throws ReflectiveOperationException {
-		var appClass = app.getClass();
+		return getCtor(cls, app.getClass());
+	}
+
+	public static <T extends IModule> Constructor<T> getCtor(Class<?> cls, Class<? extends AppBase> appClass) throws ReflectiveOperationException {
 		@SuppressWarnings("unchecked")
 		var ctors = (Constructor<T>[])cls.getDeclaredConstructors();
 		for (var ctor : ctors) {
@@ -126,8 +129,21 @@ public final class GenModule extends ReentrantLock {
 	 * 只产出源码，不装载不实例化；退出与否由调用方（工具main/应用Start）决定。
 	 *
 	 * @param tryCompile 写盘前逐模块内存javac试编译，不可编译产物不落盘（默认false）
+	 * @deprecated 请直接传入 {@code Class<? extends AppBase>}，无需构造空壳 AppBase 实例。
 	 */
+	@Deprecated
 	public void generateRedirectSources(String srcRoot, AppBase userApp,
+										Class<?>[] moduleClasses, boolean tryCompile) {
+		generateRedirectSources(srcRoot, userApp.getClass(), moduleClasses, tryCompile);
+	}
+
+	/**
+	 * 生成模式（构建期）：把带redirect注解模块的Redirect_子类源码写到srcRoot（总是覆盖）。
+	 * 只产出源码，不装载不实例化；退出与否由调用方（工具main/应用Start）决定。
+	 *
+	 * @param tryCompile 写盘前逐模块内存javac试编译，不可编译产物不落盘（默认false）
+	 */
+	public void generateRedirectSources(String srcRoot, Class<? extends AppBase> appClass,
 										Class<?>[] moduleClasses, boolean tryCompile) {
 		lock();
 		try {
@@ -140,7 +156,7 @@ public final class GenModule extends ReentrantLock {
 						continue; // 没有需要重定向的方法。
 
 					var genClassName = getRedirectClassName(moduleClass);
-					var code = genModuleCode(genClassName, moduleClass, overrides, userApp);
+					var code = genModuleCode(genClassName, moduleClass, overrides, appClass);
 					// 写盘前试编译，失败即中止不落盘；只取字节码，不在装载器define。
 					if (tryCompile)
 						compiler.compileAllToByteCode(Map.of(genClassName, code));
@@ -210,7 +226,7 @@ public final class GenModule extends ReentrantLock {
 						genClasses[i] = genClass;
 						continue;
 					}
-					String code = genModuleCode(genClassName, moduleClass, overrides, userApp);
+					String code = genModuleCode(genClassName, moduleClass, overrides, userApp.getClass());
 					pending[i] = new PendingCompile(genClassName, code);
 				} catch (Exception e) {
 					throw new IllegalStateException("module class: " + moduleClass.getName(), e);
@@ -259,7 +275,7 @@ public final class GenModule extends ReentrantLock {
 	}
 
 	private static String genModuleCode(String genClassName, Class<?> moduleClass,
-										List<MethodOverride> overrides, AppBase userApp) throws Exception {
+										List<MethodOverride> overrides, Class<? extends AppBase> appClass) throws Exception {
 		checkRegistry(moduleClass, overrides, Bean.class, "beanRegistry");
 		checkRegistry(moduleClass, overrides, Data.class, "dataRegistry");
 		var sb = new StringBuilderCs();
@@ -471,7 +487,7 @@ public final class GenModule extends ReentrantLock {
 		}
 
 		sb.appendLine("    @SuppressWarnings({\"unchecked\", \"RedundantSuppression\"})");
-		var ctor = getCtor(moduleClass, userApp);
+		var ctor = getCtor(moduleClass, appClass);
 		if (ctor.getParameterCount() == 1) {
 			sb.appendLine("    public {}({} _app_) {", genClassName, ctor.getParameters()[0].getType().getName().replace('$', '.'));
 			sb.appendLine("        super(_app_);");

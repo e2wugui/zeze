@@ -53,6 +53,15 @@ public final class Simulate {
 
 	public void Before() throws Exception {
 		After();
+		try {
+			startApps();
+		} catch (Throwable failure) {
+			new Zeze.Util.Cleanup(failure).run(this::After);
+			throw failure;
+		}
+	}
+
+	private void startApps() throws Exception {
 		for (int serverId = 10; serverId < AppCount + 10; serverId++)
 			Apps.add(new App(serverId));
 
@@ -62,11 +71,11 @@ public final class Simulate {
 		var allTFlush = new ArrayList<Zeze.Transaction.TableX<Long, BValue>>();
 		var allTable1 = new ArrayList<Zeze.Transaction.TableX<Long, BValue>>();
 		for (var app : Apps) {
-			allTFlush.add(Objects.requireNonNull(app.app.demo_Module1).getTflush());
+			allTFlush.add(app.app.demo_Module1.getTflush());
 			allTable1.add(app.app.demo_Module1.getTable1());
 		}
 		for (var app : Apps) {
-			Objects.requireNonNull(app.app.demo_Module1).getTflush().getSimulateTables = () -> allTFlush;
+			app.app.demo_Module1.getTflush().getSimulateTables = () -> allTFlush;
 			app.app.demo_Module1.getTable1().getSimulateTables = () -> allTable1;
 		}
 	}
@@ -77,12 +86,14 @@ public final class Simulate {
 			return;
 		logger.fatal("After");
 		for (var app : Apps) {
-			Objects.requireNonNull(app.app.demo_Module1).getTflush().getSimulateTables = null;
+			app.app.demo_Module1.getTflush().getSimulateTables = null;
 			app.app.demo_Module1.getTable1().getSimulateTables = null;
 		}
-		for (var app : Apps)
-			app.Stop();
+		var errors = new Zeze.Util.Cleanup();
+		for (var app : Apps.reversed())
+			errors.run(app::Stop);
 		Apps.clear();
+		errors.throwIfFailed();
 	}
 
 	final ArrayList<Future<?>> RunningTasks = new ArrayList<>(Simulate.BatchTaskCount);

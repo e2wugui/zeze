@@ -9,7 +9,6 @@ import Zeze.Arch.ProviderService;
 import Zeze.Builtin.Provider.LinkBroken;
 import Zeze.Net.AsyncSocket;
 import Zeze.Transaction.Procedure;
-import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -88,8 +87,6 @@ public class ProviderWithOnline extends ProviderImplement {
 			// 【以后考虑改造定义方式】
 			// 即，OnlineSet的Load不独立报告，会单独定义但被综合以后，由默认Load统一报告。
 			load = new ProviderLoadWithOnline(online);
-			var config = app.requireZeze().getConfig();
-			load.getOverload().register(Task.getThreadPool(), config);
 		} finally {
 			unlock();
 		}
@@ -104,7 +101,7 @@ public class ProviderWithOnline extends ProviderImplement {
 			var o = online;
 			if (o == null)
 				throw new IllegalStateException("ProviderWithOnline online is not initialized");
-			l.start();
+			l.startProvider();
 			o.start();
 		} finally {
 			unlock();
@@ -115,13 +112,15 @@ public class ProviderWithOnline extends ProviderImplement {
 	public void stop() throws Exception {
 		lock();
 		try {
+			var errors = new Zeze.Util.Cleanup();
 			if (online != null) {
-				online.stop();
+				errors.run(online::stop);
 				onlineSetMap.clear();
 				online = null;
 			}
 			if (load != null)
-				load.stop();
+				errors.run(load::stop);
+			errors.throwIfFailed();
 		} finally {
 			unlock();
 		}

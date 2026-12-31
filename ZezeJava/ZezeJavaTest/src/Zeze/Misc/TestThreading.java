@@ -18,8 +18,8 @@ public class TestThreading {
 
 	@BeforeEach
 	public void before() throws Exception {
-		App.Instance.Start();
-		threading = requireNonNull(requireNonNull(requireNonNull(App.Instance.Zeze).getServiceManager()).getThreading());
+		App.startInstance();
+		threading = requireNonNull(requireNonNull(App.getInstance().Zeze.getServiceManager()).getThreading());
 	}
 
 	// Threading 的远端所有者包含线程 ID。竞争者必须自行释放意外取得的锁。

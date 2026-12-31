@@ -42,21 +42,21 @@ public class IMmoLiteWorkload {
 
 	@Test
 	public void testBenchmark() throws Exception {
-		App.Instance.Stop();
-		App.Instance.Start();
+		App.stopInstance();
+		App.startInstance();
 		try {
 			MacroBench.run("I_MmoLiteWorkload", Warmups, Rounds, TxnCount, () -> {
 				clearAll();
 				for (int i = 0; i < TxnCount; ++i) {
 					final int seq = i;
 					final int mix = i % 10; // 0-2背包 3-4房间 5-6排行 7-8邮件 9会话
-					Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> op(mix, seq), "mmo").call());
+					Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> op(mix, seq), "mmo").call());
 				}
 			});
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(IMmoLiteWorkload::Check, "check").call());
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(IMmoLiteWorkload::Check, "check").call());
 			clearAll();
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 
@@ -67,7 +67,7 @@ public class IMmoLiteWorkload {
 		final long role = (i / 10) % Roles;
 		switch (mix) {
 			case 0, 1, 2 -> { // 背包：加一件+删一件（容器churn，槽位 i 与 i+8 恒不同）
-				var bean = Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().getOrAdd(role);
+				var bean = App.getInstance().demo_web.getMap2Bean1().getOrAdd(role);
 				var item = new demo.Bean1();
 				item.setV1(i);
 				item.getV2().put(0, i);
@@ -76,24 +76,24 @@ public class IMmoLiteWorkload {
 				invOps.incrementAndGet();
 			}
 			case 3, 4 -> { // 房间战斗：同key冲突 + 单事务双字段写
-				var room = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd((long)((i / 10) % Rooms));
+				var room = App.getInstance().demo_Module1.getTable1().getOrAdd((long)((i / 10) % Rooms));
 				room.setLong2(room.getLong2() + 1);
 				room.setInt_1(i);
 				roomOps.incrementAndGet();
 			}
 			case 5, 6 -> { // 排行榜：热key有序容器 put+remove
-				var board = Objects.requireNonNull(App.Instance.demo_Module1).getTable5().getOrAdd(1L);
+				var board = App.getInstance().demo_Module1.getTable5().getOrAdd(1L);
 				board.getPsortedmap().put(i % RankCap, (int)(role % Roles));
 				board.getPsortedmap().remove((i + RankCap / 2) % RankCap);
 				rankOps.incrementAndGet();
 			}
 			case 7, 8 -> { // 邮件：写多 insert/delete churn
-				Objects.requireNonNull(App.Instance.demo_Module1).getTable3().getOrAdd((long)(i % MailWindow)).setLong2(i);
-				App.Instance.demo_Module1.getTable3().remove((long)((i + 1) % MailWindow));
+				App.getInstance().demo_Module1.getTable3().getOrAdd((long)(i % MailWindow)).setLong2(i);
+				App.getInstance().demo_Module1.getTable3().remove((long)((i + 1) % MailWindow));
 				mailOps.incrementAndGet();
 			}
 			default -> { // 会话心跳：单字段高频更新
-				Objects.requireNonNull(App.Instance.demo_Module1).getTableImportant().getOrAdd(role).setLong2(i);
+				App.getInstance().demo_Module1.getTableImportant().getOrAdd(role).setLong2(i);
 				sessOps.incrementAndGet();
 			}
 		}
@@ -105,30 +105,30 @@ public class IMmoLiteWorkload {
 		// 房间总场次 = roomOps（每 op 恰 +1，且每轮重置——校验的是末轮状态）
 		long roomSum = 0;
 		for (long room = 0; room < Rooms; ++room)
-			roomSum += Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(room).getLong2();
+			roomSum += App.getInstance().demo_Module1.getTable1().getOrAdd(room).getLong2();
 		Assertions.assertEquals(roomOps.get() - (long)(totalRounds - 1) * TxnCount / 10 * 2, roomSum,
 				"room hits: only last round survives clearAll");
 
-		var board = App.Instance.demo_Module1.getTable5().getOrAdd(1L);
+		var board = App.getInstance().demo_Module1.getTable5().getOrAdd(1L);
 		Assertions.assertTrue(board.getPsortedmap().size() > 0 && board.getPsortedmap().size() <= RankCap,
 				"rank board size in (0, RankCap]");
 
 		long mails = 0;
 		for (long m = 0; m < MailWindow; ++m)
-			if (App.Instance.demo_Module1.getTable3().getOrAdd(m).getLong2() >= 0)
+			if (App.getInstance().demo_Module1.getTable3().getOrAdd(m).getLong2() >= 0)
 				++mails;
 		Assertions.assertTrue(mails > 0 && mails <= MailWindow, "mail window populated");
 
 		long sessRoles = 0;
 		for (long r = 0; r < Roles; ++r)
-			if (App.Instance.demo_Module1.getTableImportant().getOrAdd(r).getLong2() > 0)
+			if (App.getInstance().demo_Module1.getTableImportant().getOrAdd(r).getLong2() > 0)
 				++sessRoles;
 		Assertions.assertEquals(Roles, sessRoles, "all roles heartbeated (last round touches all)");
 
 		// 背包槽位有界
 		long invRoles = 0;
 		for (long r = 0; r < Roles; ++r) {
-			var m2 = Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().getOrAdd(r).getMap2();
+			var m2 = App.getInstance().demo_web.getMap2Bean1().getOrAdd(r).getMap2();
 			Assertions.assertTrue(m2.size() <= InvSlots, "inventory bounded");
 			if (m2.size() > 0)
 				++invRoles;
@@ -141,18 +141,18 @@ public class IMmoLiteWorkload {
 	}
 
 	private static void clearAll() throws Exception {
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
 			for (long r = 0; r < Rooms; ++r)
-				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().remove(r);
-			App.Instance.demo_Module1.getTable5().remove(1L);
+				App.getInstance().demo_Module1.getTable1().remove(r);
+			App.getInstance().demo_Module1.getTable5().remove(1L);
 			for (long m = 0; m < MailWindow; ++m)
-				App.Instance.demo_Module1.getTable3().remove(m);
+				App.getInstance().demo_Module1.getTable3().remove(m);
 			for (long r = 0; r < Roles; ++r)
-				App.Instance.demo_Module1.getTableImportant().remove(r);
+				App.getInstance().demo_Module1.getTableImportant().remove(r);
 			for (long r = 0; r < Roles; ++r)
-				Objects.requireNonNull(App.Instance.demo_web).getMap2Bean1().remove(r);
+				App.getInstance().demo_web.getMap2Bean1().remove(r);
 			return 0L;
 		}, "clear").call());
-		App.Instance.getZeze().checkpointRun();
+		App.getInstance().getZeze().checkpointRun();
 	}
 }

@@ -24,9 +24,9 @@ public class TestBag {
 
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
-		previousPileMax = App.Instance.BagModule.funcItemPileMax;
-		App.Instance.BagModule.funcItemPileMax = itemId -> MAX_GRID_CAPACITY;
+		demo.App.startInstance();
+		previousPileMax = App.getInstance().BagModule.funcItemPileMax;
+		App.getInstance().BagModule.funcItemPileMax = itemId -> MAX_GRID_CAPACITY;
 	}
 
 	@AfterEach
@@ -34,7 +34,7 @@ public class TestBag {
 		try {
 			clearBag();
 		} finally {
-			App.Instance.BagModule.funcItemPileMax = previousPileMax;
+			App.getInstance().BagModule.funcItemPileMax = previousPileMax;
 		}
 	}
 

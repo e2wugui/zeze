@@ -30,10 +30,9 @@ public class TestHttpSessionLazyInit {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		var app = App.getInstance();
-		app.Start();
+		var app = App.startInstance();
 		// Normal派发(默认):handler在oneByOne队列的池线程事务里执行
-		requireNonNull(app.HttpServer).addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Normal,
+		app.HttpServer.addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Normal,
 				TestHttpSessionLazyInit::onRequest);
 		app.getHttpServer().addHandler(Path + "/unused", 8192, TransactionLevel.Serializable, DispatchMode.Normal,
 				TestHttpSessionLazyInit::onRequest);

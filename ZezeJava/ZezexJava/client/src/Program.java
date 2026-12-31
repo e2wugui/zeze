@@ -1,20 +1,19 @@
-import java.util.Objects;
 import ClientGame.App;
-import ClientZezex.Linkd.Cs;
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
 public class Program {
 	public synchronized static void main(String[] args) throws Exception {
-		App.getInstance().Start("127.0.0.1", 10000);
-		Objects.requireNonNull(App.getInstance().ClientGame_Login).auth();
+		var app = App.startInstance(App.Transport.TCP);
 		try {
-			var role = Objects.requireNonNull(App.getInstance().ClientGame_Login).getOrCreateRole("TestRole");
-			Objects.requireNonNull(App.getInstance().Zeze_Builtin_Game_Online).login(role.getId());
-			Objects.requireNonNull(App.getInstance().ClientGame_Equip).reportLogin(role.getId());
+			var token = app.onLinkConnectedFuture.get(30, java.util.concurrent.TimeUnit.SECONDS);
+			app.ClientGame_Login.auth(token, "TestAccount");
+			var role = app.ClientGame_Login.getOrCreateRole("TestRole");
+			app.Zeze_Builtin_Game_Online.login(role.getId());
+			app.ClientGame_Equip.reportLogin(role.getId());
 			Program.class.wait();
 		} finally {
-			App.getInstance().Stop();
+			App.stopInstance();
 		}
 	}
 }

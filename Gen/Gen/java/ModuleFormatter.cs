@@ -100,6 +100,8 @@ namespace Zeze.Gen.java
             sw.WriteLine("    public void Stop(" + project.Solution.Name + ".App app) {");
             sw.WriteLine("    }");
             sw.WriteLine();
+            if (HasServlet(module))
+                GenAbstractHttpHandles(sw, true);
             if (GenEmptyProtocolHandles(sw))
                 sw.WriteLine();
             sw.WriteLine("    " + FileChunkGen.ChunkStartTag + " " + ChunkNameModuleGen + " @formatter:off");
@@ -361,23 +363,13 @@ namespace Zeze.Gen.java
         public void RegisterZezeTables(StreamWriter sw, string zeze = null)
         {
             var zezeVar = string.IsNullOrEmpty(zeze) ? "App.Zeze" : zeze;
-            var first = true;
-            var indent = "        ";
             foreach (Table table in module.Tables.Values)
             {
                 if (project.GenTables.Contains(table.Gen) && table.IsRocks == false)
                 {
-                    if (first && string.IsNullOrEmpty(zeze))
-                    {
-                        first = false;
-                        sw.WriteLine($"{indent}if ({zezeVar} != null) {{");
-                        indent += "    ";
-                    }
-                    sw.WriteLine($"{indent}{zezeVar}.addTable({zezeVar}.getConfig().getTableConf(_{table.Name}.getName()).getDatabaseName(), _{table.Name});");
+                    sw.WriteLine($"        {zezeVar}.addTable({zezeVar}.getConfig().getTableConf(_{table.Name}.getName()).getDatabaseName(), _{table.Name});");
                 }
             }
-            if (!first)
-                sw.WriteLine($"{indent[..^4]}}}");
         }
 
         public void UnRegisterProtocols(StreamWriter sw, string serviceVarName = null)
@@ -671,8 +663,7 @@ namespace Zeze.Gen.java
             sw.WriteLine($"    public AbstractModule({project.Solution.Name}.App app) {{");
             CreateZezeTables(sw);
             sw.WriteLine("        App = app;");
-            sw.WriteLine("        if (app != null)");
-            sw.WriteLine("            Register();");
+            sw.WriteLine("        Register();");
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    @Override");
@@ -764,8 +755,26 @@ namespace Zeze.Gen.java
             sw.WriteLine("}");
         }
 
-        public void GenAbstractHttpHandles(StreamWriter sw)
+        internal static bool HasServlet(Module m) => m.ReferenceService != null
+            && (m.ReferenceService.HandleFlags & Program.HandleServletFlag) != 0
+            && (m.Servlets.Count > 0 || m.ServletStreams.Count > 0);
+
+        public void GenAbstractHttpHandles(StreamWriter sw, bool stub = false)
         {
+            void Handle(string signature)
+            {
+                if (stub)
+                {
+                    sw.WriteLine("    @Override");
+                    sw.WriteLine($"    protected void {signature} throws Exception {{");
+                    sw.WriteLine("        throw new UnsupportedOperationException();");
+                    sw.WriteLine("    }");
+                    sw.WriteLine();
+                }
+                else
+                    sw.WriteLine($"    protected abstract void {signature} throws Exception;");
+            }
+
             Service serv = module.ReferenceService;
             if (serv == null)
                 return;
@@ -781,7 +790,7 @@ namespace Zeze.Gen.java
                     written = true;
                     sw.WriteLine();
                 }
-                sw.WriteLine($"    protected abstract void OnServlet{s.Name}(Zeze.Netty.HttpExchange x) throws Exception;");
+                Handle($"OnServlet{s.Name}(Zeze.Netty.HttpExchange x)");
             }
 
             foreach (var s in module.ServletStreams.Values)
@@ -791,9 +800,9 @@ namespace Zeze.Gen.java
                     written = true;
                     sw.WriteLine();
                 }
-                sw.WriteLine($"    protected abstract void OnServletBeginStream{s.Name}(Zeze.Netty.HttpExchange x, long from, long to, long size) throws Exception;");
-                sw.WriteLine($"    protected abstract void OnServletStreamContent{s.Name}(Zeze.Netty.HttpExchange x, io.netty.handler.codec.http.HttpContent c) throws Exception;");
-                sw.WriteLine($"    protected abstract void OnServletEndStream{s.Name}(Zeze.Netty.HttpExchange x) throws Exception;");
+                Handle($"OnServletBeginStream{s.Name}(Zeze.Netty.HttpExchange x, long from, long to, long size)");
+                Handle($"OnServletStreamContent{s.Name}(Zeze.Netty.HttpExchange x, io.netty.handler.codec.http.HttpContent c)");
+                Handle($"OnServletEndStream{s.Name}(Zeze.Netty.HttpExchange x)");
             }
         }
 
@@ -803,7 +812,7 @@ namespace Zeze.Gen.java
             if (serv == null || (serv.HandleFlags & Program.HandleServletFlag) == 0)
                 return;
 
-            var httpVar = writtenHeader ? "App.getHttpServer()" : "httpServer";
+            var httpVar = writtenHeader ? "App.requireHttpServer()" : "httpServer";
 
             if (module.Servlets.Count > 0 || module.ServletStreams.Count > 0)
             {
@@ -834,7 +843,7 @@ namespace Zeze.Gen.java
             if (serv == null || (serv.HandleFlags & Program.HandleServletFlag) == 0)
                 return;
 
-            var httpVar = writtenHeader ? "App.getHttpServer()" : "httpServer";
+            var httpVar = writtenHeader ? "App.requireHttpServer()" : "httpServer";
 
             if (module.Servlets.Count > 0 || module.ServletStreams.Count > 0)
             {

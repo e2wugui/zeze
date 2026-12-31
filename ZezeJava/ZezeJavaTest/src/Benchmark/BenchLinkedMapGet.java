@@ -31,12 +31,12 @@ public class BenchLinkedMapGet {
 
 	@BeforeEach
 	public void before() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	private void fill() throws Exception {
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-			var map = Objects.requireNonNull(App.Instance.LinkedMapModule).open("benchGet", BMyBean.class);
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("benchGet", BMyBean.class);
 			map.clear();
 			for (int i = 0; i < EntryCount; i++) {
 				var bean = new BMyBean();
@@ -48,12 +48,12 @@ public class BenchLinkedMapGet {
 	}
 
 	private void doGet(int ops, AtomicInteger counter, int seed) {
-		var map = Objects.requireNonNull(App.Instance.LinkedMapModule).open("benchGet", BMyBean.class);
+		var map = App.getInstance().LinkedMapModule.open("benchGet", BMyBean.class);
 		var random = new SplittableRandom(seed);
 		for (int i = 0; i < ops; i++) {
 			var key = String.valueOf(random.nextInt(EntryCount));
 			try {
-				Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
+				Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
 					if (null == map.get(key))
 						throw new IllegalStateException("benchGet missing " + key);
 					return 0;

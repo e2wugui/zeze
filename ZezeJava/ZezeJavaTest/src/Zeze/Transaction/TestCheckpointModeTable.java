@@ -17,14 +17,14 @@ public class TestCheckpointModeTable{
 
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	private static final long KEY = 731001L;
 
 	private static void check(int expected, int secondary) {
 		var app = demo.App.getInstance().getZeze();
-		var module = requireNonNull(demo.App.getInstance().demo_Module1);
+		var module = demo.App.getInstance().demo_Module1;
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			Assertions.assertEquals(expected, requireNonNull(module.getTableImportant().get(KEY)).getInt_1());
 			Assertions.assertEquals(secondary, requireNonNull(module.getTable1().get(KEY)).getInt_1());
@@ -38,7 +38,7 @@ public class TestCheckpointModeTable{
 	@Test
 	public void concurrentUpdatesReachBothTables() throws Exception {
 		var app = demo.App.getInstance().getZeze();
-		var module = requireNonNull(demo.App.getInstance().demo_Module1);
+		var module = demo.App.getInstance().demo_Module1;
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			module.getTableImportant().getOrAdd(KEY).setInt_1(0);
 			module.getTable1().getOrAdd(KEY).setInt_1(0);
@@ -53,7 +53,7 @@ public class TestCheckpointModeTable{
 
 	private static void addConcurrently(boolean both) throws Exception {
 		var app = demo.App.getInstance().getZeze();
-		var module = requireNonNull(demo.App.getInstance().demo_Module1);
+		var module = demo.App.getInstance().demo_Module1;
 		var tasks = new java.util.ArrayList<Future<Long>>();
 		try {
 			for (int i = 0; i < 1000; ++i) {

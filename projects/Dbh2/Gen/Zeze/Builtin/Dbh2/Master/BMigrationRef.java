@@ -15,6 +15,8 @@ public final class BMigrationRef extends Zeze.Transaction.Bean implements BMigra
             .field(3, "SourceBucketId", "long")
             .field(4, "MigrationId", "long")
             .field(5, "SourceEpoch", "long")
+            .field(6, "ImportFenceToken", "long")
+            .field(7, "ProgressSeq", "long")
             .build();
 
     private String _DatabaseName;

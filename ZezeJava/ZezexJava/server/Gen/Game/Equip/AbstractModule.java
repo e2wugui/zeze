@@ -45,8 +45,7 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tequip = new Game.Equip.tequip();
         _tRelationalTest = new Game.Equip.tRelationalTest();
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override
@@ -78,10 +77,8 @@ public abstract class AbstractModule implements Zeze.IModule {
             App.Server.AddFactoryHandle(32195435014L, factoryHandle); // 7, 2130663942
         }
         // register table
-        if (App.Zeze != null) {
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tequip.getName()).getDatabaseName(), _tequip);
-            App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRelationalTest.getName()).getDatabaseName(), _tRelationalTest);
-        }
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tequip.getName()).getDatabaseName(), _tequip);
+        App.Zeze.addTable(App.Zeze.getConfig().getTableConf(_tRelationalTest.getName()).getDatabaseName(), _tRelationalTest);
         // register servlet
     }
 

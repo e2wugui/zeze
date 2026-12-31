@@ -3,7 +3,7 @@ package Zezex;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
+import ClientGame.App.Transport;
 import ClientGame.Login.BRole;
 import ClientGame.Login.CreateRole;
 import ClientGame.Login.GetRoleList;
@@ -14,10 +14,7 @@ import Zeze.Net.Connector;
 import Zeze.Net.ServiceConf;
 import Zeze.Services.LoginQueue;
 import Zeze.Transaction.DatabaseMemory;
-import Zezex.Linkd.Auth;
 import harness.LoopbackAcceptor;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.junit.jupiter.api.Assertions;
 
 /**
@@ -30,10 +27,6 @@ import org.junit.jupiter.api.Assertions;
  *    检测 isDirty() 后整体 stopAll+prepare 重建，保留失败隔离（TestRoleTimer/TestGameTimer）。
  */
 public final class ZezexTestEnv {
-	private static final Logger logger = LogManager.getLogger(ZezexTestEnv.class);
-
-	/** 客户端拨号口味：TCP 走 ClientService 直连；WEBSOCKET 走 Start2 的 ws 拨号（linkd 端口+10000）。 */
-	public enum ClientStartMode { TCP, WEBSOCKET }
 
 	public final ArrayList<ClientGame.App> clients = new ArrayList<>();
 	public final ArrayList<Zezex.App> links = new ArrayList<>();
@@ -55,11 +48,15 @@ public final class ZezexTestEnv {
 		return loginQueue != null;
 	}
 
+	int loginQueuePort() {
+		return loginQueuePort;
+	}
+
 	public void prepareNewEnvironment(int clientCount, int linkCount, int serverCount) throws Exception {
 		prepareNewEnvironment(clientCount, linkCount, serverCount, 40);
 	}
 
-	private static Config loadConfig(String file, int serverCount, int agentPort) {
+	static Config loadConfig(String file, int serverCount, int agentPort) {
 		var config = Config.load(file);
 		var agent = Objects.requireNonNull(config.getServiceConf("LoginQueueAgent"));
 		var original = Objects.requireNonNull(agent.findConnector("127.0.0.1", 5021));
@@ -73,9 +70,7 @@ public final class ZezexTestEnv {
 
 	// serverIdBase：server 的 serverId 起点（provider 端口不受影响，仍从 20000 起排），默认 40；TestOnline 等旧组网用 50。
 	public void prepareNewEnvironment(int clientCount, int linkCount, int serverCount, int serverIdBase) throws Exception {
-		clients.clear();
-		links.clear();
-		servers.clear();
+		stopAll();
 
 		// DatabaseMemory 是 JVM 级全局静态库（server.xml 的 Memory 库 DatabaseUrl 均为空串，全 JVM 共一个），
 		// 不 clear 会跨环境残留三个全局键：角色名（_trolename 全局唯一索引）、命名 timerId、Online.Shared 登录状态。
@@ -84,14 +79,6 @@ public final class ZezexTestEnv {
 		// integrationTest 串行执行无并发库使用者（先例：Infinite.Simulate 循环 clear）。
 		DatabaseMemory.clear();
 
-		// 客户端实例由 startClients 统一创建（调用前 clients 已 clear），此处不再预创建，
-		// 否则 bench 的 250 客户端会翻倍成 500：多出的 250 个幽灵客户端并发抢占 LoginQueue 的
-		// accept backlog 与 token，真实客户端等不到 token 卡死在 onLinkConnectedFuture.get()。
-		for (int i = 0; i < linkCount; ++i)
-			links.add(new Zezex.App());
-		for (int i = 0; i < serverCount; ++i)
-			servers.add(new Game.App());
-
 		try {
 			var clientListener = new LoopbackAcceptor();
 			var agentListener = new LoopbackAcceptor();
@@ -99,32 +86,36 @@ public final class ZezexTestEnv {
 			loginQueue.start();
 			loginQueuePort = clientListener.boundPort();
 			int agentPort = agentListener.boundPort();
-			for (int i = 0; i < linkCount; ++i)
-				links.get(i).Start(loadConfig("linkd.xml", serverCount, agentPort),
+			for (int i = 0; i < linkCount; ++i) {
+				var link = Zezex.App.create(loadConfig("linkd.xml", serverCount, agentPort),
 						-(i + 1), 12000 + i, 15000 + i);
-			for (int i = 0; i < serverCount; ++i)
-				servers.get(i).Start(loadConfig("server.xml", serverCount, agentPort),
+				links.add(link);
+				link.start();
+			}
+			for (int i = 0; i < serverCount; ++i) {
+				var server = Game.App.create(loadConfig("server.xml", serverCount, agentPort),
 						serverIdBase + i, 20000 + i);
+				servers.add(server);
+				server.start();
+			}
 			for (var link : links)
-				harness.TestEnv.waitServerRegisteredRange(link.getZeze(), serverIdBase, serverCount); // 等所有provider注册可见（替代盲等1秒）
+				harness.TestEnv.waitServerRegisteredRange(link.Zeze, serverIdBase, serverCount); // 等所有provider注册可见（替代盲等1秒）
 
 			// 跨环境残留三全局键的存储无关清理：DatabaseMemory.clear（上方）在MySQL重定向下
 			// 够不着真实存储（只清了不再使用的静态桶）。servers启动后、首个用例前执行；
 			// Takeover租约表不在清单——启动期claim行须保留（renew对缺行自愈重写）。
 			if (serverCount > 0)
-				clearGlobalResidueTables(servers.get(0).getZeze());
+				clearGlobalResidueTables(servers.get(0).Zeze);
 
-			startClients(clientCount, ClientStartMode.TCP);
-		} catch (Exception e) {
-			// 失败路径自清理：links 先于 servers Start，server.Start 中途失败时 links 已绑定 12000+/15000+ 端口，
-			// 不释放会泄漏到同 JVM 后续测试（bind 级联红）。stopAll 内部逐项容错，不会掩盖原始异常 e。
-			stopAll();
+			startClients(clientCount, Transport.TCP);
+		} catch (Throwable e) {
+			new Zeze.Util.Cleanup(e).run(this::stopAll);
 			throw e;
 		}
 	}
 
 	/** 类级共享用法：停掉旧客户端并按指定口味重建（环境 links/servers/LoginQueue 不动）。 */
-	public void rebuildClients(int clientCount, ClientStartMode mode) throws Exception {
+	public void rebuildClients(int clientCount, Transport mode) throws Exception {
 		stopClients();
 		startClients(clientCount, mode);
 	}
@@ -156,97 +147,50 @@ public final class ZezexTestEnv {
 	}
 
 	public void stopClients() throws Exception {
-		for (var client : clients)
-			client.Stop();
+		var errors = new Zeze.Util.Cleanup();
+		for (var client : clients.reversed())
+			errors.run(client::stop);
 		clients.clear();
+		errors.throwIfFailed();
 	}
 
-	private void startClients(int clientCount, ClientStartMode mode) {
+	private void startClients(int clientCount, Transport mode) throws Exception {
 		for (int i = 0; i < clientCount; ++i)
-			clients.add(new ClientGame.App(loginQueuePort));
-		var clientsSize = new AtomicInteger(clients.size());
-
-		java.util.stream.IntStream.range(0, clients.size()).parallel().forEach(i -> {
+			clients.add(ClientGame.App.create(loginQueuePort));
+		clients.parallelStream().forEach(client -> {
 			try {
-				startClient(clients.get(i), i, mode);
-				clientsSize.decrementAndGet();
+				client.start(mode);
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}
 		});
-		while (clientsSize.get() != 0)
-			Thread.onSpinWait();
-	}
-
-	private void startClient(ClientGame.App c, int index, ClientStartMode mode) throws Exception {
-		if (mode == ClientStartMode.WEBSOCKET) {
-			// Start2 的 wsUrl 实参实际未被使用（token 回调内按 LoginQueue 下发的 link 地址重建），此处构造仅为表意
-			var ipPort = Objects.requireNonNull(links.get(index % links.size()).LinkdService).getOnePassiveAddress();
-			c.Start2("ws://" + ipPort.getKey() + ":" + (ipPort.getValue() + 10000) + "/websocket");
-		} else {
-			c.Start("", 0); // 启用了LoginQueue以后，link参数不再使用。
-		}
 	}
 
 	public void stopAll() throws Exception {
-		// 逐项容错：server.Start 中途失败的半启动 app 在 stopBeforeModules/Stop 里会抛
-		// "App Not Start: eUninitialized"（cancelColdTimer 走 newProcedure，isStart()==false），
-		// 无 try/catch 会中断循环导致 links 没停——linkd 12000 端口泄漏，同 JVM 后续所有
-		// Zezex 测试 bind 秒败（1 红级联成 7 红）。单项失败只记日志，保证后续项仍被释放。
-		try {
-			for (var client : clients) {
-				try {
-					client.Stop();
-				} catch (Exception e) {
-					logger.error("stop client failed", e);
-				}
-			}
-			for (var server : servers) {
-				if (server.Zeze == null) // 半启动（Start 中途失败/未调用）的 server，跳过避免 NPE 掩盖真正的失败原因
-					continue;
-				try {
-					server.stopBeforeModules();
-				} catch (Exception e) {
-					logger.error("stop server stopBeforeModules failed", e);
-				}
-			}
-			for (var server : servers) {
-				try {
-					server.Stop();
-				} catch (Exception e) {
-					logger.error("stop server failed", e);
-				}
-			}
-			for (var link : links) {
-				try {
-					link.Stop();
-				} catch (Exception e) {
-					logger.error("stop link failed", e);
-				}
-			}
-		} finally {
-			if (loginQueue != null) {
-				loginQueue.stop();
-				loginQueue = null;
-			}
-			clients.clear();
-			links.clear();
-			servers.clear();
-			dirty = false;
-		}
+		var errors = new Zeze.Util.Cleanup();
+		errors.run(this::stopClients);
+		for (var server : servers.reversed())
+			errors.run(server::stopBeforeModules);
+		for (var server : servers.reversed())
+			errors.run(server::stop);
+		for (var link : links.reversed())
+			errors.run(link::stop);
+		if (loginQueue != null)
+			errors.run(loginQueue::stop);
+		loginQueue = null;
+		links.clear();
+		servers.clear();
+		dirty = false;
+		errors.throwIfFailed();
 	}
 
 	public static void auth(BLoginToken.Data token, ClientGame.App app, String account) {
-		var auth = new Auth();
-		auth.Argument.setAccount(account);
-		auth.Argument.setLoginQueueToken(token.getToken());
-		auth.SendForWait(Objects.requireNonNull(app.ClientService).GetSocket(), 30_000).await();
-		Assertions.assertEquals(0, auth.getResultCode());
+		app.ClientGame_Login.auth(token, account);
 	}
 
 	public static @Nullable BRole getRole(ClientGame.App app) {
 		var get = new GetRoleList();
-		get.SendForWait(Objects.requireNonNull(app.ClientService).GetSocket(), 30_000).await();
+		get.SendForWait(app.ClientService.GetSocket(), 30_000).await();
 		Assertions.assertEquals(0, get.getResultCode());
 		if (get.Result.getRoleList().isEmpty())
 			return null;
@@ -256,7 +200,7 @@ public final class ZezexTestEnv {
 	public static long createRole(ClientGame.App app, String role) {
 		var createRole = new CreateRole();
 		createRole.Argument.setName(role);
-		createRole.SendForWait(Objects.requireNonNull(app.ClientService).GetSocket(), 30_000).await();
+		createRole.SendForWait(app.ClientService.GetSocket(), 30_000).await();
 		Assertions.assertEquals(0, createRole.getResultCode());
 		return createRole.Result.getId();
 	}

@@ -71,8 +71,8 @@ public class TestTimer {
 
 	@Test
 	public void test1BasicTimer() throws Exception {
-		App.getInstance().Start();
-		var app = requireNonNull(App.getInstance().Zeze);
+		App.startInstance();
+		var app = App.getInstance().Zeze;
 		var timer = app.getTimer();
 		timer.start();
 		plain.clear();

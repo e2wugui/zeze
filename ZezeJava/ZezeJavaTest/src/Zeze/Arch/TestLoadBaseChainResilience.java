@@ -115,13 +115,12 @@ public class TestLoadBaseChainResilience {
 	}
 
 	private static void stopAndDrain(TestLoad load) throws Exception {
-		load.stop();
 		var task = pending(load);
 		int ticks = load.ticks.get();
-		harness.ScheduledActions.firePending(task, 2);
-		Assertions.assertFalse(task.isCancelled());
+		load.stop();
+		Assertions.assertTrue(task.isCancelled(), "stop must cancel the pending tick immediately");
+		Assertions.assertNull(pending(load));
 		Assertions.assertEquals(ticks, load.ticks.get());
-		Assertions.assertSame(task, pending(load), "stop must prevent scheduling a successor");
 	}
 
 	/** 主回归：某拍抛运行时异常后链条必须继续（finally统一重排），不再永久断链。 */

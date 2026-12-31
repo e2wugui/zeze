@@ -3,7 +3,6 @@ package Zeze.Arch;
 import Zeze.AppBase;
 import Zeze.Builtin.Provider.LinkBroken;
 import Zeze.Transaction.Procedure;
-import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,8 +38,6 @@ public class ProviderWithOnline extends ProviderImplement {
 		online = Online.create(app);
 		online.Initialize(app);
 		load = new ProviderLoadWithOnline(online);
-		var config = app.requireZeze().getConfig();
-		load.getOverload().register(Task.getThreadPool(), config);
 	}
 
 	public void start() {
@@ -50,15 +47,17 @@ public class ProviderWithOnline extends ProviderImplement {
 		var o = online;
 		if (o == null)
 			throw new IllegalStateException("ProviderWithOnline online is not initialized");
-		l.start();
+		l.startProvider();
 		o.start();
 	}
 
 	@Override
 	public void stop() throws Exception {
+		var errors = new Zeze.Util.Cleanup();
 		if (online != null)
-			online.stop();
+			errors.run(online::stop);
 		if (load != null)
-			load.stop();
+			errors.run(load::stop);
+		errors.throwIfFailed();
 	}
 }

@@ -28,7 +28,7 @@ public class E2CheckpointRocksDBSentinel {
 
 	@Test
 	public void benchFlushMultiThreadMerge() throws Exception {
-		App.Instance.Stop();
+		App.stopInstance();
 		var customPath = System.getProperty("bench.rocksdb.path");
 		var rocksPath = (customPath != null && !customPath.isBlank()) ? customPath : DEFAULT_ROCKSDB_PATH;
 		// 未显式指定外部目录时每次启动前清空默认哨兵目录，避免跨次运行 SST 累积漂移，
@@ -44,15 +44,15 @@ public class E2CheckpointRocksDBSentinel {
 		cfg.getDatabaseConfMap().put("", rocks);
 		// RocksDb 与 GlobalCoordinator 互斥（Config.createDatabase 校验 hasGlobal），哨兵单进程清掉
 		cfg.setGlobalCoordinatorHostNameOrAddress("");
-		App.Instance.Start(cfg);
+		App.startInstance(cfg);
 		try {
 			var round = new int[]{0};
 			MacroBench.runTimed("E2_CheckpointRocksDB_MultiThreadMerge", Warmups, Rounds, Records, () -> {
 				dirtyRecords(++round[0]);
 				long begin = System.nanoTime();
-				App.Instance.getZeze().checkpointRun();
+				App.getInstance().getZeze().checkpointRun();
 				double elapsed = (System.nanoTime() - begin) / 1e9;
-				var table = Objects.requireNonNull(App.Instance.demo_Module1).getTable1();
+				var table = App.getInstance().demo_Module1.getTable1();
 				for (long key : new long[]{0, Records / 2, Records - 1}) {
 					var stored = table.selectFromDatabase(key);
 					Assertions.assertNotNull(stored, "missing key=" + key);
@@ -61,7 +61,7 @@ public class E2CheckpointRocksDBSentinel {
 				return elapsed;
 			});
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 
@@ -78,8 +78,8 @@ public class E2CheckpointRocksDBSentinel {
 		for (long k = 0; k < Records; ++k) {
 			final long key = k;
 			final long value = key + roundNo;
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key).setLong2(value);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				App.getInstance().demo_Module1.getTable1().getOrAdd(key).setLong2(value);
 				return 0L;
 			}, "dirty").call());
 		}

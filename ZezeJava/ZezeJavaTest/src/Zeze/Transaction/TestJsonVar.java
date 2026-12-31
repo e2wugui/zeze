@@ -14,13 +14,13 @@ import org.junit.jupiter.api.Test;
 public class TestJsonVar {
 	@BeforeEach
 	public void before() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 	}
 
 	@Test
 	public void testJsonObject() {
 		var app = App.getInstance().getZeze();
-		var table = requireNonNull(App.getInstance().demo_Module1).getTable1();
+		var table = App.getInstance().demo_Module1.getTable1();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			table.getOrAdd(7678L).setJsonObject("{\"key\":\"old\"}");
 			return Procedure.Success;
@@ -44,7 +44,7 @@ public class TestJsonVar {
 	@Test
 	public void testJsonArray() {
 		var app = App.getInstance().getZeze();
-		var table = requireNonNull(App.getInstance().demo_Module1).getTable1();
+		var table = App.getInstance().demo_Module1.getTable1();
 		Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
 			table.getOrAdd(7679L).setJsonArray("[1]");
 			return Procedure.Success;

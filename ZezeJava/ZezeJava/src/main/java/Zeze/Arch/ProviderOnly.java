@@ -3,7 +3,6 @@ package Zeze.Arch;
 
 import Zeze.AppBase;
 import Zeze.Builtin.Provider.LinkBroken;
-import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,15 +24,13 @@ public class ProviderOnly extends ProviderImplement {
 	public void create(AppBase app) {
 		var zeze = app.requireZeze();
 		load = new ProviderLoadOnly(zeze);
-		var config = zeze.getConfig();
-		load.getOverload().register(Task.getThreadPool(), config);
 	}
 
 	public void start() {
 		var l = load;
 		if (l == null)
 			throw new IllegalStateException("ProviderOnly is not created");
-		l.start();
+		l.startProvider();
 	}
 
 	@Override

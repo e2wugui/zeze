@@ -20,8 +20,8 @@ public class TestLinkedMap {
 		long cur = -1;
 		while (System.nanoTime() - deadline < 0) {
 			final int[] box = {0};
-			long rc = App.Instance.Zeze.newProcedure(() -> {
-				box[0] = App.Instance.Zeze.getDelayRemove().jobCount();
+			long rc = App.getInstance().Zeze.newProcedure(() -> {
+				box[0] = App.getInstance().Zeze.getDelayRemove().jobCount();
 				return 0;
 			}, what + ".poll").call();
 			cur = box[0];
@@ -36,13 +36,13 @@ public class TestLinkedMap {
 
 	@BeforeEach
 	public final void testInit() throws Exception {
-		demo.App.getInstance().Start();
+		demo.App.startInstance();
 	}
 
 	@Test
 	public void committedPutsAreReadableWalkedNewestFirstAndRemovable() throws Exception {
-		var map = App.Instance.LinkedMapModule.open("linkedMapLifecycle", BMyBean.class);
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		var map = App.getInstance().LinkedMapModule.open("linkedMapLifecycle", BMyBean.class);
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			map.clear();
 			for (int i = 100; i < 110; i++) {
 				var bean = new BMyBean();
@@ -52,7 +52,7 @@ public class TestLinkedMap {
 			return Procedure.Success;
 		}, "linkedMap.put").call());
 
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			Assertions.assertEquals(10, map.size());
 			for (int i = 100; i < 110; i++)
 				Assertions.assertEquals(i, map.get(i).getI());
@@ -69,7 +69,7 @@ public class TestLinkedMap {
 		});
 		Assertions.assertEquals(99, next.get());
 
-		Assertions.assertEquals(Procedure.Success, App.Instance.Zeze.newProcedure(() -> {
+		Assertions.assertEquals(Procedure.Success, App.getInstance().Zeze.newProcedure(() -> {
 			for (int i = 100; i < 110; i++)
 				Assertions.assertEquals(i, map.remove(i).getI());
 			Assertions.assertTrue(map.isEmpty());
@@ -90,8 +90,8 @@ public class TestLinkedMap {
 		}, "test1_LinkedMapPut").call();
 		Assertions.assertEquals(Procedure.Success, ret);
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.LinkedMapModule.open("linkedMapClear", BMyBean.class).clear();
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			App.getInstance().LinkedMapModule.open("linkedMapClear", BMyBean.class).clear();
 			return 0;
 		}, "clear").call());
 
@@ -100,8 +100,8 @@ public class TestLinkedMap {
 
 	@Test
 	public void test7_MoveKeepsIndexConsistent() throws Exception {
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testMove", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testMove", BMyBean.class);
 			map.clear(); // 幂等：清掉上次运行可能残留的状态
 			for (int i = 0; i < 35; i++) { // nodeSize默认30，35个条目必然跨两个节点
 				var bean = new BMyBean();
@@ -111,8 +111,8 @@ public class TestLinkedMap {
 			return 0;
 		}, "test7.put").call());
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testMove", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testMove", BMyBean.class);
 			Assertions.assertEquals(35, map.size());
 			// 头插模式下node1(先建,持有"0".."29")是尾节点，node2是头节点。
 			// moveAhead把"0"从尾节点深处搬到头节点node2，_tValueIdToNodeId必须跟随更新。
@@ -120,8 +120,8 @@ public class TestLinkedMap {
 			return 0;
 		}, "test7.move").call());
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testMove", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testMove", BMyBean.class);
 			Assertions.assertNotNull(map.get("0"), "move后索引仍指向旧节点，get找不到");
 			Assertions.assertEquals(0, map.get("0").getI());
 			// put原地更新分支同样走索引，索引不对会抛"NodeId Exist. But Value Not Found."
@@ -134,8 +134,8 @@ public class TestLinkedMap {
 
 	@Test
 	public void test8_ClearJobRowCleanup() throws Exception {
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testJobLeak", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testJobLeak", BMyBean.class);
 			map.clear(); // 幂等
 			for (int i = 0; i < 35; i++) {
 				var bean = new BMyBean();
@@ -146,35 +146,35 @@ public class TestLinkedMap {
 		}, "test8.put").call());
 
 		// clear触发delayClearJob（commit后异步逐节点删除），等它跑完
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.LinkedMapModule.open("testJobLeak", BMyBean.class).clear();
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			App.getInstance().LinkedMapModule.open("testJobLeak", BMyBean.class).clear();
 			return 0;
 		}, "test8.clear").call());
 		awaitJobCount(0, "awaitDelayCleanup");
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			Assertions.assertEquals(0, App.Instance.Zeze.getDelayRemove().jobCount(),
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			Assertions.assertEquals(0, App.getInstance().Zeze.getDelayRemove().jobCount(),
 					"clear任务跑完后job行必须删除，否则每次clear泄漏一行且重启空跑");
 			return 0;
 		}, "test8.verifyJobRemoved").call());
 
 		// 空map的clear会提交head=0的job，也必须被立即清掉
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.LinkedMapModule.open("testJobLeak", BMyBean.class).clear();
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			App.getInstance().LinkedMapModule.open("testJobLeak", BMyBean.class).clear();
 			return 0;
 		}, "test8.clearEmpty").call());
 		awaitJobCount(0, "awaitDelayCleanup");
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			Assertions.assertEquals(0, App.Instance.Zeze.getDelayRemove().jobCount(), "空map clear的job行也必须删除");
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			Assertions.assertEquals(0, App.getInstance().Zeze.getDelayRemove().jobCount(), "空map clear的job行也必须删除");
 			return 0;
 		}, "test8.verifyEmptyRemoved").call());
 	}
 
 	@Test
 	public void test9_ClearInvalidatesStaleMappings() throws Exception {
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial", BMyBean.class);
 			map.clear(); // 幂等
 			for (int i = 0; i < 40; i++) {
 				var bean = new BMyBean();
@@ -184,14 +184,14 @@ public class TestLinkedMap {
 			return 0;
 		}, "test9.put").call());
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.LinkedMapModule.open("testSerial", BMyBean.class).clear();
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			App.getInstance().LinkedMapModule.open("testSerial", BMyBean.class).clear();
 			return 0;
 		}, "test9.clear").call());
 
 		// clear返回后、延迟清理任务完成前：所有走索引的操作必须立即一致（旧代映射当作不存在）
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial", BMyBean.class);
 			Assertions.assertNull(map.get("5"), "clear后get旧id必须为null");
 			Assertions.assertNull(map.remove("5"), "clear后remove旧id必须为null");
 			Assertions.assertEquals(0, map.size(), "clear后size必须为0");
@@ -203,8 +203,8 @@ public class TestLinkedMap {
 
 		// 窗口内用旧id重建：数据必须存活。NodeId不复用是内部不变量（delayClearJob按NodeId归属校验依赖它），
 		// 其可观察后果就是下面的断言：延迟清理跑完后重建数据不能被误删。
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial", BMyBean.class);
 			var bean = new BMyBean();
 			bean.setI(999);
 			Assertions.assertNull(map.put("5", bean));
@@ -215,25 +215,25 @@ public class TestLinkedMap {
 
 		// 等延迟清理任务跑完：重建的数据不能被误删（映射已指向新节点，job按NodeId归属校验跳过）
 		awaitJobCount(0, "awaitDelayCleanup");
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial", BMyBean.class);
 			Assertions.assertEquals(999, map.get("5").getI(), "延迟清理不得删除重建数据");
 			Assertions.assertNotNull(map.get("6"), "延迟清理不得删除重建数据");
 			Assertions.assertEquals(2, map.size());
-			Assertions.assertEquals(0, App.Instance.Zeze.getDelayRemove().jobCount());
+			Assertions.assertEquals(0, App.getInstance().Zeze.getDelayRemove().jobCount());
 			return 0;
 		}, "test9.afterJob").call());
 
 		var walked = new ArrayList<Integer>();
-		App.Instance.LinkedMapModule.open("testSerial", BMyBean.class).walk((k, v) -> walked.add(v.getI()));
+		App.getInstance().LinkedMapModule.open("testSerial", BMyBean.class).walk((k, v) -> walked.add(v.getI()));
 		Collections.sort(walked);
 		Assertions.assertEquals(List.of(0, 999), walked);
 	}
 
 	@Test
 	public void test10_DoubleClearAndRebuild() throws Exception {
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial2", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial2", BMyBean.class);
 			map.clear(); // 幂等
 			for (int i = 0; i < 35; i++) {
 				var bean = new BMyBean();
@@ -244,15 +244,15 @@ public class TestLinkedMap {
 		}, "test10.put").call());
 
 		// 连续两次clear：代际号连增两次，跨代旧映射都必须失效
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial2", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial2", BMyBean.class);
 			map.clear();
 			map.clear();
 			return 0;
 		}, "test10.doubleClear").call());
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial2", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial2", BMyBean.class);
 			Assertions.assertNull(map.get("7"));
 			Assertions.assertEquals(0, map.size());
 			// 双clear后旧id重建
@@ -265,11 +265,11 @@ public class TestLinkedMap {
 		}, "test10.verify").call());
 
 		awaitJobCount(0, "awaitDelayCleanup");
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testSerial2", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testSerial2", BMyBean.class);
 			Assertions.assertEquals(777, map.get("7").getI());
 			Assertions.assertEquals(1, map.size());
-			Assertions.assertEquals(0, App.Instance.Zeze.getDelayRemove().jobCount(), "两个clear job都必须跑完删行");
+			Assertions.assertEquals(0, App.getInstance().Zeze.getDelayRemove().jobCount(), "两个clear job都必须跑完删行");
 			return 0;
 		}, "test10.afterJob").call());
 	}
@@ -278,24 +278,24 @@ public class TestLinkedMap {
 	public void test11_CraftedJobStateNullNode() throws Exception {
 		// 通过addJob用构造的state直接驱动已注册的clear handle（走真实的delayClearJob）：
 		// head指向不存在的节点时，null-node分支必须删job行并正常结束循环。
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			App.Instance.Zeze.getDelayRemove().addJob(
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			App.getInstance().Zeze.getDelayRemove().addJob(
 					Zeze.Collections.LinkedMap.Module.eClearJobHandleName,
 					new Zeze.Builtin.Collections.LinkedMap.BClearJobState(999999, "testNoSuchMap"));
 			return 0;
 		}, "test11.addJob").call());
 
 		awaitJobCount(0, "awaitDelayCleanup");
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			Assertions.assertEquals(0, App.Instance.Zeze.getDelayRemove().jobCount(), "null节点分支必须删除job行");
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			Assertions.assertEquals(0, App.getInstance().Zeze.getDelayRemove().jobCount(), "null节点分支必须删除job行");
 			return 0;
 		}, "test11.verify").call());
 	}
 
 	@Test
 	public void test12_NodePagingRead() throws Exception {
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testPaging", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testPaging", BMyBean.class);
 			map.clear(); // 幂等
 			for (int i = 0; i < 65; i++) { // nodeSize默认30，必然跨节点
 				var bean = new BMyBean();
@@ -307,8 +307,8 @@ public class TestLinkedMap {
 
 		// 分页读取（zege GetFriendNode 系列协议的用法）：
 		// getFirstNode首发拿头节点+NodeId，之后按Node.NextNodeId用getNode续读直到链尾。
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("testPaging", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("testPaging", BMyBean.class);
 			var nodeId = new Zeze.Util.OutLong();
 			var node = map.getFirstNode(nodeId);
 			Assertions.assertNotNull(node, "非空map的头节点必须存在");
@@ -329,7 +329,7 @@ public class TestLinkedMap {
 			// 不存在的NodeId返回null
 			Assertions.assertNull(map.getNode(999999));
 			// 空map：getFirstNode返回null
-			var empty = App.Instance.LinkedMapModule.open("testPagingEmpty", BMyBean.class);
+			var empty = App.getInstance().LinkedMapModule.open("testPagingEmpty", BMyBean.class);
 			empty.clear();
 			Assertions.assertNull(empty.getFirstNode(nodeId));
 			return 0;
@@ -338,8 +338,8 @@ public class TestLinkedMap {
 
 	@Test
 	public void test6_ClearThenPut() throws Exception {
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
 			for (int i = 100; i < 110; i++) {
 				var bean = new BMyBean();
 				bean.setI(i);
@@ -349,8 +349,8 @@ public class TestLinkedMap {
 		}, "test6.put").call());
 
 		// clear和put放在同一个事务内：delayClearJob只能在commit之后启动，稳定覆盖清理窗口。
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
-			var map = App.Instance.LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
+			var map = App.getInstance().LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
 			map.clear();
 			var bean = new BMyBean();
 			bean.setI(999);
@@ -358,12 +358,12 @@ public class TestLinkedMap {
 			return 0;
 		}, "test6.clearPut").call());
 
-		var map = App.Instance.LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
+		var map = App.getInstance().LinkedMapModule.open("linkedMapClearPut", BMyBean.class);
 		var values = new ArrayList<Integer>();
 		map.walk((key, value) -> values.add(value.getI()));
 		Assertions.assertEquals(List.of(999), values);
 
-		Assertions.assertEquals(0, App.Instance.Zeze.newProcedure(() -> {
+		Assertions.assertEquals(0, App.getInstance().Zeze.newProcedure(() -> {
 			Assertions.assertEquals(1, map.size());
 			Assertions.assertNotNull(map.get(100));
 			Assertions.assertEquals(999, map.get(100).getI());

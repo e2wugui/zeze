@@ -16,6 +16,7 @@ public final class BBeginMigration extends Zeze.Transaction.Bean implements BBeg
             .field(4, "SourceEpoch", "long")
             .field(5, "IsMove", "bool")
             .field(6, "SplitKey", "binary")
+            .field(7, "BalanceMoveLoad", "double")
             .build();
 
     private String _DatabaseName;

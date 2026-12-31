@@ -22,4 +22,5 @@ public interface BBufReadOnly {
     long getContinueTime();
     Zeze.Transaction.DynamicBeanReadOnly getExtraReadOnly();
     Game.Buf.BBufExtraReadOnly getExtra_Game_Buf_BBufExtraReadOnly();
+    String getExpiryTimerId();
 }

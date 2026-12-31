@@ -13,13 +13,13 @@ import org.junit.jupiter.api.Test;
 public class TestBoolList {
 	@BeforeEach
 	public void before() throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 	}
 
 	@Test
 	public void testBoolList() throws Exception {
-		var list = requireNonNull(App.Instance.BoolListModule).open("myBoolListTest");
-		var app = App.Instance.getZeze();
+		var list = App.getInstance().BoolListModule.open("myBoolListTest");
+		var app = App.getInstance().getZeze();
 		var expected = new BitSet(1024);
 		try {
 			assertBits(list, expected);
@@ -60,7 +60,7 @@ public class TestBoolList {
 
 	private static void assertBits(BoolList list, BitSet expected) {
 		var actual = new BitSet(1024);
-		Assertions.assertEquals(Procedure.Success, App.Instance.getZeze().newProcedure(() -> {
+		Assertions.assertEquals(Procedure.Success, App.getInstance().getZeze().newProcedure(() -> {
 			for (int i = 0; i < 1024; ++i)
 				actual.set(i, list.get(i));
 			return Procedure.Success;

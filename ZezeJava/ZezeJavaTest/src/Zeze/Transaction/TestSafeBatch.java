@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 public class TestSafeBatch {
 	@BeforeEach
 	public void before() throws Exception {
-		App.getInstance().Start();
+		App.startInstance();
 	}
 
 	@Test
@@ -28,7 +28,7 @@ public class TestSafeBatch {
 		walkedTableKeys.clear();
 		walkedListValues.clear();
 		walkedSortedMapKeys.clear();
-		var table = requireNonNull(App.getInstance().demo_Module1).getTable5();
+		var table = App.getInstance().demo_Module1.getTable5();
 		var zeze = App.getInstance().getZeze();
 		var batch = zeze.getSafeBatch();
 		Assertions.assertEquals(Procedure.Success, zeze.newProcedure(() -> {
@@ -95,7 +95,7 @@ public class TestSafeBatch {
 	// Timer 与 Timer 表 BBatch 记录永不清理（僵尸批处理），getBatch 恒非空。
 	@Test
 	public void testRecordMissingStopsBatch() throws Exception {
-		var table = requireNonNull(App.getInstance().demo_Module1).getTable5();
+		var table = App.getInstance().demo_Module1.getTable5();
 		var safeBatch = App.getInstance().getZeze().getSafeBatch();
 
 		var jobs = new @Nullable String[2];

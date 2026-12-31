@@ -10,9 +10,19 @@ import Zeze.Netty.HttpServer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 应用基类：管理模块表并定义 createZeze/createService/createModules 组装流程的扩展点。
+ * 应用基类：提供模块表、动态扩展和服务访问。应用启停由 ManagedApp 负责。
  */
 public abstract class AppBase extends ReentrantLock {
+	private final @Nullable HttpServer httpServer;
+
+	protected AppBase() {
+		this(null);
+	}
+
+	protected AppBase(@Nullable HttpServer httpServer) {
+		this.httpServer = httpServer;
+	}
+
 	public abstract @Nullable Application getZeze();
 
 	public final Application requireZeze() {
@@ -76,6 +86,13 @@ public abstract class AppBase extends ReentrantLock {
 	}
 
 	public @Nullable HttpServer getHttpServer() {
-		return null;
+		return httpServer;
+	}
+
+	public final HttpServer requireHttpServer() {
+		var hs = getHttpServer();
+		if (hs == null)
+			throw new IllegalStateException("AppBase HttpServer is not initialized");
+		return hs;
 	}
 }

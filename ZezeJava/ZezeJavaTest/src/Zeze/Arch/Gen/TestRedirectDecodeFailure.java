@@ -62,7 +62,7 @@ public class TestRedirectDecodeFailure implements IModule {
 
 	private static synchronized TestRedirectDecodeFailure newModule(AppBase appBase, Path directory) throws Exception {
 		if (constructor == null) {
-			GeneratedCodecSupport.newGenerator().generateRedirectSources(directory.toString(), appBase,
+			GeneratedCodecSupport.newGenerator().generateRedirectSources(directory.toString(), appBase.getClass(),
 					new Class<?>[]{TestRedirectDecodeFailure.class}, false);
 			var name = GenModule.REDIRECT_PREFIX + TestRedirectDecodeFailure.class.getName().replace('.', '_');
 			var source = Files.readString(directory.resolve(name + ".java"));

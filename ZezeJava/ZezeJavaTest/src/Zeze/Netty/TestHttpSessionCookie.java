@@ -28,9 +28,8 @@ public class TestHttpSessionCookie {
 	@BeforeAll
 	public static void setUp() throws Exception {
 		Task.tryInitThreadPool();
-		var app = App.getInstance();
-		app.Start();
-		requireNonNull(app.HttpServer).addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Direct,
+		var app = App.startInstance();
+		app.HttpServer.addHandler(Path, 8192, TransactionLevel.Serializable, DispatchMode.Direct,
 				TestHttpSessionCookie::onRequest);
 		app.HttpServer.addHandler(PathNone, 8192, TransactionLevel.None, DispatchMode.Direct,
 				TestHttpSessionCookie::onRequest);

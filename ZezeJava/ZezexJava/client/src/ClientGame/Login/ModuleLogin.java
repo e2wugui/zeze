@@ -11,10 +11,11 @@ public class ModuleLogin extends AbstractModule {
     public void Stop(ClientGame.App app) throws Exception {
     }
 
-    public void auth() throws InterruptedException {
+    public void auth(Zeze.Builtin.LoginQueue.BLoginToken.Data token, String account) {
         var r = new Auth();
-        r.Argument.setAccount("TestAccount");
-        r.SendForWait(Objects.requireNonNull(App.ClientService).GetSocket()).await();
+        r.Argument.setAccount(account);
+        r.Argument.setLoginQueueToken(token.getToken());
+        r.SendForWait(Objects.requireNonNull(App.ClientService).GetSocket(), 30_000).await();
         if (r.getResultCode() != 0)
             throw new RuntimeException("auth error=" + IModule.getErrorCode(r.getResultCode()));
     }

@@ -18,10 +18,10 @@ public class BenchCollections {
 
 	@BeforeAll
 	public static void testInit() throws Exception {
-		App.Instance.Start();
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
+		App.startInstance();
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
 			// 持久库可能保留 Infinite.Simulate 写入的同一行，在计时前重置基准使用的集合。
-			var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 			record.getList9().clear();
 			record.getMap15().clear();
 			record.getSet10().clear();
@@ -35,8 +35,8 @@ public class BenchCollections {
 		var b = new Zeze.Util.Benchmark();
 		for (int i = 0; i < totalCount; i++) {
 			// 模拟典型应用操作
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var list = record.getList9();
 				// append to tail
 				list.add(new Bean1());
@@ -52,8 +52,8 @@ public class BenchCollections {
 				// 有数据提交进去。
 				return 0;
 			}, "testList").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var list = record.getList9();
 				// remove tail 故意不用clear。
 				Assertions.assertEquals(6, list.size());
@@ -63,8 +63,8 @@ public class BenchCollections {
 			}, "testList").call());
 		}
 		b.report(this.getClass().getName() + " list", totalCount);
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-			var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().get(123L);
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+			var record = App.getInstance().demo_Module1.getTable1().get(123L);
 			Assertions.assertTrue(Objects.requireNonNull(record).getList9().isEmpty());
 			return 0;
 		}, "check.list").call());
@@ -77,8 +77,8 @@ public class BenchCollections {
 		var b = new Zeze.Util.Benchmark();
 		for (int i = 0; i < totalCount; i++) {
 			// 模拟典型应用操作
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var map = record.getMap15();
 				map.put(2L, 2L);
 				map.put(4L, 4L);
@@ -90,24 +90,24 @@ public class BenchCollections {
 						++dummy;
 				return 0;
 			}, "testMap").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var map = record.getMap15();
 				Assertions.assertEquals(5, map.size());
 				map.remove(1L);
 				map.remove(3L);
 				return 0;
 			}, "testMap").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var map = record.getMap15();
 				map.clear();
 				return 0;
 			}, "testMap").call());
 		}
 		b.report(this.getClass().getName() + " map", totalCount);
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-			var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().get(123L);
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+			var record = App.getInstance().demo_Module1.getTable1().get(123L);
 			Assertions.assertTrue(Objects.requireNonNull(record).getMap15().isEmpty());
 			return 0;
 		}, "check.map").call());
@@ -118,8 +118,8 @@ public class BenchCollections {
 		var b = new Zeze.Util.Benchmark();
 		for (int i = 0; i < totalCount; i++) {
 			// 模拟典型应用操作
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var set = record.getSet10();
 				set.add(3);
 				set.add(1);
@@ -131,24 +131,24 @@ public class BenchCollections {
 						++dummy;
 				return 0;
 			}, "testSet").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var set = record.getSet10();
 				Assertions.assertEquals(5, set.size());
 				set.remove(1);
 				set.remove(2);
 				return 0;
 			}, "testSet").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var set = record.getSet10();
 				set.clear();
 				return 0;
 			}, "testSet").call());
 		}
 		b.report(this.getClass().getName() + " set", totalCount);
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-			var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().get(123L);
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+			var record = App.getInstance().demo_Module1.getTable1().get(123L);
 			Assertions.assertTrue(Objects.requireNonNull(record).getSet10().isEmpty());
 			return 0;
 		}, "check.set").call());
@@ -159,8 +159,8 @@ public class BenchCollections {
 		var b = new Zeze.Util.Benchmark();
 		for (int i = 0; i < totalCount; i++) {
 			// 模拟典型应用操作
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var sortedmap = record.getSortedmap1();
 				sortedmap.put(1, 1);
 				sortedmap.put(3, 3);
@@ -172,24 +172,24 @@ public class BenchCollections {
 						++dummy;
 				return 0;
 			}, "testSortedmap").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var sortedmap = record.getSortedmap1();
 				Assertions.assertEquals(5, sortedmap.size());
 				sortedmap.remove(1);
 				sortedmap.remove(3);
 				return 0;
 			}, "testSortedmap").call());
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(123L);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				var record = App.getInstance().demo_Module1.getTable1().getOrAdd(123L);
 				var sortedmap = record.getSortedmap1();
 				sortedmap.clear();
 				return 0;
 			}, "testSortedmap").call());
 		}
 		b.report(this.getClass().getName() + " sortedmap", totalCount);
-		Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-			var record = Objects.requireNonNull(App.Instance.demo_Module1).getTable1().get(123L);
+		Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+			var record = App.getInstance().demo_Module1.getTable1().get(123L);
 			Assertions.assertTrue(Objects.requireNonNull(record).getSortedmap1().isEmpty());
 			return 0;
 		}, "check.sortedmap").call());

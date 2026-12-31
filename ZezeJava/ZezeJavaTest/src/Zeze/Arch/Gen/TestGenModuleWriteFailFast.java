@@ -40,19 +40,12 @@ public class TestGenModuleWriteFailFast {
 	@TempDir
 	Path tempDir;
 
-	private final AppBase dummyApp = new AppBase() {
-		@Override
-		public @Nullable Application getZeze() {
-			return null; // genModuleCode只读app.getClass()匹配构造器，不触碰zeze
-		}
-	};
-
 	/** 写失败必须上抛（原实现吞IOException后照常返回null=成功）。 */
 	@Test
 	public void testWriteFailurePropagates() {
 		var ex = Assertions.assertThrows(IllegalStateException.class,
 					() -> GenModule.instance.generateRedirectSources(
-							tempDir.resolve("not_exists_dir").toString(), dummyApp, new Class<?>[]{TestModule.class}, false),
+							tempDir.resolve("not_exists_dir").toString(), AppBase.class, new Class<?>[]{TestModule.class}, false),
 				"写文件失败必须中止生成（FND7-33：吞IOException留半截源码报成功）");
 		Assertions.assertNotNull(ex.getCause(), "须携带原始原因");
 		Assertions.assertTrue(ex.getCause() instanceof IOException, "原因必须是IOException");
@@ -62,7 +55,7 @@ public class TestGenModuleWriteFailFast {
 	/** 成功路径护栏：生成文件内容正确；同内容重复生成跳过写入。 */
 	@Test
 	public void testSuccessPathUnchanged() throws Exception {
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{TestModule.class}, false);
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{TestModule.class}, false);
 		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX
 				+ TestModule.class.getName().replace('.', '_') + ".java");
 		Assertions.assertTrue(Files.exists(file), "生成文件必须存在");
@@ -75,7 +68,7 @@ public class TestGenModuleWriteFailFast {
 		// 同内容重复生成：不重写（时间戳不变）且仍成功
 		Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(946684800000L));
 		var firstModified = Files.getLastModifiedTime(file);
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{TestModule.class}, false);
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{TestModule.class}, false);
 		Assertions.assertEquals(content, Files.readString(file, StandardCharsets.UTF_8));
 		Assertions.assertEquals(firstModified, Files.getLastModifiedTime(file), "内容未变不得重写文件");
 	}

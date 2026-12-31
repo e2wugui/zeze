@@ -4,11 +4,11 @@ import demo.App;
 
 public class DemoTest {
 	public synchronized static void main(String args[]) throws Exception {
-		App.Instance.Start();
+		App.startInstance();
 		try {
 			DemoTest.class.wait();
 		} finally {
-			App.Instance.Stop();
+			App.stopInstance();
 		}
 	}
 }

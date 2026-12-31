@@ -46,13 +46,7 @@ public class TestRedirectAllEmptyParamsGuard {
 
 	@Test
 	public void testGeneratedFactoryGuardsEmptyParams() throws Exception {
-		var dummyApp = new AppBase() {
-			@Override
-			public @Nullable Application getZeze() {
-				return null; // 离线生成只读app.getClass()匹配构造器，不触碰zeze
-			}
-		};
-		GenModule.instance.generateRedirectSources(tempDir.toString(), dummyApp, new Class<?>[]{AllModule.class}, false);
+		GenModule.instance.generateRedirectSources(tempDir.toString(), AppBase.class, new Class<?>[]{AllModule.class}, false);
 		var file = tempDir.resolve(GenModule.REDIRECT_PREFIX + AllModule.class.getName().replace('.', '_') + ".java");
 		Assertions.assertTrue(Files.exists(file), "生成文件必须存在");
 		var content = Files.readString(file);

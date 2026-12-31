@@ -1329,6 +1329,7 @@
 				<var id="2" name="ServiceIp" type="string"/> LinkdService公开给客户端的Ip或者ProviderIp(Redirect)。
 				<var id="3" name="ServicePort" type="int"/>
 				<var id="4" name="Load" type="Zeze.Builtin.Provider.BLoad"/>
+				<var id="5" name="WebSocketPort" type="int"/>
 			</bean>
 			<protocol name="ReportProviderLoad" argument="BServerLoad" handle="server"/>
 			<protocol name="ReportLinkLoad" argument="BServerLoad" handle="server"/>
@@ -1346,6 +1347,7 @@
 				<var id="1" name="Token" type="binary"/>
 				<var id="2" name="LinkIp" type="string"/>
 				<var id="3" name="LinkPort" type="int"/>
+				<var id="4" name="WebSocketPort" type="int"/>
 			</bean>
 			<bean name="BToken">
 				<var id="1" name="SerialId" type="long"/>

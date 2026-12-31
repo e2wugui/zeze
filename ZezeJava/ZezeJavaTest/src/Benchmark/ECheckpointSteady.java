@@ -42,21 +42,21 @@ public class ECheckpointSteady {
 	}
 
 	private static void bench(String name, CheckpointFlushMode mode) throws Exception {
-		App.Instance.Stop();
+		App.stopInstance();
 		var cfg = Config.load("zeze.xml");
 		cfg.setCheckpointPeriod(Integer.MAX_VALUE); // 关自动 flush，轮内手动 checkpointRun
 		cfg.setCheckpointFlushMode(mode);
-		App.Instance.Start(cfg);
+		App.startInstance(cfg);
 		try {
 			var round = new int[]{0}; // 每轮换写值保证记录必脏
 			MacroBench.runTimed(name, Warmups, Rounds, Records, () -> {
 				dirtyRecords(++round[0]);
 				long begin = System.nanoTime();
-				App.Instance.getZeze().checkpointRun();
+				App.getInstance().getZeze().checkpointRun();
 				return (System.nanoTime() - begin) / 1e9;
 			});
 		} finally {
-			//App.Instance.Stop();
+			//App.stopInstance();
 		}
 	}
 
@@ -64,8 +64,8 @@ public class ECheckpointSteady {
 		for (long k = 0; k < Records; ++k) {
 			final long key = k;
 			final long value = key + roundNo;
-			Assertions.assertEquals(0L, App.Instance.getZeze().newProcedure(() -> {
-				Objects.requireNonNull(App.Instance.demo_Module1).getTable1().getOrAdd(key).setLong2(value);
+			Assertions.assertEquals(0L, App.getInstance().getZeze().newProcedure(() -> {
+				App.getInstance().demo_Module1.getTable1().getOrAdd(key).setLong2(value);
 				return 0L;
 			}, "dirty").call());
 		}

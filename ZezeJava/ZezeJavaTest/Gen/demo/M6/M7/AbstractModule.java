@@ -21,8 +21,7 @@ public abstract class AbstractModule implements Zeze.IModule {
 
     public AbstractModule(demo.App app) {
         App = app;
-        if (app != null)
-            Register();
+        Register();
     }
 
     @Override

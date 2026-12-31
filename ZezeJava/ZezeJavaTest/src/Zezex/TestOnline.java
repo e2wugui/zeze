@@ -57,10 +57,17 @@ public class TestOnline {
 			var owner = env.servers.stream()
 					.filter(s -> s.getZeze().getConfig().getServerId() == initial.serverId())
 					.findFirst().orElseThrow();
-			assertEquals(Boolean.TRUE, Objects.requireNonNull(owner.Game_Fight).areYouFight.get(30, TimeUnit.SECONDS));
+			assertEquals(Boolean.TRUE, owner.Game_Fight.areYouFight.get(30, TimeUnit.SECONDS));
 
-			first.Stop();
-			first.Start("", 0);
+			var previous = first;
+			previous.start(ClientGame.App.Transport.TCP);
+			previous.stop();
+			previous.stop();
+			assertEquals(Zeze.Application.StartState.eStopped, previous.Zeze.getStartState());
+			assertThrows(IllegalStateException.class, () -> previous.start(ClientGame.App.Transport.TCP));
+			first = ClientGame.App.create(env.loginQueuePort());
+			env.clients.set(0, first);
+			first.start(ClientGame.App.Transport.TCP);
 			authenticate(first);
 			relogin(first, roleId);
 			var reconnected = route(roleId);
@@ -85,7 +92,7 @@ public class TestOnline {
 	private static void relogin(ClientGame.App app, long roleId) {
 		var relogin = new ReLogin();
 		relogin.Argument.setRoleId(roleId);
-		relogin.SendForWait(Objects.requireNonNull(app.ClientService).GetSocket(), 30_000).await();
+		relogin.SendForWait(app.ClientService.GetSocket(), 30_000).await();
 		assertEquals(0, relogin.getResultCode());
 	}
 }

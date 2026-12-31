@@ -106,7 +106,7 @@ public class CollectionWorkload {
 			if (jobIndexes.add(index)) { // 随机可能重复，确保运行足够的limit次数。当jobs足够多，limit足够小，冲突应该不大。
 				limit--;
 				jobs.get(index).run(r != null ? r
-						: Objects.requireNonNull(app.demo_Module1).getTableCollectionWorkload().getOrAdd(getRandom().nextLong(eKeyRange)));
+						: app.demo_Module1.getTableCollectionWorkload().getOrAdd(getRandom().nextLong(eKeyRange)));
 			}
 		}
 		return 0;
@@ -983,7 +983,7 @@ public class CollectionWorkload {
 			var k = getRandom().nextLong(eKeyRange);
 ///            var v = app.demo_Module1.getTableCollectionWorkload().get(k);
 ///			logger.info("RemoveRecord: remove {} {}", k, v != null ? v.objectId() : null);
-			Objects.requireNonNull(app.demo_Module1).getTableCollectionWorkload().remove(k);
+			app.demo_Module1.getTableCollectionWorkload().remove(k);
 		}
 	}
 
@@ -991,7 +991,7 @@ public class CollectionWorkload {
 		@Override
 		public void run(BValue value) {
 			var k = getRandom().nextLong(eKeyRange);
-			var v = Objects.requireNonNull(app.demo_Module1).getTableCollectionWorkload().getOrAdd(k);
+			var v = app.demo_Module1.getTableCollectionWorkload().getOrAdd(k);
 			v.setLong2(12345);
 ///            logger.info("Combo: remove {}", v.objectId());
 			app.demo_Module1.getTableCollectionWorkload().remove(k);

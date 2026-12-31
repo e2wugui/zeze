@@ -13,6 +13,7 @@ import Zeze.Config;
 import Zeze.Services.Handshake.KeyExchange;
 import Zeze.Services.HandshakeOptions;
 import Zeze.Util.Action1;
+import Zeze.Util.Cleanup;
 import Zeze.Util.BitConverter;
 import Zeze.Util.Cert;
 import Zeze.Util.Func3;
@@ -387,9 +388,11 @@ public final class ServiceConf extends ReentrantLock {
 	}
 
 	public void stop() {
-		forEachAcceptor(Acceptor::stop);
-		forEachConnector(Connector::stop);
-		forEachWebsocket(WebsocketHandle::stop);
+		var errors = new Cleanup();
+		forEachAcceptor(acceptor -> errors.run(acceptor::stop));
+		forEachConnector(connector -> errors.run(connector::stop));
+		forEachWebsocket(websocket -> errors.run(websocket::stop));
+		errors.throwIfFailed();
 	}
 
 	public void stopListen() {

@@ -13,9 +13,12 @@ dbhome/
 !/ZezeJavaTest/Gen/dynamicred/**
 !/ZezeJavaTest/Gen/rocksdynamic/**
 !/ZezeJavaTest/Gen/**/*Schema.java
+!/ZezeJavaTest/Gen/**/AbstractApp.java
 /ZezexJava/*/Gen/**
 !/ZezexJava/*/Gen/**/
 !/ZezexJava/*/Gen/**/*Schema.java
+!/ZezexJava/*/Gen/**/AbstractApp.java
+!/ZezexJava/server/Gen/Game/Buf/BBuffExpiry*.java
 lib/
 log/
 # log/ 是运行时日志目录，但会误伤源码包 Zeze/log（FND19 GE-D06 起 ZokerManager 在该包新增源码）：
