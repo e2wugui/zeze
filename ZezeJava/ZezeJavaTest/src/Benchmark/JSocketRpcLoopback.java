@@ -112,6 +112,7 @@ public class JSocketRpcLoopback {
 	private static void setupLoopback() throws Exception {
 		var connected = new TaskCompletionSource<AsyncSocket>();
 		server = new Service("JSocketRpc.Server");
+		server.getSocketOptions().setNoDelay(true);
 		var rpc = new BenchRpc();
 		server.AddFactoryHandle(rpc.getTypeId(), new Service.ProtocolFactoryHandle<>(BenchRpc::new, JSocketRpcLoopback::ProcessEcho));
 		var listener = (Zeze.Net.TcpSocket)server.newServerSocket("127.0.0.1", 0, null);
@@ -124,6 +125,7 @@ public class JSocketRpcLoopback {
 				connected.setResult(so);
 			}
 		};
+		client.getSocketOptions().setNoDelay(true);
 		client.AddFactoryHandle(rpc.getTypeId(), new Service.ProtocolFactoryHandle<>(BenchRpc::new));
 		clientSocket = client.newClientSocket("127.0.0.1", port, null, null);
 		Assertions.assertNotNull(connected.get(10, java.util.concurrent.TimeUnit.SECONDS), "10s内连接必须建立");
