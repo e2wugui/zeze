@@ -1614,7 +1614,8 @@ public class TestGlobalCoordinatorLruRocks {
 			// 3. 注入旧批次冲突完成回调：不得冻结已恢复的新会话，返回 BindConflict
 			long activeBefore = holder.activeBootNanos();
 			Thread.sleep(5);
-			sessionManager.finishReclaim(holder, oldFailRpc, ReclaimResult.CONFLICT);
+			var coord = java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull());
+			sessionManager.finishReclaim(coord, holder, oldFailRpc, ReclaimResult.CONFLICT);
 			Assertions.assertEquals(BindConflict, oldFailRpc.getResultCode(),
 					"old batch conflict callback must return BindConflict");
 			Assertions.assertTrue(holder.isActive(), "recovered session must stay ACTIVE after old batch conflict");
@@ -1631,7 +1632,7 @@ public class TestGlobalCoordinatorLruRocks {
 				}
 			};
 			oldOkRpc.setSender(serverSo1);
-			sessionManager.finishReclaim(holder, oldOkRpc, ReclaimResult.INSTALLED);
+			sessionManager.finishReclaim(coord, holder, oldOkRpc, ReclaimResult.INSTALLED);
 			Assertions.assertEquals(BindConflict, oldOkRpc.getResultCode(),
 					"old batch success callback must return BindConflict");
 			Assertions.assertEquals(activeBefore, holder.activeBootNanos(),
@@ -1641,6 +1642,81 @@ public class TestGlobalCoordinatorLruRocks {
 			Assertions.assertEquals(0, client2.acquire(keyOf("after-old-reclaim", 1), StateModify).getResultCode());
 		} finally {
 			global.stop();
+		}
+	}
+
+	@Test
+	@Regression
+	@Timeout(45)
+	public void expiredReclaimCallbackCannotRevokeSameEpochAfterRestart() throws Exception {
+		var config = isolatedMemoryDbConfig("reclaim_restart");
+		var global = new GlobalCoordinatorServer();
+		global.setShardMeta("restart_" + UUID.randomUUID(), 0, 1, "local");
+		global.setLeaseTimeouts(30000, 35000);
+		global.setCacheCapacity(0);
+		var managerField = GlobalCoordinatorServer.class.getDeclaredField("sessionManager");
+		managerField.setAccessible(true);
+		@SuppressWarnings("unchecked")
+		var manager = (GlobalSessionManager<GlobalCoordinatorServer.CacheHolder>)managerField.get(global);
+		var delayed = new Reclaim() {
+			@Override
+			protected boolean sendResultCode(long code, @Nullable Binary result) {
+				setResultCode(code);
+				return true;
+			}
+		};
+		int sid = 27621;
+		long epoch;
+		global.start(InetAddress.getLoopbackAddress(), 0, config);
+		try {
+			epoch = java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull()).allocateEpochAndRegister(sid, 9001L);
+		} finally {
+			global.stop();
+		}
+		GlobalLeaseCoordinator oldCoord = null;
+		GlobalCoordinatorServer.CacheHolder oldHolder = null;
+		for (int attempt = 0; attempt < 2; attempt++) {
+			global.start(InetAddress.getLoopbackAddress(), 0, config);
+			try (var client = new TestClient("Reclaim.Restart", portOf(global), true)) {
+				var connector = new Connector("127.0.0.1", portOf(global), false);
+				client.getConfig().addConnector(connector);
+				client.start();
+				client.socket = connector.WaitReady();
+				var login = new ReLogin();
+				login.Argument.serverId = sid;
+				login.Argument.instanceId = 9001L;
+				login.Argument.permissionEpoch = epoch;
+				login.SendForWait(client.socket, 5000).get();
+				Assertions.assertEquals(0, login.getResultCode());
+				Assertions.assertTrue(login.Result.needReclaim);
+				var holder = holderOf(global, sid);
+				var coord = java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull());
+				if (attempt == 0) {
+					oldCoord = coord;
+					oldHolder = holder;
+					Assertions.assertTrue(holder.reclaimProgress().begin(holder.sessionId(), delayed));
+					continue;
+				}
+				var rpc = new Reclaim();
+				rpc.Argument.serverId = sid;
+				rpc.Argument.instanceId = 9001L;
+				rpc.Argument.permissionEpoch = epoch;
+				rpc.Argument.globalTerm = login.Result.globalTerm;
+				rpc.SendForWait(client.socket, 5000).get();
+				Assertions.assertEquals(0, rpc.getResultCode());
+				Assertions.assertFalse(coord.isReclaiming());
+				// 只让旧 holder 过期，避免测试真实等待 35s。
+				var active = GlobalCoordinatorServer.CacheHolder.class.getDeclaredField("activeBootNanos");
+				active.setAccessible(true);
+				active.setLong(oldHolder, holder.activeBootNanos() - TimeUnit.MINUTES.toNanos(1));
+				manager.finishReclaim(oldCoord, oldHolder, delayed, ReclaimResult.INSTALLED);
+				Assertions.assertEquals(GlobalNotLeader, delayed.getResultCode());
+				Assertions.assertFalse(coord.isEpochRevokedLocal(epoch));
+				Assertions.assertSame(holder, holderOf(global, sid));
+				Assertions.assertEquals(0, client.acquire(keyOf("restarted", 1), StateModify).getResultCode());
+			} finally {
+				global.stop();
+			}
 		}
 	}
 

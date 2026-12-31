@@ -346,6 +346,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		var slotLock = host.serverSlotLock(lease.serverId());
 		slotLock.lock();
 		try {
+			if (host.getLeaseCoordinatorOrNull() != coord || host.getSessions().get(lease.serverId()) != lease)
+				return false;
 			FrozenLease<H> frozen;
 			lease.lock();
 			try {
@@ -821,7 +823,7 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		return 0;
 	}
 
-	@Nullable H precheckReclaim(Reclaim rpc, Class<H> holderClass) {
+	@Nullable H precheckReclaim(GlobalLeaseCoordinator coord, Reclaim rpc, Class<H> holderClass) {
 		var socket = rpc.getSender();
 		if (socket == null)
 			return null;
@@ -831,8 +833,7 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			return null;
 		}
 		H sender = holderClass.cast(userState);
-		var coord = host.getLeaseCoordinator();
-		if (!coord.isLeaderAuthorityValid()) {
+		if (!host.isOpen() || host.getLeaseCoordinatorOrNull() != coord || !coord.isLeaderAuthorityValid()) {
 			rpc.SendResultCode(GlobalNotLeader);
 			return null;
 		}
@@ -867,7 +868,7 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 				rpc.SendResultCode(inactiveSessionErrorCode(coord, sender));
 				return null;
 			}
-			if (sender.sessionId() != socket.getSessionId()) {
+			if (host.getSessions().get(sender.serverId()) != sender || sender.sessionId() != socket.getSessionId()) {
 				rpc.SendResultCode(BindConflict);
 				return null;
 			}
@@ -906,8 +907,7 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		return sender;
 	}
 
-	void finishReclaim(H sender, Reclaim rpc, ReclaimResult result) {
-		var coord = host.getLeaseCoordinator();
+	void finishReclaim(GlobalLeaseCoordinator coord, H sender, Reclaim rpc, ReclaimResult result) {
 		var reqSocket = rpc.getSender();
 		long reqSessionId = reqSocket != null ? reqSocket.getSessionId() : 0L;
 		boolean revoked = false;
@@ -919,6 +919,15 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		var slotLock = host.serverSlotLock(sender.serverId());
 		slotLock.lock();
 		try {
+			// 重启恢复可以沿用同一 epoch。旧回调必须在判定过期、写吊销标记之前退出。
+			if (!host.isOpen() || host.getLeaseCoordinatorOrNull() != coord) {
+				rpc.SendResultCode(GlobalNotLeader);
+				return;
+			}
+			if (host.getSessions().get(sender.serverId()) != sender) {
+				rpc.SendResultCode(revokeResultErrorCode(coord, sender, false));
+				return;
+			}
 			FrozenLease<H> frozenLease = null;
 			sender.lock();
 			try {

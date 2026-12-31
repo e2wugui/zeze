@@ -596,16 +596,16 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 	}
 
 	private long processReclaim(Reclaim rpc) {
-		var sender = sessionManager.precheckReclaim(rpc, CacheHolder.class);
+		var coord = getLeaseCoordinator();
+		var operationGlobal = getGlobal();
+		var sender = sessionManager.precheckReclaim(coord, rpc, CacheHolder.class);
 		if (sender == null)
 			return 0;
 		var reqSocket = rpc.getSender();
 		long reqSessionId = reqSocket != null ? reqSocket.getSessionId() : 0L;
-		var coord = getLeaseCoordinator();
-		var operationGlobal = getGlobal();
 		var keys = rpc.Argument.modifyKeys;
 		if (keys.isEmpty()) {
-			sessionManager.finishReclaim(sender, rpc, ReclaimResult.INSTALLED);
+			sessionManager.finishReclaim(coord, sender, rpc, ReclaimResult.INSTALLED);
 			return 0;
 		}
 		var result = new AtomicReference<>(ReclaimResult.INSTALLED);
@@ -616,7 +616,7 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 			allInstalled.createOne();
 			installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, k, result, allInstalled);
 		}
-		allInstalled.then(__ -> sessionManager.finishReclaim(sender, rpc, result.get()));
+		allInstalled.then(__ -> sessionManager.finishReclaim(coord, sender, rpc, result.get()));
 		return 0;
 	}
 
