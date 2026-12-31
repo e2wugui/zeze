@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class LeaseControlState implements Serializable {
 	static final int MAX_RETAINED_REVOKED_EPOCHS = 4096;
-	/** 标准 Zeze Bean Tag 线格式魔数首字节（旧裸格式首字节恒为 ControlMode.ordinal() ∈ {0, 1, 2}）。 */
+	/** 标准 Zeze Bean Tag 线格式魔数首字节。 */
 	static final byte FORMAT_BEAN_V1 = (byte)0xFE;
 
 	private static final int TAG_MODE = 1;
@@ -71,9 +71,6 @@ final class LeaseControlState implements Serializable {
 	String topologyHash = "";
 	private int leaseDurationMs;
 	private int reclaimTimeoutMs;
-	// 仅当本次对象从无 leaseDurationMs/reclaimTimeoutMs 字段的历史裸格式解码时为 true，
-	// 防止未排空旧部署在升级瞬间用短于默认值的窗口提前回收未知租期的历史活跃读租约。
-	private transient boolean legacyMissingLeaseTimeouts;
 
 	void bindLeaseTimeouts(int lease, int reclaim) {
 		if (lease <= 0 || reclaim <= 0)
@@ -81,19 +78,8 @@ final class LeaseControlState implements Serializable {
 		if (leaseDurationMs != 0 && (leaseDurationMs != lease || reclaimTimeoutMs != reclaim))
 			throw new IllegalStateException("GlobalCoordinator lease configuration mismatch: deployment lease/reclaim="
 					+ leaseDurationMs + "/" + reclaimTimeoutMs + " ms, requested=" + lease + "/" + reclaim + " ms");
-		if (legacyMissingLeaseTimeouts && (!activeLeases.isEmpty() || !quarantinedShards.isEmpty())) {
-			if (lease < AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS
-					|| reclaim < AchillesHeelConfig.DEFAULT_GLOBAL_LEASE_RECLAIM_MS) {
-				throw new IllegalStateException(
-						"Cannot shrink lease/reclaim timeouts below defaults while upgrading legacy control state"
-								+ " with active leases or quarantined shards: requested=" + lease + "/" + reclaim
-								+ " ms, minimum=" + AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS
-								+ "/" + AchillesHeelConfig.DEFAULT_GLOBAL_LEASE_RECLAIM_MS + " ms");
-			}
-		}
 		leaseDurationMs = lease;
 		reclaimTimeoutMs = reclaim;
-		legacyMissingLeaseTimeouts = false;
 	}
 
 	int getLeaseDurationMs() {
@@ -413,7 +399,6 @@ final class LeaseControlState implements Serializable {
 		quarantinedShards.clear();
 		leaseDurationMs = 0;
 		reclaimTimeoutMs = 0;
-		legacyMissingLeaseTimeouts = false;
 	}
 
 	@Override
@@ -466,7 +451,7 @@ final class LeaseControlState implements Serializable {
 			bb.WriteMapType(activeLeases.size(), ByteBuffer.INTEGER, ByteBuffer.BEAN);
 			for (var e : activeLeases.entrySet()) {
 				bb.WriteLong(e.getKey());
-				e.getValue().encodeBean(bb);
+				e.getValue().encode(bb);
 			}
 		}
 		if (!activeLeaseNonces.isEmpty()) {
@@ -511,20 +496,7 @@ final class LeaseControlState implements Serializable {
 		resetFields();
 		if (bb.size() == 0)
 			return;
-		byte first = bb.ReadByte();
-		if (first == FORMAT_BEAN_V1) {
-			decodeBean(bb);
-			return;
-		}
-		int modeOrdinal = first & 0xff;
-		if (modeOrdinal >= ControlMode.values().length) {
-			throw new IllegalStateException(
-					"Unsupported LeaseControlState format header: 0x" + Integer.toHexString(modeOrdinal));
-		}
-		decodeLegacy(bb, modeOrdinal);
-	}
-
-	private void decodeBean(IByteBuffer bb) {
+		checkFormat(bb);
 		int t = bb.ReadByte();
 		int id = bb.ReadTagSize(t);
 		while (t != 0) {
@@ -563,7 +535,7 @@ final class LeaseControlState implements Serializable {
 					for (int n = bb.ReadUInt(); n > 0; n--) {
 						long key = bb.ReadLong(s);
 						if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.BEAN) {
-							var r = ActiveLeaseRecord.decodeBean(bb);
+							var r = ActiveLeaseRecord.decodeRecord(bb);
 							activeLeases.put(key != 0L ? key : r.permissionEpoch(), r);
 						} else {
 							bb.SkipUnknownFieldOrThrow(t, "Bean");
@@ -614,131 +586,35 @@ final class LeaseControlState implements Serializable {
 		}
 	}
 
-	/** 向后兼容历史裸顺序编码（含无租期字段与带租期字段两个旧子版本）。 */
-	private void decodeLegacy(IByteBuffer bb, int modeOrdinal) {
-		mode = ControlMode.values()[modeOrdinal];
-		nextEpoch = bb.ReadLong();
-		topologyHash = bb.ReadString();
-		shardCount = bb.ReadInt();
-		revokedWatermark = bb.ReadLong();
-		maxFenceSlotCount = Math.max(0, bb.ReadInt());
-		int termCount = bb.ReadUInt();
-		for (int i = 0; i < termCount; i++)
-			shardTerms.put(bb.ReadInt(), bb.ReadLong());
-		int rtCount = bb.ReadUInt();
-		for (int i = 0; i < rtCount; i++)
-			shardRaftTerms.put(bb.ReadInt(), bb.ReadLong());
-		int activeCount = bb.ReadUInt();
-		for (int i = 0; i < activeCount; i++) {
-			var r = ActiveLeaseRecord.decodeRecord(bb);
-			activeLeases.put(r.permissionEpoch(), r);
-		}
-		int nonceCount = bb.ReadUInt();
-		for (int i = 0; i < nonceCount; i++)
-			activeLeaseNonces.put(bb.ReadLong(), bb.ReadLong8());
-		int revokedCount = bb.ReadUInt();
-		for (int i = 0; i < revokedCount; i++)
-			revokedEpochs.add(bb.ReadLong());
-		int pendingCount = bb.ReadUInt();
-		for (int i = 0; i < pendingCount; i++)
-			pendingFenceRevokeEpochs.add(bb.ReadLong());
-		int qCount = bb.ReadUInt();
-		for (int i = 0; i < qCount; i++)
-			quarantinedShards.add(bb.ReadInt());
-		if (bb.size() > 0) {
-			leaseDurationMs = bb.ReadInt();
-			reclaimTimeoutMs = bb.size() > 0 ? bb.ReadInt() : 0;
-		} else {
-			leaseDurationMs = 0;
-			reclaimTimeoutMs = 0;
-			legacyMissingLeaseTimeouts = true;
-		}
-	}
-
-	/** 仅用于测试构造旧裸顺序编码的历史数据库记录。 */
-	void encodeLegacyForTest(ByteBuffer bb, boolean includeLeaseTimeouts) {
-		bb.WriteInt(mode.ordinal());
-		bb.WriteLong(nextEpoch);
-		bb.WriteString(topologyHash);
-		bb.WriteInt(shardCount);
-		bb.WriteLong(revokedWatermark);
-		bb.WriteInt(maxFenceSlotCount);
-		bb.WriteUInt(shardTerms.size());
-		for (var e : shardTerms.entrySet()) {
-			bb.WriteInt(e.getKey());
-			bb.WriteLong(e.getValue());
-		}
-		bb.WriteUInt(shardRaftTerms.size());
-		for (var e : shardRaftTerms.entrySet()) {
-			bb.WriteInt(e.getKey());
-			bb.WriteLong(e.getValue());
-		}
-		bb.WriteUInt(activeLeases.size());
-		for (var r : activeLeases.values())
-			r.encode(bb);
-		bb.WriteUInt(activeLeaseNonces.size());
-		for (var e : activeLeaseNonces.entrySet()) {
-			bb.WriteLong(e.getKey());
-			bb.WriteLong8(e.getValue());
-		}
-		bb.WriteUInt(revokedEpochs.size());
-		for (var ep : revokedEpochs)
-			bb.WriteLong(ep);
-		bb.WriteUInt(pendingFenceRevokeEpochs.size());
-		for (var ep : pendingFenceRevokeEpochs)
-			bb.WriteLong(ep);
-		bb.WriteUInt(quarantinedShards.size());
-		for (var sid : quarantinedShards)
-			bb.WriteInt(sid);
-		if (includeLeaseTimeouts) {
-			bb.WriteInt(leaseDurationMs);
-			bb.WriteInt(reclaimTimeoutMs);
-		}
+	private static void checkFormat(IByteBuffer bb) {
+		int header = bb.ReadByte() & 0xff;
+		if (header != (FORMAT_BEAN_V1 & 0xff))
+			throw new IllegalStateException("Unsupported LeaseControlState format header: 0x" + Integer.toHexString(header));
 	}
 
 	/** 局部解码：仅读取头部与 shardTerms 跳过后续全部集合，降低周期性任期检查的分配与 CPU 开销。 */
 	static long decodeShardTerm(IByteBuffer bb, int shardIndex) {
 		if (bb.size() == 0)
 			return 0L;
-		byte first = bb.ReadByte();
-		if (first == FORMAT_BEAN_V1) {
-			int t = bb.ReadByte();
-			int id = bb.ReadTagSize(t);
-			while (t != 0 && id < TAG_SHARD_TERMS) {
-				bb.SkipUnknownField(t);
-				id += bb.ReadTagSize(t = bb.ReadByte());
-			}
-			if (t != 0 && id == TAG_SHARD_TERMS) {
-				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
-					int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
-					for (int n = bb.ReadUInt(); n > 0; n--) {
-						int sid = bb.ReadInt(s);
-						long term = bb.ReadLong(t);
-						if (sid == shardIndex)
-							return term;
-					}
-				} else {
-					bb.SkipUnknownFieldOrThrow(t, "Map");
+		checkFormat(bb);
+		int t = bb.ReadByte();
+		int id = bb.ReadTagSize(t);
+		while (t != 0 && id < TAG_SHARD_TERMS) {
+			bb.SkipUnknownField(t);
+			id += bb.ReadTagSize(t = bb.ReadByte());
+		}
+		if (t != 0 && id == TAG_SHARD_TERMS) {
+			if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+				int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+				for (int n = bb.ReadUInt(); n > 0; n--) {
+					int sid = bb.ReadInt(s);
+					long term = bb.ReadLong(t);
+					if (sid == shardIndex)
+						return term;
 				}
+			} else {
+				bb.SkipUnknownFieldOrThrow(t, "Map");
 			}
-			return 0L;
-		}
-		int modeOrdinal = first & 0xff;
-		if (modeOrdinal >= ControlMode.values().length) {
-			throw new IllegalStateException(
-					"Unsupported LeaseControlState format header: 0x" + Integer.toHexString(modeOrdinal));
-		}
-		bb.ReadLong(); // nextEpoch
-		bb.SkipBytes(); // topologyHash
-		bb.ReadInt(); // shardCount
-		bb.ReadLong(); // revokedWatermark
-		bb.ReadInt(); // maxFenceSlotCount
-		int termCount = bb.ReadUInt();
-		for (int i = 0; i < termCount; i++) {
-			int sid = bb.ReadInt();
-			long term = bb.ReadLong();
-			if (sid == shardIndex)
-				return term;
 		}
 		return 0L;
 	}

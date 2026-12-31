@@ -45,15 +45,6 @@ public interface LeaseControlPlane {
 
 		@Override
 		public void encode(ByteBuffer bb) {
-			bb.WriteLong(permissionEpoch);
-			bb.WriteInt(serverId);
-			bb.WriteLong8(instanceId);
-			bb.WriteInt(shardIndex);
-			bb.WriteLong(globalTerm);
-		}
-
-		/** 标准 Zeze Bean Tag 编码，供控制面新格式使用，支持未来向后兼容扩展字段。 */
-		void encodeBean(ByteBuffer bb) {
 			int lastId = 0;
 			if (permissionEpoch != 0L) {
 				lastId = bb.WriteTag(lastId, TAG_PERMISSION_EPOCH, ByteBuffer.INTEGER);
@@ -78,7 +69,7 @@ public interface LeaseControlPlane {
 			bb.WriteByte(0);
 		}
 
-		static ActiveLeaseRecord decodeBean(IByteBuffer bb) {
+		public static ActiveLeaseRecord decodeRecord(IByteBuffer bb) {
 			long epoch = 0L;
 			int sid = 0;
 			long inst = 0L;
@@ -103,15 +94,6 @@ public interface LeaseControlPlane {
 		@Override
 		public void decode(IByteBuffer bb) {
 			throw new UnsupportedOperationException("use decodeRecord");
-		}
-
-		public static ActiveLeaseRecord decodeRecord(IByteBuffer bb) {
-			long epoch = bb.ReadLong();
-			int sid = bb.ReadInt();
-			long inst = bb.ReadLong8();
-			int shard = bb.ReadInt();
-			long term = bb.ReadLong();
-			return new ActiveLeaseRecord(epoch, sid, inst, shard, term);
 		}
 	}
 

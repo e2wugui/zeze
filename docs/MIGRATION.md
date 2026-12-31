@@ -403,4 +403,4 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 1. **协议号变更（不支持跨版本混跑）**：非 Raft 协议（`Zeze.Services.GlobalCoordinator.*`）按类全名哈希计算 `ProtocolId_`，Raft 协议模块（`Zeze.Builtin.GlobalCoordinatorWithRaft.*`）改名重生成后 `ProtocolId_` / `TypeId_` 亦同步变化。客户端（GS）与协调服务端必须同步停机切换，不允许新旧版本混连。
 2. **Raft 模式**：模块 `11001` 内部表名仍为 `Global` / `SessionLease`，但历史 Raft 日志中记录了旧 `RaftRpc` 的 `TypeId_`。升级前请先排空/停服并按需清理或重建协调器 Raft 日志目录，避免重放旧 `TypeId_` 日志失败。
 3. **代码重生成**：如独立工程副本了 `solution.zeze.xml`（例如 `zezeboot`），同步将模块与组件名更新为 `GlobalCoordinatorWithRaft` / `GlobalCoordinatorWithRaftAgent` 并使用配套 `Gen.exe` 重新生成。
-4. **本地溢写目录与控制面持久化格式**：`GlobalSpillDirectory` 根锁文件与目录前缀由 `.zeze-gcm.lock` / `gcm-s*` 改为 `.zeze-global.lock` / `global-s*`。旧版本异常退出可能残留的 `gcm-s*` 目录不会被新版本自动清理，升级停服后可手动清理。控制面数据库键（`Zeze.LeaseControlPlane.v2.<deploymentId>`）未变更，序列化格式升级为标准 Zeze Bean Tag 编码并向后兼容历史裸格式记录（首次写回自动原地升级为新格式）；若旧记录仍含未排空活跃租约或分片隔离标记且缺失历史租约时长，新启动配置不得低于默认租约/回收窗口（30s / 35s），防止提前回收历史读租约。
+4. **本地溢写目录与控制面持久化格式**：`GlobalSpillDirectory` 根锁文件与目录前缀由 `.zeze-gcm.lock` / `gcm-s*` 改为 `.zeze-global.lock` / `global-s*`。旧版本异常退出可能残留的 `gcm-s*` 目录不会被新版本自动清理，升级停服后可手动清理。控制面仅接受 Zeze Bean Tag 格式，不再读取旧裸格式。升级前停掉全部应用与协调器，清空该部署的数据库和 Raft 数据目录，再以统一配置启动。
