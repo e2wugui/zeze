@@ -103,4 +103,28 @@ public class TestDelivery {
 			verify(fence).commitBatch(2L);
 		} finally { for (var r:responses) if(!r.isDone()) r.setResult(new CommitBatch()); }
 	}
+	@Test void interruptedDelivery() throws Exception {
+		var d = decide("a");
+		var sent = new CountDownLatch(1);
+		var count = new AtomicInteger();
+		when(agent.commitBatch(anyLong())).thenAnswer(i -> {
+			var reply = new TaskCompletionSource<RaftRpc<BBatchTid.Data,EmptyBean.Data>>();
+			if (count.incrementAndGet()==1) sent.countDown();
+			else reply.setResult(new CommitBatch());
+			return reply;
+		});
+		var task = new FutureTask<Boolean>(() -> {
+			assertThrows(RuntimeException.class, () -> rocks.commitDeliver(d));
+			return Thread.currentThread().isInterrupted();
+		});
+		var t = new Thread(task);
+		t.start();
+		assertTrue(sent.await(3,TimeUnit.SECONDS));
+		t.interrupt();
+		assertTrue(task.get(4,TimeUnit.SECONDS));
+		for (var pending : rocks.redoTimer())
+			pending.get(5, TimeUnit.SECONDS);
+		assertNull(rocks.queryForTest(1));
+		assertEquals(2,count.get());
+	}
 }

@@ -974,6 +974,8 @@ public class CommitRocks {
 					return;
 				} catch (Throwable ex) {
 					last = ex;
+					if (interrupted(ex))
+						break; // 已决事务由 finally 转交后台，保留调用线程中断状态
 					logger.warn("commitDeliver attempt {}/3 failed tid={}", attempt, decision.tid, ex);
 					long nowNanos = System.nanoTime();
 					long deliverElapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - deliverStartNanos);
@@ -1026,7 +1028,12 @@ public class CommitRocks {
 	}
 
 	private void checkRedoFailure(long deadline, Throwable failure) {
-		if (deadline == NO_DEADLINE && (closed || interrupted(failure)))
+		if (interrupted(failure)) {
+			var cancelled = new CancellationException("CommitRocks delivery interrupted");
+			cancelled.initCause(failure);
+			throw cancelled;
+		}
+		if (deadline == NO_DEADLINE && closed)
 			throw new CancellationException("CommitRocks redo stopped");
 	}
 
