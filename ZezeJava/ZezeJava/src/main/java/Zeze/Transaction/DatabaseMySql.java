@@ -954,54 +954,38 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var r = table.getRelationalTable();
 			if (r == null)
 				throw new IllegalStateException("relational table metadata missing: " + name);
-			if (r.add.isEmpty() && r.remove.isEmpty() && r.change.isEmpty()) {
-				// 元数据无差分时仍与物理列对账，补齐物理缺失列。
-				try {
-					var physical = getPhysicalColumns();
-					for (var c : r.current)
-						if (!physical.contains(c.name))
-							r.add.add(c);
-				} catch (SQLException e) {
-					throw Task.forceThrow(e);
-				}
-				if (r.add.isEmpty()) {
-					logger.info("tryAlter no change {}", name);
-					return; // do nothing
-				}
-				logger.info("tryAlter heal {} : {} column(s) missing physically", name, r.add.size());
-			}
-			// 按物理列过滤已应用的 DDL 变更，保证崩溃重启后幂等重放。
+			RelationalSchema.AlterPlan plan;
 			try {
 				var physical = getPhysicalColumns();
-				r.add.removeIf(c -> physical.contains(c.name));
-				r.remove.removeIf(c -> !physical.contains(c.name));
-				r.change.removeIf(pair -> !physical.contains(pair.previous().name));
+				plan = r.reconcile(physical::contains);
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
 			}
-			if (r.add.isEmpty() && r.remove.isEmpty() && r.change.isEmpty()) {
-				logger.info("tryAlter no change {} (physical already migrated)", name);
+			if (plan.isEmpty()) {
+				logger.info("tryAlter no change {}", name);
 				return;
 			}
+			if (plan.healed())
+				logger.info("tryAlter heal {} : {} column(s) missing physically", name, plan.add().size());
 
 			var sb = new StringBuilder();
 			sb.append("ALTER TABLE ").append(name);
 			var first = true;
-			for (var c : r.add) {
+			for (var c : plan.add()) {
 				if (first)
 					first = false;
 				else
 					sb.append(", ");
 				sb.append(" ADD COLUMN ").append(c.name).append(' ').append(c.sqlType);
 			}
-			for (var c : r.remove) {
+			for (var c : plan.remove()) {
 				if (first)
 					first = false;
 				else
 					sb.append(", ");
 				sb.append(" DROP COLUMN ").append(c.name);
 			}
-			for (var pair : r.change) {
+			for (var pair : plan.change()) {
 				if (first)
 					first = false;
 				else
@@ -1012,7 +996,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 						.append(c.name).append(' ').append(c.sqlType);
 			}
 			// 主键列序未变时不重建主键，避免 InnoDB 整表拷贝。
-			if (!r.currentKeyColumns.equals(r.getPreviousKeyColumns()))
+			if (plan.rebuildPrimaryKey())
 				sb.append(", DROP PRIMARY KEY, ADD PRIMARY KEY (").append(r.currentKeyColumns).append(')');
 			var sql = sb.toString();
 			logger.info("tryAlter {} {}", table.getName(), sql);

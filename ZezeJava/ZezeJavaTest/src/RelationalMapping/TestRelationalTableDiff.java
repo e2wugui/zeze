@@ -3,29 +3,35 @@ package RelationalMapping;
 import harness.Fast;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import Zeze.Metadata.RelationalSchema;
+import Zeze.Metadata.RelationalSchema.Column;
+import Zeze.Metadata.RelationalSchema.RelationalTable;
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Transaction.Database;
+import Zeze.Transaction.DatabaseRelationalMapping;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 @Fast
 public class TestRelationalTableDiff {
-	private static void addColumn(ArrayList<RelationalSchema.Column> columns, int id) {
-		addColumn(columns, id, String.valueOf(id));
+	private static Column column(int id) {
+		return column(id, String.valueOf(id), "int");
 	}
 
-	private static void addColumn(ArrayList<RelationalSchema.Column> columns, int id, String name) {
-		addColumn(columns, id, name, "int");
+	private static Column column(int id, String name) {
+		return column(id, name, "int");
 	}
 
-	private static void addColumn(ArrayList<RelationalSchema.Column> columns, int id, String name, String type) {
+	private static Column column(int id, String name, String type) {
 		var variable = new SchemaSnapshot.Field(id, name, type);
-		var col = new RelationalSchema.Column(name, new int[]{id}, variable, "");
-		columns.add(col);
+		return new Column(name, new int[]{id}, variable, "");
 	}
 
-	private static Set<Integer> variableIds(ArrayList<RelationalSchema.Column> columns) {
+	private static Set<Integer> variableIds(List<Column> columns) {
 		var result = new HashSet<Integer>();
 		for (var column : columns)
 			result.add(column.variableId);
@@ -34,30 +40,29 @@ public class TestRelationalTableDiff {
 
 	@Test
 	public void typeChangesRespectSqlFamiliesAndWideningDirection() {
-		var table = new RelationalSchema.RelationalTable("items");
-		addColumn(table.previous, 1, "count", "int");
-		addColumn(table.current, 1, "count", "long");
-		addColumn(table.previous, 2, "payload", "string");
-		addColumn(table.current, 2, "payload", "binary");
-		addColumn(table.previous, 3, "flag", "boolean");
-		addColumn(table.current, 3, "flag", "bool");
-		addColumn(table.previous, 4, "entries", "map");
-		addColumn(table.current, 4, "entries", "sortedmap");
-		table.diff();
+		var previous = List.of(
+				column(1, "count", "int"),
+				column(2, "payload", "string"),
+				column(3, "flag", "boolean"),
+				column(4, "entries", "map"));
+		var current = List.of(
+				column(1, "count", "long"),
+				column(2, "payload", "binary"),
+				column(3, "flag", "bool"),
+				column(4, "entries", "sortedmap"));
+		var table = RelationalTable.diff("items", current, previous);
 		Assertions.assertEquals(2, table.change.size());
 		for (var type : new String[]{"short", "string", "bool"}) {
-			table.current.clear();
-			addColumn(table.current, 1, "count", type);
-			var ex = Assertions.assertThrows(IllegalStateException.class, table::diff);
+			var incompatible = List.of(column(1, "count", type));
+			var ex = Assertions.assertThrows(IllegalStateException.class,
+					() -> RelationalTable.diff("items", incompatible, previous));
 			Assertions.assertTrue(ex.getMessage().contains("items.count"));
 			Assertions.assertTrue(ex.getMessage().contains("int"));
 			Assertions.assertTrue(ex.getMessage().contains(type));
 		}
 		for (var pair : new String[][]{{"bool", "byte"}, {"byte", "bool"}}) {
-			var invalid = new RelationalSchema.RelationalTable("flags");
-			addColumn(invalid.previous, 1, "flag", pair[0]);
-			addColumn(invalid.current, 1, "flag", pair[1]);
-			var ex = Assertions.assertThrows(IllegalStateException.class, invalid::diff);
+			var ex = Assertions.assertThrows(IllegalStateException.class,
+					() -> RelationalTable.diff("flags", List.of(column(1, "flag", pair[1])), List.of(column(1, "flag", pair[0]))));
 			Assertions.assertTrue(ex.getMessage().contains("flags.flag"));
 			Assertions.assertTrue(ex.getMessage().contains(pair[0]));
 			Assertions.assertTrue(ex.getMessage().contains(pair[1]));
@@ -66,15 +71,15 @@ public class TestRelationalTableDiff {
 
 	@Test
 	public void legacyBooleanAliasExpandsViaCanonicalBoolSqlType() {
-		var mapping = new Zeze.Transaction.DatabaseRelationalMapping() {
+		var mapping = new DatabaseRelationalMapping() {
 			@Override
-			public Zeze.Transaction.Database.Table openRelationalTable(String name) {
+			public Database.Table openRelationalTable(String name) {
 				throw new UnsupportedOperationException(name);
 			}
 
 			@Override
-			public java.util.Map<String, String> getSqlTypeMap() {
-				return java.util.Map.of("long", "BIGINT", "bool", "BOOLEAN");
+			public Map<String, String> getSqlTypeMap() {
+				return Map.of("long", "BIGINT", "bool", "BOOLEAN");
 			}
 		};
 		var previous = new SchemaSnapshot.Builder()
@@ -94,116 +99,117 @@ public class TestRelationalTableDiff {
 	}
 
 	@Test
-	public void recomputeClearsOldChangesAndHandlesEmptySides() {
-		var table = new RelationalSchema.RelationalTable("recompute");
-		addColumn(table.current, 1);
-		addColumn(table.current, 3);
-		addColumn(table.previous, 1, "old");
-		addColumn(table.previous, 2);
-		for (int i = 0; i < 2; i++) {
-			table.diff();
-			Assertions.assertEquals(1, table.add.size());
-			Assertions.assertEquals(1, table.remove.size());
-			Assertions.assertEquals(1, table.change.size());
-			Assertions.assertSame(table.previous.getFirst(), table.change.getFirst().previous());
-			Assertions.assertSame(table.current.getFirst(), table.change.getFirst().current());
-			Assertions.assertEquals("old", table.previousName(table.current.getFirst()));
-			table.change.clear();
-			Assertions.assertEquals("1", table.previousName(table.current.getFirst()));
-		}
-		table.previous.clear();
-		table.diff();
-		Assertions.assertEquals(table.current, table.add);
-		Assertions.assertTrue(table.remove.isEmpty());
-		Assertions.assertTrue(table.change.isEmpty());
-		Assertions.assertEquals("1", table.previousName(table.current.getFirst()));
+	public void diffIsImmutableAndHandlesEmptySides() {
+		var current = List.of(column(1), column(3));
+		var previous = List.of(column(1, "old"), column(2));
+		var table = RelationalTable.diff("recompute", current, previous);
+		Assertions.assertEquals(1, table.add.size());
+		Assertions.assertEquals(1, table.remove.size());
+		Assertions.assertEquals(1, table.change.size());
+		Assertions.assertSame(previous.getFirst(), table.change.getFirst().previous());
+		Assertions.assertSame(current.getFirst(), table.change.getFirst().current());
+		Assertions.assertEquals("old", table.previousName(table.current.getFirst()));
+		Assertions.assertThrows(UnsupportedOperationException.class, table.current::clear);
+		Assertions.assertThrows(UnsupportedOperationException.class, table.previous::clear);
+		Assertions.assertThrows(UnsupportedOperationException.class, table.add::clear);
+		Assertions.assertThrows(UnsupportedOperationException.class, table.remove::clear);
+		Assertions.assertThrows(UnsupportedOperationException.class, table.change::clear);
 
-		table.previous.addAll(table.current);
-		table.current.clear();
-		table.diff();
-		Assertions.assertEquals(table.previous, table.remove);
-		Assertions.assertTrue(table.add.isEmpty());
+		var allAdd = RelationalTable.diff("allAdd", current, List.of());
+		Assertions.assertEquals(current, allAdd.add);
+		Assertions.assertTrue(allAdd.remove.isEmpty());
+		Assertions.assertTrue(allAdd.change.isEmpty());
+		Assertions.assertEquals("1", allAdd.previousName(allAdd.current.getFirst()));
+
+		var allRemove = RelationalTable.diff("allRemove", List.of(), current);
+		Assertions.assertEquals(current, allRemove.remove);
+		Assertions.assertTrue(allRemove.add.isEmpty());
+	}
+
+	@Test
+	public void reconcileFiltersAppliedChangesAndHealsMissingColumnsWithoutMutation() {
+		var mapping = new DatabaseRelationalMapping() {
+			@Override
+			public Database.Table openRelationalTable(String name) {
+				throw new UnsupportedOperationException(name);
+			}
+
+			@Override
+			public Map<String, String> getSqlTypeMap() {
+				return Map.of("long", "BIGINT", "int", "INT");
+			}
+		};
+		var previous = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false,
+						new SchemaSnapshot.Field(1, "oldName", "int"),
+						new SchemaSnapshot.Field(2, "removedCol", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var current = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false,
+						new SchemaSnapshot.Field(1, "newName", "long"),
+						new SchemaSnapshot.Field(3, "addedCol", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var table = RelationalSchema.build(current, previous, mapping, "items");
+
+		// 模拟重启前已应用重命名与删除，仅剩 addedCol 尚未添加；同时验证大小写折叠（如 PostgreSQL）。
+		var physicalLower = Set.of("__key", "newname");
+		var partial = table.reconcile(col -> physicalLower.contains(col.toLowerCase(Locale.ROOT)));
+		Assertions.assertFalse(partial.healed());
+		Assertions.assertFalse(partial.rebuildPrimaryKey());
+		Assertions.assertEquals(List.of("addedCol"), partial.add().stream().map(c -> c.name).toList());
+		Assertions.assertTrue(partial.remove().isEmpty());
+		Assertions.assertTrue(partial.change().isEmpty());
+
+		// 原始 RelationalTable 未被篡改，重复对账与 previousName 查询结果保持不变。
+		Assertions.assertEquals(1, table.add.size());
+		Assertions.assertEquals(1, table.remove.size());
+		Assertions.assertEquals(1, table.change.size());
+		Assertions.assertEquals("oldName", table.previousName(table.current.get(1)));
+
+		// 全部物理变更已到位后，对账计划为空。
+		var done = table.reconcile(Set.of("__key", "newName", "addedCol")::contains);
+		Assertions.assertTrue(done.isEmpty());
+
+		// 元数据无差分但物理缺列时触发自愈补列。
+		var same = RelationalSchema.build(current, current, mapping, "items");
+		var healed = same.reconcile(Set.of("__key", "newName")::contains);
+		Assertions.assertTrue(healed.healed());
+		Assertions.assertEquals(List.of("addedCol"), healed.add().stream().map(c -> c.name).toList());
+		Assertions.assertTrue(healed.remove().isEmpty());
+		Assertions.assertTrue(healed.change().isEmpty());
 	}
 
 	@Test
 	public void testDiff() {
-		// 【警告！这个测试构造的Column是不完整的】
 		{
-			var r = new RelationalSchema.RelationalTable("table1");
-			r.diff();
+			var r = RelationalTable.diff("table1", List.of(), List.of());
 			Assertions.assertTrue(r.add.isEmpty());
 			Assertions.assertTrue(r.remove.isEmpty());
 			Assertions.assertTrue(r.change.isEmpty());
 		}
 		{
-			var r = new RelationalSchema.RelationalTable("table2");
-			addColumn(r.current, 1);
-			addColumn(r.current, 2);
-			addColumn(r.current, 3);
-			var comparator = RelationalSchema.COLUMN_ORDER;
-			r.current.sort(comparator);
-
-			addColumn(r.previous, 1);
-			addColumn(r.previous, 2);
-			addColumn(r.previous, 3);
-			r.previous.sort(comparator);
-
-			r.diff();
+			var r = RelationalTable.diff("table2",
+					List.of(column(3), column(1), column(2)),
+					List.of(column(2), column(1), column(3)));
 			Assertions.assertTrue(r.add.isEmpty());
 			Assertions.assertTrue(r.remove.isEmpty());
 			Assertions.assertTrue(r.change.isEmpty());
 		}
 		{
-			var r = new RelationalSchema.RelationalTable("table3");
-			addColumn(r.current, 1);
-			addColumn(r.current, 3);
-			addColumn(r.current, 4);
-			addColumn(r.current, 5);
-			addColumn(r.current, 6);
-			var comparator = RelationalSchema.COLUMN_ORDER;
-			r.current.sort(comparator);
-
-			addColumn(r.previous, 1);
-			addColumn(r.previous, 2);
-			addColumn(r.previous, 4, "44");
-			addColumn(r.previous, 5);
-			addColumn(r.previous, 7);
-			r.previous.sort(comparator);
-
-			r.diff();
-
-			System.out.println(r.add);
-			System.out.println(r.remove);
-			System.out.println(r.change);
-
+			var r = RelationalTable.diff("table3",
+					List.of(column(1), column(3), column(4), column(5), column(6)),
+					List.of(column(1), column(2), column(4, "44"), column(5), column(7)));
 			Assertions.assertEquals(Set.of(3, 6), variableIds(r.add));
 			Assertions.assertEquals(Set.of(2, 7), variableIds(r.remove));
 			Assertions.assertEquals(1, r.change.size());
 			Assertions.assertEquals(4, r.change.getFirst().current().variableId);
 		}
 		{
-			var r = new RelationalSchema.RelationalTable("table4");
-			addColumn(r.current, 1);
-			addColumn(r.current, 3);
-			addColumn(r.current, 4);
-			addColumn(r.current, 5);
-			addColumn(r.current, 8);
-			var comparator = RelationalSchema.COLUMN_ORDER;
-			r.current.sort(comparator);
-
-			addColumn(r.previous, 1);
-			addColumn(r.previous, 2);
-			addColumn(r.previous, 4, "44");
-			addColumn(r.previous, 5);
-			addColumn(r.previous, 7);
-			r.previous.sort(comparator);
-
-			r.diff();
-
-			System.out.println(r.add);
-			System.out.println(r.remove);
-			System.out.println(r.change);
-
+			var current = new ArrayList<>(List.of(column(1), column(3), column(4), column(5), column(8)));
+			var previous = new ArrayList<>(List.of(column(1), column(2), column(4, "44"), column(5), column(7)));
+			var r = RelationalTable.diff("table4", current, previous);
 			Assertions.assertEquals(Set.of(3, 8), variableIds(r.add));
 			Assertions.assertEquals(Set.of(2, 7), variableIds(r.remove));
 			Assertions.assertEquals(1, r.change.size());

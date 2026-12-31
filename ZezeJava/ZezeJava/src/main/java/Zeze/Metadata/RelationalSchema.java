@@ -5,6 +5,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import Zeze.Metadata.SchemaSnapshot.Field;
 import Zeze.Transaction.DatabaseRelationalMapping;
@@ -17,7 +19,7 @@ public final class RelationalSchema {
 	private static final Logger logger = LogManager.getLogger(RelationalSchema.class);
 	public static final Comparator<Column> COLUMN_ORDER = (a, b) -> Arrays.compare(a.varIds, b.varIds);
 
-	public static class Column {
+	public static final class Column {
 		public final String name;
 		public final int[] varIds;
 		public final String sqlType;
@@ -33,7 +35,7 @@ public final class RelationalSchema {
 
 		public Column(String name, int[] varIds, Field variable, String sqlType) {
 			this.name = name;
-			this.varIds = varIds;
+			this.varIds = varIds.clone();
 			this.variableId = variable.id();
 			this.variableTypeName = variable.typeName();
 			this.sqlType = sqlType;
@@ -43,21 +45,38 @@ public final class RelationalSchema {
 	public record ColumnChange(Column previous, Column current) {
 	}
 
-	public static class RelationalTable {
+	/** 与实际物理列对账后的不可变 DDL 变更计划，保证崩溃重启后可幂等重放。 */
+	public record AlterPlan(List<Column> add,
+							List<Column> remove,
+							List<ColumnChange> change,
+							boolean healed,
+							boolean rebuildPrimaryKey) {
+		public AlterPlan {
+			add = List.copyOf(add);
+			remove = List.copyOf(remove);
+			change = List.copyOf(change);
+		}
+
+		public boolean isEmpty() {
+			return add.isEmpty() && remove.isEmpty() && change.isEmpty();
+		}
+	}
+
+	public static final class RelationalTable {
 		public final String tableName;
-		public final ArrayList<Column> current;
+		public final List<Column> current;
 		public final String currentKeyColumns;
-		private @Nullable String previousKeyColumns; // 旧key列序（主键未变时不重建，避免InnoDB整表拷贝）
-		public final ArrayList<Column> previous = new ArrayList<>();
+		private final @Nullable String previousKeyColumns; // 旧key列序（主键未变时不重建，避免InnoDB整表拷贝）
+		public final List<Column> previous;
+
+		// diff 结果（不可变）
+		public final List<ColumnChange> change;
+		public final List<Column> add;
+		public final List<Column> remove;
 
 		public @Nullable String getPreviousKeyColumns() {
 			return previousKeyColumns;
 		}
-
-		// diff 结果
-		public final ArrayList<ColumnChange> change = new ArrayList<>();
-		public final ArrayList<Column> add = new ArrayList<>();
-		public final ArrayList<Column> remove = new ArrayList<>();
 
 		@Override
 		public String toString() {
@@ -67,14 +86,56 @@ public final class RelationalSchema {
 					" remove:" + remove;
 		}
 
-		public RelationalTable(String name) {
-			this(name, new ArrayList<>(), "");
+		public static RelationalTable diff(String name, List<Column> current, List<Column> previous) {
+			var sortedCurrent = new ArrayList<>(current);
+			sortedCurrent.sort(COLUMN_ORDER);
+			var sortedPrevious = new ArrayList<>(previous);
+			sortedPrevious.sort(COLUMN_ORDER);
+			return new RelationalTable(name, sortedCurrent, "", sortedPrevious, null);
 		}
 
-		public RelationalTable(String name, ArrayList<Column> current, String currentKeyColumns) {
+		private RelationalTable(String name, List<Column> current, String currentKeyColumns,
+								@Nullable List<Column> previous, @Nullable String previousKeyColumns) {
 			tableName = name;
-			this.current = current;
+			this.current = List.copyOf(current);
 			this.currentKeyColumns = currentKeyColumns;
+			this.previousKeyColumns = previousKeyColumns;
+			if (previous == null) {
+				this.previous = List.of();
+				this.add = List.of();
+				this.remove = List.of();
+				this.change = List.of();
+				return;
+			}
+			this.previous = List.copyOf(previous);
+			var added = new ArrayList<Column>();
+			var removed = new ArrayList<Column>();
+			var changed = new ArrayList<ColumnChange>();
+			int i = 0, j = 0;
+			while (i < this.current.size() && j < this.previous.size()) {
+				var cur = this.current.get(i);
+				var old = this.previous.get(j);
+				int cmp = COLUMN_ORDER.compare(cur, old);
+				if (cmp < 0) {
+					added.add(cur);
+					i++;
+				} else if (cmp > 0) {
+					removed.add(old);
+					j++;
+				} else {
+					if (needsChange(tableName, old, cur))
+						changed.add(new ColumnChange(old, cur));
+					i++;
+					j++;
+				}
+			}
+			while (i < this.current.size())
+				added.add(this.current.get(i++));
+			while (j < this.previous.size())
+				removed.add(this.previous.get(j++));
+			this.add = List.copyOf(added);
+			this.remove = List.copyOf(removed);
+			this.change = List.copyOf(changed);
 		}
 
 		public String createTableSql() {
@@ -91,34 +152,33 @@ public final class RelationalSchema {
 			return sql.append("PRIMARY KEY(").append(currentKeyColumns).append("))").toString();
 		}
 
-		/** 两组列均按字段 ID 路径排序。重复计算时清除上次的差异。 */
-		public void diff() {
-			change.clear();
-			add.clear();
-			remove.clear();
-
-			int i = 0, j = 0;
-			while (i < current.size() && j < previous.size()) {
-				var cur = current.get(i);
-				var old = previous.get(j);
-				int cmp = COLUMN_ORDER.compare(cur, old);
-				if (cmp < 0) {
-					add.add(cur);
-					i++;
-				} else if (cmp > 0) {
-					remove.add(old);
-					j++;
-				} else {
-					if (needsChange(tableName, old, cur))
-						change.add(new ColumnChange(old, cur));
-					i++;
-					j++;
+		/** 按实际物理列集合对账，返回幂等可重放的不可变变更计划。 */
+		public AlterPlan reconcile(Predicate<String> hasPhysicalColumn) {
+			boolean rebuildPk = !currentKeyColumns.equals(previousKeyColumns);
+			if (add.isEmpty() && remove.isEmpty() && change.isEmpty()) {
+				var missing = new ArrayList<Column>();
+				for (var c : current) {
+					if (!hasPhysicalColumn.test(c.name))
+						missing.add(c);
 				}
+				return new AlterPlan(missing, List.of(), List.of(), !missing.isEmpty(), rebuildPk);
 			}
-			while (i < current.size())
-				add.add(current.get(i++));
-			while (j < previous.size())
-				remove.add(previous.get(j++));
+			var pendingAdd = new ArrayList<Column>();
+			for (var c : add) {
+				if (!hasPhysicalColumn.test(c.name))
+					pendingAdd.add(c);
+			}
+			var pendingRemove = new ArrayList<Column>();
+			for (var c : remove) {
+				if (hasPhysicalColumn.test(c.name))
+					pendingRemove.add(c);
+			}
+			var pendingChange = new ArrayList<ColumnChange>();
+			for (var pair : change) {
+				if (hasPhysicalColumn.test(pair.previous().name))
+					pendingChange.add(pair);
+			}
+			return new AlterPlan(pendingAdd, pendingRemove, pendingChange, false, rebuildPk);
 		}
 
 		public String previousName(Column column) {
@@ -154,16 +214,18 @@ public final class RelationalSchema {
 			throw new IllegalStateException("schema table not found: " + name);
 		var current = new ArrayList<Column>();
 		var keys = expandColumns(schemas, table, current, mapping);
-		var result = new RelationalTable(name, current, keys);
 		logger.info("current.columns={}", current);
+		ArrayList<Column> previousColumns = null;
+		String previousKeys = null;
 		if (previous != null) {
 			var old = previous.tables().get(name);
 			if (old != null) {
-				result.previousKeyColumns = expandColumns(previous, old, result.previous, mapping);
-				logger.info("previous.columns={}", result.previous);
-				result.diff();
+				previousColumns = new ArrayList<>();
+				previousKeys = expandColumns(previous, old, previousColumns, mapping);
+				logger.info("previous.columns={}", previousColumns);
 			}
 		}
+		var result = new RelationalTable(name, current, keys, previousColumns, previousKeys);
 		logger.info("current={}", result);
 		return result;
 	}
