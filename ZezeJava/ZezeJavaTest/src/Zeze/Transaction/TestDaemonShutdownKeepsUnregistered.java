@@ -92,6 +92,44 @@ public class TestDaemonShutdownKeepsUnregistered {
 	@Regression
 	@Test
 	@Timeout(12)
+	public void shortestShardSetsReportIntervalWithoutExtendingKillDeadline() throws Exception {
+		var app = app("ShortLeaseDaemon");
+		var normal = new Agent(app);
+		var shortLease = new Agent(app);
+		long initial = BootClock.bootTimeNanos();
+		normal.initBoundLeaseLocked(1, "test", 30_000, 8, initial);
+		shortLease.initBoundLeaseLocked(2, "test", 500, 8, initial);
+		try (var peer = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+			 var executor = Executors.newSingleThreadExecutor()) {
+			var daemon = createWithPeer(app, peer, normal, shortLease);
+			try {
+				configure(peer, daemon, normal, shortLease);
+				assertEquals(1000, shortLease.getLeaseKillTimeoutMs());
+				// 只运行 UDP 传输线程，模拟正常续租并观察真实上报。未续租时报告不得自行推进。
+				var first = receive(peer, Daemon.ActiveTime.class);
+				while (first.globalIndex != 1)
+					first = receive(peer, Daemon.ActiveTime.class);
+				long start = System.nanoTime();
+				for (int i = 1; i <= 3; i++) {
+					long send = BootClock.bootTimeNanos();
+					shortLease.renewLeaseLocked(send);
+					long expected = first.activeTime + TimeUnit.NANOSECONDS.toMillis(send - initial) - 1;
+					var report = receive(peer, Daemon.ActiveTime.class);
+					while (report.globalIndex != 1 || report.activeTime < expected)
+						report = receive(peer, Daemon.ActiveTime.class);
+				}
+				assertTrue(System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(950),
+						"three confirmed updates must fit before the 1s kill threshold");
+				stop(peer, daemon, executor);
+			} finally {
+				daemon.stopAndJoin();
+			}
+		}
+	}
+
+	@Regression
+	@Test
+	@Timeout(12)
 	public void reportsActualActivityAndKeepsTheWholeProtectedBudget() throws Exception {
 		var app = app("ProcessDaemonActivity");
 		var agent = new GlobalAgentBase(app) {

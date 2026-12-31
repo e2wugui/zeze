@@ -306,14 +306,24 @@ public class AchillesHeelDaemon {
 			try {
 				var nextReport = System.nanoTime();
 				long publishedVersion = -1;
+				long periodNanos = TimeUnit.SECONDS.toNanos(1);
+				int receiveTimeout = udpSocket.getSoTimeout();
 				while (running) {
 					var now = System.nanoTime();
 					var version = configurationVersion;
 					boolean periodic = now - nextReport >= 0;
+					if (registered && publishedVersion != version) {
+						// 短租约需要在强杀线前留出多次上报机会。分片共用 UDP，按最短租约调度。
+						int periodMs = 1000;
+						for (var agent : agents)
+							periodMs = Math.min(periodMs, Math.max(1, agent.getLeaseDurationMs() / 4));
+						periodNanos = TimeUnit.MILLISECONDS.toNanos(periodMs);
+						periodic = true;
+					}
 					if (periodic)
-						nextReport = now + TimeUnit.SECONDS.toNanos(1);
+						nextReport = now + periodNanos;
 					if (registered) {
-						if (periodic || publishedVersion != version) {
+						if (periodic) {
 							publish(periodic);
 							publishedVersion = version;
 						}
@@ -322,6 +332,12 @@ public class AchillesHeelDaemon {
 					}
 					Daemon.Command cmd;
 					try {
+						long remain = nextReport - System.nanoTime();
+						int timeout = Math.clamp(Math.ceilDiv(remain, 1_000_000L), 1, 200);
+						if (timeout != receiveTimeout) {
+							udpSocket.setSoTimeout(timeout);
+							receiveTimeout = timeout;
+						}
 						cmd = Daemon.receiveCommand(udpSocket);
 					} catch (SocketTimeoutException ignored) {
 						continue;
