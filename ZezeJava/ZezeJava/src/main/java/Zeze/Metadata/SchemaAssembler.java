@@ -100,6 +100,8 @@ public final class SchemaAssembler {
 
 	/** 持久化只采用显式声明，不能受同一进程内其他应用的注册顺序影响。 */
 	public synchronized void registerExtensions(List<Extension> registrations) {
+		if (registrations.isEmpty())
+			return;
 		var names = new HashMap<>(bindings.names());
 		var extensions = new IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>>();
 		bindings.extensions().forEach((type, beans) -> extensions.put(type, new LinkedHashSet<>(beans)));
@@ -181,10 +183,10 @@ public final class SchemaAssembler {
 		}
 
 		private void add(String name, TableDef table) {
-			var key = resolveKey(table.key());
-			var value = Schema.requireStatic(table.value(), "SCHEMA", BeanDef.class);
+			var key = resolveKey(table.key);
+			var value = Schema.requireStatic(table.value, "SCHEMA", BeanDef.class);
 			visitBean(value);
-			schemas.addTable(new SchemaSnapshot.Table(name, key, value.name, table.version()));
+			schemas.addTable(new SchemaSnapshot.Table(name, key, value.name, table.version));
 		}
 
 		private String resolveKey(TypeRef type) {

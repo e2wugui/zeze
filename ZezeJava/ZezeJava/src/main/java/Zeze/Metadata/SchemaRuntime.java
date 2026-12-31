@@ -3,22 +3,20 @@ package Zeze.Metadata;
 import Zeze.Metadata.Schema.TableDef;
 import Zeze.Metadata.SchemaAssembler.Graph;
 import Zeze.Util.Action1;
-import org.jspecify.annotations.Nullable;
 
-/** 每次装配独占一份运行态。开表期间读者仍可取得上一次成功安装的快照。 */
+/** 每次装配独占一份运行态。开表期间读者仍可无锁取得上一次成功安装的快照。 */
 public final class SchemaRuntime {
 	private final Graph installed;
-	private @Nullable SchemaSnapshot cached;
+	private volatile SchemaSnapshot snapshot;
 	private boolean opening;
 
 	SchemaRuntime(Graph installed) {
 		this.installed = installed;
+		snapshot = installed.snapshot();
 	}
 
-	public synchronized SchemaSnapshot snapshot() {
-		if (cached == null)
-			cached = installed.snapshot();
-		return cached;
+	public SchemaSnapshot snapshot() {
+		return snapshot;
 	}
 
 	/** 回调只接收本次增量。开表和发布都成功后才安装，失败时允许重试。 */
@@ -42,7 +40,7 @@ public final class SchemaRuntime {
 
 	private synchronized void install(Graph delta) {
 		installed.install(delta);
-		cached = null;
+		snapshot = installed.snapshot();
 	}
 
 	private synchronized void endOpening() {

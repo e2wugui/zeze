@@ -294,7 +294,7 @@ public final class Schema {
 			return extensible;
 		}
 
-		public List<Candidate> candidates() {
+		List<Candidate> candidates() {
 			return candidates;
 		}
 
@@ -324,7 +324,16 @@ public final class Schema {
 		}
 	}
 
-	public record TableDef(TypeRef key, Class<? extends Bean> value, int version) {
+	public static final class TableDef {
+		final TypeRef key;
+		final Class<? extends Bean> value;
+		final int version;
+
+		TableDef(TypeRef key, Class<? extends Bean> value, int version) {
+			this.key = key;
+			this.value = value;
+			this.version = version;
+		}
 	}
 
 	// ---- Internal implementation ----
@@ -387,7 +396,7 @@ public final class Schema {
 		}
 	}
 
-	public record Candidate(long wireId, Class<? extends TypedSerializable> target) {
+	record Candidate(long wireId, Class<? extends TypedSerializable> target) {
 	}
 
 	private static <T> @Nullable T findStatic(Class<?> type, String name, Class<T> expected) {
