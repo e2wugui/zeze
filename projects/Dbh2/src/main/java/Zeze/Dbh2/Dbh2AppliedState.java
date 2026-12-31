@@ -73,7 +73,7 @@ final class Dbh2AppliedState {
 	void removeExpiredUniqueStubTables(long expired) throws Exception {
 		for (var table : database.getTableMap().values()) {
 			var day = LogSequence.parseUniqueRequestDay(UniqueAppliedPrefix, table.getName());
-			if (day != null && day.startMillis() < expired)
+			if (day != null && day.canDrop(expired))
 				database.destroyColumnFamily(table.getName(), inFlightReads::get);
 		}
 	}

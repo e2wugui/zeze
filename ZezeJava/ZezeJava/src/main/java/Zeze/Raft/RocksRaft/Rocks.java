@@ -244,7 +244,7 @@ public final class Rocks extends StateMachine implements Closeable {
 		var storage = requireStorage();
 		for (var tableName : storage.getTableMap().keySet()) {
 			var day = LogSequence.parseUniqueRequestDay(uniqueAppliedTablePrefix, tableName);
-			if (day == null || day.startMillis() >= expired)
+			if (day == null || !day.canDrop(expired))
 				continue;
 			var table = storage.getTableMap().get(tableName);
 			if (table != null)

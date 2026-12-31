@@ -552,7 +552,7 @@ public class LogSequence {
 		var db = requireDatabase();
 		for (var tableName : db.getTableMap().keySet()) {
 			var day = parseUniqueRequestDay(raft.getName(), tableName);
-			if (day == null || day.startMillis() >= expired)
+			if (day == null || !day.canDrop(expired))
 				continue;
 			var opened = uniqueRequestSets.remove(day.key());
 			if (null != opened)
@@ -834,6 +834,12 @@ public class LogSequence {
 
 	/** 同一张请求存根表的日期键和本地日开始时间，用于定位表和判断过期。 */
 	public record UniqueRequestDay(long key, long startMillis) {
+		// expired 已预留 24 小时。旧表没有记录写入时区，按所有合法偏移中最晚的次日零点保护整表，
+		// 即使回拨日超过 24 小时也不会提前删除。相对 UTC 表最多额外保留 18 小时。
+		public boolean canDrop(long expired) {
+			var date = LocalDate.of((int)(key >> 16), (int)(key >> 8) & 255, (int)key & 255);
+			return date.atStartOfDay(java.time.ZoneOffset.MIN).toInstant().toEpochMilli() <= expired;
+		}
 	}
 
 	// 表名按系统时区分日，保持已有表的命名和过期判断规则。
