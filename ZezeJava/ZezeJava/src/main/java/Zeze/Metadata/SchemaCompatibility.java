@@ -23,18 +23,17 @@ public final class SchemaCompatibility {
 	private final SchemaSnapshot previous;
 	private final SchemaSnapshot current;
 	private final boolean allowReuse;
-	private final Set<String> oldKeys;
-	private final Set<String> newKeys;
+	private final Set<String> absentKeys;
 	private final Set<Pair> visited = new HashSet<>();
+	private final Set<Pair> visitedKey = new HashSet<>();
 	private final SchemaHistory history;
 
 	private SchemaCompatibility(SchemaSnapshot previous, SchemaSnapshot current, boolean allowReuse) {
 		this.previous = previous;
 		this.current = current;
 		this.allowReuse = allowReuse;
-		oldKeys = usedKeys(previous, null);
 		history = new SchemaHistory(previous, current);
-		newKeys = usedKeys(current, history);
+		absentKeys = absentKeys();
 	}
 
 	/** 开表前校验全部变更及历史冲突，只返回备份计划。 */
@@ -64,14 +63,14 @@ public final class SchemaCompatibility {
 				throw incompatible(table.name(), "table version decreased");
 			if (table.version() > old.version())
 				backups.add(new Backup(table.name(), old.version()));
-			checkType(table.name() + ".key", old.keyName(), table.keyName());
-			checkType(table.name() + ".value", old.valueName(), table.valueName());
+			checkType(table.name() + ".key", old.keyName(), table.keyName(), true);
+			checkType(table.name() + ".value", old.valueName(), table.valueName(), false);
 		}
 		// 同名定义也可能被手写表、暂时缺席的表或历史字段引用。
 		for (var bean : current.beans().values()) {
 			var old = previous.beans().get(bean.name());
 			if (old != null)
-				checkBean(old, bean);
+				checkBean(old, bean, false);
 		}
 		return List.copyOf(backups);
 	}
@@ -80,24 +79,18 @@ public final class SchemaCompatibility {
 		return new IllegalStateException("Found Incompatible " + path + ": " + reason);
 	}
 
-	private static Set<String> usedKeys(SchemaSnapshot schemas, @Nullable SchemaHistory history) {
+	private Set<String> absentKeys() {
 		var pending = new ArrayDeque<String>();
-		for (var table : schemas.tables().values())
+		for (var table : history.absentTables())
 			pending.add(table.keyName());
-		for (var bean : schemas.beans().values())
+		for (var bean : history.retainedBeans())
 			enqueueContainerKeys(pending, bean);
-		if (history != null) {
-			for (var table : history.absentTables())
-				pending.add(table.keyName());
-			for (var bean : history.retainedBeans())
-				enqueueContainerKeys(pending, bean);
-		}
+		if (pending.isEmpty())
+			return Set.of();
 		var keys = new HashSet<String>();
 		while (!pending.isEmpty()) {
 			var name = pending.remove();
-			var bean = schemas.beans().get(name);
-			if (bean == null && history != null)
-				bean = history.previousBean(name);
+			var bean = previous.beans().get(name);
 			if (bean != null && keys.add(bean.name())) {
 				for (var field : bean.fields().values())
 					pending.add(field.typeName());
@@ -115,20 +108,26 @@ public final class SchemaCompatibility {
 		}
 	}
 
-	private void checkType(String path, String old, String now) {
+	private void checkType(String path, String old, String now, boolean asKey) {
 		var before = previous.beans().get(old);
 		var after = current.beans().get(now);
 		if (before != null && after != null)
-			checkBean(before, after);
+			checkBean(before, after, asKey);
 		else if (before != after || !isTypeNameCompatible(old, now))
 			throw incompatible(path, old + " -> " + now);
 	}
 
-	private void checkBean(Bean old, Bean now) {
-		if (!visited.add(new Pair(old.name(), now.name())))
+	private void checkBean(Bean old, Bean now, boolean asKey) {
+		// 先按当前遍历边与缺席表引用确定用途，不能因新声明去掉 BeanKey 标记或恢复历史容器而丢失保护。
+		boolean key = asKey || old.name().equals(now.name()) && absentKeys.contains(old.name());
+		var pair = new Pair(old.name(), now.name());
+		if (key) {
+			if (!visitedKey.add(pair))
+				return;
+			visited.add(pair);
+		} else if (!visited.add(pair)) {
 			return;
-		// 先按实际表、容器和嵌套引用确定用途，不能因新声明去掉 BeanKey 标记而丢失保护。
-		boolean key = oldKeys.contains(old.name()) && newKeys.contains(now.name());
+		}
 		if (key && old.isBeanKey() != now.isBeanKey())
 			throw incompatible(now.name(), "key bean kind changed");
 		for (var field : old.deletedFields().values()) {
@@ -136,14 +135,14 @@ public final class SchemaCompatibility {
 			if (restored != null) {
 				if (!allowReuse)
 					throw incompatible(now.name(), "reuse of deleted field " + field.id());
-				checkField(now.name(), field, restored);
+				checkField(now.name(), field, restored, key);
 			} else
 				history.rememberDeletedField(now, field);
 		}
 		for (var field : old.fields().values()) {
 			var next = now.fields().get(field.id());
 			if (next != null)
-				checkField(now.name(), field, next);
+				checkField(now.name(), field, next, key);
 			else if (key)
 				throw incompatible(now.name(), "removed key field " + field.id());
 			else
@@ -151,23 +150,23 @@ public final class SchemaCompatibility {
 		}
 	}
 
-	private void checkField(String owner, Field old, Field now) {
+	private void checkField(String owner, Field old, Field now, boolean asKey) {
 		var path = owner + "." + now.name() + "[" + now.id() + "]";
-		checkType(path, old.typeName(), now.typeName());
+		checkType(path, old.typeName(), now.typeName(), asKey);
 		if (!old.keyName().isEmpty() || !now.keyName().isEmpty()) {
 			var before = old.keyName().split(",", -1);
 			var after = now.keyName().split(",", -1);
 			if (before.length != after.length)
 				throw incompatible(path, "key count changed");
 			for (int i = 0; i < before.length; ++i)
-				checkType(path + ".key" + i, before[i], after[i]);
+				checkType(path + ".key" + i, before[i], after[i], true);
 		}
-		checkType(path + ".value", old.valueName(), now.valueName());
+		checkType(path + ".value", old.valueName(), now.valueName(), BuiltinType.SET.wireName.equals(old.typeName()));
 		for (var it : old.dynamicBeans().entrySet()) {
 			var name = now.dynamicBeans().get(it.getKey());
 			if (!it.getValue().equals(name))
 				throw incompatible(path, "dynamic " + it.getKey() + " " + it.getValue() + " -> " + name);
-			checkType(path + ".dynamic[" + it.getKey() + "]", it.getValue(), name);
+			checkType(path + ".dynamic[" + it.getKey() + "]", it.getValue(), name, false);
 		}
 	}
 

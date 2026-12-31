@@ -40,10 +40,6 @@ final class SchemaHistory {
 		return retainedBeans.values();
 	}
 
-	@Nullable Bean previousBean(String name) {
-		return previous.beans().get(name);
-	}
-
 	// 多个旧 Bean 可能合并到同一新类型。备份前就要发现同一字段的历史冲突。
 	void rememberDeletedField(Bean now, Field field) {
 		var existing = now.deletedFields().get(field.id());

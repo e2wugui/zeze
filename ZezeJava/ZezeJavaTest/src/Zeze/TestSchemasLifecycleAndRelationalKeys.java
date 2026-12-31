@@ -181,4 +181,42 @@ public class TestSchemasLifecycleAndRelationalKeys {
 			}
 		}
 	}
+
+	@Test
+	public void restoringDeletedContainerFieldStillProtectsKeyBean() {
+		var fullKey = nestedTable(true, 2).beans().get("Inner");
+		var shrunkKey = nestedTable(true, 1).beans().get("Inner");
+		var nonKeyBean = new SchemaSnapshot.Bean("Inner", false, fullKey.fields().values(), java.util.List.of());
+		var containers = java.util.List.of(
+				new SchemaSnapshot.Field(1, "entries", "map", "Inner", "long", Map.of()),
+				new SchemaSnapshot.Field(1, "entries", "sortedmap", "Inner", "long", Map.of()),
+				new SchemaSnapshot.Field(1, "entries", "gtable", "long,Inner", "long", Map.of()),
+				new SchemaSnapshot.Field(1, "entries", "set", "", "Inner", Map.of()));
+		for (var container : containers) {
+			// 旧快照中容器字段已删除，且同时有一张普通值表引用 Inner，模拟先按非 Key 访问再恢复容器字段。
+			var previous = new SchemaSnapshot.Builder()
+					.addTable(new SchemaSnapshot.Table("a_value", "long", "Inner"))
+					.addTable(new SchemaSnapshot.Table("z_owner", "long", "Owner"))
+					.addBean(fullKey)
+					.addBean(new SchemaSnapshot.Bean("Owner", false, java.util.List.of(), java.util.List.of(container)))
+					.build();
+			for (var brokenKey : java.util.List.of(shrunkKey, nonKeyBean)) {
+				var current = new SchemaSnapshot.Builder()
+						.addTable(new SchemaSnapshot.Table("a_value", "long", "Inner"))
+						.addTable(new SchemaSnapshot.Table("z_owner", "long", "Owner"))
+						.addBean(brokenKey)
+						.addBean(new SchemaSnapshot.Bean("Owner", false, container))
+						.build();
+				assertThrows(IllegalStateException.class, () -> SchemaCompatibility.precheck(previous, current, true));
+				assertThrows(IllegalStateException.class, () -> SchemaCompatibility.checkAndMerge(previous, current, true));
+			}
+			var intact = new SchemaSnapshot.Builder()
+					.addTable(new SchemaSnapshot.Table("a_value", "long", "Inner"))
+					.addTable(new SchemaSnapshot.Table("z_owner", "long", "Owner"))
+					.addBean(fullKey)
+					.addBean(new SchemaSnapshot.Bean("Owner", false, container))
+					.build();
+			assertDoesNotThrow(() -> SchemaCompatibility.checkAndMerge(previous, intact, true));
+		}
+	}
 }
