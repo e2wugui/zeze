@@ -1,7 +1,7 @@
 package Zeze.Metadata;
 
-import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.DynamicDef;
@@ -48,23 +48,27 @@ public final class DynamicRegistry {
 	}
 
 	public static void registerExtensions(List<Schema.Extension> definitions) {
-		var additions = new IdentityHashMap<DynamicRegistry, List<BeanDef>>();
+		var additions = new IdentityHashMap<DynamicRegistry, LinkedHashSet<BeanDef>>();
 		// Class initialization and user factories can re-enter registration.
 		for (var extension : definitions) {
 			var target = extension.target();
 			if (!target.extensible())
 				throw new IllegalArgumentException("Closed dynamic " + target.name());
 			var b = extension.candidate();
+			if (b.typeId == 0 || !target.schema.accepts(b.factories))
+				throw new IllegalArgumentException("Invalid candidate " + b.name + " in " + target.name());
 			var existing = target.index().find(b.typeId);
 			if (existing == b)
 				continue;
 			if (existing != null)
 				throw new IllegalStateException("Duplicate candidate " + target.name() + " typeId=" + b.typeId);
-			if (b.factories instanceof HasBean f)
+			var pendingBeans = additions.computeIfAbsent(target, ignored -> new LinkedHashSet<>());
+			if (!pendingBeans.add(b))
+				continue;
+			if (target.schema.supportsBean() && b.factories instanceof HasBean f)
 				f.bean().checked(b.typeId);
-			if (b.factories instanceof HasData f)
+			if (target.schema.supportsData() && b.factories instanceof HasData f)
 				f.data().checked(b.typeId);
-			additions.computeIfAbsent(target, ignored -> new ArrayList<>()).add(b);
 		}
 		if (additions.isEmpty())
 			return;
@@ -81,13 +85,11 @@ public final class DynamicRegistry {
 	}
 
 	public @Nullable Bean create(long id) {
-		var b = index().find(id);
-		return b != null && b.factories instanceof HasBean f ? f.bean().checked(b.typeId) : null;
+		return index().create(id);
 	}
 
 	public @Nullable Data createData(long id) {
-		var b = index().find(id);
-		return b != null && b.factories instanceof HasData f ? f.data().checked(b.typeId) : null;
+		return index().createData(id);
 	}
 
 	public Bean require(long id) {
@@ -105,9 +107,9 @@ public final class DynamicRegistry {
 	}
 
 	public Bean requireClassName(String className) {
-		var b = index().findBeanByClassName(className);
-		if (b != null && b.factories instanceof HasBean f)
-			return f.bean().checked(b.typeId);
+		var bean = index().createBeanByClassName(className);
+		if (bean != null)
+			return bean;
 		throw new IllegalArgumentException(schema.name() + ": unknown class " + className);
 	}
 }

@@ -4,7 +4,9 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Metadata.Schema.Extension;
+import demo.Module1.BOnlyData;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
 import harness.Fast;
@@ -59,5 +61,52 @@ public class TestDynamicIndex {
 		assertNull(original.find(BValue.TYPEID));
 		assertInstanceOf(BSimple.class, registry.require(BSimple.TYPEID));
 		assertInstanceOf(BValue.class, registry.require(BValue.TYPEID));
+	}
+
+	@Test
+	public void beanOnlyAndDataOnlyRegistriesEnforceDynamicKind() {
+		var beanOnly = new DynamicRegistry(Schema.dynamicBeanOnly("beanOnly")
+				.candidate(BValue.TYPEID, BValue.class).build());
+		assertInstanceOf(BValue.class, beanOnly.require(BValue.TYPEID));
+		assertEquals(BValue.TYPEID, beanOnly.id(new BValue()));
+		assertNull(beanOnly.createData(BValue.TYPEID));
+		assertThrows(IllegalArgumentException.class, () -> beanOnly.requireData(BValue.TYPEID));
+		assertThrows(IllegalArgumentException.class, () -> beanOnly.id(new BValue.Data()));
+
+		var dataOnly = new DynamicRegistry(Schema.dynamicDataOnly("dataOnly")
+				.candidate(BValue.TYPEID, BValue.class).build());
+		assertInstanceOf(BValue.Data.class, dataOnly.requireData(BValue.TYPEID));
+		assertEquals(BValue.TYPEID, dataOnly.id(new BValue.Data()));
+		assertNull(dataOnly.create(BValue.TYPEID));
+		assertThrows(IllegalArgumentException.class, () -> dataOnly.require(BValue.TYPEID));
+		assertThrows(IllegalArgumentException.class, () -> dataOnly.requireClassName(BValue.class.getName()));
+		assertThrows(IllegalArgumentException.class, () -> dataOnly.id(new BValue()));
+	}
+
+	@Test
+	public void extensionValidationChecksKindBeforeFactoryAndDeduplicatesBatch() {
+		var beanOnly = new DynamicRegistry(Schema.dynamicBeanOnly("openBeanOnly").extensible().build());
+		var dataFactoryCalls = new AtomicInteger();
+		var badDataOnly = Schema.dataBean(BOnlyData.class, BOnlyData.TYPEID, () -> {
+			dataFactoryCalls.incrementAndGet();
+			return new BOnlyData();
+		}).build();
+		assertThrows(IllegalArgumentException.class, () -> beanOnly.register(badDataOnly));
+		assertEquals(0, dataFactoryCalls.get());
+		assertThrows(IllegalArgumentException.class, () -> beanOnly.register(Schema.key(BValue.class).build()));
+
+		var beanFactoryCalls = new AtomicInteger();
+		var candidate = Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
+			beanFactoryCalls.incrementAndGet();
+			return new BSimple();
+		}, BSimple.Data.class, () -> {
+			dataFactoryCalls.incrementAndGet();
+			return new BSimple.Data();
+		}).build();
+		DynamicRegistry.registerExtensions(List.of(new Extension(beanOnly, candidate), new Extension(beanOnly, candidate)));
+		assertEquals(1, beanFactoryCalls.get());
+		assertEquals(0, dataFactoryCalls.get());
+		assertNull(beanOnly.createData(BSimple.TYPEID));
+		assertThrows(IllegalArgumentException.class, () -> beanOnly.id(new BSimple.Data()));
 	}
 }

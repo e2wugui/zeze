@@ -314,6 +314,14 @@ public final class Schema {
 		boolean accepts(Factories factories) {
 			return kind.accepts(factories);
 		}
+
+		boolean supportsBean() {
+			return kind != DynamicKind.DATA;
+		}
+
+		boolean supportsData() {
+			return kind != DynamicKind.BEAN;
+		}
 	}
 
 	public record TableDef(TypeRef key, Class<? extends Bean> value, int version) {

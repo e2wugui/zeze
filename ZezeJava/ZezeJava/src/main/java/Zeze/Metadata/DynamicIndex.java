@@ -1,23 +1,31 @@
 package Zeze.Metadata;
 
+import java.util.Collection;
 import java.util.IdentityHashMap;
-import java.util.List;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.DynamicDef;
+import Zeze.Metadata.Schema.Factory;
 import Zeze.Metadata.Schema.HasBean;
 import Zeze.Metadata.Schema.HasData;
+import Zeze.Transaction.Bean;
+import Zeze.Transaction.Data;
 import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** 构造完成后只读。每批扩展在原索引的副本上校验，成功后由注册表发布。 */
 final class DynamicIndex {
-	private record Entry(long wireId, BeanDef bean) {
+	private record IdEntry(BeanDef bean,
+						   @Nullable Factory<? extends Bean> beanFactory,
+						   @Nullable Factory<? extends Data> dataFactory) {
+	}
+
+	private record ClassEntry(long wireId, long expectedTypeId) {
 	}
 
 	private final DynamicDef schema;
-	private final LongHashMap<BeanDef> byId;
-	private final IdentityHashMap<Class<?>, Entry> byClass;
+	private final LongHashMap<IdEntry> byId;
+	private final IdentityHashMap<Class<?>, ClassEntry> byClass;
 
 	DynamicIndex(DynamicDef schema) {
 		this.schema = schema;
@@ -27,12 +35,13 @@ final class DynamicIndex {
 			add(c.wireId(), Schema.requireStatic(c.target(), "SCHEMA", BeanDef.class));
 	}
 
-	DynamicIndex(DynamicIndex base, List<BeanDef> extensions) {
+	DynamicIndex(DynamicIndex base, Collection<BeanDef> extensions) {
 		schema = base.schema;
 		byId = new LongHashMap<>(base.byId);
 		byClass = new IdentityHashMap<>(base.byClass);
 		for (var bean : extensions) {
-			if (byId.get(bean.typeId) != bean)
+			var existing = byId.get(bean.typeId);
+			if (existing == null || existing.bean != bean)
 				add(bean.typeId, bean);
 		}
 	}
@@ -41,34 +50,47 @@ final class DynamicIndex {
 		if (id == 0 || b.typeId == 0 || schema.extensible() && id != b.typeId
 				|| !schema.accepts(b.factories))
 			throw new IllegalArgumentException("Invalid candidate " + b.name + " in " + schema.name());
-		var entry = new Entry(id, b);
-		if (byId.putIfAbsent(id, b) != null
-				|| b.factories instanceof HasBean bf && byClass.putIfAbsent(bf.bean().type(), entry) != null
-				|| b.factories instanceof HasData df && byClass.putIfAbsent(df.data().type(), entry) != null)
+		var beanFactory = schema.supportsBean() && b.factories instanceof HasBean bf ? bf.bean() : null;
+		var dataFactory = schema.supportsData() && b.factories instanceof HasData df ? df.data() : null;
+		var classEntry = new ClassEntry(id, b.typeId);
+		if (byId.putIfAbsent(id, new IdEntry(b, beanFactory, dataFactory)) != null
+				|| beanFactory != null && byClass.putIfAbsent(beanFactory.type(), classEntry) != null
+				|| dataFactory != null && byClass.putIfAbsent(dataFactory.type(), classEntry) != null)
 			throw new IllegalStateException("Duplicate candidate " + schema.name() + " typeId=" + id);
 	}
 
 	@Nullable BeanDef find(long wireId) {
-		return byId.get(wireId);
+		var entry = byId.get(wireId);
+		return entry != null ? entry.bean : null;
+	}
+
+	@Nullable Bean create(long wireId) {
+		var entry = byId.get(wireId);
+		return entry != null && entry.beanFactory != null ? entry.beanFactory.checked(entry.bean.typeId) : null;
+	}
+
+	@Nullable Data createData(long wireId) {
+		var entry = byId.get(wireId);
+		return entry != null && entry.dataFactory != null ? entry.dataFactory.checked(entry.bean.typeId) : null;
 	}
 
 	long id(TypedSerializable value) {
 		var entry = byClass.get(value.getClass());
-		if (entry == null || entry.bean.typeId != value.typeId())
+		if (entry == null || entry.expectedTypeId != value.typeId())
 			throw new IllegalArgumentException("Undeclared " + value.getClass().getName() + " in " + schema.name());
 		return entry.wireId;
 	}
 
-	@Nullable BeanDef findBeanByClassName(String className) {
+	@Nullable Bean createBeanByClassName(String className) {
 		for (var it = byId.iterator(); it.moveToNext(); ) {
-			var b = it.value();
-			if (b.factories instanceof HasBean f && f.bean().type().getName().equals(className))
-				return b;
+			var entry = it.value();
+			if (entry.beanFactory != null && entry.beanFactory.type().getName().equals(className))
+				return entry.beanFactory.checked(entry.bean.typeId);
 		}
 		return null;
 	}
 
 	void forEach(LongHashMap.LongObjectConsumer<BeanDef> visitor) {
-		byId.foreach(visitor);
+		byId.foreach((id, entry) -> visitor.accept(id, entry.bean));
 	}
 }
