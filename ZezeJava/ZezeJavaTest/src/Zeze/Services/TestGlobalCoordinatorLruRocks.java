@@ -29,6 +29,7 @@ import Zeze.Services.GlobalCoordinator.NormalClose;
 import Zeze.Services.GlobalCoordinator.Reduce;
 import Zeze.Services.GlobalCoordinator.Reclaim;
 import Zeze.Services.GlobalCoordinator.ReLogin;
+import Zeze.Services.GlobalSessionManager.ReclaimResult;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.LongConcurrentHashMap;
@@ -179,11 +180,12 @@ public class TestGlobalCoordinatorLruRocks {
 		var retry = new Reclaim();
 		retry.Argument.fillBatch(keys, 0, 106);
 		Assertions.assertTrue(progress.begin(2, retry));
-		Assertions.assertFalse(progress.finish(2, first));
-		Assertions.assertTrue(progress.finish(2, retry));
+		Assertions.assertFalse(progress.finish(2, first, ReclaimResult.INSTALLED));
+		Assertions.assertFalse(progress.finish(1, first, ReclaimResult.LOAD_FAILED));
+		Assertions.assertTrue(progress.finish(2, retry, ReclaimResult.INSTALLED));
 		Assertions.assertFalse(progress.complete());
 		Assertions.assertTrue(progress.begin(2, last));
-		Assertions.assertTrue(progress.finish(2, last));
+		Assertions.assertTrue(progress.finish(2, last, ReclaimResult.INSTALLED));
 		Assertions.assertTrue(progress.complete());
 	}
 
@@ -1583,17 +1585,17 @@ public class TestGlobalCoordinatorLruRocks {
 			var installMethod = GlobalCoordinatorServer.class.getDeclaredMethod(
 					"installReclaimKey", GlobalStateStore.class, GlobalCoordinatorServer.CacheHolder.class,
 					Reclaim.class, long.class, GlobalLeaseCoordinator.class, Binary.class,
-					java.util.concurrent.atomic.AtomicBoolean.class, GlobalCoordinatorServer.CountDownFuture.class);
+					AtomicReference.class, GlobalCoordinatorServer.CountDownFuture.class);
 			installMethod.setAccessible(true);
 			var staleKey = keyOf("old-reclaim-stale-install", 1);
-			var staleConflict = new java.util.concurrent.atomic.AtomicBoolean(false);
+			var staleResult = new AtomicReference<>(ReclaimResult.INSTALLED);
 			var staleFuture = new GlobalCoordinatorServer.CountDownFuture().createOne();
 			installMethod.invoke(global, global.getGlobalStoreForTest(), holder, oldFailRpc, serverSo1.getSessionId(),
-					global.getLeaseCoordinatorOrNull(), staleKey, staleConflict, staleFuture);
+					global.getLeaseCoordinatorOrNull(), staleKey, staleResult, staleFuture);
 			var installDone = new CountDownLatch(1);
 			staleFuture.then(__ -> installDone.countDown());
 			Assertions.assertTrue(installDone.await(5, TimeUnit.SECONDS));
-			Assertions.assertFalse(staleConflict.get());
+			Assertions.assertEquals(ReclaimResult.INSTALLED, staleResult.get());
 			Assertions.assertEquals(StateInvalid, global.getKeyStateForTest(holder, staleKey),
 					"old batch installReclaimKey must not install keys after ReLogin replaced socket");
 
@@ -1612,7 +1614,7 @@ public class TestGlobalCoordinatorLruRocks {
 			// 3. 注入旧批次冲突完成回调：不得冻结已恢复的新会话，返回 BindConflict
 			long activeBefore = holder.activeBootNanos();
 			Thread.sleep(5);
-			sessionManager.finishReclaim(holder, oldFailRpc, true);
+			sessionManager.finishReclaim(holder, oldFailRpc, ReclaimResult.CONFLICT);
 			Assertions.assertEquals(BindConflict, oldFailRpc.getResultCode(),
 					"old batch conflict callback must return BindConflict");
 			Assertions.assertTrue(holder.isActive(), "recovered session must stay ACTIVE after old batch conflict");
@@ -1629,7 +1631,7 @@ public class TestGlobalCoordinatorLruRocks {
 				}
 			};
 			oldOkRpc.setSender(serverSo1);
-			sessionManager.finishReclaim(holder, oldOkRpc, false);
+			sessionManager.finishReclaim(holder, oldOkRpc, ReclaimResult.INSTALLED);
 			Assertions.assertEquals(BindConflict, oldOkRpc.getResultCode(),
 					"old batch success callback must return BindConflict");
 			Assertions.assertEquals(activeBefore, holder.activeBootNanos(),
@@ -1637,6 +1639,81 @@ public class TestGlobalCoordinatorLruRocks {
 
 			// 确认 S2 仍可正常申请权限
 			Assertions.assertEquals(0, client2.acquire(keyOf("after-old-reclaim", 1), StateModify).getResultCode());
+		} finally {
+			global.stop();
+		}
+	}
+
+	@Test
+	@Regression
+	@Timeout(45)
+	public void transientColdReadKeepsReclaimOffsetAndLocks(@TempDir Path tempDir) throws Exception {
+		var config = isolatedMemoryDbConfig("reclaim_retry");
+		String dep = "reclaim_retry_" + UUID.randomUUID();
+		long epoch;
+		var seed = GlobalLeaseCoordinator.open(config, null, null, dep, 0, 1, "local", 30000, 35000, 4);
+		try {
+			epoch = seed.allocateEpochAndRegister(14631, 9101L);
+		} finally {
+			seed.close();
+		}
+		var global = new GlobalCoordinatorServer();
+		global.setShardMeta(dep, 0, 1, "local");
+		global.setLeaseTimeouts(30000, 35000);
+		global.setCacheCapacity(4);
+		global.setSpillRocksDbPath(tempDir.toString());
+		global.start(InetAddress.getLoopbackAddress(), 0, config);
+		try (var client = new TestClient("Reclaim.Retry", portOf(global), true)) {
+			var connector = new Connector("127.0.0.1", portOf(global), false);
+			client.getConfig().addConnector(connector);
+			client.start();
+			var so = connector.WaitReady();
+			client.socket = so;
+			var login = new ReLogin();
+			login.Argument.serverId = 14631;
+			login.Argument.instanceId = 9101L;
+			login.Argument.permissionEpoch = epoch;
+			Assertions.assertTrue(login.SendForWait(so, 5000).await(5000));
+			Assertions.assertEquals(0, login.getResultCode());
+			Assertions.assertTrue(login.Result.needReclaim);
+			var holder = holderOf(global, 14631);
+			var coord = java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull());
+			var store = (LruRocksGlobalStateStore)global.getGlobalStoreForTest();
+			var keys = new ArrayList<Binary>();
+			for (int i = 0; i < 65; i++)
+				keys.add(keyOf("cold-reclaim", i));
+			// 第一批触发真实溢写。最后一批首次加载失败，再从相同偏移重试。
+			for (int attempt = 0; attempt < 3; attempt++) {
+				var rpc = new Reclaim();
+				rpc.Argument.serverId = login.Argument.serverId;
+				rpc.Argument.instanceId = login.Argument.instanceId;
+				rpc.Argument.permissionEpoch = epoch;
+				rpc.Argument.globalTerm = login.Result.globalTerm;
+				rpc.Argument.offset = attempt == 0 ? 0 : 64;
+				rpc.Argument.totalKeys = keys.size();
+				rpc.Argument.modifyKeys.addAll(keys.subList(rpc.Argument.offset, attempt == 0 ? 64 : 65));
+				if (attempt == 1) {
+					store.triggerEvictNowForTest();
+					Assertions.assertTrue(store.hasSpilledToDb());
+					store.loadReaderOverrideForTest = k -> {
+						throw new IllegalStateException("transient cold read");
+					};
+				}
+				try {
+					Assertions.assertTrue(rpc.SendForWait(so, 5000).await(5000));
+					Assertions.assertEquals(attempt == 1 ? GlobalReclaiming : 0, rpc.getResultCode());
+				} finally {
+					store.loadReaderOverrideForTest = null;
+				}
+				Assertions.assertTrue(holder.isActive());
+				Assertions.assertFalse(coord.isEpochRevokedLocal(epoch));
+				Assertions.assertEquals(attempt < 2, holder.reclaimPending());
+				Assertions.assertEquals(attempt < 2, coord.isReclaiming());
+				if (attempt < 2)
+					Assertions.assertEquals(GlobalReclaiming, client.acquire(keys.getLast(), StateModify).getResultCode());
+			}
+			for (var key : keys)
+				Assertions.assertEquals(AcquireModifyAlreadyIsModify, client.acquire(key, StateModify).getResultCode());
 		} finally {
 			global.stop();
 		}

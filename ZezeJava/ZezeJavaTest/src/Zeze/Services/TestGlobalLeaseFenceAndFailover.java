@@ -3657,7 +3657,7 @@ public class TestGlobalLeaseFenceAndFailover {
 				Assertions.assertTrue(holderConflict.reclaimProgress().begin(conflictSocket.getSessionId(), reclaimRpc1));
 				@SuppressWarnings({"unchecked", "rawtypes"})
 				var smRaw = (GlobalSessionManager)sm;
-				smRaw.finishReclaim(holderConflict, reclaimRpc1, true);
+				smRaw.finishReclaim(holderConflict, reclaimRpc1, GlobalSessionManager.ReclaimResult.CONFLICT);
 				Assertions.assertEquals(GlobalCoordinatorConst.SessionRevoked, reclaimRpc1.getResultCode(),
 						"finishReclaim(conflict=true) must immediately revoke session");
 				Assertions.assertFalse(holderConflict.isActive(),
@@ -3671,7 +3671,7 @@ public class TestGlobalLeaseFenceAndFailover {
 					public void SendResult(Zeze.Net.Binary result) {
 					}
 				};
-				smRaw.finishReclaim(holderConflict, reclaimRpc2, false);
+				smRaw.finishReclaim(holderConflict, reclaimRpc2, GlobalSessionManager.ReclaimResult.INSTALLED);
 				Assertions.assertEquals(GlobalCoordinatorConst.SessionRevoked, reclaimRpc2.getResultCode(),
 						"Retry finishReclaim(conflict=false) must see SessionRevoked and never succeed");
 			} finally {

@@ -50,6 +50,10 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			long safeReleaseBootNanos) {
 	}
 
+	enum ReclaimResult {
+		INSTALLED, LOAD_FAILED, CONFLICT
+	}
+
 	// 仅在持有会话锁时读写。新连接从零重报，旧连接的完成回调不能推进新进度。
 	static final class ReclaimProgress {
 		private long sessionId;
@@ -77,11 +81,12 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			return socketId != 0L && socketId == sessionId && rpc == inFlight;
 		}
 
-		boolean finish(long socketId, Reclaim rpc) {
+		boolean finish(long socketId, Reclaim rpc, ReclaimResult result) {
 			if (!isInFlight(socketId, rpc))
 				return false;
 			inFlight = null;
-			installed += rpc.Argument.modifyKeys.size();
+			if (result == ReclaimResult.INSTALLED)
+				installed += rpc.Argument.modifyKeys.size();
 			return true;
 		}
 
@@ -901,13 +906,13 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 		return sender;
 	}
 
-	void finishReclaim(H sender, Reclaim rpc, boolean conflict) {
+	void finishReclaim(H sender, Reclaim rpc, ReclaimResult result) {
 		var coord = host.getLeaseCoordinator();
 		var reqSocket = rpc.getSender();
 		long reqSessionId = reqSocket != null ? reqSocket.getSessionId() : 0L;
 		boolean revoked = false;
 		boolean notLeader = false;
-		boolean bindConflict = false;
+		long retryCode = 0;
 		boolean frozen = false;
 		// 统一持 serverSlotLock 与 freezeReclaimEpoch / freezeAndRevoke 严格互斥，消除无锁抢占窗口与 IN_FLIGHT_RETRY 中间态；
 		// 判定吊销时在同一次 slotLock + sender.lock() 内直接完成冻结登记与摘除，杜绝释放锁后被并发 Reclaim 重试抢先完成
@@ -931,11 +936,14 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 				} else if (!sender.isActive() || alreadyExpired || revokedLocal) {
 					revoked = true;
 				} else if (staleBatch) {
-					bindConflict = true;
-				} else if (conflict) {
+					retryCode = BindConflict;
+				} else if (result == ReclaimResult.CONFLICT) {
 					revoked = true;
-				} else if (!sender.reclaimProgress().finish(reqSessionId, rpc)) {
-					bindConflict = true;
+				} else if (!sender.reclaimProgress().finish(reqSessionId, rpc, result)) {
+					retryCode = BindConflict;
+				} else if (result == ReclaimResult.LOAD_FAILED) {
+					// 未确认本批全部键，保留已安装的锁、原偏移和全局门禁，允许租期内重报。
+					retryCode = GlobalReclaiming;
 				} else if (!sender.reclaimProgress().complete()) {
 					// 中间批仅确认已安装，保留会话和全局 RECLAIM 门禁。
 					sender.refreshActiveLocked(nowBoot);
@@ -971,8 +979,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			rpc.SendResultCode(GlobalNotLeader);
 			return;
 		}
-		if (bindConflict) {
-			rpc.SendResultCode(BindConflict);
+		if (retryCode != 0) {
+			rpc.SendResultCode(retryCode);
 			return;
 		}
 		if (revoked) {

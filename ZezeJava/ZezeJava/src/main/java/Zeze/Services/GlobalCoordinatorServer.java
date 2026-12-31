@@ -11,6 +11,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongFieldUpdater;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Arch.RedirectFuture;
 import Zeze.Config;
@@ -34,6 +35,7 @@ import Zeze.Services.GlobalCoordinator.NormalClose;
 import Zeze.Services.GlobalCoordinator.ReLogin;
 import Zeze.Services.GlobalCoordinator.Reclaim;
 import Zeze.Services.GlobalCoordinator.Reduce;
+import Zeze.Services.GlobalSessionManager.ReclaimResult;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.LeaseFence;
@@ -603,38 +605,39 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 		var operationGlobal = getGlobal();
 		var keys = rpc.Argument.modifyKeys;
 		if (keys.isEmpty()) {
-			sessionManager.finishReclaim(sender, rpc, false);
+			sessionManager.finishReclaim(sender, rpc, ReclaimResult.INSTALLED);
 			return 0;
 		}
-		var conflictDetected = new java.util.concurrent.atomic.AtomicBoolean();
+		var result = new AtomicReference<>(ReclaimResult.INSTALLED);
 		var allInstalled = new CountDownFuture();
 		for (var k : keys) {
-			if (conflictDetected.get())
+			if (result.get() == ReclaimResult.CONFLICT)
 				break;
 			allInstalled.createOne();
-			installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, k, conflictDetected, allInstalled);
+			installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, k, result, allInstalled);
 		}
-		allInstalled.then(__ -> sessionManager.finishReclaim(sender, rpc, conflictDetected.get()));
+		allInstalled.then(__ -> sessionManager.finishReclaim(sender, rpc, result.get()));
 		return 0;
 	}
 
 	private void installReclaimKey(GlobalStateStore operationGlobal,
 								   CacheHolder sender, Reclaim rpc, long reqSessionId,
 								   GlobalLeaseCoordinator coord, Binary key,
-								   java.util.concurrent.atomic.AtomicBoolean conflictDetected,
+								   AtomicReference<ReclaimResult> result,
 								   CountDownFuture allInstalled) {
-		if (conflictDetected.get()) {
+		if (result.get() == ReclaimResult.CONFLICT) {
 			allInstalled.finishOne();
 			return;
 		}
 		var cs = operationGlobal.getOrCreate(key);
 		cs.lock.enter(() -> {
 			int storeStatus = prepareStoreStateLocked(operationGlobal, cs,
-					() -> installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, key, conflictDetected, allInstalled));
+					() -> installReclaimKey(operationGlobal, sender, rpc, reqSessionId, coord, key, result, allInstalled));
 			if (storeStatus == STORE_DEFERRED)
 				return;
 			if (storeStatus == STORE_LOAD_FAILED) {
-				conflictDetected.set(true);
+				// 其他键仍须核对，读盘失败绝不能覆盖同批已发现的真实冲突。
+				result.compareAndSet(ReclaimResult.INSTALLED, ReclaimResult.LOAD_FAILED);
 				cs.lock.leave();
 				allInstalled.finishOne();
 				return;
@@ -646,13 +649,13 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 			try {
 				sender.lock();
 				try {
-					if (!conflictDetected.get() && sender.leaseState == LeaseState.ACTIVE && sender.reclaimPending
+					if (result.get() != ReclaimResult.CONFLICT && sender.leaseState == LeaseState.ACTIVE && sender.reclaimPending
 							&& sender.sessionId == reqSessionId
 							&& sender.reclaimProgress().isInFlight(reqSessionId, rpc)
 							&& !coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 						// 任意非自身 Modify（含 REVOKING 尚在吊销落盘中）或非空 Share 均视为硬冲突，绝不覆盖！
 						if ((cs.modify != null && cs.modify != sender) || !cs.share.isEmpty()) {
-							conflictDetected.set(true);
+							result.set(ReclaimResult.CONFLICT);
 							logger.error("RECLAIM Modify conflict on key={}: existing modify={} shareSize={} vs incoming epoch={} serverId={}",
 									key, cs.modify, cs.share.size(), sender.permissionEpoch, sender.serverId);
 						} else {
