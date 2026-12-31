@@ -80,6 +80,7 @@ public class Master extends AbstractMaster {
 	private final HashMap<String, Long> commitServerMaxSessionId = new HashMap<>();
 	private final HashMap<String, Long> managerMaxSessionId = new HashMap<>();
 	private final HashSet<AsyncSocket> commitServerSubscribers = new HashSet<>();
+	private final HashSet<AsyncSocket> pendingNotifications = new HashSet<>();
 	private long commitServersVersion = 0L;
 	// TryLock 运行期单调租期截止点（免疫 NTP 墙钟跳变），首次访问时由持久化的 Unix 秒租期钳制初始化
 	private boolean lockLeaseLoaded = false;
@@ -174,6 +175,13 @@ public class Master extends AbstractMaster {
 
 	public void close() {
 		staleMigrationMonitor.stop();
+		lock();
+		try {
+			commitServerSubscribers.clear();
+			pendingNotifications.clear();
+		} finally {
+			unlock();
+		}
 		Throwable first = null;
 		for (var db : databases.values()) {
 			try {
@@ -268,6 +276,7 @@ public class Master extends AbstractMaster {
 		lock();
 		try {
 			commitServerSubscribers.remove(so);
+			pendingNotifications.remove(so);
 			var before = activeCommitServersLocked();
 			var removed = commitServers.remove(so);
 			if (removed != null && !removed.isDraining()) {
@@ -320,11 +329,38 @@ public class Master extends AbstractMaster {
 			if (sub.isClosed())
 				continue;
 			try {
-				notify.Send(sub);
+				if (notify.Send(sub))
+					continue;
 			} catch (Throwable ex) {
 				logger.warn("NotifyCommitServers send fail to {}: {}", sub, ex.getMessage());
 			}
+			retryCommitNotification(sub);
 		}
+	}
+
+	// 每条连接最多挂一个补发任务，执行时重新取最新版本，断开或关闭后停止。
+	private void retryCommitNotification(AsyncSocket sub) {
+		lock();
+		try {
+			if (!commitServerSubscribers.contains(sub) || !pendingNotifications.add(sub))
+				return;
+		} finally {
+			unlock();
+		}
+		Zeze.Util.TaskSpec.ofAction(() -> {
+			long version;
+			List<BCommitServerInfo.Data> active;
+			lock();
+			try {
+				if (!pendingNotifications.remove(sub) || !commitServerSubscribers.contains(sub))
+					return;
+				version = commitServersVersion;
+				active = activeCommitServersLocked();
+			} finally {
+				unlock();
+			}
+			broadcastCommitServers(version, active, List.of(sub));
+		}).name("Master.RetryCommitNotification").scheduleNow(1000);
 	}
 
 	@Override
@@ -390,9 +426,12 @@ public class Master extends AbstractMaster {
 			return 0;
 		}
 		logger.info("RegisterCommitServer: {}:{} draining={}", arg.getHost(), arg.getPort(), arg.isDraining());
-		r.SendResult();
-		if (activeAfter != null && subscribers != null)
-			broadcastCommitServers(broadcastVersion, activeAfter, subscribers);
+		try {
+			r.SendResult();
+		} finally {
+			if (activeAfter != null && subscribers != null)
+				broadcastCommitServers(broadcastVersion, activeAfter, subscribers);
+		}
 		return 0;
 	}
 
