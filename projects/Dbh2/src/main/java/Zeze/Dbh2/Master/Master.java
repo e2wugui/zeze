@@ -950,18 +950,29 @@ public class Master extends AbstractMaster {
 				DatabaseMySql.keyOfLock.length, bb.Bytes, bb.ReadIndex, bb.size());
 	}
 
+	long lockWallTimeMillis() {
+		return System.currentTimeMillis();
+	}
+
 	@Override
 	protected long ProcessTryLockRequest(TryLock r) throws Exception {
 		lock();
 		try {
 			// 运行期使用单调时钟 lockExpireNanos 判定锁租期（彻底免疫 NTP 跳变），
 			// 同时持久化 Unix 到期秒数供 Master 重启恢复（启动首次加载将剩余租期钳制到 [0, LOCK_LEASE_SECONDS]）
-			long nowSec = System.currentTimeMillis() / 1000L;
 			long nowNanos = System.nanoTime();
+			long nowMillis = lockWallTimeMillis();
+			long nowSec = nowMillis / 1000L;
 			var record = Database.DataWithVersion.decode(zezeDataTable.get(DatabaseMySql.keyOfLock));
 			if (!lockLeaseLoaded) {
-				long remainSec = Math.max(0L, Math.min(LOCK_LEASE_SECONDS, record.version - nowSec));
-				lockExpireNanos = nowNanos + TimeUnit.SECONDS.toNanos(remainSec);
+				// 旧记录向下取整到秒，无法恢复授锁时的毫秒部分。按该秒最后一毫秒恢复，
+				// 防止重启后提前授予下一代锁，同时限制时钟回拨造成的最长等待。
+				long remainMillis = 0;
+				if (record.version > 0 && record.version >= nowSec) {
+					long seconds = Math.min(LOCK_LEASE_SECONDS, record.version - nowSec);
+					remainMillis = Math.min(LOCK_LEASE_SECONDS * 1000, seconds * 1000 + 999 - nowMillis % 1000);
+				}
+				lockExpireNanos = nowNanos + TimeUnit.MILLISECONDS.toNanos(remainMillis);
 				lockLeaseLoaded = true;
 			}
 			if ((lockExpireNanos - nowNanos) > 0)
