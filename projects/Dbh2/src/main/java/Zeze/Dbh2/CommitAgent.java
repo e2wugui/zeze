@@ -411,6 +411,29 @@ public class CommitAgent extends AbstractCommitAgent {
 		}
 	}
 
+	static TaskCompletionSource<Long> sendCommit(AsyncSocket so, BPrepareBatches.Data batches,
+												 int rpcTimeout, String endpoint) {
+		var r = new Commit();
+		r.Argument = batches;
+		var future = new TaskCompletionSource<Long>();
+		boolean sent;
+		try {
+			sent = r.Send(so, resp -> {
+				future.setResult(resp.getResultCode());
+				return 0;
+			}, rpcTimeout);
+		} catch (Throwable ex) {
+			// AsyncSocket.Send 在向传输层交接数据后还会做统计，抛异常时不能证明字节未发出。
+			// 按提交结果未知处理，禁止切换协调器或由上层当作未提交冲突重试。
+			throw new RuntimeException("commit send outcome unknown: " + endpoint, ex);
+		}
+		if (!sent) {
+			// Rpc.Send 返回 false 精确保证字节未送出，可安全切换其他 CommitServer
+			throw new PreSendConnectException("send to CommitServer returned false before transmit: " + endpoint, null);
+		}
+		return future;
+	}
+
 	public void commit(String host, int port, BPrepareBatches.Data batches, int rpcTimeout) {
 		if (stopped)
 			throw new IllegalStateException("CommitAgent stopped.");
@@ -438,22 +461,7 @@ public class CommitAgent extends AbstractCommitAgent {
 			}
 			if (entry.removed || so == null || so.isClosed())
 				throw new PreSendConnectException("CommitServer socket not ready: " + host + ":" + port, null);
-			var r = new Commit();
-			r.Argument = batches;
-			var future = new TaskCompletionSource<Long>();
-			boolean sent;
-			try {
-				sent = r.Send(so, resp -> {
-					future.setResult(resp.getResultCode());
-					return 0;
-				}, rpcTimeout);
-			} catch (Throwable ex) {
-				throw new PreSendConnectException("send to CommitServer threw before transmit: " + host + ":" + port, ex);
-			}
-			if (!sent) {
-				// Rpc.Send 返回 false 精确保证字节未送出，可安全切换其他 CommitServer
-				throw new PreSendConnectException("send to CommitServer returned false before transmit: " + host + ":" + port, null);
-			}
+			var future = sendCommit(so, batches, rpcTimeout, host + ":" + port);
 			// 一旦 Rpc.Send 返回 true，后续断连（Procedure.ErrorSendFail）或超时（Procedure.Timeout）均为已发包后未知结果，
 			// 绝不得抛出 PreSendConnectException 或触发 failover，彻底杜绝双写！
 			final long rc;
