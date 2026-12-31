@@ -1452,7 +1452,12 @@ public class TestGlobalCoordinatorLruRocks {
 						return true;
 					}
 				};
-				staleRelWrapper.setSender(clientA.socket);
+				var getServerMethod = GlobalCoordinatorServer.class.getDeclaredMethod("getServer");
+				getServerMethod.setAccessible(true);
+				var serverService = (Zeze.Net.Service)getServerMethod.invoke(global);
+				var serverSocketA = serverService.GetSocket(holderA.sessionId());
+				Assertions.assertNotNull(serverSocketA);
+				staleRelWrapper.setSender(serverSocketA);
 				releaseAsyncMethod.invoke(global, staleRelWrapper, holderA, holderA.generation(), 1L, store);
 				Assertions.assertTrue(relDone1.await(5, TimeUnit.SECONDS));
 				Assertions.assertEquals(0, staleRelWrapper.getResultCode());
@@ -1481,7 +1486,7 @@ public class TestGlobalCoordinatorLruRocks {
 						return true;
 					}
 				};
-				staleRelShare.setSender(clientA.socket);
+				staleRelShare.setSender(serverSocketA);
 				releaseAsyncMethod.invoke(global, staleRelShare, holderA, holderA.generation(), 2L, store);
 				Assertions.assertTrue(relDone2.await(5, TimeUnit.SECONDS));
 				Assertions.assertEquals(0, staleRelShare.getResultCode());

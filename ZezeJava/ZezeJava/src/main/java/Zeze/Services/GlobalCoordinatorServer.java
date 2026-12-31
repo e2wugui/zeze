@@ -979,6 +979,7 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 
 	private void releaseAsync(Acquire rpc, CacheHolder sender, long fireGeneration, long requestSeq,
 			GlobalStateStore operationGlobal) {
+		var reqSocket = rpc.getSender();
 		//noinspection DataFlowIssue
 		var cs = operationGlobal.getOrCreate(rpc.Argument.globalKey);
 		var state = new Object() {
@@ -1001,36 +1002,7 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				if (state.stage == 1 && cs.modify != null && !cs.share.isEmpty())
 					throw new IllegalStateException("CacheState state error");
 
-				var coord = getLeaseCoordinator();
-				// 先校验主权威与发送方会话活跃态，防止失权主或已吊销会话在 StateShare/StateModify 期间走快捷路径漏放 0
-				if (!coord.isLeaderAuthorityValid()) {
-					removeIfEmptyAndUnpersistedLocked(operationGlobal, cs);
-					rpc.Result.state = StateInvalid;
-					rpc.SendResultCode(GlobalNotLeader);
-					if (ENABLE_PERF)
-						getPerf().onAcquireEnd(rpc, StateInvalid);
-					return;
-				}
-				if (sender.leaseState != LeaseState.ACTIVE || coord.isEpochRevokedLocal(sender.permissionEpoch)) {
-					removeIfEmptyAndUnpersistedLocked(operationGlobal, cs);
-					rpc.Result.state = StateInvalid;
-					rpc.SendResultCode(inactiveSessionErrorCode(coord, sender));
-					if (ENABLE_PERF)
-						getPerf().onAcquireEnd(rpc, StateInvalid);
-					return;
-				}
-				if (cs.acquireStatePending != StateInvalid && cs.acquireStatePending != StateRemoved) {
-					switch (cs.acquireStatePending) {
-					case StateShare:
-					case StateModify:
-						rpc.Result.state = cs.getSenderCacheState(sender);
-						rpc.SendResultCode(0);
-						if (ENABLE_PERF)
-							getPerf().onAcquireEnd(rpc, StateInvalid);
-						return;
-					case StateRemoving:
-						break;
-					}
+				if (cs.acquireStatePending == StateRemoving) {
 					state.stage = 1;
 					cs.lock.leaveAndWaitNotify();
 					return;
@@ -1039,21 +1011,27 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				long rc = 0;
 				int resState = StateInvalid;
 				boolean expired = false;
+				boolean pendingOtherTransition = cs.acquireStatePending == StateShare
+						|| cs.acquireStatePending == StateModify;
+				var coord = getLeaseCoordinator();
+				// 无论是否存在并发 Share/Modify 转换，均先在 sender.lock() 内完成全量权威、RECLAIM、绑定与租约复核。
 				sender.lock();
 				try {
 					long nowBoot = BootClock.bootTimeNanos();
 					if (!coord.isLeaderAuthorityValid()) {
 						rc = GlobalNotLeader;
-						resState = StateInvalid;
 					} else if (sender.leaseState != LeaseState.ACTIVE
 							|| coord.isEpochRevokedLocal(sender.permissionEpoch)) {
 						rc = inactiveSessionErrorCode(coord, sender);
-						resState = StateInvalid;
+					} else if (coord.isReclaiming() || sender.reclaimPending) {
+						rc = GlobalReclaiming;
+					} else if (sender.generation != fireGeneration
+							|| (reqSocket != null && sender.sessionId != reqSocket.getSessionId())) {
+						rc = BindConflict;
 					} else if (sender.isExpired(nowBoot)) {
 						expired = true;
 						rc = SessionRevoked;
-						resState = StateInvalid;
-					} else if (sender.generation != fireGeneration || requestSeq <= cs.lastGrantSeq(sender)) {
+					} else if (pendingOtherTransition || requestSeq <= cs.lastGrantSeq(sender)) {
 						resState = cs.getSenderCacheState(sender);
 					} else {
 						cs.acquireStatePending = StateRemoving;
