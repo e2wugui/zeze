@@ -761,7 +761,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 
 			var sessionsByEpochField = GlobalCoordinatorWithRaft.class.getDeclaredField("sessionsByEpoch");
 			sessionsByEpochField.setAccessible(true);
-			var inFlightField = GlobalCoordinatorWithRaft.class.getDeclaredField("inFlightRevokes");
+			var inFlightField = GlobalCoordinatorWithRaft.class.getDeclaredField("inFlightCloses");
 			inFlightField.setAccessible(true);
 			var retiredField = GlobalCoordinatorWithRaft.class.getDeclaredField("retiredEpochCount");
 			retiredField.setAccessible(true);

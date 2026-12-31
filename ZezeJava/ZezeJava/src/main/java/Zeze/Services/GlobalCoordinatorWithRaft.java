@@ -102,7 +102,53 @@ public class GlobalCoordinatorWithRaft
 	// 按不可复用 permissionEpoch 索引的会话表：保留本任期 ACTIVE 与 REVOKING，仅在 CLOSED/REVOKED 后注销
 	private final LongConcurrentHashMap<CacheHolder> sessionsByEpoch = new LongConcurrentHashMap<>();
 	private final ReentrantLock[] serverSlotLocks = new ReentrantLock[256];
+	// 专用于在途吊销互斥（已过期 / 有死亡证明 / 已吊销）：期间禁止放权与续租，并维持 SessionRevoked 语义
 	private final Set<Long> inFlightRevokes = ConcurrentHashMap.newKeySet();
+	// 专用于优雅关停与空会话干净替换互斥（NormalClose / sameEmptyRetry）：拒绝并发续租与放权，但返回 NormalCloseUnbindFail/BindConflict，绝不误发 SessionRevoked 污点客户端
+	private final Set<Long> inFlightCloses = ConcurrentHashMap.newKeySet();
+	private final Object inFlightTerminalLock = new Object();
+
+	private boolean tryClaimInFlightRevoke(long epoch) {
+		if (epoch <= 0L)
+			return true;
+		synchronized (inFlightTerminalLock) {
+			if (inFlightCloses.contains(epoch) || inFlightRevokes.contains(epoch))
+				return false;
+			inFlightRevokes.add(epoch);
+			return true;
+		}
+	}
+
+	private boolean tryClaimInFlightClose(long epoch) {
+		if (epoch <= 0L)
+			return true;
+		synchronized (inFlightTerminalLock) {
+			if (inFlightRevokes.contains(epoch) || inFlightCloses.contains(epoch))
+				return false;
+			inFlightCloses.add(epoch);
+			return true;
+		}
+	}
+
+	private void releaseInFlightRevoke(long epoch) {
+		if (epoch <= 0L)
+			return;
+		synchronized (inFlightTerminalLock) {
+			inFlightRevokes.remove(epoch);
+		}
+	}
+
+	private void releaseInFlightClose(long epoch) {
+		if (epoch <= 0L)
+			return;
+		synchronized (inFlightTerminalLock) {
+			inFlightCloses.remove(epoch);
+		}
+	}
+
+	private boolean isInFlightTerminal(long epoch) {
+		return epoch > 0L && (inFlightRevokes.contains(epoch) || inFlightCloses.contains(epoch));
+	}
 
 	private final GlobalConfig globalConfig = new GlobalConfig();
 	private final AchillesHeelConfig achillesHeelConfig;
@@ -563,6 +609,7 @@ public class GlobalCoordinatorWithRaft
 				live.add(h.permissionEpoch);
 		});
 		live.addAll(inFlightRevokes);
+		live.addAll(inFlightCloses);
 		if (inFlightLoginAllocations.get() > 0 || loginAllocationSeq.get() != seqBefore
 				|| !isActiveFreshLeader(raft, term))
 			return null;
@@ -687,7 +734,7 @@ public class GlobalCoordinatorWithRaft
 				if (!isActiveFreshLeader(raft, fireTerm))
 					return;
 				if (epoch > 0) {
-					if (!inFlightRevokes.add(epoch))
+					if (!tryClaimInFlightRevoke(epoch))
 						return;
 					addedInFlight = true;
 				}
@@ -754,7 +801,7 @@ public class GlobalCoordinatorWithRaft
 			}
 		} finally {
 			if (addedInFlight)
-				inFlightRevokes.remove(epoch);
+				releaseInFlightRevoke(epoch);
 			if (retired)
 				publishRetiredEpoch();
 		}
@@ -851,7 +898,7 @@ public class GlobalCoordinatorWithRaft
 		sessionsByEpoch.forEach(h -> {
 			if (h.leaderTerm == expectedTerm && h.permissionEpoch > 0
 					&& (h.leaseState == LeaseState.REVOKING || h.leaseState == LeaseState.CLOSING)
-					&& !inFlightRevokes.contains(h.permissionEpoch)) {
+					&& !isInFlightTerminal(h.permissionEpoch)) {
 				pendingTerminals.add(h);
 			}
 		});
@@ -872,7 +919,7 @@ public class GlobalCoordinatorWithRaft
 			try {
 				if (closed || activeLeaderTerm != expectedTerm)
 					return false;
-				if (inFlightRevokes.contains(ep) || sessionsByEpoch.get(ep) != holder)
+				if (isInFlightTerminal(ep) || sessionsByEpoch.get(ep) != holder)
 					continue;
 				if (holder.leaseState != LeaseState.REVOKING && holder.leaseState != LeaseState.CLOSING)
 					continue;
@@ -927,7 +974,7 @@ public class GlobalCoordinatorWithRaft
 				// 必须恢复进 sessions 以便守护线程继续将 SessionLease 置为 REVOKED；
 				// 若 ep 仍在 inFlightRevokes 且尚未在本任期 sessionsByEpoch 中就位（例如旧任期吊销未退），
 				// 严禁标记 rebuild 完成，防止旧吊销因 TermPreempted 退出移除 inFlightRevokes 后引发脑裂！
-				if (inFlightRevokes.contains(ep)) {
+				if (isInFlightTerminal(ep)) {
 					var existingEp = sessionsByEpoch.get(ep);
 					if (existingEp == null || existingEp.leaderTerm != expectedTerm)
 						allRepresented = false;
@@ -1140,7 +1187,7 @@ public class GlobalCoordinatorWithRaft
 	private boolean isEpochLogicallyReleased(long epoch, long expectedTerm) {
 		if (epoch <= 0L)
 			return true;
-		if (inFlightRevokes.contains(epoch))
+		if (isInFlightTerminal(epoch))
 			return false;
 		var holder = sessionsByEpoch.get(epoch);
 		if (holder == null)
@@ -1306,7 +1353,7 @@ public class GlobalCoordinatorWithRaft
 							|| sessionsByEpoch.get(modifyEpoch) != targetHolder
 							|| targetHolder.isExpired(BootClock.bootTimeNanos())
 							|| leaseCoordinator.isEpochRevokedLocal(modifyEpoch)
-							|| inFlightRevokes.contains(modifyEpoch)) {
+							|| isInFlightTerminal(modifyEpoch)) {
 						cs.setAcquireStatePending(StateInvalid);
 						lockey.pulseAll();
 						rpc.Result.setState(StateInvalid);
@@ -1534,7 +1581,7 @@ public class GlobalCoordinatorWithRaft
 							|| sessionsByEpoch.get(modifyEpoch) != targetHolder
 							|| targetHolder.isExpired(BootClock.bootTimeNanos())
 							|| leaseCoordinator.isEpochRevokedLocal(modifyEpoch)
-							|| inFlightRevokes.contains(modifyEpoch)) {
+							|| isInFlightTerminal(modifyEpoch)) {
 						cs.setAcquireStatePending(StateInvalid);
 						lockey.pulseAll();
 						rpc.Result.setState(StateInvalid);
@@ -1699,7 +1746,7 @@ public class GlobalCoordinatorWithRaft
 						&& sessionsByEpoch.get(succeedEp) == succeed
 						&& !succeed.isExpired(nowShareBoot)
 						&& !leaseCoordinator.isEpochRevokedLocal(succeedEp)
-						&& !inFlightRevokes.contains(succeedEp)) {
+						&& !isInFlightTerminal(succeedEp)) {
 					if (cs.getShare().containsKey(succeedEp)) {
 						cs.getShare().remove(succeedEp);
 						reducedAnyOther = true;
@@ -1807,6 +1854,8 @@ public class GlobalCoordinatorWithRaft
 					} else if (ep > 0 && inFlightRevokes.contains(ep)) {
 						rejectRc = isActiveFreshLeader(curRaft, term)
 								? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
+					} else if (ep > 0 && inFlightCloses.contains(ep)) {
+						rejectRc = NormalCloseUnbindFail;
 					} else if (sender.leaseState != LeaseState.ACTIVE) {
 						rejectRc = sender.resolveInactiveErrorCode();
 					} else if (sender.generation != generation || sender.sessionId != expectedSessionId) {
@@ -2178,7 +2227,7 @@ public class GlobalCoordinatorWithRaft
 								&& !existingHolder.isExpired(nowBoot)
 								&& (existingHolder.permissionEpoch <= 0
 								|| (!leaseCoordinator.isEpochRevokedLocal(existingHolder.permissionEpoch)
-								&& !inFlightRevokes.contains(existingHolder.permissionEpoch)))) {
+								&& !isInFlightTerminal(existingHolder.permissionEpoch)))) {
 							existingHolder.refreshActiveLocked(nowBoot);
 							existingHolder.setDebugMode(rpc.Argument.isDebugMode());
 							resendValid = true;
@@ -2197,6 +2246,11 @@ public class GlobalCoordinatorWithRaft
 					}
 					boolean locallyRevoked = existingHolder.permissionEpoch > 0
 							&& leaseCoordinator.isEpochRevokedLocal(existingHolder.permissionEpoch);
+					if (!locallyRevoked && existingHolder.permissionEpoch > 0
+							&& inFlightCloses.contains(existingHolder.permissionEpoch)) {
+						rpc.SendResultCode(NormalCloseUnbindFail);
+						return 0;
+					}
 					rpc.SendResultCode(locallyRevoked || isActiveFreshLeader(raft, term)
 							? SessionRevoked
 							: Zeze.Transaction.Procedure.RaftRetry);
@@ -2305,6 +2359,7 @@ public class GlobalCoordinatorWithRaft
 				return 0;
 			}
 			long claimedOldEpoch = 0L;
+			boolean claimedAsClose = false;
 			boolean retiredOldEpoch = false;
 			try {
 				if (old != null) {
@@ -2319,20 +2374,24 @@ public class GlobalCoordinatorWithRaft
 							rpc.SendResultCode(LoginBindSocketFail);
 							return 0;
 						}
-						// 抗 GC 停顿（t2 >= t1）：在判定过期之后、登记 inFlightRevokes 与执行吊销之前复核仍为新鲜主节点，
-						// 既严禁失权旧 Leader 跨任期吊销健康 GS，又避免被拒 Login 污染 inFlightRevokes 误杀健康 GS！
+						// 抗 GC 停顿（t2 >= t1）：在判定过期之后、登记在途终结互斥与执行吊销之前复核仍为新鲜主节点，
+						// 既严禁失权旧 Leader 跨任期吊销健康 GS，又避免被拒 Login 污染在途状态误杀健康 GS！
 						if (!isActiveFreshLeader(raft, term)) {
 							rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 							return 0;
 						}
-						// 仅在全部准入校验通过后仍在 old.lock() 内原子抢占 inFlightRevokes 再读 everGranted，
-						// 杜绝并发 Acquire 在释放 old.lock() 后获授 Modify 导致跳过 DB 墓碑
+						// 仅在全部准入校验通过后仍在 old.lock() 内原子抢占在途终结互斥再读 everGranted：
+						// 纯空会话重试（sameEmptyRetry 且未过期未吊销）归入 inFlightCloses，避免误发 SessionRevoked；
+						// 已过期/已吊销/有死亡证明的替换归入 inFlightRevokes。
 						if (ep > 0) {
-							if (!inFlightRevokes.add(ep)) {
+							boolean cleanRetry = sameEmptyRetry && !alreadyExpired && !alreadyRevoked;
+							boolean claimed = cleanRetry ? tryClaimInFlightClose(ep) : tryClaimInFlightRevoke(ep);
+							if (!claimed) {
 								rpc.SendResultCode(BindConflict);
 								return 0;
 							}
 							claimedOldEpoch = ep;
+							claimedAsClose = cleanRetry;
 						}
 						oldEpochToRevoke = ep;
 						oldInstanceId = old.instanceId;
@@ -2341,12 +2400,13 @@ public class GlobalCoordinatorWithRaft
 						old.unlock();
 					}
 				} else if (oldEpochToRevoke > 0) {
-					if (!inFlightRevokes.add(oldEpochToRevoke)) {
+					if (!tryClaimInFlightRevoke(oldEpochToRevoke)) {
 						// 后台守护正在吊销同一旧代次：避免重叠操作与状态分叉，返回 BindConflict 由客户端重试
 						rpc.SendResultCode(BindConflict);
 						return 0;
 					}
 					claimedOldEpoch = oldEpochToRevoke;
+					claimedAsClose = false;
 				}
 
 				boolean oldRevoked = (old != null && old.leaseState == LeaseState.REVOKING)
@@ -2488,8 +2548,12 @@ public class GlobalCoordinatorWithRaft
 					inFlightLoginAllocations.decrementAndGet();
 				}
 			} finally {
-				if (claimedOldEpoch > 0)
-					inFlightRevokes.remove(claimedOldEpoch);
+				if (claimedOldEpoch > 0) {
+					if (claimedAsClose)
+						releaseInFlightClose(claimedOldEpoch);
+					else
+						releaseInFlightRevoke(claimedOldEpoch);
+				}
 				if (retiredOldEpoch)
 					publishRetiredEpoch();
 			}
@@ -2600,6 +2664,10 @@ public class GlobalCoordinatorWithRaft
 						rpc.SendResultCode(SessionRevoked);
 						return 0;
 					}
+					if (inFlightCloses.contains(storedEpoch)) {
+						rpc.SendResultCode(NormalCloseUnbindFail);
+						return 0;
+					}
 					if (inFlightRevokes.contains(storedEpoch)) {
 						rpc.SendResultCode(BindConflict);
 						return 0;
@@ -2664,6 +2732,10 @@ public class GlobalCoordinatorWithRaft
 				}
 				if (active.permissionEpoch > 0 && inFlightRevokes.contains(active.permissionEpoch)) {
 					rpc.SendResultCode(SessionRevoked);
+					return 0;
+				}
+				if (active.permissionEpoch > 0 && inFlightCloses.contains(active.permissionEpoch)) {
+					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
 				}
 				if (active.leaseState != LeaseState.ACTIVE) {
@@ -2758,9 +2830,13 @@ public class GlobalCoordinatorWithRaft
 				} else if (session.sessionId != socket.getSessionId()) {
 					rpc.SendResultCode(NormalCloseUnbindFail);
 					return 0;
-				} else if (ep > 0 && !inFlightRevokes.add(ep)) {
-					// 后台已先启动 D-Direct 吊销：严禁在 DB 墓碑未落盘前释放锁或篡改 SessionLease，交由后台吊销收口
-					rpc.SendResultCode(SessionRevoked);
+				} else if (ep > 0 && !tryClaimInFlightClose(ep)) {
+					// 区分后台 D-Direct 吊销与重复并发 NormalClose：
+					// 仅当已被后台吊销占用（或已落本地吊销）时返回 SessionRevoked，重复 NormalClose 返回 BindConflict。
+					if (inFlightCloses.contains(ep) && !leaseCoordinator.isEpochRevokedLocal(ep))
+						rpc.SendResultCode(BindConflict);
+					else
+						rpc.SendResultCode(SessionRevoked);
 					return 0;
 				} else {
 					claimedEpoch = ep;
@@ -2796,7 +2872,7 @@ public class GlobalCoordinatorWithRaft
 			}
 		} finally {
 			if (claimedEpoch > 0)
-				inFlightRevokes.remove(claimedEpoch);
+				releaseInFlightClose(claimedEpoch);
 			if (retired)
 				publishRetiredEpoch();
 			slotLock.unlock();
@@ -2873,6 +2949,10 @@ public class GlobalCoordinatorWithRaft
 			}
 			if (sender.permissionEpoch > 0 && inFlightRevokes.contains(sender.permissionEpoch)) {
 				rpc.SendResultCode(SessionRevoked);
+				return 0;
+			}
+			if (sender.permissionEpoch > 0 && inFlightCloses.contains(sender.permissionEpoch)) {
+				rpc.SendResultCode(NormalCloseUnbindFail);
 				return 0;
 			}
 			if (sender.leaseState != LeaseState.ACTIVE) {
@@ -2992,6 +3072,8 @@ public class GlobalCoordinatorWithRaft
 					return Zeze.Transaction.Procedure.RaftRetry;
 				if (permissionEpoch > 0 && globalRaft.inFlightRevokes.contains(permissionEpoch))
 					return SessionRevoked;
+				if (permissionEpoch > 0 && globalRaft.inFlightCloses.contains(permissionEpoch))
+					return NormalCloseUnbindFail;
 				if (leaseState != LeaseState.ACTIVE)
 					return resolveInactiveErrorCode();
 				if (expectedSessionId >= 0L && sessionId != expectedSessionId)
@@ -3001,12 +3083,12 @@ public class GlobalCoordinatorWithRaft
 				everGranted = true;
 				var curTxn = Zeze.Raft.RocksRaft.Transaction.getCurrent();
 				if (curTxn != null) {
-					// 严禁在 raft.appendLog 提交成功前提前续租：仅提交回调生效且未进入在途吊销后才推进 activeBootNanos
+					// 严禁在 raft.appendLog 提交成功前提前续租：仅提交回调生效且未进入在途终结后才推进 activeBootNanos
 					curTxn.runWhileCommit(() -> {
 						lock();
 						try {
 							if (leaseState == LeaseState.ACTIVE
-									&& (permissionEpoch <= 0 || !globalRaft.inFlightRevokes.contains(permissionEpoch)))
+									&& !globalRaft.isInFlightTerminal(permissionEpoch))
 								refreshActiveLocked(nowBootNanos);
 						} finally {
 							unlock();
