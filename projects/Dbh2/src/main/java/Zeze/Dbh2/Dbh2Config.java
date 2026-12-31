@@ -61,8 +61,10 @@ public class Dbh2Config implements Config.ICustomize {
 	}
 
 	public void setCommitServers(List<KVNotNull<String, Integer>> servers) {
+		// 入参可能是 getCommitServers() 返回的只读视图或其子列表。
+		var snapshot = List.copyOf(servers);
 		commitServers.clear();
-		commitServers.addAll(servers);
+		commitServers.addAll(snapshot);
 	}
 
 	public int getRpcTimeout() {
