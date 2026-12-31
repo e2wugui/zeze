@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Application;
@@ -32,6 +33,7 @@ import Zeze.Transaction.TableWalkHandleRaw;
 import Zeze.Transaction.TableWalkKeyRaw;
 import Zeze.Util.KV;
 import Zeze.Util.Task;
+import Zeze.Util.Action2;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
 import org.jspecify.annotations.Nullable;
@@ -674,14 +676,14 @@ public class Database extends Zeze.Transaction.Database {
 
 		void startCreateIfNeeded() {
 			if (createStarted.compareAndSet(false, true))
-				createTableWithRetry(1_000, System.currentTimeMillis() + createTableRetryBudgetMs);
+				createTableWithRetry(1_000, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(createTableRetryBudgetMs));
 		}
 
-		private void createTableWithRetry(long retryDelayMs, long deadlineMs) {
+		private void createTableWithRetry(long retryDelayMs, long deadlineNanos) {
 			if (closed || ready.isDone())
 				return;
 			try {
-				dispatchCreate(retryDelayMs, deadlineMs);
+				dispatchCreate(retryDelayMs, deadlineNanos);
 			} catch (Throwable ex) {
 				// 首次派发和定时重试都可能在注册回调前同步失败。
 				if (ready.setException(ex) && registered)
@@ -690,38 +692,44 @@ public class Database extends Zeze.Transaction.Database {
 			}
 		}
 
-		private void dispatchCreate(long retryDelayMs, long deadlineMs) {
-			dbh2AgentManager.createTableAsync(
-					Database.this.masterAgent, Database.this.masterName,
-					Database.this.databaseName, name,
-					(rc, _isNew) -> {
-						if (closed)
-							return;
-						if (rc == 0) {
-							isNew = _isNew;
-							ready.setResult(0);
-							return;
-						}
-						if (rc != MasterAgent.eTableNotFound && rc != MasterAgent.eTooFewManager
-								&& rc != (int)Procedure.Exception
-								&& rc != (int)Procedure.Timeout
-								&& rc != (int)Procedure.ErrorSendFail
-								&& rc != (int)Procedure.FailSend) {
-							ready.setException(new RuntimeException("rc=" + rc));
-							return;
-						}
-						if (System.currentTimeMillis() >= deadlineMs) {
-							ready.setException(new RuntimeException("createTable retry budget exhausted: rc=" + rc));
-							return;
-						}
-						var f = TaskSpec.ofAction(() -> createTableWithRetry(
-								Math.min(retryDelayMs * 2, 30_000L), deadlineMs))
-								.name("Dbh2Table.CreateRetry")
-								.scheduleNow(retryDelayMs);
-						retryFuture = f;
-						if (closed)
-							f.cancel(false);
-					});
+		private void dispatchCreate(long retryDelayMs, long deadlineNanos) {
+			Action2<Integer, Boolean> callback = (rc, _isNew) -> {
+				if (closed || ready.isDone())
+					return;
+				if (rc == 0) {
+					isNew = _isNew;
+					ready.setResult(0);
+					return;
+				}
+				if (rc != MasterAgent.eTableNotFound && rc != MasterAgent.eTooFewManager
+						&& rc != (int)Procedure.Exception
+						&& rc != (int)Procedure.Timeout
+						&& rc != (int)Procedure.ErrorSendFail
+						&& rc != (int)Procedure.FailSend) {
+					ready.setException(new RuntimeException("rc=" + rc));
+					return;
+				}
+				if (deadlineNanos - System.nanoTime() <= TimeUnit.MILLISECONDS.toNanos(retryDelayMs)) {
+					ready.setException(new RuntimeException("createTable retry budget exhausted: rc=" + rc));
+					return;
+				}
+				var f = TaskSpec.ofAction(() -> createTableWithRetry(
+						Math.min(retryDelayMs * 2, 30_000L), deadlineNanos))
+						.name("Dbh2Table.CreateRetry")
+						.scheduleNow(retryDelayMs);
+				retryFuture = f;
+				if (closed)
+					f.cancel(false);
+			};
+			long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+			if (remainingMs <= 0) {
+				ready.setException(new RuntimeException("createTable retry budget exhausted: " + name));
+				return;
+			}
+			if (remainingMs >= MasterAgent.CREATE_TABLE_TIMEOUT_MS)
+				dbh2AgentManager.createTableAsync(masterAgent, masterName, databaseName, name, callback);
+			else
+				dbh2AgentManager.createTableAsync(masterAgent, masterName, databaseName, name, callback, (int)remainingMs);
 		}
 
 		@Override

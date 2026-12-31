@@ -32,6 +32,7 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableWalkHandleRaw;
 import Zeze.Transaction.TableWalkKeyRaw;
 import Zeze.Util.Action2;
+import Zeze.Util.Action3;
 import Zeze.Util.KVNotNull;
 import Zeze.Util.OutObject;
 import Zeze.Util.ShutdownHook;
@@ -581,8 +582,13 @@ public class Dbh2AgentManager extends ReentrantLock {
 	public void createTableAsync(@Nullable MasterAgent masterAgent, String masterName,
 								 String databaseName, String tableName,
 								 Action2<Integer, Boolean> callback) {
+		createTableAsync(masterAgent, masterName, databaseName, tableName, callback, MasterAgent.CREATE_TABLE_TIMEOUT_MS);
+	}
+
+	void createTableAsync(@Nullable MasterAgent masterAgent, String masterName, String databaseName,
+						  String tableName, Action2<Integer, Boolean> callback, int timeoutMs) {
 		logger.info("createTableAsync: db={}, table={}", databaseName, tableName);
-		Objects.requireNonNull(masterAgent).createTableAsync(databaseName, tableName, (rc, isNew, masterTable) -> {
+		Action3<Integer, Boolean, MasterTable.@Nullable Data> onResult = (rc, isNew, masterTable) -> {
 			if (rc == 0) {
 				try {
 					putBuckets(Objects.requireNonNull(masterTable), masterName, databaseName, tableName);
@@ -596,7 +602,11 @@ public class Dbh2AgentManager extends ReentrantLock {
 				}
 			}
 			callback.run(rc, isNew);
-		});
+		};
+		if (timeoutMs == MasterAgent.CREATE_TABLE_TIMEOUT_MS)
+			Objects.requireNonNull(masterAgent).createTableAsync(databaseName, tableName, onResult);
+		else
+			Objects.requireNonNull(masterAgent).createTableAsync(databaseName, tableName, onResult, timeoutMs);
 	}
 
 	private MasterTable.Data getBucketsCached(@Nullable MasterAgent masterAgent,

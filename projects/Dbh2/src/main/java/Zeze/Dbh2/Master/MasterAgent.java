@@ -132,7 +132,14 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 		return rc == errorCode(eTableIsNew);
 	}
 
+	public static final int CREATE_TABLE_TIMEOUT_MS = 60_000;
+
 	public void createTableAsync(String database, String table, Action3<Integer, Boolean, MasterTable.@Nullable Data> callback) {
+		createTableAsync(database, table, callback, CREATE_TABLE_TIMEOUT_MS);
+	}
+
+	public void createTableAsync(String database, String table, Action3<Integer, Boolean, MasterTable.@Nullable Data> callback,
+								 int timeoutMs) {
 		var r = new CreateTable();
 		r.Argument.setDatabase(database);
 		r.Argument.setTable(table);
@@ -146,7 +153,7 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 				callback.run(IModule.getErrorCode(rc), false, null);
 			}
 			return 0;
-		}, 60_000)) {
+		}, timeoutMs)) {
 			logger.warn("createTableAsync send fail (no master connection). db={} table={}", database, table);
 			try {
 				callback.run(eTooFewManager, false, null);

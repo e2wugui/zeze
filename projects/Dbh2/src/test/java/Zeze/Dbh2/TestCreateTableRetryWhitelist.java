@@ -40,10 +40,18 @@ public class TestCreateTableRetryWhitelist {
 	private static final class ScriptedMasterAgent extends MasterAgent {
 		private final ArrayDeque<Integer> script = new ArrayDeque<>();
 		final AtomicInteger attempts = new AtomicInteger();
+		int timeoutMs;
 
 		ScriptedMasterAgent(Integer... rcs) {
 			super(new Config());
 			script.addAll(List.of(rcs));
+		}
+
+		@Override
+		public void createTableAsync(String database, String table,
+									 Action3<Integer, Boolean, MasterTable.@Nullable Data> callback, int timeoutMs) {
+			this.timeoutMs = timeoutMs;
+			createTableAsync(database, table, callback);
 		}
 
 		@Override
@@ -98,6 +106,29 @@ public class TestCreateTableRetryWhitelist {
 	@Test
 	public void testWhitelistRetriedUntilSuccess(@TempDir Path tempDir) throws Exception {
 		assertRetried(tempDir, MasterAgent.eTableNotFound, MasterAgent.eTooFewManager, 0);
+	}
+
+	@Test
+	@Timeout(10)
+	void remainingBudgetLimitsRpcAndPreventsLateRetry(@TempDir Path tempDir) throws Exception {
+		var master = new ScriptedMasterAgent(MasterAgent.eTooFewManager, 0);
+		var manager = manager(tempDir, master);
+		long previous = Database.Dbh2Table.createTableRetryBudgetMs;
+		try {
+			Database.Dbh2Table.createTableRetryBudgetMs = 250;
+			var table = openTable(manager);
+			try {
+				var error = Assertions.assertThrows(RuntimeException.class, table::waitReady);
+				Assertions.assertTrue(error.getMessage().contains("budget exhausted"));
+				Assertions.assertTrue(master.timeoutMs > 0 && master.timeoutMs <= 250);
+				Assertions.assertEquals(1, master.attempts.get());
+			} finally {
+				table.close();
+			}
+		} finally {
+			Database.Dbh2Table.createTableRetryBudgetMs = previous;
+			manager.stop();
+		}
 	}
 
 	@Timeout(60)
