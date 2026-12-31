@@ -2,9 +2,8 @@ package Zeze.Component;
 
 import java.nio.file.Path;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
-import Zeze.Net.TcpSocket;
 import Zeze.Services.Token;
 
 // 调用方持有 @ResourceLock("token.rocksdb")。启动途中失败也必须恢复进程属性。
@@ -21,7 +20,7 @@ final class TokenTestServer implements AutoCloseable {
 	}
 
 	int start(Config config) throws Exception {
-		var listener = new Acceptor(0, "127.0.0.1");
+		var listener = new AcceptorConf(0, "127.0.0.1");
 		config.getServiceConfMap().computeIfAbsent("TokenServer", __ -> {
 			// 与 Service.initConfig 相同，新增监听器时保留默认的握手和套接字配置。
 			var service = new ServiceConf();
@@ -30,7 +29,7 @@ final class TokenTestServer implements AutoCloseable {
 			return service;
 		}).addAcceptor(listener);
 		token.start(config, null, 0);
-		return ((TcpSocket)listener.getSocket()).getLocalInet().getPort();
+		return java.util.Objects.requireNonNull(token.getService()).getOneAcceptorAddress().getValue();
 	}
 
 	@Override

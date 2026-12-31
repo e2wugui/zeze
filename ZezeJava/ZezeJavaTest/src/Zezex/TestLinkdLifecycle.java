@@ -6,7 +6,7 @@ import java.net.ServerSocket;
 import java.util.Objects;
 import Zeze.Application;
 import Zeze.Net.ServiceConf;
-import harness.LoopbackAcceptor;
+import Zeze.Net.AcceptorConf;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,20 +26,24 @@ public class TestLinkdLifecycle {
 			}
 
 			var fresh = ZezexTestEnv.loadConfig("linkd.xml", 1, queue.getLocalPort());
-			var console = new LoopbackAcceptor();
+			var console = new AcceptorConf(0, "127.0.0.1");
 			var conf = new ServiceConf();
 			conf.addAcceptor(console);
 			fresh.getServiceConfMap().put("Zeze.Arch.CommandConsole", conf);
 			try (var app = App.create(fresh, -1, 0, 0)) {
 				app.start();
-				assertTrue(console.boundPort() > 0);
+				assertEquals(0, console.getPort());
+				var listeners = new java.util.ArrayList<Zeze.Net.Acceptor>();
+				app.LinkdApp.commandConsoleService.forEachAcceptor(listeners::add);
+				var active = listeners.getFirst();
+				assertTrue(app.LinkdApp.commandConsoleService.getOneAcceptorAddress().getValue() > 0);
 				assertTrue(app.LinkdApp.providerPort > 0);
 				assertTrue(app.getHttpServer().getPort() > 0);
 				assertTrue(Objects.requireNonNull(app.LinkdApp.getLinkdLoad()).getLinkdPort() > 0);
 				try (var connection = queue.accept()) {
 					connection.setSoTimeout(10000);
 					app.stop();
-					assertNull(console.getSocket());
+					assertNull(active.getSocket());
 					connection.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
 				}
 			}

@@ -466,7 +466,7 @@ public class Dbh2Manager {
 	private synchronized void registerToMaster() throws Exception {
 		if (stopped)
 			return;
-		boolean hasConnector = masterAgent.getService().getConfig().connectorCount() > 0;
+		boolean hasConnector = masterAgent.getService().connectorCount() > 0;
 		var regSocket = masterAgent.getService().GetSocket();
 		if (hasConnector && (regSocket == null || regSocket.isClosed()))
 			throw new IllegalStateException("master socket not connected");
@@ -531,7 +531,7 @@ public class Dbh2Manager {
 
 	private boolean isCurrentLoadRegistration(@Nullable AsyncSocket socket) {
 		return !stopped && masterRegisterReady && registeredMasterSocket == socket
-				&& (socket != null ? !socket.isClosed() : masterAgent.getService().getConfig().connectorCount() == 0)
+				&& (socket != null ? !socket.isClosed() : masterAgent.getService().connectorCount() == 0)
 				&& masterAgent.getService().GetSocket() == socket;
 	}
 

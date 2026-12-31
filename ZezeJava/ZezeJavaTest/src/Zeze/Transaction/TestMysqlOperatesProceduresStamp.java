@@ -268,6 +268,7 @@ public class TestMysqlOperatesProceduresStamp {
 		dc.minIdle = 0;
 		dc.maxActive = 1;
 		var db = new DatabaseMySql(null, conf);
+		db.start();
 		var pool = db.dataSource;
 		pool.setDriver(new StubDriver(stub));
 		pool.setTestOnBorrow(false);

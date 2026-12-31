@@ -9,3 +9,11 @@
 - 优先改善指南、命名和安全默认值。反复诱导错误且后果明显的接口，可考虑弃用或收紧；兼容性变化须说明收益、迁移成本与迁移办法。
 - 生成问题修改生成器，按根 [AGENTS.md](../AGENTS.md) 发布并重生成；不手改生成文件，不提交 `Gen.exe`。
 - 公开用法变化时同步更新相关指南和示例；按影响范围验证，只报告实际执行的检查。
+
+## 生命周期维护
+
+- 验收 Create 时允许直接丢弃实例。检查静态初始化、全局注册、构造时调用的子组件和生成的 Redirect 类。使用冷启动子 JVM 验证，避免测试环境已启动的 Task 掩盖依赖。
+- `AppBase.start()` 串行启动 Zeze 和 `onStart()`，组件先登记 Stop 再启动。未启动就停止也进入终态。失败不跳过后续清理，保留首个异常并附加 suppressed。Task、统计、共享 Selector 由进程管理。
+- Database 构造只保存配置和接受表注册。后端在 `startDatabase()` 取得资源，独立调用方显式 `db.start()` 并负责关闭。DatabaseProvider 在同一应用内共享，先于所管理的数据库启动，最后停止。普通库启动后方可执行恢复和 setInUse，本地 RocksDB 必须先取得目录锁并清理目录。Schema 预检、开表、DDL、发布在默认库启动锁内完成。
+- 保护 Takeover、提交排空、最终 Checkpoint、GlobalCoordinator 交权和守护线程的既有顺序。仅清理成功取得且允许交还的数据库登记。更改 Redirect 生成器后用 JDK 21 运行 `Zeze.Util.RedirectGenMain` 重新生成内置类。
+- `Config` 和 `ServiceConf` 仅保存声明，禁止回写 Service、连接、监听套接字、HTTP 服务或派生的 Raft 会话名。每个 Service 从定义创建独立端点及可调整的网络选项。变更时验证同一配置并发构造、独立启停和动态增删。

@@ -59,7 +59,7 @@ public class TestDbh2AgentFactoryBufferLimits {
 		var raftConfig = buildRaftConfig(allocatePorts(1));
 		var agent = new Dbh2Agent(raftConfig, (a, name, cfg) -> new Agent.NetClient(a, name, cfg), null, null);
 		try {
-			var socketOptions = requireNonNull(agent.getRaftAgent().getClient()).getConfig().getSocketOptions();
+			var socketOptions = requireNonNull(agent.getRaftAgent().getClient()).getSocketOptions();
 			Assertions.assertEquals(EXPECTED_MAX_BUFFER, socketOptions.getInputBufferMaxProtocolSize(),
 					"带 NetClientFactory 构造器必须设置 100MB InputBufferMaxProtocolSize");
 			Assertions.assertEquals(EXPECTED_MAX_BUFFER, socketOptions.getOutputBufferMaxSize(),

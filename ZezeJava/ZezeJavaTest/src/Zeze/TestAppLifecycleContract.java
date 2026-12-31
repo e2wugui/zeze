@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * 验证重建后的 App 生命周期契约：
  * - 生成的 AbstractApp 字段为 public final 且不带 @Nullable；
- * - Application.closeUninitialized 幂等转入 eStopped 并拒绝后续 start；
+ * - Application.stop 幂等转入 eStopped 并拒绝后续 start；
  * - App 实例为一次性对象（stop 幂等，stop 后禁止再次 start）；
  * - 构造组装失败时干净抛出异常且不残留状态；
  * - Game.App.generateRedirectSources 离线生成无需构造 App 实例。
@@ -63,16 +63,15 @@ public class TestAppLifecycleContract {
 	}
 
 	@Test
-	public void closeUninitializedTransitionsToStoppedIdempotently() throws Exception {
+	public void stopBeforeStartTransitionsToStoppedIdempotently() throws Exception {
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setNoDatabase(true);
 		var zeze = new Application("CloseUninitializedTest", config);
 		Assertions.assertEquals(Application.StartState.eUninitialized, zeze.getStartState());
 
-		var err = new IllegalStateException("assembly failed");
-		zeze.closeUninitialized(err);
-		zeze.closeUninitialized(err); // 幂等
+		zeze.stop();
+		zeze.stop(); // 幂等
 		Assertions.assertEquals(Application.StartState.eStopped, zeze.getStartState());
 		Assertions.assertThrows(IllegalStateException.class, zeze::start);
 	}
@@ -100,7 +99,7 @@ public class TestAppLifecycleContract {
 			app.stop(); // 幂等
 			var field = app.RocketMQProducer.getClass().getDeclaredField("checkExecutor");
 			field.setAccessible(true);
-			Assertions.assertTrue(((java.util.concurrent.ExecutorService)field.get(app.RocketMQProducer)).isShutdown());
+			Assertions.assertNull(field.get(app.RocketMQProducer));
 			var overload = Objects.requireNonNull(app.provider.getLoad()).getOverload();
 			var pools = overload.getClass().getDeclaredField("threadPools");
 			pools.setAccessible(true);
@@ -113,7 +112,7 @@ public class TestAppLifecycleContract {
 	}
 
 	@Test
-	public void demoAppCreateFailureRollsBackCleanly() {
+	public void demoAppCreateRejectsMissingServiceManager() {
 		var config = new Config();
 		config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
 		config.setServiceManager("disable");
@@ -122,8 +121,7 @@ public class TestAppLifecycleContract {
 		config.getServiceConfMap().put("TestServer", service);
 		var ex = Assertions.assertThrows(IllegalStateException.class, () -> demo.App.create(config));
 		Assertions.assertTrue(ex.getMessage().contains("ServiceManager"), ex.getMessage());
-		var zeze = Objects.requireNonNull(Objects.requireNonNull(service.getService()).getZeze());
-		Assertions.assertEquals(Application.StartState.eStopped, zeze.getStartState());
+		Assertions.assertSame(service, new Service("TestServer", config).getConfig());
 	}
 
 	@Test
@@ -150,8 +148,21 @@ public class TestAppLifecycleContract {
 			return application;
 		}
 
-		void start(Action0 startup) throws Exception {
-			startManaged(startup);
+		private Action0 startup = () -> {};
+
+		void start(Action0 action) throws Exception {
+			lock();
+			try {
+				startup = action;
+				start();
+			} finally {
+				unlock();
+			}
+		}
+
+		@Override
+		protected void onStart() throws Exception {
+			startup.run();
 		}
 	}
 
@@ -221,7 +232,7 @@ public class TestAppLifecycleContract {
 	void secondListenerFailureReleasesFirstPort() throws Exception {
 		Task.tryInitThreadPool();
 		var service = new Service("LifecycleListeners");
-		var conf = service.getConfig();
+		var conf = service;
 		conf.addAcceptor(new Acceptor(0, "127.0.0.1"));
 		conf.addAcceptor(new Acceptor(1, "127.0.0.1"));
 		var listeners = new ArrayList<Acceptor>();
@@ -231,14 +242,24 @@ public class TestAppLifecycleContract {
 			var first = listeners.get(0);
 			first.setPort(0);
 			first.start();
-			int port = Objects.requireNonNull(((Zeze.Net.TcpSocket)Objects.requireNonNull(first.getSocket()))
-					.getLocalInet()).getPort();
+			var listener = (Zeze.Net.TcpSocket)Objects.requireNonNull(first.getSocket());
+			int port = Objects.requireNonNull(listener.getLocalInet()).getPort();
 			listeners.get(1).setPort(occupied.getLocalPort());
 			var failure = Assertions.assertThrows(IllegalStateException.class, service::start);
 			Assertions.assertInstanceOf(java.net.BindException.class, failure.getCause());
 			Assertions.assertNull(listeners.get(0).getSocket());
-			try (var rebound = new ServerSocket()) {
-				rebound.bind(new InetSocketAddress("127.0.0.1", port));
+			Assertions.assertFalse(listener.getChannel().isOpen());
+			// Windows may defer port reuse until the selector deregisters the closed channel.
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+			for (;;) {
+				try (var rebound = new ServerSocket()) {
+					rebound.bind(new InetSocketAddress("127.0.0.1", port));
+					break;
+				} catch (java.net.BindException e) {
+					if (System.nanoTime() >= deadline)
+						throw e;
+					Thread.sleep(10);
+				}
 			}
 		} finally {
 			service.stop();
@@ -253,9 +274,9 @@ public class TestAppLifecycleContract {
 			var config = new Config();
 			config.setServiceManager("disable");
 			config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
-			var app = ClientGame.App.create(config, queue.getLocalPort());
+			var app = ClientGame.App.create(config, queue.getLocalPort(), ClientGame.App.Transport.TCP);
 			try {
-				app.start(ClientGame.App.Transport.TCP);
+				app.start();
 				try (var connection = queue.accept()) {
 					connection.setSoTimeout(10_000);
 					app.stop();
@@ -311,35 +332,13 @@ public class TestAppLifecycleContract {
 	}
 
 	@Test
-	void onAssembleFailureRunsRegisteredCleanupAndStopsZeze() throws Exception {
-		var cleaned = new AtomicInteger();
-		var failure = new IllegalStateException("assemble failed");
-		var app = new AppBase() {
-			final Application application;
-
-			{
-				var config = new Config();
-				config.setServiceManager("disable");
-				config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
-				config.setNoDatabase(true);
-				application = new Application("AssembleFailure", config);
-			}
-
-			@Override
-			public Application getZeze() {
-				return application;
-			}
-
-			@Override
-			protected void onAssemble() {
-				onStop(cleaned::incrementAndGet);
-				throw failure;
-			}
-		};
-		var thrown = Assertions.assertThrows(IllegalStateException.class, app::initializeModules);
-		Assertions.assertSame(failure, thrown);
-		Assertions.assertEquals(1, cleaned.get());
-		Assertions.assertEquals(Application.StartState.eStopped, app.getZeze().getStartState());
+	void closingUnstartedClientCancelsPendingLogin() throws Exception {
+		var config = new Config();
+		config.setServiceManager("disable");
+		var client = ClientGame.App.create(config, 5020, ClientGame.App.Transport.TCP);
+		client.close();
+		Assertions.assertTrue(client.onLinkConnectedFuture.isCancelled());
+		Assertions.assertThrows(IllegalStateException.class, client::start);
 	}
 
 	@Test
@@ -415,7 +414,7 @@ public class TestAppLifecycleContract {
 		var entered = new CountDownLatch(1);
 		var resume = new CountDownLatch(1);
 		var calls = new AtomicInteger();
-		service.getConfig().addConnector(new Zeze.Net.Connector("127.0.0.1", 1, false) {
+		service.addConnector(new Zeze.Net.Connector("127.0.0.1", 1, false) {
 			@Override
 			public void start() {
 			}
@@ -452,10 +451,10 @@ public class TestAppLifecycleContract {
 
 	@Test
 	void failingConnectorCannotSkipOtherConnectors() {
-		var conf = new ServiceConf();
+		var service = new Service("Cleanup");
 		var stops = new AtomicInteger();
 		for (int i = 1; i <= 2; i++) {
-			conf.addConnector(new Zeze.Net.Connector("localhost", i) {
+			service.addConnector(new Zeze.Net.Connector("localhost", i) {
 				@Override
 				public void stop() {
 					stops.incrementAndGet();
@@ -463,7 +462,7 @@ public class TestAppLifecycleContract {
 				}
 			});
 		}
-		var failure = Assertions.assertThrows(IllegalStateException.class, conf::stop);
+		var failure = Assertions.assertThrows(IllegalStateException.class, service::stop);
 		Assertions.assertEquals(2, stops.get());
 		Assertions.assertEquals(1, failure.getSuppressed().length);
 	}
@@ -563,23 +562,4 @@ public class TestAppLifecycleContract {
 		}
 	}
 
-	@Test
-	void constructorOnStopRunsWhenLaterConstructorStepFails() throws Exception {
-		var cleaned = new AtomicInteger();
-		var failure = new IllegalStateException("ctor failed");
-		var app = new TestApp();
-		app.getZeze().initialize(app);
-		app.onStop(cleaned::incrementAndGet);
-		AppBase.rollbackUninitialized(app.getZeze(), failure);
-		Assertions.assertEquals(1, cleaned.get());
-		Assertions.assertEquals(Application.StartState.eStopped, app.getZeze().getStartState());
-
-		var config = new Config();
-		config.setServiceManager("disable");
-		config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
-		config.setNoDatabase(true);
-		var unattached = new Application("UnattachedRollback", config);
-		AppBase.rollbackUninitialized(unattached, failure);
-		Assertions.assertEquals(Application.StartState.eStopped, unattached.getStartState());
-	}
 }

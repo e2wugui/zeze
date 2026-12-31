@@ -1,7 +1,7 @@
 package Zeze;
 
 import harness.FastServerIds;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,14 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/**
- * FND7-56 回归：Application.stop各拆卸步骤无异常隔离——任一步抛出（Service.stop关
- * 连接的IO异常、join中断forceThrow等）即从stop逃逸，其后所有步骤被跳过：数据库未关、
- * InUse未清、LocalRocksCache目录未删，startState永驻eStopping。
- * 修复：每步骤经stopStep包装——异常只记日志继续，终态必达eStopped。
- * 注入 shutdown() 抛异常的 DeadlockBreaker，验证故障步骤和后续清理都得到执行。
- * (1)stop不再抛出；(2)终态eStopped；(3)其后步骤未被跳过（zeze_local_目录被删除）。
- */
+/** 清理步骤失败后继续完成停机，最终向调用方报告异常。 */
 @Fast
 public class TestStopStepIsolation {
 	// 独立serverId+url：@Fast类并行时避免本地RocksCache目录互撞（对齐TestCheckpointRunThreadSentinel）。
@@ -74,7 +67,7 @@ public class TestStopStepIsolation {
 					throw new RuntimeException("simulated shutdown failure");
 				}
 			});
-			assertDoesNotThrow(app::stop);
+			assertEquals("simulated shutdown failure", assertThrows(RuntimeException.class, app::stop).getMessage());
 			assertTrue(invoked.get(), "故障步骤必须实际执行");
 		} finally {
 			original.shutdown();

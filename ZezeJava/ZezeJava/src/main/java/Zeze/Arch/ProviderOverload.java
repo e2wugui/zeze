@@ -22,8 +22,10 @@ import org.apache.logging.log4j.Logger;
  */
 public class ProviderOverload extends ReentrantLock implements AutoCloseable {
 	private static final Logger logger = LogManager.getLogger(ProviderOverload.class);
-	private static final ScheduledExecutorService scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(
-			new ThreadFactoryWithName("ZezeLoadThread", Thread.MAX_PRIORITY));
+	private static final class Scheduler {
+		static final ScheduledExecutorService instance = Executors.newSingleThreadScheduledExecutor(
+				new ThreadFactoryWithName("ZezeLoadThread", Thread.MAX_PRIORITY));
+	}
 
 	// getOverload 在热路径无锁遍历，register/close 仅在启停期修改，用 CopyOnWriteArrayList 保证可见性。
 	private final CopyOnWriteArrayList<@Nullable ThreadPoolMonitor> threadPools = new CopyOnWriteArrayList<>();
@@ -103,7 +105,7 @@ public class ProviderOverload extends ReentrantLock implements AutoCloseable {
 
 		private void startDetectDelay() {
 			if (!stopped) {
-				scheduledExecutorService.schedule(
+				Scheduler.instance.schedule(
 						this::detecting, Random.getInstance().nextInt(1000) + 1000, TimeUnit.MILLISECONDS);
 			}
 		}

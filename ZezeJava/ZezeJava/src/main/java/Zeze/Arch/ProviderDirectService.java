@@ -53,7 +53,7 @@ public class ProviderDirectService extends HandshakeBoth {
 			var ss = requireProviderApp().zeze.requireServiceManager().getSubscribeStates().get(pm.getServiceName());
 			if (null != ss) {
 				var connName = pm.getPassiveIp() + "_" + pm.getPassivePort();
-				var conn = getConfig().findConnector(connName);
+				var conn = findConnector(connName);
 				if (conn != null) {
 					conn.stop();
 					// 按所有权条件删除，避免同 serverId 换地址重启时误删新会话的路由状态。
@@ -65,7 +65,7 @@ public class ProviderDirectService extends HandshakeBoth {
 						ss.getLocalStates().computeIfPresent(pm.getServiceIdentity(), (k, v) ->
 								v instanceof ProviderModuleState pms && pms.sessionId == oldSessionId ? null : v);
 					}
-					getConfig().removeConnector(conn);
+					removeConnector(conn);
 				}
 			}
 		} finally {
@@ -106,7 +106,7 @@ public class ProviderDirectService extends HandshakeBoth {
 				return;
 			}
 			var out = new OutObject<Connector>();
-			if (getConfig().tryGetOrAddConnector(pm.getPassiveIp(), pm.getPassivePort(), true, out)) {
+			if (tryGetOrAddConnector(pm.getPassiveIp(), pm.getPassivePort(), true, out)) {
 				// 新建的Connector。开始连接。
 				var conn = out.value;
 				if (conn == null)

@@ -85,7 +85,7 @@ public class Commit extends AbstractCommit {
 	private KVNotNull<String, Integer> resolveAcceptor() {
 		var ip = new String[1];
 		var port = new int[1];
-		service.getConfig().forEachAcceptor2((a) -> {
+		service.forEachAcceptor2((a) -> {
 			ip[0] = a.getIp();
 			var local = a.getSocket() instanceof TcpSocket tcp ? tcp.getLocalInet() : null;
 			port[0] = local != null ? local.getPort() : a.getPort();

@@ -89,11 +89,11 @@ public class TestToken {
 		System.setProperty("noDebugMode", "true");
 		Task.tryInitThreadPool();
 		var tokenServer = new Token().start(null, null, 5003);
-		requireNonNull(tokenServer.getService()).getConfig().getSocketOptions().setOutputBufferMaxSize(10 << 20);
+		requireNonNull(tokenServer.getService()).getSocketOptions().setOutputBufferMaxSize(10 << 20);
 		try {
 			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", 5003);
 			try {
-				tokenClient.getConfig().getSocketOptions().setOutputBufferMaxSize(10 << 20);
+				tokenClient.getSocketOptions().setOutputBufferMaxSize(10 << 20);
 				tokenClient.waitReady();
 				System.out.println("INFO: test begin");
 				var sem = new Semaphore(MAX_RPC_COUNT);

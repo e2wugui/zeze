@@ -39,7 +39,7 @@ public class Threading extends AbstractThreading {
 			// 使用配置目标而非当前socket：同配置的本地包装共享，重连不改变域。
 			// 调用者应在构造Threading前配置服务；手动连接服务沿用服务名作为命名空间。
 			var targets = new ArrayList<String>();
-			service.getConfig().forEachConnector(connector -> targets.add(connector.getName()));
+			service.forEachConnector(connector -> targets.add(connector.getName()));
 			targets.sort(String::compareTo);
 			return new ServiceDomain(service.getName(), List.copyOf(targets));
 		}

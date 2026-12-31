@@ -282,7 +282,7 @@ public class TestManagerReregisterRetriesReadyFailure {
 		Files.writeString(config2, "<zeze/>");
 		var manager2 = new Dbh2Manager(tempDir.resolve("home3").toString(), config2.toString());
 		var agentWithConn = new RegistrationAgent();
-		agentWithConn.getService().getConfig().tryGetOrAddConnector("127.0.0.1", 19999, false, null);
+		agentWithConn.getService().tryGetOrAddConnector("127.0.0.1", 19999, false, null);
 		agentField.set(manager2, agentWithConn);
 		try {
 			manager2.reRegister();

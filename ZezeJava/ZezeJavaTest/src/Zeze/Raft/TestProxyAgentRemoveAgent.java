@@ -35,6 +35,7 @@ public class TestProxyAgentRemoveAgent {
 			var agent1 = new Agent("testProxyAgentRemove.1",
 					RaftConfig.loadFromString(raftConfigString), null, proxyAgent);
 			try {
+				agent1.getClient().start();
 				for (var name : names)
 					org.junit.jupiter.api.Assertions.assertSame(agent1, routes.get(name));
 			} finally {
@@ -44,6 +45,7 @@ public class TestProxyAgentRemoveAgent {
 			var agent2 = new Agent("testProxyAgentRemove.2",
 					RaftConfig.loadFromString(raftConfigString), null, proxyAgent);
 			try {
+				agent2.getClient().start();
 				for (var name : names)
 					org.junit.jupiter.api.Assertions.assertSame(agent2, routes.get(name));
 			} finally {

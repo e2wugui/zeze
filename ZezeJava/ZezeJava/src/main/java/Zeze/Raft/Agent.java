@@ -52,7 +52,15 @@ public final class Agent {
 	private static final boolean isDebugEnabled = logger.isDebugEnabled();
 
 	// 持久化自增发号器，避免短时间重启导致 UniqueRequestId 重复。
-	private final PersistentAtomicLong uniqueRequestIdGenerator;
+	private final String requestIdName;
+	private volatile @Nullable PersistentAtomicLong requestIds;
+
+	private PersistentAtomicLong requestIds() {
+		var ids = requestIds;
+		if (ids == null)
+			requestIds = ids = PersistentAtomicLong.getOrAdd(requestIdName);
+		return ids;
+	}
 	// 可选的 clientId 覆盖（null 时默认使用发号器名），供临时 Agent 获得进程级唯一 clientId。
 	private volatile @Nullable String uniqueClientIdOverride;
 	private RaftConfig raftConfig;
@@ -134,11 +142,11 @@ public final class Agent {
 		if (rpc.getUnique().getRequestId() != 0)
 			throw new IllegalStateException("RaftRpc.UniqueRequestId != 0. Need A Fresh RaftRpc");
 
-		rpc.getUnique().setRequestId(uniqueRequestIdGenerator.next());
+		rpc.getUnique().setRequestId(requestIds().next());
 		// 外面可以设置clientId，默认使用Generator.getName();
 		if (rpc.getUnique().getClientId().isEmpty()) {
 			var clientId = uniqueClientIdOverride;
-			rpc.getUnique().setClientId(clientId != null ? clientId : uniqueRequestIdGenerator.getName());
+			rpc.getUnique().setClientId(clientId != null ? clientId : requestIds().getName());
 		}
 		rpc.setCreateTime(System.currentTimeMillis());
 		rpc.setSendTime(rpc.getCreateTime());
@@ -234,11 +242,11 @@ public final class Agent {
 		if (rpc.getUnique().getRequestId() != 0)
 			throw new IllegalStateException("RaftRpc.UniqueRequestId != 0. Need A Fresh RaftRpc");
 
-		rpc.getUnique().setRequestId(uniqueRequestIdGenerator.next());
+		rpc.getUnique().setRequestId(requestIds().next());
 		// 外面在发送前可以设置clientId
 		if (rpc.getUnique().getClientId().isEmpty()) {
 			var clientId = uniqueClientIdOverride;
-			rpc.getUnique().setClientId(clientId != null ? clientId : uniqueRequestIdGenerator.getName());
+			rpc.getUnique().setClientId(clientId != null ? clientId : requestIds().getName());
 		}
 		rpc.setCreateTime(System.currentTimeMillis());
 		rpc.setSendTime(rpc.getCreateTime());
@@ -362,14 +370,14 @@ public final class Agent {
 	}
 
 	public Agent(String name, Application zeze, @Nullable RaftConfig raftConf) throws Exception {
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + '.' + zeze.getConfig().getServerId());
+		requestIdName = name + '.' + zeze.getConfig().getServerId();
 		this.proxyAgent = null;
 		init(new NetClient(this, name, zeze), raftConf);
 	}
 
 	public Agent(String name, Application zeze, @Nullable RaftConfig raftConf,
 				 Func3<Agent, String, Application, NetClient> netClientFactory) throws Exception {
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + '.' + zeze.getConfig().getServerId());
+		requestIdName = name + '.' + zeze.getConfig().getServerId();
 		this.proxyAgent = null;
 		init(netClientFactory.call(this, name, zeze), raftConf);
 	}
@@ -377,7 +385,7 @@ public final class Agent {
 	public Agent(String name, Application zeze, @Nullable RaftConfig raftConf,
 				 Func3<Agent, String, Application, NetClient> netClientFactory,
 				 @Nullable ProxyAgent proxyAgent) throws Exception {
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + '.' + zeze.getConfig().getServerId());
+		requestIdName = name + '.' + zeze.getConfig().getServerId();
 		this.proxyAgent = proxyAgent;
 		init(netClientFactory.call(this, name, zeze), raftConf);
 	}
@@ -390,7 +398,7 @@ public final class Agent {
 		if (config == null)
 			config = Config.load();
 
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + ',' + config.getServerId());
+		requestIdName = name + ',' + config.getServerId();
 		this.proxyAgent = null;
 		init(new NetClient(this, name, config), raftConf);
 	}
@@ -400,7 +408,7 @@ public final class Agent {
 		if (config == null)
 			config = Config.load();
 
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + ',' + config.getServerId());
+		requestIdName = name + ',' + config.getServerId();
 		this.proxyAgent = null;
 		init(netClientFactory.call(this, name, config), raftConf);
 	}
@@ -410,7 +418,7 @@ public final class Agent {
 		if (config == null)
 			config = Config.load();
 
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + ',' + config.getServerId());
+		requestIdName = name + ',' + config.getServerId();
 		this.proxyAgent = proxyAgent;
 		init(new NetClient(this, name, config), raftConf);
 	}
@@ -421,7 +429,7 @@ public final class Agent {
 		if (config == null)
 			config = Config.load();
 
-		uniqueRequestIdGenerator = PersistentAtomicLong.getOrAdd(name + ',' + config.getServerId());
+		requestIdName = name + ',' + config.getServerId();
 		this.proxyAgent = proxyAgent;
 		init(netClientFactory.call(this, name, config), raftConf);
 	}
@@ -432,23 +440,14 @@ public final class Agent {
 
 		raftConfig = raftConf;
 		this.client = client;
-		try {
-			initClient();
-		} catch (Exception | Error e) {
-			try {
-				stop();
-			} catch (Exception | Error cleanup) {
-				e.addSuppressed(cleanup);
-			}
-			throw e;
-		}
+		initClient();
 	}
 
 	private void initClient() {
 		var client = requireClient();
-		if (client.getConfig().acceptorCount() != 0)
+		if (client.acceptorCount() != 0)
 			throw new IllegalStateException("Acceptor Found!");
-		if (client.getConfig().connectorCount() != 0)
+		if (client.connectorCount() != 0)
 			throw new IllegalStateException("Connector Found!");
 
 		// AppendEntriesTimeout >= 5000ms 时默认超时 rpc 的重发窗口偏紧，给出一次性提示。
@@ -461,8 +460,22 @@ public final class Agent {
 		if (proxyAgent == null) {
 			// 未启用代理，直接为各节点建立直连 Connector。
 			for (var node : raftConfig.getNodes().values())
-				client.getConfig().addConnector(new Connector(node.getHost(), node.getPort()));
-		} else {
+				client.addConnector(new Connector(node.getHost(), node.getPort()));
+		}
+
+		client.AddFactoryHandle(LeaderIs.TypeId_, new Service.ProtocolFactoryHandle<>(
+				LeaderIs::new, this::processLeaderIs, TransactionLevel.Serializable, DispatchMode.Critical));
+
+		client.AddFactoryHandle(GetLeader.TypeId_, new Service.ProtocolFactoryHandle<>(
+				GetLeader::new, null, TransactionLevel.None, DispatchMode.Normal));
+		client.AddFactoryHandle(StartServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
+				StartServerConnector::new, null, TransactionLevel.None, DispatchMode.Normal));
+		client.AddFactoryHandle(StopServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
+				StopServerConnector::new, null, TransactionLevel.None, DispatchMode.Normal));
+	}
+
+	private void startClient() {
+		if (proxyAgent != null) {
 			proxyAgent.addAgent(this);
 			var firstNode = raftConfig.getNodes().values().iterator().next();
 			var firstLeader = proxyAgent.getLeader(firstNode);
@@ -476,16 +489,6 @@ public final class Agent {
 			for (var node : raftConfig.getNodes().values())
 				proxyAgent.getLeader(node);
 		}
-
-		client.AddFactoryHandle(LeaderIs.TypeId_, new Service.ProtocolFactoryHandle<>(
-				LeaderIs::new, this::processLeaderIs, TransactionLevel.Serializable, DispatchMode.Critical));
-
-		client.AddFactoryHandle(GetLeader.TypeId_, new Service.ProtocolFactoryHandle<>(
-				GetLeader::new, null, TransactionLevel.None, DispatchMode.Normal));
-		client.AddFactoryHandle(StartServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
-				StartServerConnector::new, null, TransactionLevel.None, DispatchMode.Normal));
-		client.AddFactoryHandle(StopServerConnector.TypeId_, new Service.ProtocolFactoryHandle<>(
-				StopServerConnector::new, null, TransactionLevel.None, DispatchMode.Normal));
 		// 代理模式下在协议工厂注册完成后主动并行查询 Leader，加速首个请求命中真实 Leader。
 		if (proxyAgent != null)
 			discoverLeaderByGetLeader();
@@ -577,9 +580,9 @@ public final class Agent {
 	}
 
 	private @Nullable Connector getRandomConnector(@Nullable Connector except) {
-		var netConfig = requireClient().getConfig();
-		var notMe = new ArrayList<Connector>(netConfig.connectorCount());
-		netConfig.forEachConnector(c -> {
+		var netService = requireClient();
+		var notMe = new ArrayList<Connector>(netService.connectorCount());
+		netService.forEachConnector(c -> {
 			if (c != except)
 				notMe.add(c);
 		});
@@ -619,7 +622,7 @@ public final class Agent {
 
 		var client = requireClient();
 		var leaderId = r.Argument.getLeaderId();
-		var node = client.getConfig().findConnector(leaderId);
+		var node = client.findConnector(leaderId);
 		if (node == null) {
 			// 本地缺少该 Leader 的连接器时按地址动态补充。
 			var address = leaderId.split("_");
@@ -627,7 +630,7 @@ public final class Agent {
 				return 0;
 
 			OutObject<Connector> outNode = new OutObject<>();
-			if (client.getConfig().tryGetOrAddConnector(address[0], Integer.parseInt(address[1]), true, outNode)) {
+			if (client.tryGetOrAddConnector(address[0], Integer.parseInt(address[1]), true, outNode)) {
 				var added = outNode.value;
 				if (added == null)
 					throw new IllegalStateException("tryGetOrAddConnector returned null for " + leaderId);
@@ -816,6 +819,19 @@ public final class Agent {
 			this.agent = agent;
 		}
 
+		@Override
+		public synchronized void start() throws Exception {
+			if (agent.resendTask != null)
+				return;
+			try {
+				super.start();
+				agent.startClient();
+			} catch (Throwable failure) {
+				new Zeze.Util.Cleanup(failure).run(agent::stop);
+				throw failure;
+			}
+		}
+
 		public Agent getAgent() {
 			return agent;
 		}
@@ -889,11 +905,11 @@ public final class Agent {
 				});
 				var client = agent.requireClient();
 				client.start();
-				var netConfig = client.getConfig();
+				var netService = client;
 				// 主动发起 GetLeader 与 onSetLeader 广播双路竞争唤醒，先到达者生效。
 				agent.getLeaderAsync((get) -> {
 					if (get.getResultCode() == 0)
-						future.setResult(netConfig.findConnector(get.Result.getLeaderId()));
+						future.setResult(netService.findConnector(get.Result.getLeaderId()));
 					return 0;
 				});
 				if (timeoutMs <= 0) {
@@ -921,11 +937,11 @@ public final class Agent {
 			if (l != null)
 				future.setResult(l.getConnector());
 		});
-		var netConfig = agent.requireClient().getConfig();
+		var netService = agent.requireClient();
 		// onSetLeader 与 GetLeader 双路竞争唤醒，先到达者生效。
 		agent.getLeaderAsync((get) -> {
 			if (get.getResultCode() == 0)
-				future.setResult(netConfig.findConnector(get.Result.getLeaderId()));
+				future.setResult(netService.findConnector(get.Result.getLeaderId()));
 			return 0;
 		});
 		if (timeoutMs <= 0) {
@@ -961,7 +977,7 @@ public final class Agent {
 					+ raftConfig.getAppendEntriesTimeout();
 		}
 		var future = new TaskCompletionSource<@Nullable Connector>();
-		var netConfig = agent.requireClient().getConfig();
+		var netService = agent.requireClient();
 		agent.setOnSetLeader(_agent -> {
 			var current = _agent.getLeader();
 			if (current != null && !excludeNames.contains(current.getName()))
@@ -974,7 +990,7 @@ public final class Agent {
 		while (true) {
 			if (future.isDone())
 				return future.getNow(null);
-			netConfig.forEachConnector(c -> {
+			netService.forEachConnector(c -> {
 				if (excludeNames.contains(c.getName()))
 					return;
 				var socket = c.TryGetReadySocket();
@@ -986,7 +1002,7 @@ public final class Agent {
 					if (!g.isTimeout() && g.getResultCode() == 0) {
 						var leaderId = g.Result.getLeaderId();
 						if (!leaderId.isEmpty() && !excludeNames.contains(leaderId)) {
-							var found = netConfig.findConnector(leaderId);
+							var found = netService.findConnector(leaderId);
 							if (found != null)
 								future.setResult(found);
 						}
@@ -1004,11 +1020,11 @@ public final class Agent {
 
 	public java.util.List<ConnectorProxy> getActiveSuggestMajorityConnectors() {
 		var result = new ArrayList<ConnectorProxy>();
-		var netConfig = requireClient().getConfig();
+		var netService = requireClient();
 		for (var node : raftConfig.getNodes().values()) {
 			if (!node.isSuggestMajority())
 				continue;
-			var connector = netConfig.findConnector(node.getName());
+			var connector = netService.findConnector(node.getName());
 			if (null != connector && connector.TryGetReadySocket() != null)
 				result.add(new ConnectorProxy(connector));
 		}

@@ -131,7 +131,7 @@ public class TestGlobalCoordinatorLruRocks {
 
 		AsyncSocket connectAndLogin(int serverId) throws Exception {
 			var connector = new Connector("127.0.0.1", port, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 			start();
 			socket = connector.WaitReady();
 			var login = new Login();
@@ -240,7 +240,7 @@ public class TestGlobalCoordinatorLruRocks {
 		try (var client = new TestClient("Reclaim.Batches", portOf(global), true)) {
 			var coord = java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull());
 			var connector = new Connector("127.0.0.1", portOf(global), false);
-			client.getConfig().addConnector(connector);
+			client.addConnector(connector);
 			client.start();
 			var so = connector.WaitReady();
 			client.socket = so;
@@ -1531,7 +1531,7 @@ public class TestGlobalCoordinatorLruRocks {
 
 			// 1. 连接 S1 ReLogin 绑定旧会话
 			var conn1 = new Connector("127.0.0.1", portOf(global), false);
-			client1.getConfig().addConnector(conn1);
+			client1.addConnector(conn1);
 			client1.start();
 			var so1 = conn1.WaitReady();
 			client1.socket = so1;
@@ -1569,7 +1569,7 @@ public class TestGlobalCoordinatorLruRocks {
 
 			// 2. 连接 S2 通过真实 ReLogin 替换连接，并以同一 epoch 完成新一轮 Reclaim
 			var conn2 = new Connector("127.0.0.1", portOf(global), false);
-			client2.getConfig().addConnector(conn2);
+			client2.addConnector(conn2);
 			client2.start();
 			var so2 = conn2.WaitReady();
 			client2.socket = so2;
@@ -1679,7 +1679,7 @@ public class TestGlobalCoordinatorLruRocks {
 			global.start(InetAddress.getLoopbackAddress(), 0, config);
 			try (var client = new TestClient("Reclaim.Restart", portOf(global), true)) {
 				var connector = new Connector("127.0.0.1", portOf(global), false);
-				client.getConfig().addConnector(connector);
+				client.addConnector(connector);
 				client.start();
 				client.socket = connector.WaitReady();
 				var login = new ReLogin();
@@ -1741,7 +1741,7 @@ public class TestGlobalCoordinatorLruRocks {
 		global.start(InetAddress.getLoopbackAddress(), 0, config);
 		try (var client = new TestClient("Reclaim.Retry", portOf(global), true)) {
 			var connector = new Connector("127.0.0.1", portOf(global), false);
-			client.getConfig().addConnector(connector);
+			client.addConnector(connector);
 			client.start();
 			var so = connector.WaitReady();
 			client.socket = so;
@@ -1820,7 +1820,7 @@ public class TestGlobalCoordinatorLruRocks {
 
 			// 客户端 1 先 ReLogin 并上报 sharedKey
 			var conn1 = new Connector("127.0.0.1", portOf(global), false);
-			client1.getConfig().addConnector(conn1);
+			client1.addConnector(conn1);
 			client1.start();
 			var so1 = conn1.WaitReady();
 			var rl1 = new ReLogin();
@@ -1841,7 +1841,7 @@ public class TestGlobalCoordinatorLruRocks {
 
 			// 客户端 2 以当前有效连接上报同一个 Modify key，必须命中真实冲突并冻结吊销
 			var conn2 = new Connector("127.0.0.1", portOf(global), false);
-			client2.getConfig().addConnector(conn2);
+			client2.addConnector(conn2);
 			client2.start();
 			var so2 = conn2.WaitReady();
 			var rl2 = new ReLogin();
@@ -1979,7 +1979,7 @@ public class TestGlobalCoordinatorLruRocks {
 				Assertions.assertNotNull(reduceOnS1, "first B Modify must send Reduce on S1");
 
 				var conn2 = new Connector("127.0.0.1", port, false);
-				clientA2.getConfig().addConnector(conn2);
+				clientA2.addConnector(conn2);
 				clientA2.start();
 				var so2 = conn2.WaitReady();
 				clientA2.socket = so2;
@@ -2036,7 +2036,7 @@ public class TestGlobalCoordinatorLruRocks {
 		try (var client1 = new TestClient("ReclaimInv.1", portOf(global), true)) {
 			var sharedKey = keyOf("reclaim-inv-key", 1);
 			var conn1 = new Connector("127.0.0.1", portOf(global), false);
-			client1.getConfig().addConnector(conn1);
+			client1.addConnector(conn1);
 			client1.start();
 			var so1 = conn1.WaitReady();
 			client1.socket = so1;

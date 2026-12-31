@@ -45,7 +45,7 @@ public class TestServiceManagerShutdownSuspectCleanup {
 		conf.setServerId(serverId);
 		conf.setAppVersion(appMainVersion << 48);
 		var agent = new Agent(conf);
-		agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", port));
+		agent.getClient().addConnector(new Connector("127.0.0.1", port));
 		// 只在本实例按收包顺序处理 Suspect，连接摘除时此前收到的提示已全部同步分发。
 		requireNonNull(agent.getClient().findProtocolFactoryHandle(Zeze.Services.ServiceManager.Suspect.TypeId_))
 				.Mode = Zeze.Transaction.DispatchMode.Direct;

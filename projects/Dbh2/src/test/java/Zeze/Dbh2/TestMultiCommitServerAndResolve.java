@@ -17,6 +17,7 @@ import Zeze.Builtin.Dbh2.PrepareBatch;
 import Zeze.Builtin.Dbh2.UndoBatch;
 import Zeze.Config;
 import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.Binary;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.RaftRpc;
@@ -62,7 +63,7 @@ public class TestMultiCommitServerAndResolve {
 		var cfg = new Config();
 		cfg.setServiceManager("disable");
 		var sc = new ServiceConf();
-		sc.addAcceptor(new Acceptor(0, "127.0.0.1"));
+		sc.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 		cfg.getServiceConfMap().put("Zeze.Dbh2.Commit", sc);
 		var prior = System.getProperty(COMMIT_ROCKS_HOME_PROPERTY);
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, home.toString());
@@ -957,7 +958,7 @@ public class TestMultiCommitServerAndResolve {
 		// 2. 启动一个收到 Commit 请求后立即强断连接的桩服务端（触发客户端已发包后 Procedure.ErrorSendFail）：
 		//    CommitAgent.commit() 必须抛普通 RuntimeException 而绝非 PreSendConnectException（杜绝发包后双写 failover）
 		var dropService = new Zeze.Net.Service("test-drop-after-recv", new Config());
-		dropService.getConfig().addAcceptor(new Acceptor(0, "127.0.0.1"));
+		dropService.addAcceptor(new Acceptor(0, "127.0.0.1"));
 		dropService.AddFactoryHandle(Zeze.Builtin.Dbh2.Commit.Commit.TypeId_,
 				new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit::new, p -> {
 					var sender = p.getSender();
@@ -970,7 +971,7 @@ public class TestMultiCommitServerAndResolve {
 		agent.start();
 		try {
 			var port = new int[1];
-			dropService.getConfig().forEachAcceptor2(a -> {
+			dropService.forEachAcceptor2(a -> {
 				var tcp = a.getSocket() instanceof Zeze.Net.TcpSocket ts ? ts.getLocalInet() : null;
 				port[0] = tcp != null ? tcp.getPort() : a.getPort();
 				return false;
@@ -1074,7 +1075,7 @@ public class TestMultiCommitServerAndResolve {
 
 		// 1. 构造立即回包的桩 Commit 服务端，验证 CommitAgent.Service.dispatchRpcResponse 内联执行（不依赖 Normal 线程池）
 		var okService = new Zeze.Net.Service("test-inline-commit", new Config());
-		okService.getConfig().addAcceptor(new Acceptor(0, "127.0.0.1"));
+		okService.addAcceptor(new Acceptor(0, "127.0.0.1"));
 		okService.AddFactoryHandle(Zeze.Builtin.Dbh2.Commit.Commit.TypeId_,
 				new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit::new, p -> {
 					p.SendResult();
@@ -1085,7 +1086,7 @@ public class TestMultiCommitServerAndResolve {
 		agent.start();
 		try {
 			var port = new int[1];
-			okService.getConfig().forEachAcceptor2(a -> {
+			okService.forEachAcceptor2(a -> {
 				var tcp = a.getSocket() instanceof Zeze.Net.TcpSocket ts ? ts.getLocalInet() : null;
 				port[0] = tcp != null ? tcp.getPort() : a.getPort();
 				return false;
@@ -1128,7 +1129,7 @@ public class TestMultiCommitServerAndResolve {
 		var inFlightEntered = new CountDownLatch(1);
 		var releaseReply = new CountDownLatch(1);
 		var slowService = new Zeze.Net.Service("test-drain-inflight-commit", new Config());
-		slowService.getConfig().addAcceptor(new Acceptor(0, "127.0.0.1"));
+		slowService.addAcceptor(new Acceptor(0, "127.0.0.1"));
 		slowService.AddFactoryHandle(Zeze.Builtin.Dbh2.Commit.Commit.TypeId_,
 				new Zeze.Net.Service.ProtocolFactoryHandle<>(Zeze.Builtin.Dbh2.Commit.Commit::new, p -> {
 					inFlightEntered.countDown();
@@ -1145,7 +1146,7 @@ public class TestMultiCommitServerAndResolve {
 		agent.start();
 		try {
 			var port = new int[1];
-			slowService.getConfig().forEachAcceptor2(a -> {
+			slowService.forEachAcceptor2(a -> {
 				var tcp = a.getSocket() instanceof Zeze.Net.TcpSocket ts ? ts.getLocalInet() : null;
 				port[0] = tcp != null ? tcp.getPort() : a.getPort();
 				return false;

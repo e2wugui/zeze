@@ -41,7 +41,7 @@ public class TestServiceManagerUnsubscribeOrdering {
 		Task.tryInitThreadPool();
 		try (var server = new ServiceManagerServer(null, 28611, SmTestConfig.withDbHome(dir));
 			 var agent = new Agent(new Config())) {
-			agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", 28611, false));
+			agent.getClient().addConnector(new Connector("127.0.0.1", 28611, false));
 			agent.start();
 			waitReadyWithRetry(agent);
 			var state = agent.subscribeService(new BSubscribeInfo("SM.Unsubscribe.Rejected", 0));
@@ -93,7 +93,7 @@ public class TestServiceManagerUnsubscribeOrdering {
 		Task.tryInitThreadPool();
 		try (var server = new ServiceManagerServer(null, 28611, SmTestConfig.withDbHome(dir));
 			 var agent = new Agent(new Config())) {
-			agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", 28611, false));
+			agent.getClient().addConnector(new Connector("127.0.0.1", 28611, false));
 			agent.start();
 			waitReadyWithRetry(agent);
 			assertResubscribeSurvives(agent);
@@ -112,7 +112,7 @@ public class TestServiceManagerUnsubscribeOrdering {
 			var snapshot = new CompletableFuture<Void>();
 			var resume = new CompletableFuture<Void>();
 			var waits = new AtomicInteger();
-			agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", 28611, false) {
+			agent.getClient().addConnector(new Connector("127.0.0.1", 28611, false) {
 				@Override
 				public AsyncSocket WaitReady() {
 					// 重放先注册，再采集订阅快照并等待连接。

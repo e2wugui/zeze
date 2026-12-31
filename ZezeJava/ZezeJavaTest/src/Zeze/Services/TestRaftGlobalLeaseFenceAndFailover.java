@@ -157,7 +157,15 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 
 		@Override
 		public void close() throws Exception {
-			app.stop();
+			try {
+				app.stop();
+			} catch (Application.LeaseHaltedError halted) {
+				// 故障注入允许租约熔断；停机仍须完成，其他异常不得被掩盖。
+				org.junit.jupiter.api.Assertions.assertTrue(app.isHalted());
+				org.junit.jupiter.api.Assertions.assertEquals(Application.StartState.eStopped, app.getStartState());
+				for (var error : halted.getSuppressed())
+					org.junit.jupiter.api.Assertions.assertInstanceOf(Application.LeaseHaltedError.class, error);
+			}
 		}
 	}
 
@@ -506,7 +514,7 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 				var savedAckTerms = new java.util.IdentityHashMap<Zeze.Raft.Server.ConnectorEx, Long>();
 				var ackTermField = Zeze.Raft.Server.ConnectorEx.class.getDeclaredField("quorumAckTerm");
 				ackTermField.setAccessible(true);
-				leaderRaft.getServer().getConfig().forEachConnector(c -> {
+				leaderRaft.getServer().forEachConnector(c -> {
 					if (c instanceof Zeze.Raft.Server.ConnectorEx cex) {
 						try {
 							savedAckTerms.put(cex, (long)ackTermField.get(cex));

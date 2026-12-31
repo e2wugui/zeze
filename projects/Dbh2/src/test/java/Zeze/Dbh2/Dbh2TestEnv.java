@@ -6,7 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.LogSequence;
 import Zeze.Serialize.ByteBuffer;
@@ -40,7 +40,9 @@ public final class Dbh2TestEnv {
 		databaseConf.setDatabaseType(Config.DbType.Dbh2);
 		databaseConf.setDatabaseUrl("dbh2://127.0.0.1:11000/" + dbName);
 		databaseConf.setName("dbh2");
-		return new Database(null, dbh2AgentManager, databaseConf);
+		var db = new Database(null, dbh2AgentManager, databaseConf);
+		db.start();
+		return db;
 	}
 
 	public void prepareNewEnvironment() throws Exception {
@@ -58,7 +60,7 @@ public final class Dbh2TestEnv {
 		var commitConfig = new Config();
 		commitConfig.setServiceManager("disable");
 		var commitServiceConf = new ServiceConf();
-		commitServiceConf.addAcceptor(new Acceptor(0, "127.0.0.1"));
+		commitServiceConf.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 		commitConfig.getServiceConfMap().put("Zeze.Dbh2.Commit", commitServiceConf);
 
 		try {

@@ -4,42 +4,6 @@ package Game;
 import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractApp extends Zeze.AppBase {
-    @FunctionalInterface
-    protected interface Factory {
-        App build(Core core) throws Exception;
-    }
-
-    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {
-        var core = new Core(config);
-        try {
-            return assemble(factory.build(core));
-        } catch (Throwable failure) {
-            rollbackUninitialized(core.Zeze, failure);
-            throw failure;
-        }
-    }
-
-    public static final class Core {
-        public final Zeze.Application Zeze;
-        public final Game.Server Server;
-        public final Game.ServerDirect ServerDirect;
-
-        public Core() throws Exception {
-            this(null);
-        }
-
-        public Core(Zeze.@Nullable Config config) throws Exception {
-            this.Zeze = new Zeze.Application("server", config);
-            try {
-                this.Server = new Game.Server(this.Zeze);
-                this.ServerDirect = new Game.ServerDirect(this.Zeze);
-            } catch (Throwable e) {
-                this.Zeze.closeUninitialized(e);
-                throw e;
-            }
-        }
-    }
-
     public final Zeze.Application Zeze;
 
     public final Game.Server Server;
@@ -57,35 +21,25 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final Game.LongSet.ModuleLongSet Game_LongSet;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this(new Core(config));
+        this.Zeze = new Zeze.Application("server", config);
+        this.Server = new Game.Server(this.Zeze);
+        this.ServerDirect = new Game.ServerDirect(this.Zeze);
+        var _modules_ = createModules(moduleClasses());
+        this.Game_Login = (Game.Login.ModuleLogin)_modules_[0];
+        this.Game_Item = (Game.Item.ModuleItem)_modules_[1];
+        this.Game_Fight = (Game.Fight.ModuleFight)_modules_[2];
+        this.Game_Skill = (Game.Skill.ModuleSkill)_modules_[3];
+        this.Game_Buf = (Game.Buf.ModuleBuf)_modules_[4];
+        this.Game_Equip = (Game.Equip.ModuleEquip)_modules_[5];
+        this.Game_Map = (Game.Map.ModuleMap)_modules_[6];
+        this.Game_Rank = (Game.Rank.ModuleRank)_modules_[7];
+        this.Game_Timer = (Game.Timer.ModuleTimer)_modules_[8];
+        this.Game_LongSet = (Game.LongSet.ModuleLongSet)_modules_[9];
     }
 
-    protected AbstractApp(Core core) throws Exception {
-        this.Zeze = core.Zeze;
-        this.Server = core.Server;
-        this.ServerDirect = core.ServerDirect;
-        try {
-            this.Zeze.initialize(this);
-            var _modules_ = createModules(moduleClasses());
-            this.Game_Login = (Game.Login.ModuleLogin)_modules_[0];
-            this.Game_Item = (Game.Item.ModuleItem)_modules_[1];
-            this.Game_Fight = (Game.Fight.ModuleFight)_modules_[2];
-            this.Game_Skill = (Game.Skill.ModuleSkill)_modules_[3];
-            this.Game_Buf = (Game.Buf.ModuleBuf)_modules_[4];
-            this.Game_Equip = (Game.Equip.ModuleEquip)_modules_[5];
-            this.Game_Map = (Game.Map.ModuleMap)_modules_[6];
-            this.Game_Rank = (Game.Rank.ModuleRank)_modules_[7];
-            this.Game_Timer = (Game.Timer.ModuleTimer)_modules_[8];
-            this.Game_LongSet = (Game.LongSet.ModuleLongSet)_modules_[9];
-        } catch (Throwable e) {
-            rollbackUninitialized(e);
-            throw e;
-        }
-    }
-
-    protected static App assemble(App app) throws Exception {
-        app.initializeModules(app.Game_Login, app.Game_Item, app.Game_Fight, app.Game_Skill, app.Game_Buf, app.Game_Equip, app.Game_Map, app.Game_Rank, app.Game_Timer, app.Game_LongSet);
-        return app;
+    protected final void initializeModules() throws Exception {
+        Zeze.initialize(this);
+        super.initializeModules(Game_Login, Game_Item, Game_Fight, Game_Skill, Game_Buf, Game_Equip, Game_Map, Game_Rank, Game_Timer, Game_LongSet);
     }
 
     @Override

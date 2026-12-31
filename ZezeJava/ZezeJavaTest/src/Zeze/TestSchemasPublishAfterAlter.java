@@ -75,12 +75,12 @@ public class TestSchemasPublishAfterAlter {
 		app.getDatabases().put("", db);
 		var lower = Str.parseVersion("32767.65535.65535.65535");
 		var higher = Str.parseVersion("32768.0.0.0");
-		conf.setAppVersion(lower);
+		app.getConfig().setAppVersion(lower);
 		app.setSchemas(schemas(1));
 		app.assembleAndPrecheckSchema();
 		app.publishSchema();
 
-		conf.setAppVersion(higher);
+		app.getConfig().setAppVersion(higher);
 		var incompatible = schemas(1, "string");
 		app.setSchemas(incompatible);
 		Assertions.assertThrows(IllegalStateException.class, app::assembleAndPrecheckSchema);
@@ -88,7 +88,7 @@ public class TestSchemasPublishAfterAlter {
 		app.assembleAndPrecheckSchema();
 		app.publishSchema();
 
-		conf.setAppVersion(lower);
+		app.getConfig().setAppVersion(lower);
 		app.setSchemas(schemas(1));
 		app.assembleAndPrecheckSchema();
 		assertEquals(higher, requireNonNull(app.getStoredSchema()).appVersion());

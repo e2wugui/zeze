@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import Zeze.Util.StableHash;
 import Zeze.Util.Task;
@@ -43,28 +44,30 @@ import org.jspecify.annotations.Nullable;
 
 /** MongoDB 数据库后端：collection 承载 KV 表，会话事务落库，条件写实现 Operates。 */
 public class DatabaseMongoDb extends Database {
-	final MongoClient mongoClient;
-	final MongoDatabase mongoDatabase;
-	private final ReadConcern findReadConcern;
+	MongoClient mongoClient;
+	MongoDatabase mongoDatabase;
+	private ReadConcern findReadConcern;
 
 	public DatabaseMongoDb(@Nullable Application zeze, Config.DatabaseConf conf) {
-		this(zeze, conf, MongoClients.create(conf.getDatabaseUrl()));
+		super(zeze, conf);
 	}
 
 	DatabaseMongoDb(@Nullable Application zeze, Config.DatabaseConf conf, MongoClient client) {
-		super(zeze, conf);
+		this(zeze, conf);
 		mongoClient = client;
-		try {
-			findReadConcern = switch (conf.getMongoFindReadConcern()) {
-			case MAJORITY -> ReadConcern.MAJORITY;
-			case LINEARIZABLE -> ReadConcern.LINEARIZABLE;
-			};
-			mongoDatabase = client.getDatabase(conf.getDatabaseName());
-			setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesMongoDb());
-		} catch (Throwable failure) {
-			closeAfterFailure(client, failure);
-			throw failure;
-		}
+	}
+
+	@Override
+	protected void startDatabase() {
+		var conf = getConf();
+		if (mongoClient == null)
+			mongoClient = MongoClients.create(conf.getDatabaseUrl());
+		findReadConcern = switch (conf.getMongoFindReadConcern()) {
+		case MAJORITY -> ReadConcern.MAJORITY;
+		case LINEARIZABLE -> ReadConcern.LINEARIZABLE;
+		};
+		mongoDatabase = mongoClient.getDatabase(conf.getDatabaseName());
+		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesMongoDb());
 	}
 
 	private static void closeAfterFailure(AutoCloseable resource, Throwable failure) {
@@ -442,13 +445,9 @@ public class DatabaseMongoDb extends Database {
 	}
 
 	@Override
-	public void close() {
-		// 确保 super.close() 异常时仍关闭 mongoClient 释放连接池。
-		try {
-			super.close();
-		} finally {
-			mongoClient.close();
-		}
+	protected void closeDatabase(Cleanup errors) {
+		if (mongoClient != null)
+			errors.run(mongoClient::close);
 	}
 
 	// 多数派失联或分区旧 Primary 下 LINEARIZABLE 读会阻塞，设置服务端上限避免驱动默认 socketTimeoutMS=0 无限挂死

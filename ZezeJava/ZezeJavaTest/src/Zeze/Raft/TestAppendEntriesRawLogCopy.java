@@ -446,7 +446,7 @@ public class TestAppendEntriesRawLogCopy {
 			promoteToLeader(raft);
 
 			var connectors = new ArrayList<Server.ConnectorEx>();
-			raft.getServer().getConfig().forEachConnector(c -> connectors.add((Server.ConnectorEx)c));
+			raft.getServer().forEachConnector(c -> connectors.add((Server.ConnectorEx)c));
 			assertEquals(2, connectors.size());
 			for (var c : connectors) {
 				attachReadySocket(c, new StubAsyncSocket(raft.getServer()));

@@ -87,7 +87,7 @@ public class TestGlobalCoordinatorReclaimKeyCapacity {
 						return 0;
 					}, TransactionLevel.None, DispatchMode.Direct));
 			connector = new Connector("127.0.0.1", port, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 		}
 
 		AsyncSocket connect() throws Exception {

@@ -18,7 +18,7 @@ public final class CommitNotice {
 				return;
 			var log = raft.getLogSequence();
 			long index = log.getCommitIndex();
-			raft.getServer().getConfig().forEachConnector(c -> {
+			raft.getServer().forEachConnector(c -> {
 				var peer = (Server.ConnectorEx)c;
 				// 多数派确认时，另一个副本可能仍有在途复制。sendHeartbeatTo 此时会直接返回，
 				// 不能把它也算作已通知。每条连接每个新水位至多一次，其余重试由 Raft 负责。

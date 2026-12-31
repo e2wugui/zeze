@@ -4,8 +4,8 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 @NullMarked
-public class Redirect_Zeze_Game_Online extends Zeze.Game.Online {
-    private final Zeze.Arch.RedirectBase _redirect_;
+public class Redirect_Zeze_Game_Online extends Zeze.Game.Online implements Zeze.Arch.Gen.GenModule.RedirectModule {
+    private Zeze.Arch.RedirectBase _redirect_;
 
     @Override
     protected void redirectRemoveLocal(int serverId, long roleId, @Nullable String instanceName) {
@@ -41,7 +41,12 @@ public class Redirect_Zeze_Game_Online extends Zeze.Game.Online {
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public Redirect_Zeze_Game_Online(Zeze.AppBase _app_) {
         super(_app_);
-        _redirect_ = _app_.requireZeze().requireRedirect();
+    }
+
+    @Override
+    @SuppressWarnings({"unchecked", "RedundantSuppression"})
+    public void bindRedirect(Zeze.Arch.RedirectBase redirect) {
+        _redirect_ = redirect;
 
         _redirect_.handles.put("Zeze.Game.Online:redirectRemoveLocal", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.None, (_hash_, _params_) -> {

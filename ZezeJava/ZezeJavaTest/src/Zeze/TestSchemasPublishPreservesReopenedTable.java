@@ -7,6 +7,7 @@ import java.util.UUID;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseMemory;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import harness.Fast;
 
@@ -90,9 +91,8 @@ public class TestSchemasPublishPreservesReopenedTable {
 		}
 
 		@Override
-		public void close() {
-			metadata.close();
-			super.close();
+		protected void closeDatabase(Cleanup errors) {
+			errors.run(metadata::close);
 		}
 	}
 

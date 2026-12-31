@@ -437,34 +437,15 @@ public class Dbh2AgentManager extends ReentrantLock {
 			unlock();
 		}
 
+		var errors = new Zeze.Util.Cleanup();
 		for (var task : refreshTasks)
-			task.cancel(false);
-		ShutdownHook.remove(this);
-		Exception first = null;
-		try {
-			commitAgent.stop();
-		} catch (Exception e) {
-			first = e;
-			logger.error("stop commitAgent fail", e);
-		}
-		if (connection != null) {
-			try {
-				connection.agent().stop();
-			} catch (Exception e) {
-				if (first == null)
-					first = e;
-				logger.error("stop masterAgent fail", e);
-			}
-		}
-		try {
-			bucketPool.stop();
-		} catch (Exception e) {
-			if (first == null)
-				first = e;
-			logger.error("stop bucketPool fail", e);
-		}
-		if (first != null)
-			throw first;
+			errors.run(() -> task.cancel(false));
+		errors.run(() -> ShutdownHook.remove(this));
+		if (connection != null)
+			errors.run(connection.agent()::stop);
+		errors.run(commitAgent::stop);
+		errors.run(bucketPool::stop);
+		errors.throwIfFailed();
 	}
 
 	public void startRefreshMasterTable(String masterName, String databaseName, String tableName) {
@@ -515,8 +496,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 			if (separator <= 0)
 				throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
 			config1.getServiceConfMap().put(MasterAgent.eServiceName, serviceConf);
-			serviceConf.tryGetOrAddConnector(masterName.substring(0, separator),
-					Integer.parseInt(masterName.substring(separator + 1)), true, null);
+			serviceConf.addConnector(new Zeze.Net.ConnectorConf(masterName.substring(0, separator),
+					Integer.parseInt(masterName.substring(separator + 1)), true));
 			var agentRef = new MasterAgent[1];
 			var masterService = new MasterAgent.Service(config1) {
 				@Override

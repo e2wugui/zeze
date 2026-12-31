@@ -87,6 +87,7 @@ public class TestProducerStopDrainsCheckBeforeShutdown {
 		try {
 			var recorder = new RecordingProducer();
 			swapProducer(producer, recorder);
+			producer.prepareClient();
 
 			var taskStarted = new CountDownLatch(1);
 			var releaseTask = new CountDownLatch(1);

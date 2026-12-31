@@ -51,9 +51,15 @@ public final class Agent extends AbstractAgent {
 	public void start() throws Exception {
 		lock();
 		try {
+			if (threading != null)
+				return;
+			prepareClient();
 			client.start();
 			if (tid128UdpClient != null)
 				tid128UdpClient.start();
+		} catch (Throwable failure) {
+			new Zeze.Util.Cleanup(failure).run(this::stop);
+			throw failure;
 		} finally {
 			unlock();
 		}
@@ -66,7 +72,7 @@ public final class Agent extends AbstractAgent {
 
 	public void waitConnectorReady() {
 		// 实际上只有一个连接，这样就不用查找了。
-		client.getConfig().forEachConnector(Connector::WaitReady);
+		client.forEachConnector(Connector::WaitReady);
 	}
 
 	// 串行化 editService 的发送与本地 registers 更新，保证与服务端顺序一致；独立于 agent 锁以避免阻塞发号路径。
@@ -275,7 +281,10 @@ public final class Agent extends AbstractAgent {
 		client.AddFactoryHandle(Suspect.TypeId_, new ProtocolFactoryHandle<>(
 				Suspect::new, this::processSuspect, TransactionLevel.None, DispatchMode.Critical));
 
-		threading = new Threading(client, config.getServerId());
+	}
+
+	private void prepareClient() throws Exception {
+		threading = new Threading(client, getConfig().getServerId());
 		threading.RegisterProtocols(client);
 
 		// todo 使用老的协议得到服务器的Id128UdpServer的port。
@@ -283,7 +292,7 @@ public final class Agent extends AbstractAgent {
 		// 查找smAgent的Service，使用其中第一个Connector的信息。
 		var outIp = new OutObject<String>();
 		var outPort = new OutInt();
-		client.getConfig().forEachConnector2(connector -> {
+		client.forEachConnector2(connector -> {
 			outIp.value = connector.getHostNameOrAddress();
 			outPort.value = connector.getPort();
 			return false;
@@ -301,15 +310,17 @@ public final class Agent extends AbstractAgent {
 		replay.close();
 		lock();
 		try {
+			var errors = new Zeze.Util.Cleanup();
 			if (tid128UdpClient != null) {
-				tid128UdpClient.stop();
+				errors.run(tid128UdpClient::stop);
 				tid128UdpClient = null;
 			}
-			client.stop();
+			errors.run(client::stop);
 			if (threading != null) {
-				threading.close();
+				errors.run(threading::close);
 				threading = null;
 			}
+			errors.throwIfFailed();
 		} finally {
 			unlock();
 		}

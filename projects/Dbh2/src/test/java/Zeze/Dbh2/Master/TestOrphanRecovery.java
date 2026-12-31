@@ -56,7 +56,7 @@ public class TestOrphanRecovery {
 		env.prepareNewEnvironment();
 		// 测试 XML 默认未开启重连，重启 Master 后需要原 Manager 重新注册。
 		for (var manager : env.managers)
-			manager.getMasterAgent().getService().getConfig().forEachConnector(c -> c.setAutoReconnect(true));
+			manager.getMasterAgent().getService().forEachConnector(c -> c.setAutoReconnect(true));
 		bind(requireNonNull(env.master));
 	}
 
@@ -515,7 +515,7 @@ public class TestOrphanRecovery {
 		}
 		var fourth = new Dbh2Manager(env.managerHome(3).toString(), config.toString());
 		env.managers.add(fourth);
-		fourth.getMasterAgent().getService().getConfig().forEachConnector(c -> c.setAutoReconnect(true));
+		fourth.getMasterAgent().getService().forEachConnector(c -> c.setAutoReconnect(true));
 		fourth.start();
 		await(() -> master.shadowReadyManager().length == 4);
 

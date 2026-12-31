@@ -81,38 +81,32 @@ public final class App extends AbstractApp {
 			throw new IllegalArgumentException("Invalid listener port");
 		if (serverId != -1)
 			config.setServerId(serverId);
-		if (linkPort != -1) {
-			config.getServiceConfMap().get("LinkdService").forEachAcceptor((a) -> a.setPort(linkPort));
-		}
-		if (providerPort != -1) {
-			config.getServiceConfMap().get("ProviderService").forEachAcceptor((a) -> a.setPort(providerPort));
-		}
-		return createApp(config, core -> {
-			var linkdProvider = new LinkdProvider();
-			var linkdApp = new LinkdApp("Game.Linkd", core.Zeze, linkdProvider, core.ProviderService, core.LinkdService, LoadConfig());
-			var httpServer = new HttpServer(core.Zeze);
-			return new App(core, linkdProvider, linkdApp, httpServer, webSocketPort);
-		});
+		var app = new App(config, linkPort, providerPort, webSocketPort);
+		app.initializeModules();
+		return app;
 	}
 
-	private App(Core core, LinkdProvider linkdProvider, LinkdApp linkdApp, HttpServer httpServer, int webSocketPort) throws Exception {
-		super(core);
-		this.LinkdProvider = linkdProvider;
-		this.LinkdApp = linkdApp;
-		this.httpServer = httpServer;
+	private App(Config config, int linkPort, int providerPort, int webSocketPort) throws Exception {
+		super(config);
+		if (linkPort != -1)
+			LinkdService.forEachAcceptor(a -> a.setPort(linkPort));
+		if (providerPort != -1)
+			ProviderService.forEachAcceptor(a -> a.setPort(providerPort));
+		LinkdProvider = new LinkdProvider();
+		LinkdApp = new LinkdApp("Game.Linkd", Zeze, LinkdProvider, ProviderService, LinkdService, LoadConfig());
+		httpServer = new HttpServer(Zeze);
 		this.webSocketPort = webSocketPort;
 	}
 
-	public void start() throws Exception {
-		startManaged(() -> {
-			startModules();
-			// /reloadClass 和 /runClass 能执行上传的代码。生产环境应移除或限制在可信管理网络。
-			new ReloadClassServer(httpServer, "/reloadClass", "upload", "filename").start();
-			new RunClassServer(httpServer, "/runClass", "clazz", "filename");
-			LinkdService.getConfig().setHttpServer(httpServer);
-			startComponent(() -> httpServer.start(null, webSocketPort, Integer.getInteger("zeze.http.threads", 2)).sync(), httpServer::close);
-			startService();
-			startComponent(() -> LinkdApp.registerService(null, httpServer.getPort()), LinkdApp::stop);
-		});
+	@Override
+	protected void onStart() throws Exception {
+		startModules();
+		// /reloadClass 和 /runClass 能执行上传的代码。生产环境应移除或限制在可信管理网络。
+		new ReloadClassServer(httpServer, "/reloadClass", "upload", "filename").start();
+		new RunClassServer(httpServer, "/runClass", "clazz", "filename");
+		LinkdService.forEachWebsocket(ws -> ws.setHttpServer(httpServer));
+		startComponent(() -> httpServer.start(null, webSocketPort, Integer.getInteger("zeze.http.threads", 2)).sync(), httpServer::close);
+		startService();
+		startComponent(() -> LinkdApp.registerService(null, httpServer.getPort()), LinkdApp::stop);
 	}
 }

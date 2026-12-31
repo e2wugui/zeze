@@ -42,7 +42,7 @@ public class TestTransactionHalt {
 		// 不要ServiceManager.Agent。
 		var sm = cfg.getServiceConf("Zeze.Services.ServiceManager.Agent");
 		assert sm != null;
-		sm.forEachConnector(sm::removeConnector);
+		sm.clearConnectors();
 
 		cfg.setCheckpointPeriod(CHECKPOINT_PERIOD);
 		demo.App.startInstance(cfg);

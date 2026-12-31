@@ -26,6 +26,7 @@ public class TestDbh2PrefixTableReadiness {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixDispatch");
 		var database = new Database(null, manager, conf);
+		database.start();
 		var shared = new java.util.concurrent.atomic.AtomicReference<Zeze.Transaction.Database.Table>();
 		try {
 			doAnswer(invocation -> {
@@ -82,6 +83,7 @@ public class TestDbh2PrefixTableReadiness {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixReadiness");
 		var database = new Database(null, manager, conf);
+		database.start();
 		try {
 			var first = database.openTable("first___shared", 1);
 			var second = database.openTable("second___shared", 2);

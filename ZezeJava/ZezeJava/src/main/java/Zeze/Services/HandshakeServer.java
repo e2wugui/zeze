@@ -28,7 +28,7 @@ public class HandshakeServer extends HandshakeBase {
 		if (!addSocket(so)) // 撞号连接已被addSocket关闭，不得再走后续接受流程
 			return;
 		var hand0 = new SHandshake0();
-		var options = getConfig().getHandshakeOptions();
+		var options = getHandshakeOptions();
 		hand0.Argument.encryptType = options.getEncryptType();
 		hand0.Argument.supportedEncryptList = options.getSupportedEncrypt();
 		hand0.Argument.compressS2c = options.getCompressS2c();

@@ -69,7 +69,7 @@ public class TestMongoClientConstruction {
 		var closeFailure = failClose ? new IllegalStateException("close failed") : null;
 		var client = client(closes, failure, inSchema, closeFailure);
 		var thrown = Assertions.assertThrows(IllegalStateException.class,
-				() -> new DatabaseMongoDb(null, new Config.DatabaseConf(), client));
+				() -> new DatabaseMongoDb(null, new Config.DatabaseConf(), client).start());
 		Assertions.assertSame(failure, thrown);
 		Assertions.assertEquals(1, closes.get(), "unpublished client must be released by the constructor");
 		if (closeFailure != null)

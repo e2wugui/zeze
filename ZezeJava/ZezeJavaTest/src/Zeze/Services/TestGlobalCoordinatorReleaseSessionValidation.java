@@ -94,7 +94,7 @@ public class TestGlobalCoordinatorReleaseSessionValidation {
 			AddFactoryHandle(Reduce.TypeId_, new ProtocolFactoryHandle<>(
 					Reduce::new, this::onReduce, TransactionLevel.None, DispatchMode.Direct));
 			connector = new Connector("127.0.0.1", port, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 		}
 
 		private long onReduce(Reduce rpc) {

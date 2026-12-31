@@ -24,7 +24,7 @@ public class TestAgentStopTimerDrain {
 		var agent = new Agent("TestAgentStopTimerDrain", config, new Config());
 		var timerField = Agent.class.getDeclaredField("resendTask");
 		timerField.setAccessible(true);
-		((Future<?>)Objects.requireNonNull(timerField.get(agent))).cancel(false);
+		org.junit.jupiter.api.Assertions.assertNull(timerField.get(agent));
 		var mutexField = Agent.class.getDeclaredField("mutex");
 		mutexField.setAccessible(true);
 		var mutex = (ReentrantLock)mutexField.get(agent);

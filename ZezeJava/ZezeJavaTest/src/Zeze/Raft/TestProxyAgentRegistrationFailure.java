@@ -37,14 +37,14 @@ public class TestProxyAgentRegistrationFailure {
 	}
 
 	@Test
-	public void failedConstructorReleasesItsNodeRegistration() throws Exception {
+	public void failedStartReleasesItsNodeRegistration() throws Exception {
 		Task.tryInitThreadPool();
 		var raftConfig = RaftConfig.loadFromSortedNames("-127.0.0.1_19563");
 		var proxy = new ProxyAgent(1000);
 		var replacement = new Agent("testProxyAgentRegistration.replacement", raftConfig, new Config());
 		try {
 			assertThrows(IllegalStateException.class,
-					() -> new Agent("testProxyAgentRegistration.invalid", raftConfig, new Config(), proxy));
+					() -> new Agent("testProxyAgentRegistration.invalid", raftConfig, new Config(), proxy).getClient().start());
 			proxy.addAgent(replacement);
 		} finally {
 			proxy.removeAgent(replacement);

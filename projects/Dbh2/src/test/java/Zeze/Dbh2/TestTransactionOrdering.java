@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
@@ -30,7 +30,7 @@ public class TestTransactionOrdering {
 		var config = new Config();
 		config.setServiceManager("disable");
 		var service = new ServiceConf();
-		service.addAcceptor(new Acceptor(port, "127.0.0.1"));
+		service.addAcceptor(new AcceptorConf(port, "127.0.0.1"));
 		config.getServiceConfMap().put("Zeze.Dbh2.Commit", service);
 		return config;
 	}

@@ -186,7 +186,7 @@ public class TestTakeoverVersionTier {
 		conf.setServerId(serverId);
 		conf.setAppVersion(appMainVersion << 48);
 		var agent = new Agent(conf);
-		agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", PORT));
+		agent.getClient().addConnector(new Connector("127.0.0.1", PORT));
 		return agent;
 	}
 

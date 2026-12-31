@@ -202,7 +202,7 @@ public class TestTakeoverTimerDemoApp {
 		var agentConf = new Config();
 		agentConf.setServerId(suspectDeadId);
 		var deadAgent = new Agent(agentConf);
-		deadAgent.getClient().getConfig().addConnector(
+		deadAgent.getClient().addConnector(
 				new Connector("127.0.0.1", harness.TestEnvLauncherListener.SERVICE_MANAGER_PORT));
 		deadAgent.start();
 		SUSPECT_FIRED.clear();

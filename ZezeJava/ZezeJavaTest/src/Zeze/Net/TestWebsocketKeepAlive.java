@@ -130,8 +130,8 @@ public class TestWebsocketKeepAlive {
 		server.setWriteIdleTimeout(3600);
 		try {
 			var wsService = new EchoWsService("ws-keepalive.idle");
-			wsService.getConfig().getHandshakeOptions().setKeepCheckPeriod(1);
-			wsService.getConfig().getHandshakeOptions().setKeepRecvTimeout(2);
+			wsService.getHandshakeOptions().setKeepCheckPeriod(1);
+			wsService.getHandshakeOptions().setKeepRecvTimeout(2);
 			wsService.start();
 			var handle = new WebsocketHandle("/ws", server);
 			handle.setService(wsService);
@@ -232,8 +232,8 @@ public class TestWebsocketKeepAlive {
 	public void testCheckKeepAliveCoverageAndExemption() throws Exception {
 		Task.tryInitThreadPool();
 		var service = new ExposeAddSocketService("ws-keepalive.filter");
-		service.getConfig().getHandshakeOptions().setKeepCheckPeriod(1);
-		service.getConfig().getHandshakeOptions().setKeepRecvTimeout(1);
+		service.getHandshakeOptions().setKeepCheckPeriod(1);
+		service.getHandshakeOptions().setKeepRecvTimeout(1);
 		var managed = new StubSocket(service, true);
 		var unmanaged = new StubSocket(service, false);
 		service.register(managed);

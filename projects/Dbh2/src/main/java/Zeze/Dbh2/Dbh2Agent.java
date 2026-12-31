@@ -120,7 +120,7 @@ public class Dbh2Agent extends AbstractDbh2Agent {
 	private void initRaftClient() throws Exception {
 		raftClient.setUniqueClientId(processClientId);
 		var client = Objects.requireNonNull(raftClient.getClient());
-		var socketOptions = client.getConfig().getSocketOptions();
+		var socketOptions = client.getSocketOptions();
 		socketOptions.setInputBufferMaxProtocolSize(100 * 1024 * 1024);
 		socketOptions.setOutputBufferMaxSize(100 * 1024 * 1024);
 		RegisterProtocols(client);

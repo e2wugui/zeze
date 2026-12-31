@@ -51,8 +51,10 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	private static final long STOP_AWAIT_MILLIS = 10_000L;
 
 	public final Application zeze;
-	private final TransactionMQProducer producer;
-	private final ThreadPoolExecutor checkExecutor;
+	private final String producerGroup;
+	private final ClientConfig clientConfig = new ClientConfig();
+	private TransactionMQProducer producer;
+	private ThreadPoolExecutor checkExecutor;
 	private @Nullable TimerFuture<?> tSentCleanFuture;
 	// stop 幂等标志：确保 liveInstances 递减与停机动作只执行一次
 	private final AtomicBoolean stopped = new AtomicBoolean();
@@ -61,43 +63,30 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	 * @param clientConfig 路由与身份字段会透传给内部 producer（见 {@link ClientConfigs}）
 	 */
 	public Producer(Application zeze, String producerGroup, ClientConfig clientConfig) {
-		boolean initialized = false;
-		// 仅在自身注册成功后回滚反注册，避免重复表异常时误删已有活表
-		boolean registered = false;
-		liveInstances.incrementAndGet();
-		try {
-			this.zeze = zeze;
-			RegisterZezeTables(zeze);
-			registered = true;
-			producer = new TransactionMQProducer(producerGroup);
-			ClientConfigs.copyRoutingIdentity(clientConfig, producer);
-			producer.setTransactionListener(this);
-			// 保留回查线程池引用，stop 时需自行有界排空（destroyTransactionEnv 仅 shutdown 不等待）
-			checkExecutor = new ThreadPoolExecutor(2, 5, 100, TimeUnit.SECONDS, new ArrayBlockingQueue<>(2000),
-					r -> new Thread(r, "client-transaction-msg-check-thread"));
-			producer.setExecutorService(checkExecutor);
-			initialized = true;
-		} finally {
-			if (initialized && liveInstances.get() > 1)
-				logger.warn("RocketMQ.Producer: {} live instances in one process (producerGroup={}):"
-						+ " concurrent live instances route broker transaction-checks across local tSent tables"
-						+ " (UNKNOW -> half-message drop); ensure single live instance per producerGroup per"
-						+ " process/machine (see class javadoc)", liveInstances.get(), producerGroup);
-			if (!initialized) {
-				liveInstances.decrementAndGet(); // 构造失败归还计数
-				if (registered) {
-					try {
-						UnRegisterZezeTables(zeze);
-					} catch (Throwable t) {
-						logger.error("RocketMQ.Producer ctor rollback UnRegisterZezeTables fail."
-								+ " producerGroup={}", producerGroup, t);
-					}
-				}
-			}
-		}
+		this.zeze = zeze;
+		this.producerGroup = producerGroup;
+		ClientConfigs.copyRoutingIdentity(clientConfig, this.clientConfig);
+		RegisterZezeTables(zeze);
 	}
 
-	public void start() throws MQClientException {
+	synchronized void prepareClient() {
+		if (stopped.get() || checkExecutor != null)
+			throw new IllegalStateException("Producer already started or stopped");
+		if (producer == null)
+			producer = new TransactionMQProducer(producerGroup);
+		ClientConfigs.copyRoutingIdentity(clientConfig, producer);
+		producer.setTransactionListener(this);
+		checkExecutor = new ThreadPoolExecutor(2, 5, 100, TimeUnit.SECONDS, new ArrayBlockingQueue<>(2000),
+				r -> new Thread(r, "client-transaction-msg-check-thread"));
+		int count = liveInstances.incrementAndGet();
+		if (count > 1)
+			logger.warn("RocketMQ.Producer: {} live instances, ensure a single producer per group ({})", count, producerGroup);
+		producer.setExecutorService(checkExecutor);
+	}
+
+	public synchronized void start() throws MQClientException {
+		if (stopped.get() || checkExecutor != null)
+			throw new IllegalStateException("Producer already started or stopped");
 		// 按配置校验 tSent 所在数据库非 Memory，避免重启丢失回查记录
 		var dbConf = zeze.getConfig().getDatabaseConfMap()
 			.get(zeze.getConfig().getTableConf(_tSent.getName()).getDatabaseName());
@@ -105,12 +94,16 @@ public class Producer extends AbstractProducer implements TransactionListener {
 			throw new IllegalStateException("RocketMQ.Producer tSent must reside in a persistent database,"
 					+ " but its DatabaseConf is Memory (tSent 数据随进程重启灭失，重启前已提交本地事务的半消息"
 					+ "回查恒 UNKNOW 被 broker 回查耗尽丢弃；默认DatabaseConf即Memory，漏配数据库的应用静默落入)。"
-					+ "请为tSent显式配置持久库。 producerGroup=" + producer.getProducerGroup());
-		producer.start();
-		// 每日清理 tSent 过期行，防止回查表无界增长
-		if (tSentCleanFuture == null)
+					+ "请为tSent显式配置持久库。 producerGroup=" + producerGroup);
+		try {
+			prepareClient();
+			producer.start();
 			tSentCleanFuture = TaskSpec.ofAction(this::cleanExpiredTSent)
 					.scheduleAtPeriodNow(3, 30, 24 * 60 * 60 * 1000);
+		} catch (Throwable failure) {
+			new Zeze.Util.Cleanup(failure).run(this::stop);
+			throw failure;
+		}
 	}
 
 	/**
@@ -118,35 +111,32 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	 * 应用尚未启动时立即反注册 tSent，已打开的表保留到应用停机。
 	 * 若在同一 Application 上重建 Producer，须在 {@link Application#start()} 前构造。
 	 */
-	public void stop() {
+	public synchronized void stop() {
 		if (!stopped.compareAndSet(false, true))
 			return;
-		if (tSentCleanFuture != null) {
-			tSentCleanFuture.cancel(false);
-			tSentCleanFuture = null;
+		var errors = new Zeze.Util.Cleanup();
+		if (tSentCleanFuture != null)
+			errors.run(() -> tSentCleanFuture.cancel(false));
+		if (checkExecutor != null) {
+			errors.run(checkExecutor::shutdown);
+			errors.run(() -> {
+				if (!checkExecutor.awaitTermination(STOP_AWAIT_MILLIS, TimeUnit.MILLISECONDS))
+					logger.warn("RocketMQ.Producer transaction check executor not drained in {}ms", STOP_AWAIT_MILLIS);
+			});
 		}
-		// 先排空回查线程池，确保在飞回查趁客户端通道和 tSent 仍存活时发出 COMMIT 应答
-		checkExecutor.shutdown();
-		try {
-			if (!checkExecutor.awaitTermination(STOP_AWAIT_MILLIS, TimeUnit.MILLISECONDS))
-				logger.warn("RocketMQ.Producer transaction check executor not drained in {}ms", STOP_AWAIT_MILLIS);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-		}
-		producer.shutdown();
-		// 无论反注册是否异常都继续递减活实例计数
-		try {
-			// 最终 checkpoint 和在飞 flush 仍可能访问 tSent，只在应用启动前或停机后撤销注册。
-			var state = zeze.getStartState();
-			if (state == Application.StartState.eUninitialized || state == Application.StartState.eStopped)
-				UnRegisterZezeTables(zeze);
-		} catch (Throwable t) {
-			logger.error("RocketMQ.Producer stop UnRegisterZezeTables fail. producerGroup={}", producer.getProducerGroup(), t);
-		}
-		liveInstances.decrementAndGet();
+		if (producer != null)
+			errors.run(producer::shutdown);
+		if (checkExecutor != null)
+			liveInstances.decrementAndGet();
+		var state = zeze.getStartState();
+		if (state == Application.StartState.eUninitialized || state == Application.StartState.eStopped)
+			errors.run(() -> UnRegisterZezeTables(zeze));
+		errors.throwIfFailed();
 	}
 
 	public TransactionMQProducer getProducer() {
+		if (producer == null)
+			throw new IllegalStateException("Producer has not started");
 		return producer;
 	}
 
@@ -160,7 +150,7 @@ public class Producer extends AbstractProducer implements TransactionListener {
 			throw new UnsupportedOperationException("sendMessage: 环境事务内发送普通消息会产生"
 					+ "幽灵消息/重复投递（消息同步立即投递，与外层事务的提交/回滚脱钩）。"
 					+ "请在 Zeze 事务外发送。");
-		return producer.send(msg);
+		return getProducer().send(msg);
 	}
 
 	/**
@@ -187,7 +177,7 @@ public class Producer extends AbstractProducer implements TransactionListener {
 			return null;
 		}
 		// 通过 arg 传递 txnId：rocketmq-client 发半消息后会用 UNIQ_KEY 覆写 msg.transactionId
-		return producer.sendMessageInTransaction(msg, new TxnAction(txnId, procedureAction));
+		return getProducer().sendMessageInTransaction(msg, new TxnAction(txnId, procedureAction));
 	}
 
 	private record TxnAction(String txnId, FuncLong action) {

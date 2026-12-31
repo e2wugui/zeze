@@ -34,11 +34,11 @@ public class SimpleApp extends AppBase {
 					 Config.DbType @Nullable [] redirectExempt) throws Exception {
 		var config = Config.load("server.xml");
 		var directConf = config.getServiceConfMap().get("ServerDirect");
-		directConf.forEachAcceptor2((a) -> {
-			a.setPort(directPort);
-			a.setIp("127.0.0.1");
-			return false;
-		});
+		var direct = directConf.firstAcceptor();
+		if (direct != null) {
+			direct.setPort(directPort);
+			direct.setIp("127.0.0.1");
+		}
 		var tableConf = new Config.TableConf();
 		tableConf.setCacheCapacity(cacheSize);
 		config.setDefaultTableConf(tableConf);
@@ -46,19 +46,14 @@ public class SimpleApp extends AppBase {
 		if (redirectExempt != null)
 			harness.TestDatabaseConfig.keepOriginal(config, redirectExempt);
 		zeze = new Application("SimpleApp", harness.TestDatabaseConfig.apply(config));
-		try {
-			provider = new ProviderWithOnline();
-			providerApp = new ProviderApp(zeze, provider, new ProviderService("Server", zeze),
-					"SimpleApp#", new ProviderDirectWithTransmit(),
-					new ProviderDirectService("ServerDirect", zeze), "SimpleLinkd", new LoadConfig());
-			provider.create(this);
-			zeze.initialize(this);
-			rank = Rank.create(this);
-			initializeModules(rank);
-		} catch (Throwable failure) {
-			rollbackUninitialized(failure);
-			throw failure;
-		}
+		provider = new ProviderWithOnline();
+		providerApp = new ProviderApp(zeze, provider, new ProviderService("Server", zeze),
+				"SimpleApp#", new ProviderDirectWithTransmit(),
+				new ProviderDirectService("ServerDirect", zeze), "SimpleLinkd", new LoadConfig());
+		provider.create(this);
+		zeze.initialize(this);
+		rank = Rank.create(this);
+		initializeModules(rank);
 	}
 
 	@Override
@@ -66,16 +61,15 @@ public class SimpleApp extends AppBase {
 		return zeze;
 	}
 
-	public void start() throws Exception {
-		startManaged(() -> {
-			startComponent(provider::start, provider::stop);
-			var service = providerApp.providerService;
-			startComponent(service::start, service::stop);
-			var direct = Objects.requireNonNull(providerApp.providerDirectService);
-			startComponent(direct::start, direct::stop);
-			beforeStartLast();
-			providerApp.startLast(ProviderModuleBinds.load(""), modules, this::startLastModules);
-		});
+	@Override
+	protected void onStart() throws Exception {
+		startComponent(provider::start, provider::stop);
+		var service = providerApp.providerService;
+		startComponent(service::start, service::stop);
+		var direct = Objects.requireNonNull(providerApp.providerDirectService);
+		startComponent(direct::start, direct::stop);
+		beforeStartLast();
+		providerApp.startLast(ProviderModuleBinds.load(""), modules, this::startLastModules);
 	}
 
 	public ProviderApp getProviderApp() {

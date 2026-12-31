@@ -47,6 +47,7 @@ public class TestMongoSessionCreation {
 		var config = new Config.DatabaseConf();
 		config.setDisableOperates(true);
 		var db = new DatabaseMongoDb(null, config, client);
+		db.start();
 		try {
 			var thrown = Assertions.assertThrows(IllegalStateException.class, db::beginTransaction);
 			Assertions.assertSame(failure, thrown);

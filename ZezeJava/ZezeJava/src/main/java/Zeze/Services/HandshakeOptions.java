@@ -27,6 +27,21 @@ public class HandshakeOptions {
 	private int keepRecvTimeout; // 检查距上次接收的超时时间(秒). 0表示禁用, 超时会触发onKeepAliveTimeout, 通常会认为对方无响应而关闭连接
 	private int keepSendTimeout; // 检查距上次发送的超时时间(秒). 0表示禁用, 可以只让连接的某一方启用, 超时会触发onSendKeepAlive, 通常是发KeepAlive的RPC, 需要对方回复
 
+	public HandshakeOptions(HandshakeOptions source) {
+		dhGroups = new IntHashSet(source.dhGroups);
+		secureIp = source.secureIp != null ? source.secureIp.clone() : null;
+		rsaPubKey = source.rsaPubKey;
+		rsaPriKey = source.rsaPriKey;
+		compressS2c = source.compressS2c;
+		compressC2s = source.compressC2s;
+		encryptType = source.encryptType;
+		supportedCompress.addAll(source.supportedCompress);
+		supportedEncrypt.addAll(source.supportedEncrypt);
+		keepCheckPeriod = source.keepCheckPeriod;
+		keepRecvTimeout = source.keepRecvTimeout;
+		keepSendTimeout = source.keepSendTimeout;
+	}
+
 	public HandshakeOptions() {
 		addDhGroup(1);
 		addDhGroup(2);

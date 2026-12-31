@@ -100,10 +100,10 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 				var get = new GetLeader();
 				Assertions.assertEquals(Procedure.Unknown, peer.call(get), "原节点必须应答查询并报告暂时无主");
 				Assertions.assertEquals(0, peer.call(new StopServerConnector()), "未决日志不能阻止停止连接");
-				pending.leader.getServer().getConfig().forEachConnector(c ->
+				pending.leader.getServer().forEachConnector(c ->
 						Assertions.assertNull(c.getSocket(), "停止请求必须实际停止Connector"));
 				Assertions.assertEquals(0, peer.call(new StartServerConnector()), "未决日志不能阻止恢复连接");
-				pending.leader.getServer().getConfig().forEachConnector(c ->
+				pending.leader.getServer().forEachConnector(c ->
 						Assertions.assertNotNull(c.getSocket(), "启动请求必须实际重建Connector"));
 				pending.assertPending();
 			}

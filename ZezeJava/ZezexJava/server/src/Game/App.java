@@ -114,62 +114,43 @@ public final class App extends AbstractApp {
 		if (serverId != -1) {
 			config.setServerId(serverId); // replace from args
 		}
-		var commitService = config.getServiceConf("Zeze.Dbh2.Commit");
-		if (commitService != null) {
-			commitService.forEachAcceptor(a -> {
-				if (a.getPort() != 0) // 端口 0 由系统动态分配。
-					a.setPort(a.getPort() + config.getServerId());
-			});
-		}
-		if (providerDirectPort != -1) {
-			final int port = providerDirectPort;
-			config.getServiceConfMap().get("ServerDirect").forEachAcceptor((a) -> a.setPort(port));
-		}
-		return createApp(config, core -> {
-			var provider = new ProviderWithOnline();
-			provider.setControlKick(BKick.eControlReportClient);
-			var providerDirect = new ProviderDirectWithTransmit();
-			var providerApp = new ProviderApp(core.Zeze, provider, core.Server,
-					"Game.Server.Module#",
-					providerDirect, core.ServerDirect, "Game.Linkd", LoadConfig());
-			return new App(core, provider, providerDirect, providerApp);
-		});
+		// CommitServer 独立部署，游戏服不改写它的监听配置。
+		var app = new App(config, providerDirectPort);
+		app.Provider.create(app);
+		app.initializeModules();
+		app.Zeze.getTimer().initializeOnlineTimer(app.ProviderApp);
+		return app;
 	}
 
-	private App(Core core, ProviderWithOnline provider,
-				ProviderDirectWithTransmit providerDirect,
-				ProviderApp providerApp) throws Exception {
-		super(core);
-		this.Provider = provider;
-		this.ProviderDirect = providerDirect;
-		this.ProviderApp = providerApp;
-		this.LinkedMapModule = new LinkedMap.Module(Zeze);
-		this.DepartmentTreeModule = new DepartmentTree.Module(Zeze, LinkedMapModule);
+	private App(Config config, int providerDirectPort) throws Exception {
+		super(config);
+		if (providerDirectPort != -1)
+			ServerDirect.forEachAcceptor(a -> a.setPort(providerDirectPort));
+		Provider = new ProviderWithOnline();
+		Provider.setControlKick(BKick.eControlReportClient);
+		ProviderDirect = new ProviderDirectWithTransmit();
+		ProviderApp = new ProviderApp(Zeze, Provider, Server, "Game.Server.Module#",
+				ProviderDirect, ServerDirect, "Game.Linkd", LoadConfig());
+		LinkedMapModule = new LinkedMap.Module(Zeze);
+		DepartmentTreeModule = new DepartmentTree.Module(Zeze, LinkedMapModule);
 	}
 
 	@Override
-	protected void onAssemble() throws Exception {
-		Provider.create(this);
-		Zeze.getTimer().initializeOnlineTimer(ProviderApp);
-	}
+	protected void onStart() throws Exception {
+		startModules();
+		startComponent(Provider::start, Provider::stop);
+		startService();
+		ProviderApp.startLast(ProviderModuleBinds.load(), modules, this::startLastModules);
 
-	public void start() throws Exception {
-		startManaged(() -> {
-			startModules();
-			startComponent(Provider::start, Provider::stop);
-			startService();
-			ProviderApp.startLast(ProviderModuleBinds.load(), modules, this::startLastModules);
-
-			counterColdTimer = 0;
-			onStop(this::cancelColdTimer);
-			var result = TaskSpec.ofProcedure(Zeze.newProcedure(() -> {
-				var id = Zeze.getTimer().schedule(TimerSpec.ofDelay(2000).period(2000), ColdTimer.class, new BKick());
-				Transaction.whileCommit(() -> coldTimerId = id);
-				return 0;
-			}, "coldTimer")).call();
-			if (result != 0)
-				throw new IllegalStateException("coldTimer failed: " + result);
-		});
+		counterColdTimer = 0;
+		onStop(this::cancelColdTimer);
+		var result = TaskSpec.ofProcedure(Zeze.newProcedure(() -> {
+			var id = Zeze.getTimer().schedule(TimerSpec.ofDelay(2000).period(2000), ColdTimer.class, new BKick());
+			Transaction.whileCommit(() -> coldTimerId = id);
+			return 0;
+		}, "coldTimer")).call();
+		if (result != 0)
+			throw new IllegalStateException("coldTimer failed: " + result);
 	}
 
 	private void cancelColdTimer() {

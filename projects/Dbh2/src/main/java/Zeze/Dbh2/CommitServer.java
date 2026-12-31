@@ -1,7 +1,6 @@
 package Zeze.Dbh2;
 
 import java.util.Collections;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
@@ -10,10 +9,8 @@ import Zeze.Dbh2.Master.MasterAgent;
 import Zeze.Dbh2.Master.MasterTable;
 import Zeze.Net.AsyncSocket;
 import Zeze.Net.Connector;
-import Zeze.Net.ServiceConf;
 import Zeze.Util.AutoKey;
 import Zeze.Util.KVNotNull;
-import Zeze.Util.OutObject;
 import Zeze.Util.ShutdownHook;
 import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
@@ -99,13 +96,8 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 		var sc = config.getServiceConfMap().get(MasterAgent.eServiceName);
 		if (sc == null)
 			return null;
-		var name = new String[1];
-		sc.forEachConnector2(c -> {
-			if (!c.getHostNameOrAddress().isBlank() && c.getPort() > 0)
-				name[0] = c.getHostNameOrAddress() + "_" + c.getPort();
-			return false;
-		});
-		return name[0];
+		var c = sc.firstConnector();
+		return c != null && !c.getHostNameOrAddress().isBlank() && c.getPort() > 0 ? c.getName() : null;
 	}
 
 	/**
@@ -137,11 +129,6 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 			if (separator <= 0)
 				throw new IllegalArgumentException("Invalid Dbh2 Master: " + masterName);
 			var cfg = new Config();
-			var sc = new ServiceConf();
-			cfg.getServiceConfMap().put(MasterAgent.eServiceName, sc);
-			var outConnector = new OutObject<Connector>();
-			sc.tryGetOrAddConnector(masterName.substring(0, separator),
-					Integer.parseInt(masterName.substring(separator + 1)), true, outConnector);
 			var agentRef = new MasterAgent[1];
 			var masterService = new MasterAgent.Service(cfg) {
 				@Override
@@ -162,6 +149,9 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 					}
 				}
 			};
+			var connector = new Connector(masterName.substring(0, separator),
+					Integer.parseInt(masterName.substring(separator + 1)), true);
+			masterService.addConnector(connector);
 			var newAgent = new MasterAgent(cfg, null, null, masterService);
 			agentRef[0] = newAgent;
 			try {
@@ -175,7 +165,6 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 				} finally {
 					masterLock.unlock();
 				}
-				var connector = Objects.requireNonNull(outConnector.value);
 				long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(5_000L);
 				while (true) {
 					if (stopped)
@@ -410,8 +399,8 @@ public class CommitServer implements CommitRocks.CoordinatorHost, AutoCloseable 
 	public static void main(String[] args) throws Exception {
 		var config = args.length > 0 ? Config.load(args[0]) : null;
 		try (var server = new CommitServer(config)) {
-			var serviceConf = server.getCommit().getService().getConfig();
-			serviceConf.forEachAcceptor2(a -> {
+			var commitService = server.getCommit().getService();
+			commitService.forEachAcceptor2(a -> {
 				if (a.getPort() == 0) {
 					logger.warn("CommitServer started with dynamic Port=0 (bound={}); configure a fixed port in production so bucket Resolve(tid) can reconnect after restart.",
 							server.getAcceptorAddress());

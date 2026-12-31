@@ -84,21 +84,19 @@ public class Connector extends ReentrantLock {
 		this.isAutoReconnect = autoReconnect;
 	}
 
+	/** 保留 XML Class 扩展的构造签名。 */
 	public Connector(Element self) {
-		hostNameOrAddress = self.getAttribute("HostNameOrAddress");
-		this.url = self.getAttribute("Url");
-		if (url.isBlank()) {
-			port = Integer.parseInt(self.getAttribute("Port"));
-			name = hostNameOrAddress + '_' + port;
-		} else {
-			port = 0;
-			name = url;
-		}
-		String attr = self.getAttribute("IsAutoReconnect");
-		isAutoReconnect = !attr.isEmpty() && Boolean.parseBoolean(attr);
-		attr = self.getAttribute("MaxReconnectDelay");
-		if (!attr.isEmpty())
-			setMaxReconnectDelay(Integer.parseInt(attr) * 1000);
+		this(new ConnectorConf(self, false));
+	}
+
+	public Connector(ConnectorConf conf) {
+		hostNameOrAddress = conf.getHostNameOrAddress();
+		port = conf.getPort();
+		url = conf.getUrl();
+		name = conf.getName();
+		isAutoReconnect = conf.isAutoReconnect();
+		maxReconnectDelay = conf.getMaxReconnectDelay();
+		initialReconnectDelay = conf.getInitialReconnectDelay();
 	}
 
 	public final int getMaxReconnectDelay() {

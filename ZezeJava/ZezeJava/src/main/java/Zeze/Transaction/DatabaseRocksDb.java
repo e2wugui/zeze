@@ -6,6 +6,7 @@ import java.util.Set;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import Zeze.Util.OutObject;
 import Zeze.Util.RocksDatabase;
@@ -20,7 +21,8 @@ public class DatabaseRocksDb extends Database {
 	private final String homePath;
 	private volatile @Nullable RocksDatabase rocksDb;
 	// 写选项由 DatabaseUrl 的 ?sync=true 决定（默认普通写）。
-	private final WriteOptions writeOptions;
+	private final boolean sync;
+	private WriteOptions writeOptions;
 
 	public DatabaseRocksDb(@Nullable Application zeze, Config.DatabaseConf conf) {
 		this(zeze, conf, false);
@@ -47,22 +49,15 @@ public class DatabaseRocksDb extends Database {
 			}
 			homePath = homePath.substring(0, queryIndex);
 		}
-		writeOptions = syncWrite
-				? RocksDatabase.getSyncWriteOptions() : RocksDatabase.getDefaultWriteOptions();
+		sync = syncWrite;
 		this.homePath = homePath;
 		if (deferred)
 			setDirectOperates(new NullOperates());
-		else
-			openRocksDb();
 	}
 
-	public void openLocal() {
-		if (rocksDb != null)
-			throw new IllegalStateException("database already opened: " + getDatabaseUrl());
-		openRocksDb();
-	}
-
-	private void openRocksDb() {
+	@Override
+	protected void startDatabase() {
+		writeOptions = sync ? RocksDatabase.getSyncWriteOptions() : RocksDatabase.getDefaultWriteOptions();
 		RocksDatabase db;
 		try {
 			db = new RocksDatabase(homePath);
@@ -70,17 +65,7 @@ public class DatabaseRocksDb extends Database {
 			throw Task.forceThrow(e);
 		}
 		rocksDb = db;
-		try {
-			setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesRocksDb());
-		} catch (Throwable failure) {
-			try {
-				db.close();
-			} catch (Throwable closeFailure) {
-				if (closeFailure != failure)
-					failure.addSuppressed(closeFailure);
-			}
-			throw failure;
-		}
+		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesRocksDb());
 	}
 
 	private RocksDatabase requireRocksDb() {
@@ -91,19 +76,12 @@ public class DatabaseRocksDb extends Database {
 	}
 
 	@Override
-	public void close() {
+	protected void closeDatabase(Cleanup errors) {
 		logger.info("Close: {}", getDatabaseUrl());
-		try {
-			super.close();
-		} finally {
-			var db = rocksDb;
-			if (db != null && !db.isClosed()) {
-				try {
-					db.getRocksDb().syncWal();
-				} catch (RocksDBException ignored) {
-				}
-				db.close();
-			}
+		var db = rocksDb;
+		if (db != null && !db.isClosed()) {
+			errors.run(() -> db.getRocksDb().syncWal());
+			errors.run(db::close);
 		}
 	}
 

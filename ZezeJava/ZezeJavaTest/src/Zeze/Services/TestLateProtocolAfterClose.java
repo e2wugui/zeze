@@ -88,7 +88,7 @@ public class TestLateProtocolAfterClose {
 
 	private static Agent newAgent(int port) throws Exception {
 		var agent = new Agent(new Config());
-		agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", port));
+		agent.getClient().addConnector(new Connector("127.0.0.1", port));
 		return agent;
 	}
 

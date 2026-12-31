@@ -14,6 +14,7 @@ public class TestPhysicalTableName {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/db");
 		var db = new Database(null, manager, conf);
+		db.start();
 		try {
 			clearInvocations(manager);
 			for (var name : new String[]{"prefix___", "", ".", "..", "p___a/b", "a:b"})

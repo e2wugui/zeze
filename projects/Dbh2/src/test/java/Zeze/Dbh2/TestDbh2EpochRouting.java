@@ -312,6 +312,7 @@ public class TestDbh2EpochRouting {
 			dbConf.setDatabaseUrl("dbh2://127.0.0.1:11000/db");
 			dbConf.setName("dbh2");
 			var database = new Database(null, manager, dbConf);
+			database.start();
 			var table = (Database.Dbh2Table)database.openTable("t1", 1);
 			table.waitReady();
 
@@ -458,6 +459,7 @@ public class TestDbh2EpochRouting {
 			dbConf.setDatabaseUrl("dbh2://127.0.0.1_11000/db");
 			dbConf.setName("dbh2");
 			var database = new Database(null, manager, dbConf);
+			database.start();
 			var table = (Database.Dbh2Table)database.openTable("t1", 1);
 			table.waitReady();
 

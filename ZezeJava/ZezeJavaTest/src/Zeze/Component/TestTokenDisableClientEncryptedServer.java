@@ -37,7 +37,7 @@ public class TestTokenDisableClientEncryptedServer {
 		try (var server = new TokenTestServer(tempDir)) {
 			int port = server.start(conf);
 			Assertions.assertEquals(Constant.eEncryptTypeAesNoSecureIp,
-					java.util.Objects.requireNonNull(server.token.getService()).getConfig().getHandshakeOptions().getEncryptType());
+					java.util.Objects.requireNonNull(server.token.getService()).getHandshakeOptions().getEncryptType());
 			var tokenClient = new Token.TokenClient(null).start("127.0.0.1", port); // 客户端保持全Disable
 			try {
 				// 修复前：waitReady立即返回（快速路径），newToken明文发出即被服务端门禁拒绝断连，

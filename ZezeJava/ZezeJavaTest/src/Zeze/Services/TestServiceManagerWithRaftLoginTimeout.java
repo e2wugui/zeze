@@ -63,6 +63,20 @@ public class TestServiceManagerWithRaftLoginTimeout {
 		Files.deleteIfExists(requireNonNull(raftXmlFile));
 	}
 
+	@Test
+	void applicationSessionNameDoesNotChangeSharedConfig() throws Exception {
+		var config = Config.load();
+		config.setServiceManager("raft");
+		var sm = requireNonNull(config.getServiceManagerConf());
+		sm.setRaftXml(requireNonNull(raftXmlFile).toString());
+		sm.setSessionName("");
+		try (var first = requireNonNull(Zeze.Application.createServiceManager(config, "first"));
+			 var second = requireNonNull(Zeze.Application.createServiceManager(config, "second"))) {
+			Assertions.assertEquals("", sm.getSessionName());
+			Assertions.assertNotSame(first, second);
+		}
+	}
+
 	private static ServiceManagerAgentWithRaft newAgent(long loginTimeout) throws Exception {
 		var config = Config.load();
 		requireNonNull(config.getServiceManagerConf()).setRaftXml(requireNonNull(raftXmlFile).toString());
@@ -173,9 +187,9 @@ public class TestServiceManagerWithRaftLoginTimeout {
 			raftClientField.setAccessible(true);
 			var raftClient = (Zeze.Raft.Agent)requireNonNull(raftClientField.get(agent));
 
-			var genField = Zeze.Raft.Agent.class.getDeclaredField("uniqueRequestIdGenerator");
-			genField.setAccessible(true);
-			var gen = (Zeze.Util.PersistentAtomicLong)requireNonNull(genField.get(raftClient));
+			var requestIds = Zeze.Raft.Agent.class.getDeclaredMethod("requestIds");
+			requestIds.setAccessible(true);
+			var gen = (Zeze.Util.PersistentAtomicLong)requireNonNull(requestIds.invoke(raftClient));
 			long idBefore = gen.next();
 
 			var pendingField = Zeze.Raft.Agent.class.getDeclaredField("pending");

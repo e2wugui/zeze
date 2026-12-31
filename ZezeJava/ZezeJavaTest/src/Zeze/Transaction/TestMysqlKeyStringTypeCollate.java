@@ -23,6 +23,7 @@ public class TestMysqlKeyStringTypeCollate {
 		conf.setDruidConf(new Config.DruidConf());
 		conf.setDisableOperates(true); // 不创建 Operates（其构造会连库建表/过程）
 		db = new DatabaseMySql(null, conf);
+		db.start();
 	}
 
 	@AfterEach

@@ -59,7 +59,7 @@ public class TestDbh2ProxyNoDelay {
 		var cfg = new Config();
 		var server = new Zeze.Raft.Server(null, "Zeze.Raft.Server", cfg);
 		try {
-			assertEquals(Boolean.TRUE, server.getConfig().getSocketOptions().getNoDelay());
+			assertEquals(Boolean.TRUE, server.getSocketOptions().getNoDelay());
 			assertNull(cfg.getDefaultServiceConf().getSocketOptions().getNoDelay());
 		} finally {
 			server.stop();

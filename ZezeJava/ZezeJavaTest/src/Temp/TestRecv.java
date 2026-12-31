@@ -13,11 +13,11 @@ public class TestRecv extends Service {
 		super(name);
 
 		var config = new Selectors.Config();
-//		var sendBuffer = getConfig().getSocketOptions().getSendBuffer();
+//		var sendBuffer = getSocketOptions().getSendBuffer();
 //		if (sendBuffer != null)
 			config.bbPoolBlockSize = 65536;//sendBuffer;
 		config.selectTimeout = -1;
-//		var recvBuffer = getConfig().getSocketOptions().getReceiveBuffer();
+//		var recvBuffer = getSocketOptions().getReceiveBuffer();
 //		if (recvBuffer != null)
 			config.readBufferSize = 32768;
 		setSelectors(new Selectors("Linkd", 1, config));

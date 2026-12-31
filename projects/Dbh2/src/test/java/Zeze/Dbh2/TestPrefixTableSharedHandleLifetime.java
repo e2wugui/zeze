@@ -38,6 +38,7 @@ public class TestPrefixTableSharedHandleLifetime {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixLifetime");
 		var database = new Database(null, manager, conf);
+		database.start();
 		try {
 			var first = database.openTable("first___shared", 1);
 			var second = database.openTable("second___shared", 2);

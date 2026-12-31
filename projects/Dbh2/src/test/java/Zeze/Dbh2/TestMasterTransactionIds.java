@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.function.LongSupplier;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Util.Task;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ public class TestMasterTransactionIds {
 		var cfg = new Config();
 		cfg.setServiceManager("disable");
 		var sc = new ServiceConf();
-		sc.addAcceptor(new Acceptor(0, "127.0.0.1"));
+		sc.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 		cfg.getServiceConfMap().put("Zeze.Dbh2.Commit", sc);
 		var prior = System.getProperty(COMMIT_ROCKS_HOME_PROPERTY);
 		System.setProperty(COMMIT_ROCKS_HOME_PROPERTY, home.toString());

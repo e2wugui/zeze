@@ -92,7 +92,7 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	public void startAndWaitConnectionReady() {
 		try {
 			service.start();
-			service.getConfig().forEachConnector(Connector::WaitReady);
+			service.forEachConnector(Connector::WaitReady);
 		} catch (Exception e) {
 			try {
 				service.stop();

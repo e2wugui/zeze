@@ -18,15 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * Producer 构造失败回滚（构造侧半边）：构造器把 RegisterZezeTables 放在 try 块第2行，
- * 失败补偿只覆盖 liveInstances 计数——注册之后、initialized=true 之前的失败（如
- * copyRoutingIdentity 对问题 clientConfig 的异常）使 tSent 残留 Application 注册表且
- * 半构造对象不可达（无人再为它调 stop()/反注册），同一 Application 重建必撞
- * duplicate table（addTable 表 id 查重），本 app 的事务消息能力不可恢复。
- * 修复：!initialized 分支对注册成功过的构造补对称反注册（与 stop 侧同一配对不变量）；
- * 失败点在 RegisterZezeTables 自身（注册未发生）时不得反注册注册者的活表。
- */
+/** 先复制客户端配置，再登记 tSent。构造失败不得留下登记，也不得移除已有实例的表。 */
 @Fast
 @ResourceLock("rocketmq.producer.processSlot") // 与其他构造 Producer 的用例串行（共享进程级 liveInstances 计数）
 @Extra
@@ -65,13 +57,11 @@ public class TestProducerCtorFailRebuildsSameApplication {
 		return ((java.util.concurrent.atomic.AtomicInteger)field.get(null)).get();
 	}
 
-	/** 注册后失败（copyRoutingIdentity首字段抛出）必须反注册tSent：同app重建不得撞
-	 * duplicate table（修复前：只归还计数，表注册泄漏，重建永久阻断）。 */
 	@Test
-	public void ctorFailAfterRegisterRollsBackForRebuild() throws Exception {
+	public void invalidConfigLeavesTableAvailableForRebuild() throws Exception {
 		int before = liveInstances();
-		var failure = new RuntimeException("injected ctor failure after register");
-		// 注入点：copyRoutingIdentity在RegisterZezeTables之后调用，且首个读取就是getNamesrvAddr。
+		var failure = new RuntimeException("injected config read failure");
+		// 注入点：copyRoutingIdentity在RegisterZezeTables之前调用，且首个读取就是getNamesrvAddr。
 		var boom = new ClientConfig() {
 			@Override
 			public String getNamesrvAddr() {
@@ -81,11 +71,11 @@ public class TestProducerCtorFailRebuildsSameApplication {
 		assertSame(failure, assertThrows(RuntimeException.class, () -> new Producer(app, "testCtorRollback", boom)));
 		assertEquals(before, liveInstances());
 		var p = assertDoesNotThrow(() -> new Producer(app, "testCtorRollback", new ClientConfig()),
-				"构造失败必须反注册tSent（与计数归还对称的生命周期配对），同app重建不得撞duplicate table");
+				"配置读取失败后应能在同一个应用中重建 Producer");
 		p.stop();
-		// 回滚后stop侧路径同样不受污染：stop→重建仍可行。
+		// 关闭未启动的 Producer 也应移除本地表登记。
 		var p2 = assertDoesNotThrow(() -> new Producer(app, "testCtorRollback", new ClientConfig()),
-				"回滚干净后stop→重建路径不回归");
+				"未启动就 stop 也应允许重新登记表");
 		p2.stop();
 	}
 
@@ -100,7 +90,7 @@ public class TestProducerCtorFailRebuildsSameApplication {
 					() -> new Producer(app, "testCtorFailAtReg", new ClientConfig()),
 					"在线实例的表仍注册中，第二次构造应在RegisterZezeTables处失败");
 			assertTrue(ex.getMessage().contains("duplicate table"), ex::getMessage);
-			assertEquals(before + 1, liveInstances());
+			assertEquals(before, liveInstances());
 			assertSame(p1._tSent, app.getTable(p1._tSent.getId()),
 					"注册未发生的失败构造不得反注册在线实例的tSent（removeTable按id/name删）");
 		} finally {

@@ -112,7 +112,7 @@ final class SmRaftTestCluster implements AutoCloseable {
 		// 有界重试：失败连接remove+stop后按当前leader重建（CommitThenResponse.Peer.connect同款）。
 		for (int attempt = 1; ; ++attempt) {
 			var connector = new Connector("127.0.0.1", leaderPort(), false);
-			peer.getConfig().addConnector(connector);
+			peer.addConnector(connector);
 			peer.start();
 			try {
 				peer.socket = connector.WaitReady();
@@ -120,7 +120,7 @@ final class SmRaftTestCluster implements AutoCloseable {
 			} catch (Exception e) { // 超时经Task.forceThrow sneaky-throw受检TimeoutException，编译期不可见
 				if (!(e instanceof java.util.concurrent.TimeoutException) || attempt >= 6)
 					throw e;
-				peer.getConfig().removeConnector(connector);
+				peer.removeConnector(connector);
 				connector.stop();
 				//noinspection BusyWait
 				Thread.sleep(200);

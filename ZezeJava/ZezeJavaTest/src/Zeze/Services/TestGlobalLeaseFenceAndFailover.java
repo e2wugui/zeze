@@ -151,7 +151,15 @@ public class TestGlobalLeaseFenceAndFailover {
 
 		@Override
 		public void close() throws Exception {
-			app.stop();
+			try {
+				app.stop();
+			} catch (Application.LeaseHaltedError halted) {
+				// 故障注入允许租约熔断；停机仍须完成，其他异常不得被掩盖。
+				org.junit.jupiter.api.Assertions.assertTrue(app.isHalted());
+				org.junit.jupiter.api.Assertions.assertEquals(Application.StartState.eStopped, app.getStartState());
+				for (var error : halted.getSuppressed())
+					org.junit.jupiter.api.Assertions.assertInstanceOf(Application.LeaseHaltedError.class, error);
+			}
 		}
 	}
 
@@ -669,8 +677,11 @@ public class TestGlobalLeaseFenceAndFailover {
 			Assertions.assertTrue(app.isHalted(), "Multi-DB partial commit failure must immediately TAINTED_HALT");
 			Assertions.assertEquals(1, db2CommitCalls.get(), "Multi-DB uncertain commit must NOT retry/replay");
 		} finally {
-			app.stop();
-			global.stop();
+			try {
+				Assertions.assertThrows(Application.LeaseHaltedError.class, app::stop);
+			} finally {
+				global.stop();
+			}
 		}
 	}
 
@@ -1771,7 +1782,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			var agentA = a.agent();
 			a.write(2L, 456);
 			failFlush.set(true);
-			a.app.stop();
+			Assertions.assertThrows(Application.LeaseHaltedError.class, a.app::stop);
 			Assertions.assertEquals(44002, a.haltExitCode.get(),
 					"P0-4: Undrained checkpoint stop must trigger TAINTED_HALT(44002) and refuse NormalClose");
 			Assertions.assertEquals(GlobalAgent.LeaseState.TAINTED_HALT, agentA.getLeaseState(),
@@ -1877,7 +1888,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			var sessions = (Zeze.Util.LongConcurrentHashMap<Object>)readField(global, "sessions");
 			var agentA = a.agent();
 			ga.markSummaryTainted();
-			a.app.stop();
+			Assertions.assertThrows(Application.LeaseHaltedError.class, a.app::stop);
 			Assertions.assertNotEquals(GlobalAgent.LeaseState.RELEASED, agentA.getLeaseState(),
 					"R4 P1-2: Summary-tainted Agent.close() must NOT mark RELEASED via NormalClose");
 			Assertions.assertNotNull(sessions.get(baseId),
@@ -2894,6 +2905,7 @@ public class TestGlobalLeaseFenceAndFailover {
 					Application.class, Config.DatabaseConf.class, com.mongodb.client.MongoClient.class);
 			mongoCtor.setAccessible(true);
 			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			mongoDb.start();
 			try {
 				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1, 2, 3}));
 				org.mockito.Mockito.verify(mockCol, org.mockito.Mockito.atLeastOnce())
@@ -3047,6 +3059,7 @@ public class TestGlobalLeaseFenceAndFailover {
 					Application.class, Config.DatabaseConf.class, com.mongodb.client.MongoClient.class);
 			mongoCtor.setAccessible(true);
 			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			mongoDb.start();
 			try {
 				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{7}));
 				mongoDb.ensureLeaseFenceTable();
@@ -3202,6 +3215,7 @@ public class TestGlobalLeaseFenceAndFailover {
 					Application.class, Config.DatabaseConf.class, com.mongodb.client.MongoClient.class);
 			mongoCtor.setAccessible(true);
 			var mongoDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			mongoDb.start();
 			try {
 				mongoDb.requireDirectOperates().getDataWithVersion(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{9}));
 				org.mockito.Mockito.verify(mockCol).withReadConcern(com.mongodb.ReadConcern.LINEARIZABLE);
@@ -3232,6 +3246,7 @@ public class TestGlobalLeaseFenceAndFailover {
 			org.mockito.Mockito.clearInvocations(mockCol, mockFind);
 			mongoConf.setMongoFindReadConcern(Config.MongoFindReadConcern.LINEARIZABLE);
 			var strictDb = mongoCtor.newInstance(null, mongoConf, mockClient);
+			strictDb.start();
 			try {
 				var tbl = (Zeze.Transaction.DatabaseMongoDb.TableMongoDb)strictDb.openTable("t_strict", 2);
 				tbl.find(Zeze.Serialize.ByteBuffer.Wrap(new byte[]{1}));

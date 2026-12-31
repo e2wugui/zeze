@@ -4,40 +4,6 @@ package demo;
 import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractApp extends Zeze.AppBase {
-    @FunctionalInterface
-    protected interface Factory {
-        App build(Core core) throws Exception;
-    }
-
-    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {
-        var core = new Core(config);
-        try {
-            return assemble(factory.build(core));
-        } catch (Throwable failure) {
-            rollbackUninitialized(core.Zeze, failure);
-            throw failure;
-        }
-    }
-
-    public static final class Core {
-        public final Zeze.Application Zeze;
-        public final demo.TestServer TestServer;
-
-        public Core() throws Exception {
-            this(null);
-        }
-
-        public Core(Zeze.@Nullable Config config) throws Exception {
-            this.Zeze = new Zeze.Application("ZezeJavaTest", config);
-            try {
-                this.TestServer = new demo.TestServer(this.Zeze);
-            } catch (Throwable e) {
-                this.Zeze.closeUninitialized(e);
-                throw e;
-            }
-        }
-    }
-
     public final Zeze.Application Zeze;
 
     public final demo.TestServer TestServer;
@@ -52,32 +18,22 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final demo.ModuleGTable.ModuleModuleGTable demo_ModuleGTable;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this(new Core(config));
+        this.Zeze = new Zeze.Application("ZezeJavaTest", config);
+        this.TestServer = new demo.TestServer(this.Zeze);
+        var _modules_ = createModules(moduleClasses());
+        this.demo_Game = (demo.Game.ModuleGame)_modules_[0];
+        this.demo_web = (demo.web.ModuleWeb)_modules_[1];
+        this.demo_Module1 = (demo.Module1.ModuleModule1)_modules_[2];
+        this.demo_Module1_Module11 = (demo.Module1.Module11.ModuleModule11)_modules_[3];
+        this.demo_M6 = (demo.M6.ModuleM6)_modules_[4];
+        this.demo_M6_M7 = (demo.M6.M7.ModuleM7)_modules_[5];
+        this.TaskTest_TaskExt = (TaskTest.TaskExt.ModuleTaskExt)_modules_[6];
+        this.demo_ModuleGTable = (demo.ModuleGTable.ModuleModuleGTable)_modules_[7];
     }
 
-    protected AbstractApp(Core core) throws Exception {
-        this.Zeze = core.Zeze;
-        this.TestServer = core.TestServer;
-        try {
-            this.Zeze.initialize(this);
-            var _modules_ = createModules(moduleClasses());
-            this.demo_Game = (demo.Game.ModuleGame)_modules_[0];
-            this.demo_web = (demo.web.ModuleWeb)_modules_[1];
-            this.demo_Module1 = (demo.Module1.ModuleModule1)_modules_[2];
-            this.demo_Module1_Module11 = (demo.Module1.Module11.ModuleModule11)_modules_[3];
-            this.demo_M6 = (demo.M6.ModuleM6)_modules_[4];
-            this.demo_M6_M7 = (demo.M6.M7.ModuleM7)_modules_[5];
-            this.TaskTest_TaskExt = (TaskTest.TaskExt.ModuleTaskExt)_modules_[6];
-            this.demo_ModuleGTable = (demo.ModuleGTable.ModuleModuleGTable)_modules_[7];
-        } catch (Throwable e) {
-            rollbackUninitialized(e);
-            throw e;
-        }
-    }
-
-    protected static App assemble(App app) throws Exception {
-        app.initializeModules(app.demo_Game, app.demo_web, app.demo_Module1, app.demo_Module1_Module11, app.demo_M6, app.demo_M6_M7, app.TaskTest_TaskExt, app.demo_ModuleGTable);
-        return app;
+    protected final void initializeModules() throws Exception {
+        Zeze.initialize(this);
+        super.initializeModules(demo_Game, demo_web, demo_Module1, demo_Module1_Module11, demo_M6, demo_M6_M7, TaskTest_TaskExt, demo_ModuleGTable);
     }
 
     @Override

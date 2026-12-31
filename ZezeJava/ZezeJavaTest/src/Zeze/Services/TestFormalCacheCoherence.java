@@ -156,7 +156,7 @@ public class TestFormalCacheCoherence {
 				return 0;
 			}, TransactionLevel.None, DispatchMode.Direct));
 			var connector = new Connector("127.0.0.1", port, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 			start();
 			socket = connector.WaitReady();
 			if (relogin) {
@@ -400,6 +400,8 @@ public class TestFormalCacheCoherence {
 			Assertions.assertThrows(Application.LeaseHaltedError.class, () -> a.app.checkpointRun());
 			Assertions.assertEquals(52, b.read());
 			Assertions.assertEquals(52, java.util.Objects.requireNonNull(b.table.selectFromDatabase(1L)).getInt_1());
+			Assertions.assertThrows(Application.LeaseHaltedError.class, a.app::stop);
+			Assertions.assertEquals(Application.StartState.eStopped, a.app.getStartState());
 		}
 	}
 }

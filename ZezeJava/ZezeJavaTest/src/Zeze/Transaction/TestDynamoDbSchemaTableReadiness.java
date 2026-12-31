@@ -35,6 +35,7 @@ public class TestDynamoDbSchemaTableReadiness {
 	@Test
 	public void newlyCreatedSchemaTableCanBeReadImmediately() {
 		var database = new DatabaseDynamoDb(null, config(), new CreatingSchemaClient(false));
+		database.start();
 		try {
 			var result = requireNonNull(database.getDirectOperates()).getDataWithVersion(key());
 			assertEquals(0, requireNonNull(result).version);
@@ -47,6 +48,7 @@ public class TestDynamoDbSchemaTableReadiness {
 	@Test
 	public void newlyCreatedSchemaTableCanSaveMetadataImmediately() {
 		var database = new DatabaseDynamoDb(null, config(), new CreatingSchemaClient(false));
+		database.start();
 		try {
 			var data = new byte[]{11, 22, 33};
 			var saved = requireNonNull(database.getDirectOperates()).saveDataWithSameVersion(key(), ByteBuffer.Wrap(data), 0);
@@ -63,6 +65,7 @@ public class TestDynamoDbSchemaTableReadiness {
 	@Test
 	public void schemaTableBeingCreatedByAnotherInstanceCanBeReadImmediately() {
 		var database = new DatabaseDynamoDb(null, config(), new CreatingSchemaClient(true));
+		database.start();
 		try {
 			var result = requireNonNull(database.getDirectOperates()).getDataWithVersion(key());
 			assertEquals(0, requireNonNull(result).version);

@@ -50,7 +50,7 @@ public class TestDynamoClientConstruction {
 	private static void verifyFailure(boolean duringCreate, @Nullable RuntimeException closeFailure) {
 		var client = new Client(duringCreate, closeFailure);
 		var thrown = Assertions.assertThrows(IllegalStateException.class,
-				() -> new DatabaseDynamoDb(null, new Config.DatabaseConf(), client));
+				() -> new DatabaseDynamoDb(null, new Config.DatabaseConf(), client).start());
 		Assertions.assertSame(client.failure, thrown);
 		Assertions.assertEquals(1, client.closes, "unpublished client must be shut down");
 		if (closeFailure != null)
@@ -70,5 +70,27 @@ public class TestDynamoClientConstruction {
 	@Test
 	public void shutdownFailureIsSuppressedByTheInitializationFailure() {
 		verifyFailure(false, new IllegalStateException("shutdown failed"));
+	}
+
+	@Test
+	public void closeIsIdempotentAndRejectsSubsequentStart() {
+		var client = new Client(true, null);
+		var db = new DatabaseDynamoDb(null, new Config.DatabaseConf(), client);
+		var thrown = Assertions.assertThrows(IllegalStateException.class, () -> {
+			try (db) {
+				db.start();
+			}
+		});
+		Assertions.assertSame(client.failure, thrown);
+		Assertions.assertEquals(1, client.closes, "try-with-resources close after failed start must be idempotent");
+		db.close();
+		Assertions.assertEquals(1, client.closes);
+
+		var unstartedClient = new Client(false, null);
+		var unstarted = new DatabaseDynamoDb(null, new Config.DatabaseConf(), unstartedClient);
+		unstarted.close();
+		unstarted.close();
+		Assertions.assertEquals(1, unstartedClient.closes);
+		Assertions.assertThrows(IllegalStateException.class, unstarted::start);
 	}
 }

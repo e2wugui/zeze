@@ -40,6 +40,7 @@ public final class TestDatabaseTikv {
 		conf.setDistTxn(true);
 		conf.setDisableOperates(true);
 		var db = new DatabaseTikv(null, conf);
+		db.start();
 		try {
 			var name = "test_tikv_fence_" + java.util.UUID.randomUUID().toString().replace("-", "");
 			var table = db.openTable(name, StableHash.hash32(name));

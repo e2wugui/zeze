@@ -42,6 +42,7 @@ public class TestDatabaseBatchLifecycle {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl(directory.resolve("db").toString());
 		var db = new DatabaseRocksDb(null, conf);
+		db.start();
 		try {
 			assertCompletionConsumesWrites(db, (Database.AbstractKVTable)db.openTable("records", 0));
 		} finally {
@@ -97,6 +98,7 @@ public class TestDatabaseBatchLifecycle {
 		var conf = new Config.DatabaseConf();
 		conf.setDisableOperates(true);
 		var db = new DatabaseDynamoDb(null, conf, client);
+		db.start();
 		try (var txn = db.beginTransaction()) {
 			var table = (Database.AbstractKVTable)db.openTable("records", 0);
 			table.replace(txn, ByteBuffer.Wrap(new byte[]{1}), ByteBuffer.Wrap(new byte[]{2}));

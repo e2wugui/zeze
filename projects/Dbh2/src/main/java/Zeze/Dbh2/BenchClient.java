@@ -30,7 +30,9 @@ public class BenchClient {
 		databaseConf.setDatabaseType(Config.DbType.Dbh2);
 		databaseConf.setDatabaseUrl("dbh2://" + masterIp + ":" + masterPort + "/dbh2TestDb");
 		databaseConf.setName("dbh2");
-		return new Database(null, dbh2AgentManager, databaseConf);
+		var db = new Database(null, dbh2AgentManager, databaseConf);
+		db.start();
+		return db;
 	}
 
 	public static void main(String[] args) {

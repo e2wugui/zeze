@@ -73,6 +73,7 @@ public class TestJdbcHalt {
 
 			logger.info("init mysql client ...");
 			var mysql = new DatabaseMySql(null, dbConf);
+			mysql.start();
 			var tables = new DatabaseMySql.TableMysql[tableCount];
 			for (int i = 0; i < tableCount; i++) {
 				var tableName = "TestJdbcHalt" + i;

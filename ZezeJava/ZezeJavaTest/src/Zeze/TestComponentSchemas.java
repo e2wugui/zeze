@@ -588,8 +588,6 @@ public class TestComponentSchemas {
 
 	public static class ConcreteExtensionModule extends AbstractExtensionModule {
 		public ConcreteExtensionModule(AppBase app) {
-			// 构造期间扩展应已注册，可直接校验动态编解码。
-			assertNotNull(Zeze.Builtin.Timer.TimerCustomData.REGISTRY.create(BTimerPayload.TYPEID));
 		}
 	}
 
@@ -608,12 +606,12 @@ public class TestComponentSchemas {
 
 	public static class ConcreteClientExtensionModule extends AbstractClientExtensionModule {
 		public ConcreteClientExtensionModule(AppBase app) {
-			assertNotNull(CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+			org.junit.jupiter.api.Assertions.assertNull(CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
 		}
 	}
 
 	@Test
-	public void appBaseCreateModulesRegistersRuntimeExtensionsWithoutZeze() {
+	public void appBaseStartRegistersRuntimeExtensionsWithoutZeze() throws Exception {
 		var appBase = new AppBase() {
 			@Override
 			public @org.jspecify.annotations.Nullable Application getZeze() {
@@ -623,7 +621,10 @@ public class TestComponentSchemas {
 		var created = appBase.createModules(new Class<?>[]{ConcreteClientExtensionModule.class});
 		assertEquals(1, created.length);
 		assertInstanceOf(ConcreteClientExtensionModule.class, created[0]);
-		assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+		try (appBase) {
+			appBase.start();
+			assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+		}
 	}
 
 	private static SchemaSnapshot container(String type) {
@@ -664,6 +665,7 @@ public class TestComponentSchemas {
 			assertEquals(1, created.length);
 			assertInstanceOf(ConcreteExtensionModule.class, created[0]);
 			app.assembleAndPrecheckSchema();
+			assertNotNull(Zeze.Builtin.Timer.TimerCustomData.REGISTRY.create(BTimerPayload.TYPEID));
 			assertTrue(app.getSchemaSnapshot().beans().containsKey(PAYLOAD));
 			assertEquals(PAYLOAD, app.getSchemaSnapshot().beans().get(TIMER).fields().get(4).dynamicBeans().get(BTimerPayload.TYPEID));
 		} finally {

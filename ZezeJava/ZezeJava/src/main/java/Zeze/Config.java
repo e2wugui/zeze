@@ -14,6 +14,7 @@ import Zeze.Transaction.DatabaseMemory;
 import Zeze.Transaction.DatabaseMongoDb;
 import Zeze.Transaction.DatabaseMySql;
 import Zeze.Transaction.DatabasePostgreSQL;
+import Zeze.Transaction.DatabaseProvider;
 import Zeze.Transaction.DatabaseRocksDb;
 import Zeze.Transaction.DatabaseSqlServer;
 import Zeze.Transaction.DatabaseTikv;
@@ -465,42 +466,26 @@ public final class Config {
 		var hasDatabase = !zeze.isNoDatabase();
 		var localName = localDatabaseName(getServerId());
 		var localRoot = hasDatabase ? new File(".").getCanonicalFile().toPath() : null;
-		// 任一库构造失败时关闭已建库，避免句柄或目录锁泄漏。
-		try {
-			for (var db : getDatabaseConfMap().values()) {
-				if (localRoot != null) {
-					if (localName.equals(db.name))
-						throw new IllegalStateException("reserved database name=" + localName);
-					if (db.databaseType == DbType.RocksDb) {
-						var dir = new File(db.databaseUrl.split("\\?", 2)[0]).getCanonicalFile().toPath();
-						if (dir.startsWith(localRoot) && dir.getNameCount() > localRoot.getNameCount()
-								&& dir.getName(localRoot.getNameCount()).toString().matches("(?i)zeze_local_[0-9]+"))
-							throw new IllegalStateException("reserved database directory=" + dir);
-					}
+		for (var db : getDatabaseConfMap().values()) {
+			if (localRoot != null) {
+				if (localName.equals(db.name))
+					throw new IllegalStateException("reserved database name=" + localName);
+				if (db.databaseType == DbType.RocksDb) {
+					var dir = new File(db.databaseUrl.split("\\?", 2)[0]).getCanonicalFile().toPath();
+					if (dir.startsWith(localRoot) && dir.getNameCount() > localRoot.getNameCount()
+							&& dir.getName(localRoot.getNameCount()).toString().matches("(?i)zeze_local_[0-9]+"))
+						throw new IllegalStateException("reserved database directory=" + dir);
 				}
-				map.put(db.name, createDatabase(zeze, db));
 			}
-			if (hasDatabase) {
-				var localConf = new DatabaseConf();
-				localConf.setName(localName);
-				localConf.setDatabaseUrl(localName);
-				localConf.setDatabaseType(DbType.RocksDb);
-				localConf.setDisableOperates(true);
-				map.put(localName, DatabaseRocksDb.createLocal(zeze, localConf));
-			}
-		} catch (Throwable e) {
-			closeDatabasesQuietly(map.values());
-			throw e;
+			map.put(db.name, createDatabase(zeze, db));
 		}
-	}
-
-	private static void closeDatabasesQuietly(Iterable<Database> databases) {
-		for (var db : databases) {
-			try {
-				db.close();
-			} catch (Throwable ce) { // logger.error
-				logger.error("close database '{}' exception, continue", db.getDatabaseUrl(), ce);
-			}
+		if (hasDatabase) {
+			var localConf = new DatabaseConf();
+			localConf.setName(localName);
+			localConf.setDatabaseUrl(localName);
+			localConf.setDatabaseType(DbType.RocksDb);
+			localConf.setDisableOperates(true);
+			map.put(localName, DatabaseRocksDb.createLocal(zeze, localConf));
 		}
 	}
 
@@ -516,35 +501,47 @@ public final class Config {
 
 	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
 		// 清理所有用户配置的数据库，不构造也不触碰自动生成的本地 RocksDB。
-		var created = new HashMap<String, Database>();
+		var created = new ArrayList<Database>();
+		int started = 0;
+		DatabaseProvider provider = null;
+		var errors = new Zeze.Util.Cleanup();
 		try {
-			for (var dbConf : getDatabaseConfMap().values())
-				created.put(dbConf.name, createDatabase(zeze, dbConf));
-		} catch (Throwable e) {
-			closeDatabasesQuietly(created.values());
-			throw e;
-		}
-		try {
-			for (var db : created.values()) {
-				try {
-					db.requireDirectOperates().clearInUse(getServerId(), getGlobalCoordinatorHostNameOrAddress());
-				} catch (Throwable e) { // logger.error
-					logger.error("clearInUse '{}' exception, continue", db.getDatabaseUrl(), e);
-				}
+			for (var dbConf : getDatabaseConfMap().values()) {
+				if (dbConf.databaseType == DbType.Dbh2) {
+					if (provider == null)
+						provider = DatabaseProvider.load(DbType.Dbh2);
+					created.add(provider.createDatabase(null, this, dbConf));
+				} else
+					created.add(createDatabase(zeze, dbConf));
 			}
+			if (provider != null) {
+				Task.tryInitThreadPool(this, null, null);
+				provider.start();
+			}
+			for (var db : created) {
+				db.start();
+				started++;
+			}
+			for (var db : created)
+				errors.run(() -> db.requireDirectOperates().clearInUse(getServerId(), getGlobalCoordinatorHostNameOrAddress()));
+		} catch (Throwable failure) {
+			errors = new Zeze.Util.Cleanup(failure);
 		} finally {
-			closeDatabasesQuietly(created.values());
+			while (started > 0)
+				errors.run(created.get(--started)::close);
+			if (provider != null)
+				errors.run(provider::stop);
 		}
+		errors.throwIfFailed();
 	}
 
 	public void dropMysqlOperatesProcedures() {
 		for (var conf : getDatabaseConfMap().values()) {
 			if (conf.databaseType == DbType.MySql) {
 				var db = new DatabaseMySql(null, conf);
-				try {
+				db.start();
+				try (db) {
 					db.dropOperatesProcedures();
-				} finally {
-					db.close();
 				}
 			}
 		}
@@ -555,10 +552,9 @@ public final class Config {
 		for (var conf : getDatabaseConfMap().values()) {
 			if (conf.databaseType == DbType.SqlServer) {
 				var db = new DatabaseSqlServer(null, conf);
-				try {
+				db.start();
+				try (db) {
 					db.dropOperatesProcedures();
-				} finally {
-					db.close();
 				}
 			}
 		}
@@ -571,10 +567,9 @@ public final class Config {
 			throw new IllegalStateException("database not exist name=" + databaseName);
 		if (defDbConf.databaseType == DbType.MySql) {
 			var db = new DatabaseMySql(null, defDbConf);
-			try {
+			db.start();
+			try (db) {
 				db.requireDirectOperates().unlock();
-			} finally {
-				db.close();
 			}
 		}
 	}

@@ -28,6 +28,7 @@ public class TestDatabasePostgreSQL extends JdbcDatabaseContract {
 		Assumptions.assumeTrue(conf != null, "需要 PostgreSQL 测试库");
 		conf.setDisableOperates(true);
 		var db = new DatabasePostgreSQL(null, conf);
+		db.start();
 		try (var conn = db.dataSource.getConnection(); var sql = conn.createStatement()) {
 			conn.setAutoCommit(false);
 			try {

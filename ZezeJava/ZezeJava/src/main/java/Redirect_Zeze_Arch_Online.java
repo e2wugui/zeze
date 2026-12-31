@@ -3,8 +3,8 @@
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-public class Redirect_Zeze_Arch_Online extends Zeze.Arch.Online {
-    private final Zeze.Arch.RedirectBase _redirect_;
+public class Redirect_Zeze_Arch_Online extends Zeze.Arch.Online implements Zeze.Arch.Gen.GenModule.RedirectModule {
+    private Zeze.Arch.RedirectBase _redirect_;
 
     @Override
     protected void redirectRemoveLocal(int serverId, String account) {
@@ -35,7 +35,12 @@ public class Redirect_Zeze_Arch_Online extends Zeze.Arch.Online {
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public Redirect_Zeze_Arch_Online(Zeze.AppBase _app_) {
         super(_app_);
-        _redirect_ = _app_.requireZeze().requireRedirect();
+    }
+
+    @Override
+    @SuppressWarnings({"unchecked", "RedundantSuppression"})
+    public void bindRedirect(Zeze.Arch.RedirectBase redirect) {
+        _redirect_ = redirect;
 
         _redirect_.handles.put("Zeze.Arch.Online:redirectRemoveLocal", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.None, (_hash_, _params_) -> {

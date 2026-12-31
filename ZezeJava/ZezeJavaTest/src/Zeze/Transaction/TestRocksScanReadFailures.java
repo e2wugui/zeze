@@ -88,7 +88,9 @@ public class TestRocksScanReadFailures {
 		var conf = new Config.DatabaseConf();
 		conf.setDatabaseUrl(directory.toString());
 		conf.setDisableOperates(true);
-		return new DatabaseRocksDb(null, conf);
+		var db = new DatabaseRocksDb(null, conf);
+		db.start();
+		return db;
 	}
 
 	@ParameterizedTest

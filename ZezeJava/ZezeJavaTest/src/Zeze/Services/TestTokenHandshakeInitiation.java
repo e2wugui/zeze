@@ -57,7 +57,7 @@ public class TestTokenHandshakeInitiation {
 		var token = new Zeze.Services.Token();
 		var client = new TokenClient(new Config());
 		// 两侧对称配置（部署契约）：客户端同样按自身配置推迟OnHandshakeDone到握手完成
-		client.getConfig().getHandshakeOptions().setEncryptType(Constant.eEncryptTypeAesNoSecureIp);
+		client.getHandshakeOptions().setEncryptType(Constant.eEncryptTypeAesNoSecureIp);
 		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		try {
 			int port;

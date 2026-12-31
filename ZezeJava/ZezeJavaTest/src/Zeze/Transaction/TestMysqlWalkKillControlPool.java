@@ -172,6 +172,7 @@ public class TestMysqlWalkKillControlPool {
 		killer.set(0);
 		killSql.set(null);
 		var db = new DatabaseMySql(null, conf);
+		db.start();
 		try {
 			var method = DatabaseMySql.class.getDeclaredMethod("walkStreamed", String.class, DatabaseJdbc.JdbcWalkRow.class);
 			method.setAccessible(true);

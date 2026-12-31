@@ -83,7 +83,6 @@ public final class Task {
 	private static final AtomicLong criticalSystemExecuteCount = new AtomicLong();
 
 	static {
-		ShutdownHook.init();
 		setSystemOneByOneConcurrency(Runtime.getRuntime().availableProcessors());
 	}
 

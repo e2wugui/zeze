@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import Zeze.Config;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.Acceptor;
 import Zeze.Net.ServiceConf;
 import Zeze.Util.Task;
@@ -64,20 +65,13 @@ public class TestTokenStartStopsHalfService {
 			int port2 = freePort();
 			var conf = new Config();
 			var sconf = new ServiceConf();
-			sconf.addAcceptor(new Acceptor(port1, "127.0.0.1"));
-			sconf.addAcceptor(new Acceptor(port2, "127.0.0.1"));
+			sconf.addAcceptor(new AcceptorConf(port1, "127.0.0.1"));
+			sconf.addAcceptor(new AcceptorConf(port2, "127.0.0.1"));
 			conf.getServiceConfMap().put("TokenServer", sconf);
 
-			// 读出实际迭代顺序：排在前面的acceptor先Start，先bind成功；
-			// 占用排在后面的端口，制造"前一个成功、后一个失败"的半启动场景。
-			var iterPorts = new int[2];
-			var idx = new int[1];
-			sconf.forEachAcceptor2(a -> {
-				iterPorts[idx[0]++] = a.getPort();
-				return true;
-			});
-			int openPort = iterPorts[0];
-			int blockedPort = iterPorts[1];
+			// 按声明顺序启动，第二个监听失败时第一个必须释放。
+			int openPort = port1;
+			int blockedPort = port2;
 
 			var blocker = new ServerSocket();
 			blocker.bind(new InetSocketAddress("127.0.0.1", blockedPort));

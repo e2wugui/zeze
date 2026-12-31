@@ -60,14 +60,14 @@ public class TestOnline {
 			assertEquals(Boolean.TRUE, owner.Game_Fight.areYouFight.get(30, TimeUnit.SECONDS));
 
 			var previous = first;
-			previous.start(ClientGame.App.Transport.TCP);
+			previous.start();
 			previous.stop();
 			previous.stop();
 			assertEquals(Zeze.Application.StartState.eStopped, previous.Zeze.getStartState());
-			assertThrows(IllegalStateException.class, () -> previous.start(ClientGame.App.Transport.TCP));
-			first = ClientGame.App.create(env.loginQueuePort());
+			assertThrows(IllegalStateException.class, () -> previous.start());
+			first = ClientGame.App.create(env.loginQueuePort(), ClientGame.App.Transport.TCP);
 			env.clients.set(0, first);
-			first.start(ClientGame.App.Transport.TCP);
+			first.start();
 			authenticate(first);
 			relogin(first, roleId);
 			var reconnected = route(roleId);

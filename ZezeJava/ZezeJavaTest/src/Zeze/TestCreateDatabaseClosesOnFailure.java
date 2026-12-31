@@ -18,14 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Z1-F2回归：createDatabase(Application, HashMap)逐库构造无失败清理——先建库的
- * 原生句柄/LOCK随半成品Application不可达而泄漏，进程内重试将永久
- * "lock held by current process"。修复：循环套try/catch，失败时逐个close已放入
- * map的Database再重抛（与clearInUseAndIAmSureAppStopped的finally-close形态对齐）。
- * 可观测性用RocksDB目录锁：close释放目录锁——修复前"ok"库泄漏（同目录再open必抛），
- * 修复后失败路径把它关掉，同目录可再open。
- */
+/** 构造不占用目录，启动失败释放已打开的物理库。 */
 @Fast
 public class TestCreateDatabaseClosesOnFailure {
 	// 独立serverId+url：@Fast类并行时避免本地RocksCache目录互撞。
@@ -64,33 +57,35 @@ public class TestCreateDatabaseClosesOnFailure {
 		return dbConf;
 	}
 
-	/** 逐库构造中途失败：已放入map的Database必须被close（目录锁释放，同目录可再开）。 */
 	@Test
 	public void testPartialFailureClosesCreatedDatabases() throws Exception {
-		// 外部持有的锁：占住"fail"目录，使createDatabase在它那里失败。
 		var target = new Config();
 		target.setDefaultTableConf(new Config.TableConf());
-		target.getDatabaseConfMap().put("ok", rocksConf("ok", tempDir.resolve("ok")));
+		target.setServiceManager("disable");
+		target.setServerId(SERVER_ID);
+		target.getDatabaseConfMap().put("", rocksConf("", tempDir.resolve("ok")));
 		target.getDatabaseConfMap().put("other", rocksConf("other", tempDir.resolve("other")));
-		// Config 按 values() 建库。冻结配置后占用第二项，不能假定插入顺序。
-		var configs = target.getDatabaseConfMap().values().iterator();
-		var first = configs.next();
-		var holder = new DatabaseRocksDb(app, configs.next());
+		var candidate = new Application("partialStart", target);
+		var configured = candidate.getDatabases().values().stream()
+				.filter(db -> !db.getConf().isDisableOperates()).toList();
+		var first = configured.get(0).getConf();
+		var holder = new DatabaseRocksDb(app, configured.get(1).getConf());
+		holder.start();
 		try {
-			var map = new HashMap<String, Database>();
-			// 真实第二库锁冲突。用中断结束生产退避，清除标志后再验证第一库可重开。
 			Thread.currentThread().interrupt();
 			try {
-				assertThrows(RocksDBException.class, () -> target.createDatabase(app, map));
-				assertTrue(Thread.currentThread().isInterrupted(), "open retry must restore the interrupt flag");
+				assertThrows(RocksDBException.class, candidate::start);
+				assertTrue(Thread.currentThread().isInterrupted());
 			} finally {
 				Thread.interrupted();
 			}
-			assertTrue(map.containsKey(first.getName()), "第一库构造完成后才应在第二库失败");
-			assertTrue(java.nio.file.Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")), "失败前必须已打开第一库");
-			new DatabaseRocksDb(app, first).close();
+			assertTrue(java.nio.file.Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")));
+			var probe = new DatabaseRocksDb(app, first);
+			probe.start();
+			probe.close();
 		} finally {
 			holder.close();
+			candidate.stop();
 		}
 	}
 
@@ -106,6 +101,7 @@ public class TestCreateDatabaseClosesOnFailure {
 		target.createDatabase(app, map);
 		try {
 			assertTrue(map.containsKey("ok2"), "成功路径必须把建好的Database交给调用方");
+			map.get("ok2").start();
 			var probe = map.get("ok2").openTable("ownership_probe", 1);
 			try {
 				assertTrue(probe.isNew(), "调用方必须仍能创建新表");
@@ -116,6 +112,8 @@ public class TestCreateDatabaseClosesOnFailure {
 			for (var db : map.values())
 				db.close();
 		}
-		new DatabaseRocksDb(app, rocksConf("ok2", okDir)).close();
+		var probe = new DatabaseRocksDb(app, rocksConf("ok2", okDir));
+		probe.start();
+		probe.close();
 	}
 }

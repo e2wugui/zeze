@@ -204,7 +204,7 @@ public class TestCacheDirLock {
 		var app = new Application("NoDatabaseSkipsLocalReservation", conf);
 		try {
 			assertFalse(app.getDatabases().containsKey("zeze_local_" + SERVER_ID));
-			assertTrue(Files.isDirectory(directory.resolve("ordinary")));
+			assertFalse(Files.exists(directory.resolve("ordinary")));
 		} finally {
 			for (var db : app.getDatabases().values())
 				db.close();

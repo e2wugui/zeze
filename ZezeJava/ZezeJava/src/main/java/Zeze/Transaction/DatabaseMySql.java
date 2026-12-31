@@ -21,6 +21,7 @@ import Zeze.Metadata.RelationalSchema;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.SQLStatement;
 import Zeze.Util.Action1;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import Zeze.Util.Str;
 import Zeze.Util.Task;
@@ -178,11 +179,11 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	}
 
 	@Override
-	public void close() {
-		super.close();
+	protected void closeDatabase(Cleanup errors) {
+		super.closeDatabase(errors);
 		var control = killControlDataSource;
 		if (control != null)
-			control.close();
+			errors.run(control::close);
 	}
 
 	// 过程体修复（重读校验、错误传播等）通过版本戳变化触发DROP+CREATE下发到存量库（见OperatesMySql构造器）。
@@ -415,7 +416,12 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 	public DatabaseMySql(@Nullable Application zeze, DatabaseConf conf) {
 		super(zeze, conf);
-		initializeDirectOperates(() -> conf.isDisableOperates() ? new NullOperates() : new OperatesMySql());
+	}
+
+	@Override
+	protected void startDatabase() {
+		super.startDatabase();
+		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesMySql());
 	}
 
 	private static final Map<String, String> sqlTypeTable = new HashMap<>();

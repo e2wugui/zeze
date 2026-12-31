@@ -101,6 +101,14 @@ public class LoginQueue extends AbstractLoginQueue {
 		RegisterProtocols(service);
 	}
 
+	public Service getClientService() {
+		return service;
+	}
+
+	public Service getAgentService() {
+		return server.getService();
+	}
+
 	long currentSecond() {
 		return Math.floorDiv(System.nanoTime(), 1_000_000_000L);
 	}

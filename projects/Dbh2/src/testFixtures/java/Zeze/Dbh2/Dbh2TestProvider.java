@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import javax.xml.parsers.DocumentBuilderFactory;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import harness.TestDatabaseProvider;
 import harness.TestEnv;
@@ -55,7 +55,7 @@ public final class Dbh2TestProvider implements TestDatabaseProvider {
 
 	private static ServiceConf commitService(int port) {
 		var service = new ServiceConf();
-		service.addAcceptor(new Acceptor(port, HOST));
+		service.addAcceptor(new AcceptorConf(port, HOST));
 		return service;
 	}
 

@@ -444,7 +444,7 @@ public final class TcpSocket extends AsyncSocket implements SelectorHandle {
 	}
 
 	public void verifySecurity() {
-		if (getService().getConfig().getHandshakeOptions().getEncryptType() != Constant.eEncryptTypeDisable && !isSecurity())
+		if (getService().getHandshakeOptions().getEncryptType() != Constant.eEncryptTypeDisable && !isSecurity())
 			throw new IllegalStateException(getService().getName() + " !isSecurity");
 	}
 

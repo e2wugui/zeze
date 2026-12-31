@@ -3,6 +3,7 @@ package Zeze.Transaction;
 import java.nio.file.Path;
 import Zeze.Application;
 import Zeze.Config;
+import Zeze.Util.Cleanup;
 import java.util.ArrayList;
 import java.util.List;
 import harness.Fast;
@@ -49,7 +50,7 @@ public class TestApplicationInUseOwnership {
 		}
 	}
 
-	private static final class RegistrationDatabase extends Database {
+	private static class RegistrationDatabase extends Database {
 		RegistrationDatabase(Registration registration) {
 			super(null, new Config.DatabaseConf());
 			setDirectOperates(registration);
@@ -78,8 +79,37 @@ public class TestApplicationInUseOwnership {
 		var app = new Application("ApplicationInUseOwnership", conf);
 		app.getDatabase("").close();
 		app.getDatabases().clear();
-		conf.setNoDatabase(false);
+		app.getConfig().setNoDatabase(false);
 		return app;
+	}
+
+	@Test
+	void physicalStartFailureClosesPartialAndEarlierDatabasesOnce() throws Exception {
+		var app = application();
+		var events = new ArrayList<String>();
+		var failure = new IllegalStateException("physical start");
+		var cleanup = new IllegalStateException("partial close");
+		for (String name : List.of("first", "second", "unused")) {
+			app.getDatabases().put(name, new RegistrationDatabase(new Registration(new ArrayList<>(), 0)) {
+				@Override
+				protected void startDatabase() {
+					events.add("start " + name);
+					if (name.equals("second"))
+						throw failure;
+				}
+
+				@Override
+				protected void closeDatabase(Cleanup errors) {
+					events.add("close " + name);
+					if (name.equals("second"))
+						throw cleanup;
+				}
+			});
+		}
+		assertSame(failure, assertThrows(IllegalStateException.class, app::start));
+		assertArrayEquals(new Throwable[]{cleanup}, failure.getSuppressed());
+		app.stop();
+		assertEquals(List.of("start first", "start second", "close second", "close first"), events);
 	}
 
 	@Test

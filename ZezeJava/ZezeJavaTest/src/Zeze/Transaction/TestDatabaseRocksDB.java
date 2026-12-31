@@ -142,6 +142,8 @@ public class TestDatabaseRocksDB {
 		databaseConf.setName("RocksDB");
 		databaseConf.setDruidConf(new Config.DruidConf());
 
-		return new DatabaseRocksDb(null, databaseConf);
+		var db = new DatabaseRocksDb(null, databaseConf);
+		db.start();
+		return db;
 	}
 }

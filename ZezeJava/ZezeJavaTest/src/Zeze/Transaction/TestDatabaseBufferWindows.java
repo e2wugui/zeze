@@ -64,6 +64,7 @@ public class TestDatabaseBufferWindows {
 			var config = new Config.DatabaseConf();
 			config.setDisableOperates(true);
 			var database = new DatabaseDynamoDb(null, config, new Client(source));
+			database.start();
 			int position = source.position();
 			source.mark();
 			try {

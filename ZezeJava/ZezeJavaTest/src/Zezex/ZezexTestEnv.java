@@ -10,11 +10,11 @@ import ClientGame.Login.GetRoleList;
 import Zeze.Builtin.Game.Online.Logout;
 import Zeze.Builtin.LoginQueue.BLoginToken;
 import Zeze.Config;
-import Zeze.Net.Connector;
+import Zeze.Net.ConnectorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Services.LoginQueue;
 import Zeze.Transaction.DatabaseMemory;
-import harness.LoopbackAcceptor;
+import Zeze.Net.AcceptorConf;
 import org.junit.jupiter.api.Assertions;
 
 /**
@@ -61,7 +61,7 @@ public final class ZezexTestEnv {
 		var agent = Objects.requireNonNull(config.getServiceConf("LoginQueueAgent"));
 		var original = Objects.requireNonNull(agent.findConnector("127.0.0.1", 5021));
 		agent.removeConnector(original);
-		agent.addConnector(new Connector("127.0.0.1", agentPort, original.isAutoReconnect()));
+		agent.addConnector(new ConnectorConf("127.0.0.1", agentPort, original.isAutoReconnect()));
 		// 多个游戏服必须共享 Online 路由表，RocksDb 的独立目录无法提供共享存储。
 		if (serverCount > 1)
 			harness.TestDatabaseConfig.keepOriginal(config, Config.DbType.RocksDb);
@@ -80,12 +80,10 @@ public final class ZezexTestEnv {
 		DatabaseMemory.clear();
 
 		try {
-			var clientListener = new LoopbackAcceptor();
-			var agentListener = new LoopbackAcceptor();
-			loginQueue = new LoginQueue(loginQueueConfig(clientListener, agentListener), 100, false);
+			loginQueue = new LoginQueue(loginQueueConfig(), 100, false);
 			loginQueue.start();
-			loginQueuePort = clientListener.boundPort();
-			int agentPort = agentListener.boundPort();
+			loginQueuePort = loginQueue.getClientService().getOneAcceptorAddress().getValue();
+			int agentPort = loginQueue.getAgentService().getOneAcceptorAddress().getValue();
 			for (int i = 0; i < linkCount; ++i) {
 				var link = Zezex.App.create(loadConfig("linkd.xml", serverCount, agentPort),
 						-(i + 1), 12000 + i, 15000 + i);
@@ -96,6 +94,11 @@ public final class ZezexTestEnv {
 				var server = Game.App.create(loadConfig("server.xml", serverCount, agentPort),
 						serverIdBase + i, 20000 + i);
 				servers.add(server);
+				// 角色定时器测试使用自定义数据，独立运行时也必须由本服声明。
+				server.Zeze.registerExtensions(Zeze.Metadata.Schema.module()
+						.extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, Zeze.Component.TestBean.SCHEMA)
+						.extend(Zeze.Builtin.Timer.OnlineTimerData.REGISTRY, Zeze.Component.TestBean.SCHEMA)
+						.build().extensions());
 				server.start();
 			}
 			for (var link : links)
@@ -135,11 +138,11 @@ public final class ZezexTestEnv {
 		}
 	}
 
-	private static Config loginQueueConfig(LoopbackAcceptor clientListener, LoopbackAcceptor agentListener) {
+	private static Config loginQueueConfig() {
 		var queueConf = new ServiceConf();
-		queueConf.addAcceptor(clientListener);
+		queueConf.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 		var serverConf = new ServiceConf();
-		serverConf.addAcceptor(agentListener);
+		serverConf.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 		var config = new Config();
 		config.getServiceConfMap().put("LoginQueue", queueConf);
 		config.getServiceConfMap().put("LoginQueueServer", serverConf);
@@ -156,10 +159,10 @@ public final class ZezexTestEnv {
 
 	private void startClients(int clientCount, Transport mode) throws Exception {
 		for (int i = 0; i < clientCount; ++i)
-			clients.add(ClientGame.App.create(loginQueuePort));
+			clients.add(ClientGame.App.create(loginQueuePort, mode));
 		clients.parallelStream().forEach(client -> {
 			try {
-				client.start(mode);
+				client.start();
 			} catch (Exception e) {
 				throw new RuntimeException(e);
 			}

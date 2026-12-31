@@ -108,7 +108,7 @@ public class CommitAgent extends AbstractCommitAgent {
 		this(autoReconnect, connectTimeoutMs, null);
 	}
 
-	// 各桶独立管理动态连接，不能将多个 Service 绑定到同一个 ServiceConf。
+	// 各桶独立管理动态连接，只继承 NoDelay，忽略静态端点。
 	static @Nullable Boolean configuredNoDelay(Config config) {
 		var sc = config.getServiceConf(eServiceName);
 		var value = sc != null ? sc.getSocketOptions().getNoDelay() : null;
@@ -121,7 +121,7 @@ public class CommitAgent extends AbstractCommitAgent {
 		var config = new Config();
 		config.getDefaultServiceConf().getSocketOptions().setNoDelay(noDelay);
 		service = new Service(config);
-		var socketOptions = service.getConfig().getSocketOptions();
+		var socketOptions = service.getSocketOptions();
 		if (socketOptions.getInputBufferMaxProtocolSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
 			socketOptions.setInputBufferMaxProtocolSize(CommitService.MIN_COMMIT_BUFFER_SIZE);
 		if (socketOptions.getOutputBufferMaxSize() < CommitService.MIN_COMMIT_BUFFER_SIZE)
@@ -155,12 +155,12 @@ public class CommitAgent extends AbstractCommitAgent {
 	private ManagedConnector getOrCreateLocked(String name, String host, int port) {
 		return agents.computeIfAbsent(name, __ -> {
 			var out = new OutObject<Connector>();
-			if (service.getConfig().tryGetOrAddConnector(host, port, autoReconnect, out)) {
+			if (service.tryGetOrAddConnector(host, port, autoReconnect, out)) {
 				try {
 					//noinspection DataFlowIssue
 					out.value.start();
 				} catch (Exception e) {
-					service.getConfig().removeConnector(out.value);
+					service.removeConnector(out.value);
 					try {
 						out.value.stop();
 					} catch (Throwable cleanup) {
@@ -175,7 +175,7 @@ public class CommitAgent extends AbstractCommitAgent {
 
 	private void detachLocked(ManagedConnector removed, List<Connector> toStop) {
 		removed.removed = true;
-		service.getConfig().removeConnector(removed.connector);
+		service.removeConnector(removed.connector);
 		if (removed.inFlight == 0) {
 			toStop.add(removed.connector);
 		} else {

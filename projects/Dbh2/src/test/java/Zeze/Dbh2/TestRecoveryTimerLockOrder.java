@@ -105,7 +105,7 @@ public class TestRecoveryTimerLockOrder {
 				var recordAck = Zeze.Raft.Server.ConnectorEx.class.getDeclaredMethod("recordQuorumAck", long.class, long.class);
 				recordAck.setAccessible(true);
 				long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
-				raft.getServer().getConfig().forEachConnector(c -> {
+				raft.getServer().forEachConnector(c -> {
 					try {
 						recordAck.invoke(c, 1L, nowBoot);
 					} catch (Exception e) {

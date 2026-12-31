@@ -17,7 +17,7 @@ public final class App extends AbstractApp {
     }
 
     public static App startInstance(Transport transport) throws Exception {
-        return singleton.startFresh(App::create, app -> app.start(transport));
+        return singleton.startFresh(() -> create(transport), App::start);
     }
 
     public static void stopInstance() throws Exception {
@@ -31,41 +31,41 @@ public final class App extends AbstractApp {
 
     public enum Transport { TCP, WEBSOCKET }
 
-    public static App create() throws Exception {
-        return create(5020);
+    private final Transport transport;
+
+    public static App create(Transport transport) throws Exception {
+        return create(5020, transport);
     }
 
-    public static App create(int loginQueuePort) throws Exception {
-        return create(Config.load("client.xml"), loginQueuePort);
+    public static App create(int loginQueuePort, Transport transport) throws Exception {
+        return create(Config.load("client.xml"), loginQueuePort, transport);
     }
 
-    public static App create(Config config, int loginQueuePort) throws Exception {
+    public static App create(Config config, int loginQueuePort, Transport transport) throws Exception {
         // 客户端纯RPC零表：不建库。client.xml的默认Memory空桶无谓；MySQL重定向下250客户端
         // 各起一物理池瞬时需求>151连接上限（BenchRoleTimer风暴根源，2026-10-24终案）。
         config.setNoDatabase(true);
-        return createApp(config, core -> new App(core, loginQueuePort));
+        var app = new App(config, loginQueuePort, transport);
+        app.initializeModules();
+        return app;
     }
 
-    private App(Core core, int loginQueuePort) throws Exception {
-        super(core);
+    private App(Config config, int loginQueuePort, Transport transport) throws Exception {
+        super(config);
         this.loginQueuePort = loginQueuePort;
-    }
-
-    @Override
-    protected void onAssemble() {
+        this.transport = java.util.Objects.requireNonNull(transport);
         onStop(() -> onLinkConnectedFuture.cancel(false));
     }
 
-    public void start(Transport transport) throws Exception {
-        startManaged(() -> {
-            startModules();
-            startService();
-            loginQueueClient.setQueueFull(() ->
-                    onLinkConnectedFuture.setException(new IllegalStateException("Login queue full")));
-            loginQueueClient.setLoginToken(token -> connect(transport, token));
-            onStop(loginQueueClient::stop);
-            loginQueueClient.connect("127.0.0.1", loginQueuePort);
-        });
+    @Override
+    protected void onStart() throws Exception {
+        startModules();
+        startService();
+        loginQueueClient.setQueueFull(() ->
+                onLinkConnectedFuture.setException(new IllegalStateException("Login queue full")));
+        loginQueueClient.setLoginToken(token -> connect(transport, token));
+        onStop(loginQueueClient::stop);
+        loginQueueClient.connect("127.0.0.1", loginQueuePort);
     }
 
     private void connect(Transport transport, BLoginToken.Data token) throws Exception {
@@ -83,10 +83,10 @@ public final class App extends AbstractApp {
                         throw new IllegalArgumentException("Invalid WebSocket port: " + port);
                     var url = "ws://" + token.getLinkIp() + ":" + port + "/websocket";
                     connection = new Connector(true, url);
-                    ClientService.getConfig().addConnector(connection);
+                    ClientService.addConnector(connection);
                 } else {
                     var result = new OutObject<Connector>();
-                    ClientService.getConfig().tryGetOrAddConnector(token.getLinkIp(), token.getLinkPort(), true, result);
+                    ClientService.tryGetOrAddConnector(token.getLinkIp(), token.getLinkPort(), true, result);
                     connection = Objects.requireNonNull(result.value);
                 }
                 Connector = connection;

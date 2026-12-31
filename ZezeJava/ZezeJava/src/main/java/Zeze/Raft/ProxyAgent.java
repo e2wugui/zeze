@@ -91,7 +91,7 @@ public class ProxyAgent extends Service {
 	public @Nullable ConnectorProxy getLeader(RaftConfig.Node node) {
 		if (!node.getProxyHost().isBlank() && node.getProxyPort() != 0) {
 			var outConnector = new OutObject<Connector>();
-			if (getConfig().tryGetOrAddConnector(
+			if (tryGetOrAddConnector(
 					node.getProxyHost(), node.getProxyPort(),
 					true, outConnector, ConnectorEx::new)) {
 				var created = outConnector.value;

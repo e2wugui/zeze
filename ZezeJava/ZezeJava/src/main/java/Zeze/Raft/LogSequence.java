@@ -1082,7 +1082,7 @@ public class LogSequence {
 
 		// 计算已被多数派复制的最大日志索引，仅当该日志属于当前 term 时推进 commitIndex。
 		var followers = new ArrayList<Server.ConnectorEx>();
-		raft.getServer().getConfig().forEachConnector(c -> followers.add((Server.ConnectorEx)c));
+		raft.getServer().forEachConnector(c -> followers.add((Server.ConnectorEx)c));
 		followers.sort((a, b) -> Long.compare(b.getMatchIndex(), a.getMatchIndex()));
 		var maxMajorityLogIndex = followers.get(raft.getRaftConfig().getHalfCount() - 1).getMatchIndex();
 		if (maxMajorityLogIndex > commitIndex) {
@@ -1490,7 +1490,7 @@ public class LogSequence {
 			}
 			lastIndex = raftLog.getIndex();
 			// 广播中途异常不回滚 lastIndex，避免复用同一 (term, index) 写不同内容破坏日志匹配不变式。
-			raft.getServer().getConfig().ForEachConnector(
+			raft.getServer().ForEachConnector(
 					c -> trySendAppendEntries((Server.ConnectorEx)c, null, lastIndex, encodedLog));
 			var result = new AppendLogResult();
 			result.term = term;

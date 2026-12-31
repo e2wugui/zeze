@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
-import java.util.ServiceLoader;
 import Zeze.Config;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseProvider;
@@ -54,11 +53,14 @@ final class LeaseControlPlaneFactory {
 				var db = createDatabaseForGlobal(config, dbConf, providers, ownedProviders);
 				if (db != null) {
 					opened.add(db);
-					owned.add(db);
 				}
 			}
 			for (var provider : ownedProviders)
 				provider.start();
+			for (var db : opened) {
+				db.start();
+				owned.add(db);
+			}
 
 			var primary = pickPrimaryDatabase(opened, preferredDbName);
 			// 仅当存在持久化库、命名内存库或显式 deploymentId 时共享控制面；
@@ -152,7 +154,7 @@ final class LeaseControlPlaneFactory {
 			}
 			case Dbh2 -> {
 				var provider = providers.computeIfAbsent(Config.DbType.Dbh2, type -> {
-					var loaded = loadDatabaseProvider(type);
+					var loaded = DatabaseProvider.load(type);
 					ownedProviders.add(loaded);
 					return loaded;
 				});
@@ -165,17 +167,8 @@ final class LeaseControlPlaneFactory {
 		};
 	}
 
-	private static DatabaseProvider loadDatabaseProvider(Config.DbType type) {
-		for (var provider : ServiceLoader.load(DatabaseProvider.class)) {
-			if (provider.getType() == type)
-				return provider;
-		}
-		throw new IllegalStateException("DatabaseType=" + type + " requires the " + type
-				+ " module on the runtime classpath");
-	}
-
 	static void closeQuietly(List<Database> dbs) {
-		for (var db : dbs) {
+		for (var db : dbs.reversed()) {
 			try {
 				db.close();
 			} catch (Throwable ex) {
@@ -185,7 +178,7 @@ final class LeaseControlPlaneFactory {
 	}
 
 	static void stopProvidersQuietly(List<DatabaseProvider> providers) {
-		for (var provider : providers) {
+		for (var provider : providers.reversed()) {
 			try {
 				provider.stop();
 			} catch (Throwable ex) {

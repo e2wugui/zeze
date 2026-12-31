@@ -75,14 +75,14 @@ public class TestSmEditSubscribeLimits {
 		AsyncSocket connect() throws Exception {
 			for (int attempt = 1; ; ++attempt) {
 				var connector = new Connector("127.0.0.1", PORT, false);
-				getConfig().addConnector(connector);
+				addConnector(connector);
 				start();
 				try {
 					return connector.WaitReady();
 				} catch (Exception e) {
 					if (!(e instanceof java.util.concurrent.TimeoutException) || attempt >= 6)
 						throw e;
-					getConfig().removeConnector(connector);
+					removeConnector(connector);
 					connector.stop();
 					//noinspection BusyWait
 					Thread.sleep(200);

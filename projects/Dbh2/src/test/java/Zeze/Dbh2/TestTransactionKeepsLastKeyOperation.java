@@ -75,6 +75,7 @@ public class TestTransactionKeepsLastKeyOperation {
 			var conf = new Config.DatabaseConf();
 			conf.setDatabaseUrl("dbh2://127.0.0.1:1/database");
 			var database = new Database(null, manager, conf);
+			database.start();
 			var key = ByteBuffer.Wrap(new byte[]{1});
 			var firstValue = ByteBuffer.Wrap(new byte[]{2});
 			var lastValue = ByteBuffer.Wrap(new byte[]{3});
@@ -134,6 +135,7 @@ public class TestTransactionKeepsLastKeyOperation {
 			var conf = new Config.DatabaseConf();
 			conf.setDatabaseUrl("dbh2://127.0.0.1:1/database");
 			var database = new Database(null, manager, conf);
+			database.start();
 			var key = ByteBuffer.Wrap(new byte[]{9, 1, 9}, 1, 1);
 			var value = ByteBuffer.Wrap(new byte[]{9, 2, 9}, 1, 1);
 			var originalKey = key.Copy();

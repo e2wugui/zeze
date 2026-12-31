@@ -102,7 +102,7 @@ public class TestProviderDirectReconnectOwnership {
 						Environment.REMOTE_ID_STRING, 0, "127.0.0.1", port2);
 				env.subscription.onRegister(newInfo);
 				env.client.addServer(newInfo);
-				newConnector = requireNonNull(env.client.getConfig().findConnector("127.0.0.1_" + port2));
+				newConnector = requireNonNull(env.client.findConnector("127.0.0.1_" + port2));
 				var replacement = env.nextHandshake();
 				var replacementSession = (ProviderSession)requireNonNull(replacement.getUserState());
 				assertEquals(replacement.getSessionId(), assertInstanceOf(ProviderModuleState.class,
@@ -257,7 +257,7 @@ public class TestProviderDirectReconnectOwnership {
 
 		void startConnector() {
 			client.addServer(new BServiceInfo(PREFIX + MODULE, REMOTE_ID_STRING, 0, "127.0.0.1", port));
-			connector = requireNonNull(client.getConfig().findConnector("127.0.0.1_" + port));
+			connector = requireNonNull(client.findConnector("127.0.0.1_" + port));
 		}
 
 		AsyncSocket connect() throws Exception {

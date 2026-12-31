@@ -113,7 +113,7 @@ public class TestTakeoverIdentifySuspect {
 		var conf = new Config();
 		conf.setServerId(serverId);
 		var agent = new Agent(conf);
-		agent.getClient().getConfig().addConnector(new Connector("127.0.0.1", port));
+		agent.getClient().addConnector(new Connector("127.0.0.1", port));
 		return agent;
 	}
 }

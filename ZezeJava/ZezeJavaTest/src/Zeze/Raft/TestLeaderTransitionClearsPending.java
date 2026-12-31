@@ -38,7 +38,7 @@ public class TestLeaderTransitionClearsPending {
 		var raft = newRaft(19800, home);
 		try {
 			var connectors = new ArrayList<Server.ConnectorEx>();
-			raft.getServer().getConfig().forEachConnector(c -> {
+			raft.getServer().forEachConnector(c -> {
 				c.setAutoReconnect(false);
 				connectors.add((Server.ConnectorEx)c);
 			});

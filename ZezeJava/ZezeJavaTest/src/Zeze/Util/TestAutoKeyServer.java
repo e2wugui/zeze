@@ -44,7 +44,7 @@ public class TestAutoKeyServer {
 			server.start();
 			var listener = (TcpSocket)server.newServerSocket("127.0.0.1", 0, null);
 			var connector = new Connector("127.0.0.1", requireNonNull(listener.getLocalInet()).getPort(), false);
-			client.getConfig().addConnector(connector);
+			client.addConnector(connector);
 			client.start();
 			var socket = connector.WaitReady();
 			var start = allocate(socket);

@@ -87,7 +87,7 @@ public class TestRedoQueueRestartWatermark {
 				stops++;
 			}
 		};
-		queue.getConfig().addConnector(connector);
+		queue.addConnector(connector);
 		try {
 			assertEquals("connector failed", assertThrows(IllegalStateException.class, queue::start).getMessage());
 			assertEquals(1, connector.stops);

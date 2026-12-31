@@ -81,7 +81,12 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	public DatabasePostgreSQL(@Nullable Application zeze, DatabaseConf conf) {
 		super(zeze, conf);
-		initializeDirectOperates(() -> conf.isDisableOperates() ? new NullOperates() : new OperatesPostgreSQL());
+	}
+
+	@Override
+	protected void startDatabase() {
+		super.startDatabase();
+		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesPostgreSQL());
 	}
 
 	private static final Map<String, String> sqlTypeTable = new HashMap<>();

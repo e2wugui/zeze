@@ -12,7 +12,6 @@ import Zeze.Net.TcpSocket;
 import Zeze.Services.Handshake.Constant;
 import Zeze.Util.Task;
 import harness.Fast;
-import harness.LoopbackAcceptor;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.Test;
@@ -133,13 +132,14 @@ public class TestHandshakeMaxConnections {
 		setMaxConnections(sconf, 1);
 		conf.getServiceConfMap().put("TokenServer", sconf);
 
-		var listener = new LoopbackAcceptor();
+		var listener = new Zeze.Net.AcceptorConf(0, "127.0.0.1");
 		sconf.addAcceptor(listener);
 		System.setProperty("token.rocksdb", tempDir.resolve("token_db").toString());
 		try {
 			var tokenServer = new Token().start(conf, null, 0);
 			try {
-				assertCapacity(requireNonNull(tokenServer.getService()), listener.boundPort(), 1);
+				var service = requireNonNull(tokenServer.getService());
+				assertCapacity(service, service.getOneAcceptorAddress().getValue(), 1);
 			} finally {
 				tokenServer.stop();
 				tokenServer.closeDb();

@@ -179,6 +179,7 @@ public class TestMasterControlPlaneHardening {
 				conf.setDatabaseType(Config.DbType.Dbh2);
 				conf.setDatabaseUrl("dbh2://" + local.name.replace('_', ':') + "/lockTest");
 				var db = new Zeze.Dbh2.Database(null, manager, conf);
+				db.start();
 				try {
 					var ops = db.requireDirectOperates();
 					assertTrue(ops.tryLock());

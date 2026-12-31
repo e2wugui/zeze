@@ -200,6 +200,7 @@ public class TestPrefixWalkPositioning {
 			databaseConf.setDatabaseUrl("dbh2://127.0.0.1:11000/dbh2PrefixWalk");
 			databaseConf.setName("dbh2");
 			var database = new Database(null, manager, databaseConf);
+			database.start();
 			var prefixTable = (Zeze.Transaction.Database.AbstractKVTable)database.openTable("x___table1", 2);
 			{
 				var keys = new ArrayList<Binary>();

@@ -18,7 +18,7 @@ import Zeze.Builtin.Dbh2.CommitBatch;
 import Zeze.Builtin.Dbh2.PrepareBatch;
 import Zeze.Builtin.Dbh2.UndoBatch;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.RaftRpc;
 import Zeze.Transaction.EmptyBean;
@@ -87,7 +87,7 @@ public class TestCommitServerTimeoutContract {
 		var config = new Config();
 		config.setServerId(844);
 		var serviceConf = new ServiceConf();
-		serviceConf.addAcceptor(new Acceptor(19399, "127.0.0.1"));
+		serviceConf.addAcceptor(new AcceptorConf(19399, "127.0.0.1"));
 		config.getServiceConfMap().put("Zeze.Dbh2.Commit", serviceConf);
 		return config;
 	}

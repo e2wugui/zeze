@@ -51,48 +51,6 @@ namespace Zeze.Gen.java
             sw.WriteLine("import org.jspecify.annotations.Nullable;");
             sw.WriteLine();
             sw.WriteLine("public abstract class AbstractApp extends Zeze.AppBase {");
-            sw.WriteLine("    @FunctionalInterface");
-            sw.WriteLine("    protected interface Factory {");
-            sw.WriteLine("        App build(Core core) throws Exception;");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {");
-            sw.WriteLine("        var core = new Core(config);");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            return assemble(factory.build(core));");
-            sw.WriteLine("        } catch (Throwable failure) {");
-            sw.WriteLine("            rollbackUninitialized(core.Zeze, failure);");
-            sw.WriteLine("            throw failure;");
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-
-            // Core: pre-assemble Zeze + Services before constructing App subclasses
-            sw.WriteLine("    public static final class Core {");
-            sw.WriteLine("        public final Zeze.Application Zeze;");
-            foreach (Service m in project.Services.Values)
-                sw.WriteLine($"        public final {m.FullName} {m.Name};");
-            sw.WriteLine();
-            sw.WriteLine("        public Core() throws Exception {");
-            sw.WriteLine("            this(null);");
-            sw.WriteLine("        }");
-            sw.WriteLine();
-            sw.WriteLine("        public Core(Zeze.@Nullable Config config) throws Exception {");
-            sw.WriteLine($"            this.Zeze = new Zeze.Application(\"{project.Name}\", config);");
-            if (project.Services.Count > 0)
-            {
-                sw.WriteLine("            try {");
-                foreach (Service m in project.Services.Values)
-                    sw.WriteLine($"                this.{m.Name} = new {m.FullName}(this.Zeze);");
-                sw.WriteLine("            } catch (Throwable e) {");
-                sw.WriteLine("                this.Zeze.closeUninitialized(e);");
-                sw.WriteLine("                throw e;");
-                sw.WriteLine("            }");
-            }
-            sw.WriteLine("        }");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-
             // Final non-null fields
             sw.WriteLine("    public final Zeze.Application Zeze;");
             if (project.Services.Count > 0)
@@ -115,41 +73,29 @@ namespace Zeze.Gen.java
 
             // Constructors
             sw.WriteLine("    protected AbstractApp(Zeze.@Nullable Config config) throws Exception {");
-            sw.WriteLine("        this(new Core(config));");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    protected AbstractApp(Core core) throws Exception {");
-            sw.WriteLine("        this.Zeze = core.Zeze;");
+            sw.WriteLine($"        this.Zeze = new Zeze.Application(\"{project.Name}\", config);");
             foreach (Service m in project.Services.Values)
-                sw.WriteLine($"        this.{m.Name} = core.{m.Name};");
-            sw.WriteLine("        try {");
-            sw.WriteLine("            this.Zeze.initialize(this);");
+                sw.WriteLine($"        this.{m.Name} = new {m.FullName}(this.Zeze);");
             if (project.AllOrderDefineModules.Count > 0)
             {
-                sw.WriteLine("            var _modules_ = createModules(moduleClasses());");
+                sw.WriteLine("        var _modules_ = createModules(moduleClasses());");
                 int index = 0;
                 foreach (Module m in project.AllOrderDefineModules)
                 {
                     string className = m.Path(".", "Module" + Program.Upper1(m.Name));
                     var fullname = m.Path("_");
-                    sw.WriteLine($"            this.{fullname} = ({className})_modules_[{index}];");
+                    sw.WriteLine($"        this.{fullname} = ({className})_modules_[{index}];");
                     index++;
                 }
             }
-            sw.WriteLine("        } catch (Throwable e) {");
-            sw.WriteLine("            rollbackUninitialized(e);");
-            sw.WriteLine("            throw e;");
-            sw.WriteLine("        }");
             sw.WriteLine("    }");
             sw.WriteLine();
-
-            // Initialize may depend on final fields assigned by the concrete App constructor.
-            sw.WriteLine("    protected static App assemble(App app) throws Exception {");
+            sw.WriteLine("    protected final void initializeModules() throws Exception {");
+            sw.WriteLine("        Zeze.initialize(this);");
             var names = new List<string>();
             foreach (Module m in project.AllOrderDefineModules)
-                names.Add("app." + m.Path("_"));
-            sw.WriteLine($"        app.initializeModules({string.Join(", ", names)});");
-            sw.WriteLine("        return app;");
+                names.Add(m.Path("_"));
+            sw.WriteLine($"        super.initializeModules({string.Join(", ", names)});");
             sw.WriteLine("    }");
             sw.WriteLine();
 
@@ -261,7 +207,9 @@ namespace Zeze.Gen.java
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    public static App create(Config config) throws Exception {");
-            sw.WriteLine("        return createApp(config, App::new);");
+            sw.WriteLine("        var app = new App(config);");
+            sw.WriteLine("        app.initializeModules();");
+            sw.WriteLine("        return app;");
             sw.WriteLine("    }");
             sw.WriteLine();
             if (http)
@@ -273,25 +221,24 @@ namespace Zeze.Gen.java
                 sw.WriteLine("        return httpServer;");
                 sw.WriteLine("    }");
                 sw.WriteLine();
-                sw.WriteLine("    private App(Core core) throws Exception {");
-                sw.WriteLine("        super(core);");
+                sw.WriteLine("    private App(Config config) throws Exception {");
+                sw.WriteLine("        super(config);");
                 sw.WriteLine("        this.httpServer = new Zeze.Netty.HttpServer(Zeze);");
                 sw.WriteLine("    }");
             }
             else
             {
-                sw.WriteLine("    private App(Core core) throws Exception {");
-                sw.WriteLine("        super(core);");
+                sw.WriteLine("    private App(Config config) throws Exception {");
+                sw.WriteLine("        super(config);");
                 sw.WriteLine("    }");
             }
             sw.WriteLine();
-            sw.WriteLine("    public void start() throws Exception {");
-            sw.WriteLine("        startManaged(() -> {");
-            sw.WriteLine("            startModules();");
+            sw.WriteLine("    @Override");
+            sw.WriteLine("    protected void onStart() throws Exception {");
+            sw.WriteLine("        startModules();");
             if (http)
-                sw.WriteLine("            startComponent(() -> httpServer.start(\"127.0.0.1\", Integer.getInteger(\"zeze.http.port\", 0)).sync(), httpServer::close);");
-            sw.WriteLine("            startService();");
-            sw.WriteLine("        });");
+                sw.WriteLine("        startComponent(() -> httpServer.start(\"127.0.0.1\", Integer.getInteger(\"zeze.http.port\", 0)).sync(), httpServer::close);");
+            sw.WriteLine("        startService();");
             sw.WriteLine("    }");
             sw.WriteLine("}");
         }

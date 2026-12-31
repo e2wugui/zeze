@@ -18,7 +18,7 @@ import Zeze.Serialize.Serializable;
 import Zeze.Util.Action1;
 import Zeze.Util.KV;
 import Zeze.Util.OutInt;
-import Zeze.Util.ShutdownHook;
+import Zeze.Util.Cleanup;
 import Zeze.Util.Task;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * 数据库后端抽象基类：管理表集合与事务生命周期，提供 KV 表公共遍历封装与 Operates 契约。
  */
-public abstract class Database extends ReentrantLock {
+public abstract class Database extends ReentrantLock implements AutoCloseable {
 	protected static final Logger logger = LogManager.getLogger(Database.class);
 
 	// KV 表统一 key 长度上限（取 SqlServer 聚集索引键限制 900 字节），便于表跨后端迁移。
@@ -72,8 +72,34 @@ public abstract class Database extends ReentrantLock {
 				+ "': " + key.size() + " > " + eMaxLegacyKeyLength);
 	}
 
-	static {
-		ShutdownHook.init();
+	/** 注册表后、使用物理库前显式启动。启动失败也必须关闭已取得的资源。 */
+	public final void start() {
+		lock();
+		try {
+			if (closed)
+				throw new IllegalStateException("database already closed: " + databaseUrl);
+			if (started)
+				throw new IllegalStateException("database already started: " + databaseUrl);
+			started = true;
+			try {
+				startDatabase();
+			} catch (Throwable failure) {
+				closeLocked(new Cleanup(failure));
+				throw failure;
+			}
+		} finally {
+			unlock();
+		}
+	}
+
+	private boolean started;
+	private boolean closed;
+
+	protected void startDatabase() {
+	}
+
+	/** 释放后端持有的物理资源，由 {@link #close()} 在持锁状态下至多调用一次。允许尚未启动或部分启动。 */
+	protected void closeDatabase(Cleanup errors) {
 	}
 
 	private final ConcurrentHashMap<String, Zeze.Transaction.Table> tables = new ConcurrentHashMap<>();
@@ -194,11 +220,29 @@ public abstract class Database extends ReentrantLock {
 		}
 	}
 
-	public void close() {
+	@Override
+	public final void close() {
+		lock();
+		try {
+			if (closed)
+				return;
+			var errors = new Cleanup();
+			closeLocked(errors);
+			errors.throwIfFailed();
+		} finally {
+			unlock();
+		}
+	}
+
+	private void closeLocked(Cleanup errors) {
+		if (closed)
+			return;
+		closed = true;
 		for (Zeze.Transaction.Table table : tables.values())
-			table.close();
+			errors.run(table::close);
 		tables.clear();
 		storages.clear();
+		errors.run(() -> closeDatabase(errors));
 	}
 
 	public abstract Table openTable(String name, int id);

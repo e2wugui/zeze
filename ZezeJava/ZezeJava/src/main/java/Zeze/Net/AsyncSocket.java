@@ -10,7 +10,6 @@ import Zeze.Serialize.ByteBuffer;
 import Zeze.Util.GlobalTimer;
 import Zeze.Util.JsonWriter;
 import Zeze.Util.LongHashSet;
-import Zeze.Util.ShutdownHook;
 import Zeze.Util.TimeThrottle;
 import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.Level;
@@ -44,7 +43,6 @@ public abstract class AsyncSocket {
 			}
 		}
 
-		ShutdownHook.init();
 	}
 
 	private final @Nullable Service service;

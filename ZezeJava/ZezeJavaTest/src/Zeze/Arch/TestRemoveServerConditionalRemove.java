@@ -78,7 +78,7 @@ public class TestRemoveServerConditionalRemove {
 
 		// 旧地址connector存在（removeServer只处理已配置connector的地址）。
 		var out = new OutObject<Zeze.Net.Connector>();
-		pds.getConfig().tryGetOrAddConnector(OLD_IP, OLD_PORT, true, out);
+		pds.tryGetOrAddConnector(OLD_IP, OLD_PORT, true, out);
 
 		pds.removeServer(oldAddressInfo());
 
@@ -102,7 +102,7 @@ public class TestRemoveServerConditionalRemove {
 		pds.providerByServerId.put(SERVER_ID, ps1);
 
 		var out = new OutObject<Zeze.Net.Connector>();
-		pds.getConfig().tryGetOrAddConnector(OLD_IP, OLD_PORT, true, out);
+		pds.tryGetOrAddConnector(OLD_IP, OLD_PORT, true, out);
 
 		pds.removeServer(oldAddressInfo());
 

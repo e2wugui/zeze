@@ -5,7 +5,7 @@ import static java.util.Objects.requireNonNull;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.GlobalLeaseCoordinator;
@@ -128,7 +128,7 @@ public class TestDbh2LeaseFenceEndToEnd {
 			var serverCfg = new Config();
 			serverCfg.setServiceManager("disable");
 			var svc = new ServiceConf();
-			svc.addAcceptor(new Acceptor(0, "127.0.0.1"));
+			svc.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 			serverCfg.getServiceConfMap().put("Zeze.Dbh2.Commit", svc);
 			commitServer = new CommitServer(serverCfg, 105);
 			var endpoint = commitServer.getAcceptorAddress();

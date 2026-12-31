@@ -76,6 +76,7 @@ public class TestCreateTableRetryWhitelist {
 		conf.setDatabaseUrl("dbh2://127.0.0.1:11000/dbh2d04");
 		conf.setName("dbh2");
 		var database = new Database(null, manager, conf);
+		database.start();
 		return (Database.Dbh2Table)database.openTable("t1", 1);
 	}
 

@@ -205,7 +205,7 @@ public final class Raft {
 			return isWorkingLeader() && logSequence.getTerm() == expectedTerm && leaderReadyTerm == expectedTerm;
 		long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
 		var alive = new int[]{1}; // 本节点自身计 1 票
-		server.getConfig().forEachConnector(c -> {
+		server.forEachConnector(c -> {
 			if (((Server.ConnectorEx)c).isQuorumAckFresh(expectedTerm, nowBoot, maxAgeNanos))
 				alive[0]++;
 		});
@@ -436,9 +436,9 @@ public final class Raft {
 		if (config == null)
 			config = Config.load();
 		server = serverFactory.call(this, name, config);
-		if (server.getConfig().acceptorCount() != 0)
+		if (server.acceptorCount() != 0)
 			throw new IllegalStateException("Acceptor Found!");
-		if (server.getConfig().connectorCount() != 0)
+		if (server.connectorCount() != 0)
 			throw new IllegalStateException("Connector Found!");
 		if (raftConfig.getNodes().size() < 3)
 			throw new IllegalStateException("Startup Nodes.Count Must >= 3.");
@@ -566,7 +566,7 @@ public final class Raft {
 		var nowBoot = Zeze.Util.BootClock.bootTimeMillis();
 		var nowWall = System.currentTimeMillis();
 		logSequence.setLeaderActiveTime(nowBoot);
-		server.getConfig().forEachConnector(c -> ((Server.ConnectorEx)c).setAppendLogActiveTime(nowWall));
+		server.forEachConnector(c -> ((Server.ConnectorEx)c).setAppendLogActiveTime(nowWall));
 	}
 
 	private int bootRefreshTick;
@@ -608,7 +608,7 @@ public final class Raft {
 				if (leaseHint > 0)
 					hbInterval = Math.min(hbInterval, Math.max(10L, leaseHint / 3L));
 				final long effHbInterval = hbInterval;
-				server.getConfig().forEachConnector(c -> {
+				server.forEachConnector(c -> {
 					var cex = (Server.ConnectorEx)c;
 					if (now - cex.getHeartbeatTime() >= effHbInterval)
 						logSequence.sendHeartbeatTo(cex);
@@ -621,7 +621,7 @@ public final class Raft {
 				onLowPrecisionTimer();
 				// 在 Raft 锁内复查 isShutdown 后再触发重连（锁序 Raft -> Service -> Connector），避免已停节点重建连接。
 				if (!isShutdown)
-					server.getConfig().forEachConnector(Connector::start);
+					server.forEachConnector(Connector::start);
 			}
 		} finally {
 			unlock();
@@ -935,7 +935,7 @@ public final class Raft {
 		arg.setLastLogTerm(log.getTerm());
 		arg.setNodeReady(logSequence.getNodeReady());
 
-		server.getConfig().forEachConnector(c -> {
+		server.forEachConnector(c -> {
 			var rpc = new PreVote();
 			rpc.Argument = arg;
 			preVotes.add(rpc);
@@ -962,7 +962,7 @@ public final class Raft {
 		arg.setLastLogTerm(log.getTerm());
 		arg.setNodeReady(logSequence.getNodeReady());
 
-		server.getConfig().forEachConnector(c -> {
+		server.forEachConnector(c -> {
 			var rpc = new RequestVote();
 			rpc.Argument = arg;
 			requestVotes.add(rpc);
@@ -1018,7 +1018,7 @@ public final class Raft {
 			// 选举后重置各 follower 复制进度
 			var nextIndex = logSequence.getLastIndex() + 1;
 
-			server.getConfig().forEachConnector(c -> {
+			server.forEachConnector(c -> {
 				var cex = (Server.ConnectorEx)c;
 				cex.start();
 				cex.setNextIndex(nextIndex);
@@ -1045,7 +1045,7 @@ public final class Raft {
 		resetLeaderReadyAfterChangeState();
 		logSequence.getSendSnapshotting().cancelAll();
 		logSequence.cancelPendingAppendLogFutures();
-		server.getConfig().forEachConnector(c -> ((Server.ConnectorEx)c).setPending(null));
+		server.forEachConnector(c -> ((Server.ConnectorEx)c).setPending(null));
 		// Leader 态期间不更新 leaderActiveTime，退位时必须刷新，避免下一个 20ms tick 立即误超时选举。
 		resetTimerTime();
 
@@ -1122,13 +1122,13 @@ public final class Raft {
 	}
 
 	private long processStartServer(StartServerConnector r) {
-		server.getConfig().forEachConnector(Connector::start);
+		server.forEachConnector(Connector::start);
 		r.SendResult();
 		return 0;
 	}
 
 	private long processStopServer(StopServerConnector r) {
-		server.getConfig().forEachConnector(Connector::stop);
+		server.forEachConnector(Connector::stop);
 		r.SendResult();
 		return 0;
 	}

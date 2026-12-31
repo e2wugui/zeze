@@ -123,7 +123,7 @@ public class TestTcpSocketLifecycleCallbacks {
 
 		try {
 			var connector = new Connector("late-dns.invalid", 12345, false);
-			service.getConfig().addConnector(connector);
+			service.addConnector(connector);
 			service.start();
 
 			Assertions.assertTrue(dnsEntered.await(10, TimeUnit.SECONDS), "DNS解析须已进入");

@@ -59,6 +59,7 @@ public class TestClientConfigPassThrough {
 	public void producerPassesThroughClientConfig() {
 		var p = new Producer(app, "testCcPassThrough", customizedConfig());
 		try {
+			p.prepareClient();
 			assertConfig(p.getProducer());
 		} finally {
 			p.stop(); // stop 自带 tSent 反注册（成对收口）

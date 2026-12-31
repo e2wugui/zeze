@@ -40,6 +40,7 @@ public class TestDatabaseRocksDbSyncUrlOption {
 	public void plainUrlDefaultsToNormalWriteAndUsesBareDirectory() throws Exception {
 		var dir = tempDir.resolve("plain");
 		var db = new DatabaseRocksDb(null, rocksConf(dir.toString()));
+		db.start();
 		try {
 			assertFalse(effectiveSync(db), "无选项必须默认普通写");
 			assertTrue(Files.isDirectory(dir), "目录按裸路径创建");
@@ -52,6 +53,7 @@ public class TestDatabaseRocksDbSyncUrlOption {
 	public void syncTrueStripsQueryAndEnablesSyncWrite() throws Exception {
 		var dir = tempDir.resolve("synced");
 		var db = new DatabaseRocksDb(null, rocksConf(dir + "?sync=true"));
+		db.start();
 		try {
 			assertTrue(effectiveSync(db), "?sync=true必须生效");
 			// Windows路径禁'?'，带query的目录本就无法创建——裸目录存在即证明query已剥离。

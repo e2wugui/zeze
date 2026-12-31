@@ -151,7 +151,8 @@ public class TestRedirectNullability {
 		var method = type.getDeclaredMethod("redirectRemoveLocal", int.class, long.class, String.class);
 		assertTrue(method.getAnnotatedParameterTypes()[2].isAnnotationPresent(Nullable.class));
 		assertTrue(source.contains("setServiceNamePrefix(_redirect_.providerApp.serverServiceNamePrefix)"));
-		assertTrue(source.contains("_redirect_ = _app_.requireZeze().requireRedirect()"));
+		assertTrue(source.contains("void bindRedirect("));
+		assertFalse(source.contains("_app_.requireZeze().requireRedirect()"));
 		assertFalse(source.contains("requireNonNull"));
 	}
 }

@@ -85,7 +85,7 @@ public class ProviderService extends HandshakeClient {
 	@Override
 	public void start() throws Exception {
 		// copy Config.Connector to Links
-		getConfig().forEachConnector(c -> links.putIfAbsent(c.getName(), c));
+		forEachConnector(c -> links.putIfAbsent(c.getName(), c));
 		refreshLinkConnectors();
 		super.start();
 	}
@@ -95,7 +95,7 @@ public class ProviderService extends HandshakeClient {
 		var isNew = new boolean[1];
 		links.computeIfAbsent(linkName, __ -> {
 			var outC = new OutObject<Connector>();
-			if (getConfig().tryGetOrAddConnector(link.getPassiveIp(), link.getPassivePort(), true, outC)) {
+			if (tryGetOrAddConnector(link.getPassiveIp(), link.getPassivePort(), true, outC)) {
 				var connector = outC.value;
 				if (connector == null)
 					throw new IllegalStateException("tryGetOrAddConnector returned true with null connector");
@@ -115,7 +115,7 @@ public class ProviderService extends HandshakeClient {
 		var linkName = getLinkName(link);
 		var removed = links.remove(linkName);
 		if (removed != null) {
-			getConfig().removeConnector(removed);
+			removeConnector(removed);
 			removed.stop();
 			return true;
 		}

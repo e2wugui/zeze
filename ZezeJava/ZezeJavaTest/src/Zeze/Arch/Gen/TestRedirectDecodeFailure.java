@@ -71,7 +71,9 @@ public class TestRedirectDecodeFailure implements IModule {
 			constructor = compiler.defineCompiled(name).asSubclass(TestRedirectDecodeFailure.class)
 					.getConstructor(AppBase.class);
 		}
-		return constructor.newInstance(appBase);
+		var module = constructor.newInstance(appBase);
+		((GenModule.RedirectModule)module).bindRedirect(appBase.requireZeze().requireRedirect());
+		return module;
 	}
 
 	@AfterAll

@@ -4,40 +4,6 @@ package ClientGame;
 import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractApp extends Zeze.AppBase {
-    @FunctionalInterface
-    protected interface Factory {
-        App build(Core core) throws Exception;
-    }
-
-    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {
-        var core = new Core(config);
-        try {
-            return assemble(factory.build(core));
-        } catch (Throwable failure) {
-            rollbackUninitialized(core.Zeze, failure);
-            throw failure;
-        }
-    }
-
-    public static final class Core {
-        public final Zeze.Application Zeze;
-        public final ClientGame.ClientService ClientService;
-
-        public Core() throws Exception {
-            this(null);
-        }
-
-        public Core(Zeze.@Nullable Config config) throws Exception {
-            this.Zeze = new Zeze.Application("client", config);
-            try {
-                this.ClientService = new ClientGame.ClientService(this.Zeze);
-            } catch (Throwable e) {
-                this.Zeze.closeUninitialized(e);
-                throw e;
-            }
-        }
-    }
-
     public final Zeze.Application Zeze;
 
     public final ClientGame.ClientService ClientService;
@@ -51,31 +17,21 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final ClientGame.Equip.ModuleEquip ClientGame_Equip;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this(new Core(config));
+        this.Zeze = new Zeze.Application("client", config);
+        this.ClientService = new ClientGame.ClientService(this.Zeze);
+        var _modules_ = createModules(moduleClasses());
+        this.Zeze_Builtin_Game_Online = (Zeze.Builtin.Game.Online.ModuleOnline)_modules_[0];
+        this.Zeze_Builtin_Game_Bag = (Zeze.Builtin.Game.Bag.ModuleBag)_modules_[1];
+        this.Zeze_Builtin_LinkdBase = (Zeze.Builtin.LinkdBase.ModuleLinkdBase)_modules_[2];
+        this.ClientZezex_Linkd = (ClientZezex.Linkd.ModuleLinkd)_modules_[3];
+        this.ClientGame_Login = (ClientGame.Login.ModuleLogin)_modules_[4];
+        this.ClientGame_Fight = (ClientGame.Fight.ModuleFight)_modules_[5];
+        this.ClientGame_Equip = (ClientGame.Equip.ModuleEquip)_modules_[6];
     }
 
-    protected AbstractApp(Core core) throws Exception {
-        this.Zeze = core.Zeze;
-        this.ClientService = core.ClientService;
-        try {
-            this.Zeze.initialize(this);
-            var _modules_ = createModules(moduleClasses());
-            this.Zeze_Builtin_Game_Online = (Zeze.Builtin.Game.Online.ModuleOnline)_modules_[0];
-            this.Zeze_Builtin_Game_Bag = (Zeze.Builtin.Game.Bag.ModuleBag)_modules_[1];
-            this.Zeze_Builtin_LinkdBase = (Zeze.Builtin.LinkdBase.ModuleLinkdBase)_modules_[2];
-            this.ClientZezex_Linkd = (ClientZezex.Linkd.ModuleLinkd)_modules_[3];
-            this.ClientGame_Login = (ClientGame.Login.ModuleLogin)_modules_[4];
-            this.ClientGame_Fight = (ClientGame.Fight.ModuleFight)_modules_[5];
-            this.ClientGame_Equip = (ClientGame.Equip.ModuleEquip)_modules_[6];
-        } catch (Throwable e) {
-            rollbackUninitialized(e);
-            throw e;
-        }
-    }
-
-    protected static App assemble(App app) throws Exception {
-        app.initializeModules(app.Zeze_Builtin_Game_Online, app.Zeze_Builtin_Game_Bag, app.Zeze_Builtin_LinkdBase, app.ClientZezex_Linkd, app.ClientGame_Login, app.ClientGame_Fight, app.ClientGame_Equip);
-        return app;
+    protected final void initializeModules() throws Exception {
+        Zeze.initialize(this);
+        super.initializeModules(Zeze_Builtin_Game_Online, Zeze_Builtin_Game_Bag, Zeze_Builtin_LinkdBase, ClientZezex_Linkd, ClientGame_Login, ClientGame_Fight, ClientGame_Equip);
     }
 
     @Override

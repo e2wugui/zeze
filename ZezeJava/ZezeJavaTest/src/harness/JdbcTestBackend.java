@@ -38,7 +38,13 @@ public enum JdbcTestBackend {
 		return parse(type.name());
 	}
 
-	public DatabaseJdbc create(Config.DatabaseConf conf) {
+	public DatabaseJdbc construct(Config.DatabaseConf conf) {
 		return factory.apply(conf);
+	}
+
+	public DatabaseJdbc create(Config.DatabaseConf conf) {
+		var db = construct(conf);
+		db.start();
+		return db;
 	}
 }

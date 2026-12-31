@@ -109,12 +109,12 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			//（同host:port重复注册会抛Duplicate Connector）。
 			for (int attempt = 1; ; ++attempt) {
 				if (connector != null) {
-					getConfig().removeConnector(connector);
+					removeConnector(connector);
 					connector.stop();
 					connector = null;
 				}
 				connector = new Connector("127.0.0.1", port, false);
-				getConfig().addConnector(connector);
+				addConnector(connector);
 				start();
 				try {
 					return connector.WaitReady();

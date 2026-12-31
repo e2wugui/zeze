@@ -11,6 +11,7 @@ import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.Serializable;
+import Zeze.Util.Cleanup;
 import Zeze.Util.IntHashSet;
 import Zeze.Util.KV;
 import Zeze.Util.Task;
@@ -31,10 +32,15 @@ import redis.clients.jedis.params.SetParams;
 public class DatabaseRedis extends Database {
 	private static final Logger logger = LogManager.getLogger(DatabaseRedis.class);
 
-	private final JedisPool pool;
+	private JedisPool pool;
 
 	public DatabaseRedis(@Nullable Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
+	}
+
+	@Override
+	protected void startDatabase() {
+		var conf = getConf();
 		try {
 			logger.info("open: {}", getDatabaseUrl());
 			var config = new JedisPoolConfig();
@@ -49,15 +55,10 @@ public class DatabaseRedis extends Database {
 	}
 
 	@Override
-	public void close() {
-		lock();
-		try {
-			logger.info("close: {}", getDatabaseUrl());
-			super.close();
-			pool.close();
-		} finally {
-			unlock();
-		}
+	protected void closeDatabase(Cleanup errors) {
+		logger.info("close: {}", getDatabaseUrl());
+		if (pool != null)
+			errors.run(pool::close);
 	}
 
 	@Override
@@ -272,7 +273,7 @@ public class DatabaseRedis extends Database {
 		// 全局启动锁租期（秒），兼顾启动期表迁移耗时与崩溃后自动过期恢复。
 		private static final int LOCK_LEASE_SECONDS = 600;
 
-		private final JedisPool pool;
+		private JedisPool pool;
 		private final ReentrantLockHelper lockHelper = new ReentrantLockHelper();
 
 		public OperatesRedis(JedisPool pool) {

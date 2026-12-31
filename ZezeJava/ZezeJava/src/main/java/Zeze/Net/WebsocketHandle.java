@@ -10,7 +10,6 @@ import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import io.netty.buffer.ByteBuf;
 import org.jspecify.annotations.Nullable;
-import org.w3c.dom.Element;
 
 /**
  * websocket 路径处理器：把 HTTP 升级连接包装为 Websocket 会话并接入 Service。
@@ -22,13 +21,9 @@ public class WebsocketHandle implements HttpWebSocketHandle {
 	private @Nullable HttpHandler registeredHandler;
 	private final ConcurrentHashMap<HttpExchange, Websocket> websockets = new ConcurrentHashMap<>();
 
-	public WebsocketHandle(String path, HttpServer httpServer) {
+	public WebsocketHandle(String path, @Nullable HttpServer httpServer) {
 		this.path = path;
 		this.httpServer = httpServer;
-	}
-
-	public WebsocketHandle(Element e) {
-		this.path = e.getAttribute("Path");
 	}
 
 	public synchronized @Nullable HttpServer getHttpServer() {
@@ -95,7 +90,9 @@ public class WebsocketHandle implements HttpWebSocketHandle {
 		return path;
 	}
 
-	public void setService(Service service) {
+	public synchronized void setService(Service service) {
+		if (this.service != null)
+			throw new IllegalStateException("Websocket already attached: " + path);
 		this.service = service;
 	}
 

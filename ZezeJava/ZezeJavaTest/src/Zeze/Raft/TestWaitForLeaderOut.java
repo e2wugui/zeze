@@ -92,9 +92,9 @@ public class TestWaitForLeaderOut {
 				""".formatted(home));
 		var agent = new Agent("waitForLeader", conf, new Config());
 		try {
-			var netConfig = Objects.requireNonNull(agent.getClient()).getConfig();
-			var oldLeaderConn = netConfig.findConnector("127.0.0.1_19997");
-			var newLeaderConn = netConfig.findConnector("127.0.0.1_19995");
+			var netService = Objects.requireNonNull(agent.getClient());
+			var oldLeaderConn = netService.findConnector("127.0.0.1_19997");
+			var newLeaderConn = netService.findConnector("127.0.0.1_19995");
 			assertNotNull(oldLeaderConn);
 			assertNotNull(newLeaderConn);
 			oldLeaderConn.setAutoReconnect(false);

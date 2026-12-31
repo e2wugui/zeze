@@ -583,6 +583,7 @@ public class TestDbh2LeaseFenceBucketGuard {
 			}
 		};
 		var dbh2Db = new Database(null, fakeMgr, dbConf);
+		dbh2Db.start();
 		try (var tx = (Database.Dbh2Transaction)dbh2Db.beginTransaction()) {
 			var k = LeaseFence.encodeKvFenceKey("dep-r6-seq", 10L, 0);
 			tx.replaceGuarded(LeaseFence.TABLE_NAME, k,

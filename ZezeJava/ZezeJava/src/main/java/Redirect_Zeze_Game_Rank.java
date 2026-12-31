@@ -3,8 +3,8 @@
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
-    private final Zeze.Arch.RedirectBase _redirect_;
+public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank implements Zeze.Arch.Gen.GenModule.RedirectModule {
+    private Zeze.Arch.RedirectBase _redirect_;
 
     @Override
     public Zeze.Arch.RedirectFuture<Long> removeRank(int hash, Zeze.Builtin.Game.Rank.BConcurrentKey keyHint, long roleId) {
@@ -119,7 +119,12 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank {
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public Redirect_Zeze_Game_Rank(Zeze.AppBase _app_) {
         super(_app_);
-        _redirect_ = _app_.requireZeze().requireRedirect();
+    }
+
+    @Override
+    @SuppressWarnings({"unchecked", "RedundantSuppression"})
+    public void bindRedirect(Zeze.Arch.RedirectBase redirect) {
+        _redirect_ = redirect;
 
         _redirect_.handles.put("Zeze.Game.Rank:removeRank", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.Serializable, (_hash_, _params_) -> {

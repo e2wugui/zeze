@@ -84,10 +84,13 @@ public class TestClearInUseClosesCreatedDatabases {
 		assertFalse(Files.exists(Path.of("zeze_local_" + target.getServerId())), "独立清理不得创建或触碰本地库");
 
 		var defaultAgain = new DatabaseRocksDb(app, rocksConf("default", defaultDir));
+		defaultAgain.start();
 		defaultAgain.close();
 		if (secondary) {
 			assertTrue(Files.exists(secondaryDir.resolve("CURRENT")), "非默认库必须同样被打开并执行清理");
-			new DatabaseRocksDb(app, rocksConf("secondary", secondaryDir)).close();
+			var probe = new DatabaseRocksDb(app, rocksConf("secondary", secondaryDir));
+			probe.start();
+			probe.close();
 		}
 	}
 
@@ -102,6 +105,7 @@ public class TestClearInUseClosesCreatedDatabases {
 		var configs = target.getDatabaseConfMap().values().iterator();
 		var first = configs.next();
 		var holder = new DatabaseRocksDb(app, configs.next());
+		holder.start();
 		try {
 			// 真实第二库锁冲突。用中断结束生产退避，清除标志后再验证第一库可重开。
 			Thread.currentThread().interrupt();
@@ -112,7 +116,9 @@ public class TestClearInUseClosesCreatedDatabases {
 				Thread.interrupted();
 			}
 			assertTrue(Files.exists(Path.of(first.getDatabaseUrl(), "CURRENT")), "失败前必须已打开第一库");
-			new DatabaseRocksDb(app, first).close();
+			var probe = new DatabaseRocksDb(app, first);
+			probe.start();
+			probe.close();
 		} finally {
 			holder.close();
 		}
@@ -124,6 +130,7 @@ public class TestClearInUseClosesCreatedDatabases {
 		var conf = new Config();
 		var dbConf = rocksConf("owned", tempDir.resolve("owned"));
 		var owned = new DatabaseRocksDb(app, dbConf);
+		owned.start();
 		try {
 			var databases = new java.util.HashMap<String, Zeze.Transaction.Database>();
 			databases.put("owned", owned);
@@ -137,7 +144,9 @@ public class TestClearInUseClosesCreatedDatabases {
 		} finally {
 			owned.close();
 		}
-		new DatabaseRocksDb(app, dbConf).close();
+		var probe = new DatabaseRocksDb(app, dbConf);
+		probe.start();
+		probe.close();
 		conf.clearInUse(app.getDatabases());
 		assertEquals(0L, app.newProcedure(() -> 0L, "ClearInUse.StillAlive").call());
 	}

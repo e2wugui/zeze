@@ -190,7 +190,7 @@ public class Server extends HandshakeBoth {
 		for (var node : raftConf.getNodes().values()) {
 			if (selfName.equals(node.getName()))
 				continue; // 跳过自身
-			service.getConfig().addConnector(new ConnectorEx(node.getHost(), node.getPort()));
+			service.addConnector(new ConnectorEx(node.getHost(), node.getPort()));
 		}
 	}
 
@@ -199,7 +199,7 @@ public class Server extends HandshakeBoth {
 		var node = raftConf.getNodes().get(selfName);
 		if (node == null)
 			throw new IllegalStateException("Raft.Name=" + selfName + " Not In Node");
-		service.getConfig().addAcceptor(new Acceptor(node.getPort(), node.getHost()));
+		service.addAcceptor(new Acceptor(node.getPort(), node.getHost()));
 	}
 
 	private boolean isImportantProtocol(long typeId) {

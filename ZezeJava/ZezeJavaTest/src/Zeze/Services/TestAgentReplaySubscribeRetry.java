@@ -33,7 +33,7 @@ public class TestAgentReplaySubscribeRetry {
 			conf.setServerId(5969);
 			agent = new Agent(conf);
 			var connector = new Connector("127.0.0.1", PORT);
-			agent.getClient().getConfig().addConnector(connector);
+			agent.getClient().addConnector(connector);
 			agent.start();
 			agent.waitReady();
 			agent.subscribeService(new BSubscribeInfo("AgentReplay.Svc", 0)); // 订阅态进入重放源

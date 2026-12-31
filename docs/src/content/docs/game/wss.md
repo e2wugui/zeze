@@ -56,17 +56,17 @@ Service (协议派发)
 `Websocket` 节点属性：
 - **Path**（必填）：WebSocket 的 HTTP 路径，客户端需通过此路径发起升级请求。
 
-启动时会自动注册到 `HttpServer`，通过 `ServiceConf.start()` → `WebsocketHandle.start()` 完成。
+启动时会自动注册到 `HttpServer`，通过 `Service.start()` → `WebsocketHandle.start()` 完成。
 
 ### 1.2 代码配置方式
 
 ```java
 // 创建 WebsocketHandle 时必须指定 HttpServer
 var wsHandle = new WebsocketHandle("/ws", httpServer);
-serviceConfig.addWebsocket(wsHandle);
+service.addWebsocket(wsHandle);
 ```
 
-> **注意**：通过 XML 配置 `<Websocket Path="/websocket"/>` 时，在 `service.start()` 前需显式调用 `service.getConfig().setHttpServer(httpServer)` 绑定承载升级请求的 `HttpServer`。
+> **注意**：通过 XML 配置 `<Websocket Path="/websocket"/>` 时，在 `service.start()` 前需显式调用 `service.forEachWebsocket(ws -> ws.setHttpServer(httpServer))` 绑定承载升级请求的 `HttpServer`。
 
 ### 1.3 WebSocket 生命周期
 
@@ -86,7 +86,7 @@ WebSocket 连接建立后，上层协议处理与 TCP 完全一致——所有�
 // 使用 wss:// 前缀即启用 TLS
 var url = "wss://example.com:10000/websocket";
 var connector = new Connector(true, url);  // true = 自动重连
-clientService.getConfig().addConnector(connector);
+clientService.addConnector(connector);
 connector.start();
 connector.WaitReady();  // 阻塞等待连接就绪
 ```
@@ -106,7 +106,7 @@ loginQueueClient.setLoginToken((loginToken) -> {
     var url = "ws://" + loginToken.getLinkIp()
             + ":" + (loginToken.getLinkPort() + 10000) + "/websocket";
     Connector = new Connector(true, url);
-    ClientService.getConfig().addConnector(Connector);
+    ClientService.addConnector(Connector);
     Connector.start();
     Connector.WaitReady();
 });
@@ -160,7 +160,7 @@ if (sslCtx != null)
 ```java
 var url = "wss://myserver.com:10000/websocket";
 var connector = new Connector(true, url);
-service.getConfig().addConnector(connector);
+service.addConnector(connector);
 connector.start();
 ```
 

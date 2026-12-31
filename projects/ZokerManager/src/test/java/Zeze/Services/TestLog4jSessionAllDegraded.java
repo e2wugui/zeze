@@ -51,7 +51,7 @@ public class TestLog4jSessionAllDegraded {
 			port = ss.getLocalPort();
 		}
 		var logDir = Files.createTempDirectory("zeze-log4j-sessionall-test");
-		// LogService 与 LogAgent 各用独立 Config：一个 ServiceConf 只能绑定一个 Service，共享会冲突。
+		// LogService 与 LogAgent 在此用例中分别配置。
 		var logService = new LogService(newTestConfig(port, logDir));
 		var logAgent = new LogAgent(newTestConfig(port, logDir));
 		try {

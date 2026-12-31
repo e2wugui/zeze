@@ -32,6 +32,7 @@ import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TableWalkHandleRaw;
 import Zeze.Transaction.TableWalkKeyRaw;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import Zeze.Util.Task;
 import Zeze.Util.Action2;
@@ -46,7 +47,7 @@ import org.jspecify.annotations.Nullable;
 public class Database extends Zeze.Transaction.Database {
 	private final String masterName;
 	private final String databaseName;
-	private final MasterAgent masterAgent;
+	private MasterAgent masterAgent;
 	private final Dbh2AgentManager dbh2AgentManager;
 	private final ConcurrentHashMap<String, Dbh2Table> tables = new ConcurrentHashMap<>();
 	private volatile @Nullable Dbh2Table fenceTable;
@@ -63,8 +64,12 @@ public class Database extends Zeze.Transaction.Database {
 		} catch (Exception e) {
 			throw new RuntimeException(e);
 		}
-		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesDbh2());
+	}
+
+	@Override
+	protected void startDatabase() {
 		masterAgent = dbh2AgentManager.openDatabase(masterName, databaseName);
+		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesDbh2());
 	}
 
 	public Dbh2AgentManager getAgentManager() {
@@ -376,12 +381,11 @@ public class Database extends Zeze.Transaction.Database {
 	}
 
 	@Override
-	public void close() {
+	protected void closeDatabase(Cleanup errors) {
 		var ft = fenceTable;
 		fenceTable = null;
 		if (ft != null)
-			ft.close();
-		super.close();
+			errors.run(ft::close);
 	}
 
 	@Override

@@ -7,12 +7,12 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Objects;
 import java.util.StringJoiner;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import Zeze.Application;
 import Zeze.Config.DatabaseConf;
 import Zeze.Net.Binary;
 import Zeze.Serialize.SQLStatement;
+import Zeze.Util.Cleanup;
 import Zeze.Util.Task;
 import Zeze.Util.ZezeCounter;
 import com.alibaba.druid.pool.DruidDataSource;
@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 
 /** JDBC 数据库公共基类：统一 Druid 连接池配置与 JdbcTrans 连接事务的借还管理。 */
 public abstract class DatabaseJdbc extends Database {
-	protected final DruidDataSource dataSource = new DruidDataSource();
+	protected DruidDataSource dataSource;
 
 	// JDBC walk流式抓取的逐行回调（MySQL walkStreamed与PG walkCursor共用）：
 	// 返回false中断walk，计数语义遵循Database.AbstractKVTable.walk契约。
@@ -35,7 +35,13 @@ public abstract class DatabaseJdbc extends Database {
 		var dc = conf.getDruidConf();
 		if (dc == null)
 			throw new IllegalStateException("druidConf is not configured: " + conf.getDatabaseUrl());
-		var ds = dataSource;
+	}
+
+	@Override
+	protected void startDatabase() {
+		var conf = getConf();
+		var dc = Objects.requireNonNull(conf.getDruidConf());
+		var ds = dataSource = new DruidDataSource();
 
 		// 数据库连接的URL: jdbc:mysql://localhost:3306/dbname?user=root&password=xxxx&useSSL=false&serverTimezone=UTC
 		ds.setUrl(conf.getDatabaseUrl());
@@ -176,32 +182,10 @@ public abstract class DatabaseJdbc extends Database {
 		return new WalkPage(null, proposeLimit);
 	}
 
-	/** 构造期元数据初始化成功后才交付连接池，失败则释放尚无外部属主的池。 */
-	protected final void initializeDirectOperates(Supplier<Operates> factory) {
-		try {
-			setDirectOperates(factory.get());
-		} catch (Throwable failure) {
-			try {
-				dataSource.close();
-			} catch (Throwable closeFailure) {
-				failure.addSuppressed(closeFailure);
-			}
-			throw Task.forceThrow(failure);
-		}
-	}
-
 	@Override
-	public void close() {
-		try {
-			super.close();
-		} catch (Throwable e) { // logger.error
-			logger.error("Database.close exception:", e);
-		}
-		try {
-			dataSource.close();
-		} catch (Throwable e) { // logger.error
-			logger.error("DruidDataSource.close exception:", e);
-		}
+	protected void closeDatabase(Cleanup errors) {
+		if (dataSource != null)
+			errors.run(dataSource::close);
 	}
 
 	@Override

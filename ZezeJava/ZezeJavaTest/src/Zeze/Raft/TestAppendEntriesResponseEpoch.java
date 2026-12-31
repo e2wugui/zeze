@@ -53,7 +53,7 @@ public class TestAppendEntriesResponseEpoch {
 		state.setAccessible(true);
 		state.set(raft, Raft.RaftState.Leader);
 		var peers = new ArrayList<Server.ConnectorEx>();
-		raft.getServer().getConfig().forEachConnector(c -> peers.add((Server.ConnectorEx)c));
+		raft.getServer().forEachConnector(c -> peers.add((Server.ConnectorEx)c));
 		for (var peer : peers) {
 			peer.setNextIndex(2);
 			peer.setMatchIndex(0);

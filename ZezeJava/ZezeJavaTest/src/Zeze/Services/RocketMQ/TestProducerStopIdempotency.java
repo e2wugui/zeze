@@ -15,13 +15,7 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/**
- * Producer.stop() 幂等（FND30 rocketmq-01）：stop 里的 shutdown 族调用
- * （producer.shutdown/checkExecutor.shutdown）本身幂等，唯 liveInstances 递减无守卫——
- * 同一实例重复 stop 会重复递减静态计数且不可自愈，"同进程多活实例"构造告警判据
- * （liveInstances&gt;1，producerGroup 回查路由串台高危形态的进程内唯一防线）被静默瓦解：
- * p1 在线+p2 双停后计数下漂，p1 与新实例同时在线时不再告警。
- */
+/** FND30 rocketmq-01：准备客户端时才计入 liveInstances，重复 stop 只能归还一次。 */
 @Fast
 @ResourceLock("rocketmq.producer.processSlot") // liveInstances 是进程级静态状态，与其它 Producer 测试串行
 @Extra
@@ -59,11 +53,6 @@ public class TestProducerStopIdempotency {
 		app2.stop();
 	}
 
-	/**
-	 * 重复 stop 不得重复递减活实例计数：p2 双停后 p1 仍在线，计数必须停在 before+1
-	 * （修复前第二次 stop 再递减到 before+0，此后 p1+新实例双在线时构造点计数仅 before+1，
-	 * liveInstances&gt;1 判据失效、告警静默丢失）。随后在 p1 在线时重建，验证告警判据恢复成立。
-	 */
 	@Test
 	public void repeatedStopDoesNotDoubleDecrementLiveInstances() throws Exception {
 		var before = liveInstances();
@@ -71,18 +60,22 @@ public class TestProducerStopIdempotency {
 		Producer p3 = null;
 		try {
 			var p2 = new Producer(app2, GROUP, new ClientConfig());
-			assertEquals(before + 2, liveInstances(), "两实例构造后计数+2");
+			assertEquals(before, liveInstances(), "构造不占用进程计数");
+			p1.prepareClient();
+			p2.prepareClient();
+			assertEquals(before + 2, liveInstances());
 			assertDoesNotThrow(p2::stop, "首次 stop 必须成功");
 			assertDoesNotThrow(p2::stop,
 					"重复 stop 必须无害（shutdown 族幂等，集成层有充分理由假设 stop 幂等）");
 			assertEquals(before + 1, liveInstances(),
 					"p1 仍在线：重复 stop 不得重复递减 liveInstances（修复前下漂到 " + (before)
 							+ "，多实例告警判据被静默瓦解）");
-			// p1 在线时重建：构造点计数应达 before+2（&gt;before+1），warn 判据成立——修复前仅 before+1 不告警。
+			// p1 在线时重建：准备客户端时的计数应达 before+2（&gt;before+1），warn 判据成立——修复前仅 before+1 不告警。
 			// stop 已自带 tSent 反注册（成对收口），同 app 重建无需手工补。
 			p3 = assertDoesNotThrow(() -> new Producer(app2, GROUP, new ClientConfig()),
 					"stop 幂等修复不得影响重建路径");
-			assertEquals(before + 2, liveInstances(), "p1+p3 双在线：构造点计数使 liveInstances>1 告警判据成立");
+			p3.prepareClient();
+			assertEquals(before + 2, liveInstances(), "p1+p3 双在线：准备客户端时的计数使 liveInstances>1 告警判据成立");
 		} finally {
 			if (p3 != null)
 				p3.stop();

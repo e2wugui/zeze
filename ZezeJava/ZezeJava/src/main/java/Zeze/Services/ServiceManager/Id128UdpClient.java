@@ -32,7 +32,10 @@ public class Id128UdpClient {
 	private static final int eRpcTimeout = 5000;
 
 	private final @Nullable AbstractAgent agent;
-	private final DatagramSocket udp;
+	private final String ip;
+	private final int port;
+	private DatagramSocket udp;
+	private boolean stopped;
 	private final Thread worker = new Thread(this::run, "Id128UdpClient");
 	private final ConcurrentHashMap<String, FutureNode> currentFuture = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, FutureNode> tailFuture = new ConcurrentHashMap<>();
@@ -46,6 +49,16 @@ public class Id128UdpClient {
 		this.agent = agent;
 		this.nextSessionIdFunc = nextSessionIdFunc;
 
+		this.ip = ip;
+		this.port = port;
+	}
+
+	// 独立客户端也支持调用方自行驱动收发，不开启 worker。
+	private void openSocket() throws IOException {
+		if (stopped)
+			throw new IllegalStateException("client stopped");
+		if (udp != null)
+			return;
 		var address = InetAddress.getByName(ip);
 		udp = new DatagramSocket();
 		try {
@@ -60,8 +73,17 @@ public class Id128UdpClient {
 		}
 	}
 
-	public void start() {
-		worker.start();
+	public synchronized void start() throws IOException {
+		openSocket();
+		if (!worker.isAlive()) {
+			try {
+				worker.start();
+			} catch (Throwable failure) {
+				udp.close();
+				stopped = true;
+				throw failure;
+			}
+		}
 	}
 
 	public static class FutureNode extends TaskCompletionSource<Tid128Cache> {
@@ -75,10 +97,12 @@ public class Id128UdpClient {
 	}
 
 	public synchronized FutureNode allocateFuture(String globalName, int allocateCount) {
-		if (udp.isClosed()) {
-			var stopped = new FutureNode(allocateCount);
-			stopped.setException(new IllegalStateException("client stopped"));
-			return stopped;
+		try {
+			openSocket();
+		} catch (IOException | IllegalStateException e) {
+			var failed = new FutureNode(allocateCount);
+			failed.setException(e);
+			return failed;
 		}
 		// 多次请求的allocateCount不一样,只记住第一次的.
 		var outFuture = new @Nullable FutureNode[1];
@@ -131,7 +155,9 @@ public class Id128UdpClient {
 	public void stop() throws Exception {
 		// 先关入队，再等worker和清理。关闭后allocateFuture不能再发布待处理节点。
 		synchronized (this) {
-			udp.close();
+			stopped = true;
+			if (udp != null)
+				udp.close();
 		}
 		worker.interrupt();
 		worker.join();

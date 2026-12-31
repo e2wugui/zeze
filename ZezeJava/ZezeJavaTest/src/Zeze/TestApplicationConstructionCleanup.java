@@ -31,8 +31,9 @@ public class TestApplicationConstructionCleanup {
 		conf.getDatabaseConfMap().put("", dbConf);
 		var failure = assertThrows(IllegalStateException.class, () -> new Application("ConstructionCleanup", conf));
 		assertTrue(failure.getMessage().contains("TakeoverMode"));
-		assertTrue(java.nio.file.Files.exists(directory.resolve("database/CURRENT")));
+		assertFalse(java.nio.file.Files.exists(directory.resolve("database/CURRENT")));
 		var reopened = new DatabaseRocksDb(null, dbConf);
+		reopened.start();
 		reopened.close();
 	}
 
@@ -50,8 +51,9 @@ public class TestApplicationConstructionCleanup {
 				() -> new Application("ConstructionCleanupOrder", conf));
 		assertTrue(failure.getMessage().contains("TakeoverMode"));
 		for (var database : conf.getDatabaseConfMap().values()) {
-			assertTrue(java.nio.file.Files.exists(Path.of(database.getDatabaseUrl(), "CURRENT")), database.getName());
+			assertFalse(java.nio.file.Files.exists(Path.of(database.getDatabaseUrl(), "CURRENT")), database.getName());
 			var reopened = new DatabaseRocksDb(null, database);
+			reopened.start();
 			reopened.close();
 		}
 	}

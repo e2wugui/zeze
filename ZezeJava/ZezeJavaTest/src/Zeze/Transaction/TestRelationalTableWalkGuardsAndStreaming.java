@@ -217,6 +217,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 			conf.setDruidConf(new Config.DruidConf());
 			conf.setDatabaseUrl("jdbc:" + (mysql ? "mysql" : "postgresql") + "://rel-walk-test.invalid/decimal");
 			DatabaseJdbc database = mysql ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+			database.start();
 			try {
 				var mapping = (DatabaseRelationalMapping)database;
 				var ddl = buildRelationalMeta(mapping, "decimal_value", "long", "decimal").createTableSql();
@@ -532,6 +533,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		RECORDERS.put(url, rec);
 		var conf = jdbcConfig(url);
 		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919108, "rel_point_observer");
 			var key = table.encodeSqlKey(1L);
@@ -616,6 +618,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		RECORDERS.put(url, rec);
 		var conf = jdbcConfig(url);
 		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919110, "rel_point_callback");
 			var storage = table.getStorage();
@@ -649,6 +652,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		RECORDERS.put(url, rec);
 		var conf = jdbcConfig(url);
 		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919105, "rel_point_reads");
 			var storage = table.getStorage();
@@ -711,6 +715,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		RECORDERS.put(url, rec);
 		var conf = jdbcConfig(url);
 		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919107, "rel_composite_point_reads");
 			var storage = table.getStorage();
@@ -808,6 +813,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		RECORDERS.put(url, rec);
 		var conf = jdbcConfig(url);
 		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919104, "rel_skipped_pages");
 			var ends = new ArrayList<Long>();
@@ -855,6 +861,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		RECORDERS.put(url, rec);
 		var conf = jdbcConfig(url);
 		DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, conf) : new DatabasePostgreSQL(null, conf);
+		db.start();
 		try {
 			var start = new SQLStatement();
 			start.appendString("tenant", "a, b=?");
@@ -903,6 +910,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		try {
 			DatabaseJdbc db = backend.equals("mysql") ? new DatabaseMySql(null, jdbcConfig(url))
 					: new DatabasePostgreSQL(null, jdbcConfig(url));
+			db.start();
 			try {
 				checkRelationalPages(openJdbcTable(db, 9919199, "rel_pages"), rec);
 			} finally {
@@ -979,6 +987,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		var rec = new JdbcRecorder("MySQL");
 		RECORDERS.put(url, rec);
 		var db = new DatabaseMySql(null, jdbcConfig(url));
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919102, "rel_mysql_walk");
 
@@ -1024,6 +1033,7 @@ public class TestRelationalTableWalkGuardsAndStreaming {
 		var rec = new JdbcRecorder("PostgreSQL");
 		RECORDERS.put(url, rec);
 		var db = new DatabasePostgreSQL(null, jdbcConfig(url));
+		db.start();
 		try {
 			var table = openJdbcTable(db, 9919103, "rel_pg_walk");
 

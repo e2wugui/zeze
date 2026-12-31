@@ -678,8 +678,8 @@ public class BenchSocket {
 		var serverConfig = new Config();
 		var server = new ServerService("benchServer", serverConfig);
 		var listener = new LoopbackAcceptor();
-		server.getConfig().addAcceptor(listener);
-		server.getConfig().getHandshakeOptions().setEncryptType(encrypt ? Constant.eEncryptTypeAesNoSecureIp : 0);
+		server.addAcceptor(listener);
+		server.getHandshakeOptions().setEncryptType(encrypt ? Constant.eEncryptTypeAesNoSecureIp : 0);
 
 		// create client and connector
 		var clientConfig = new Config();
@@ -703,7 +703,7 @@ public class BenchSocket {
 		server.start();
 		try {
 			var connector = new Connector(listener.getIp(), listener.boundPort());
-			client.getConfig().addConnector(connector);
+			client.addConnector(connector);
 			client.start();
 			connector.WaitReady();
 			var socket = connector.getSocket();

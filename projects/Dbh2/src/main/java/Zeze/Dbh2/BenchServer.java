@@ -14,7 +14,9 @@ public class BenchServer {
 		databaseConf.setDatabaseType(Config.DbType.Dbh2);
 		databaseConf.setDatabaseUrl("dbh2://127.0.0.1:10999/" + dbName);
 		databaseConf.setName("dbh2");
-		return new Database(null, dbh2AgentManager, databaseConf);
+		var db = new Database(null, dbh2AgentManager, databaseConf);
+		db.start();
+		return db;
 	}
 
 	public static void main(String[] args) throws Exception {

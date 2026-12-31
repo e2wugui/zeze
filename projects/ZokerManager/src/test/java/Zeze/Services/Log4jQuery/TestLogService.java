@@ -32,11 +32,10 @@ public class TestLogService {
 
 		final var ip = new String[]{"127.0.0.1"};
 		final var port = new int[1];
-		serverConf.getServiceConf("Zeze.LogService.Server").forEachAcceptor2(a -> {
+		serverConf.getServiceConf("Zeze.LogService.Server").forEachAcceptor(a -> {
 			if (!a.getIp().isBlank())
 				ip[0] = a.getIp();
 			port[0] = a.getPort();
-			return true;
 		});
 
 		try {

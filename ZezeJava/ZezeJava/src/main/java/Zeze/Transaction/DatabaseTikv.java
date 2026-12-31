@@ -12,6 +12,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import Zeze.Util.Task;
 import org.jspecify.annotations.Nullable;
@@ -36,47 +37,30 @@ import org.tikv.txn.TwoPhaseCommitter;
  * 提供前缀隔离的 KV 表与 Operates 实现；两种模式的数据不能互通。
  */
 public class DatabaseTikv extends Database {
-	private final TiConfiguration config;
-	private final TiSession session;
-	private final @Nullable RawKVClient client;
-	private final @Nullable KVClient txnClient;
+	private TiConfiguration config;
+	private TiSession session;
+	private @Nullable RawKVClient client;
+	private @Nullable KVClient txnClient;
 	private final boolean distTxn; // 是否启用分布式事务. 注意两种模式的数据不能互通
 	private volatile @Nullable TikvTable fenceTable;
 
 	public DatabaseTikv(@Nullable Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
 		distTxn = conf.isDistTxn();
-		if (distTxn) {
-			config = TiConfiguration.createDefault(getDatabaseUrl());
-			session = TiSession.create(config);
-			client = null;
-			try {
-				txnClient = session.createKVClient();
-			} catch (RuntimeException e) {
-				try {
-					session.close(); // 同上：构造中途失败关session
-				} catch (Exception ignored) {
-				}
-				throw e;
-			}
-		} else {
-			config = TiConfiguration.createRawDefault(getDatabaseUrl());
-			// compareAndSet 要求开启 atomic-for-CAS（会使该客户端所有 raw 写走 atomic 路径，get/scan 不受影响）。
+	}
+
+	@Override
+	protected void startDatabase() {
+		config = distTxn ? TiConfiguration.createDefault(getDatabaseUrl())
+				: TiConfiguration.createRawDefault(getDatabaseUrl());
+		if (!distTxn)
 			config.setEnableAtomicForCAS(true);
-			logger.info("DatabaseTikv({}): enable_atomic_for_cas 已开启，raw 写均走 atomic 路径（get/scan 不受影响），要求 TiKV >= 5.0。", getDatabaseUrl());
-			session = TiSession.create(config);
-			try {
-				client = session.createRawClient();
-			} catch (RuntimeException e) {
-				try {
-					session.close();
-				} catch (Exception ignored) {
-				}
-				throw e;
-			}
-			txnClient = null;
-		}
-		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesTikv());
+		session = TiSession.create(config);
+		if (distTxn)
+			txnClient = session.createKVClient();
+		else
+			client = session.createRawClient();
+		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesTikv());
 	}
 
 	@Override
@@ -408,21 +392,13 @@ public class DatabaseTikv extends Database {
 	}
 
 	@Override
-	public void close() {
-		try {
-			if (distTxn)
-				requireTxnClient().close();
-			else
-				requireClient().close();
-		} catch (Exception e) {
-			logger.error("", e);
-		}
-		try {
-			session.close();
-		} catch (Exception e) {
-			logger.error("", e);
-		}
-		super.close();
+	protected void closeDatabase(Cleanup errors) {
+		if (txnClient != null)
+			errors.run(txnClient::close);
+		if (client != null)
+			errors.run(client::close);
+		if (session != null)
+			errors.run(session::close);
 	}
 
 	private final class OperatesTikv implements Operates {

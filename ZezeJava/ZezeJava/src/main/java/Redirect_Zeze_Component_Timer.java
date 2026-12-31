@@ -3,8 +3,8 @@
 import org.jspecify.annotations.NullMarked;
 
 @NullMarked
-public class Redirect_Zeze_Component_Timer extends Zeze.Component.Timer {
-    private final Zeze.Arch.RedirectBase _redirect_;
+public class Redirect_Zeze_Component_Timer extends Zeze.Component.Timer implements Zeze.Arch.Gen.GenModule.RedirectModule {
+    private Zeze.Arch.RedirectBase _redirect_;
 
     @Override
     protected void redirectCancel(int serverId, String timerId) {
@@ -35,7 +35,12 @@ public class Redirect_Zeze_Component_Timer extends Zeze.Component.Timer {
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public Redirect_Zeze_Component_Timer(Zeze.AppBase _app_) {
         super(_app_);
-        _redirect_ = _app_.requireZeze().requireRedirect();
+    }
+
+    @Override
+    @SuppressWarnings({"unchecked", "RedundantSuppression"})
+    public void bindRedirect(Zeze.Arch.RedirectBase redirect) {
+        _redirect_ = redirect;
 
         _redirect_.handles.put("Zeze.Component.Timer:redirectCancel", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.None, (_hash_, _params_) -> {

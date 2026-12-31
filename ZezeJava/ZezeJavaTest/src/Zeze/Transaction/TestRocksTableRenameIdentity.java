@@ -23,6 +23,7 @@ public class TestRocksTableRenameIdentity {
 		var key = ByteBuffer.Wrap(new byte[]{1});
 		var value = new byte[]{2, 3};
 		var database = new DatabaseRocksDb(null, config);
+		database.start();
 		try {
 			var table = (Database.AbstractKVTable)database.openTable("values", 0);
 			try (var transaction = database.beginTransaction()) {
@@ -37,6 +38,7 @@ public class TestRocksTableRenameIdentity {
 			database.close();
 		}
 		database = new DatabaseRocksDb(null, config);
+		database.start();
 		try {
 			var table = (Database.AbstractKVTable)database.openTable("values", 0);
 			var found = table.find(key);

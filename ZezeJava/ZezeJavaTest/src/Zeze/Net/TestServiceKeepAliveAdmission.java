@@ -18,7 +18,7 @@ public class TestServiceKeepAliveAdmission {
 
 		GatedService() {
 			super("TestServiceKeepAliveAdmission");
-			getConfig().getHandshakeOptions().setKeepCheckPeriod(3600);
+			getHandshakeOptions().setKeepCheckPeriod(3600);
 		}
 
 		@Override

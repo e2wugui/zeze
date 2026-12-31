@@ -48,6 +48,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	private final Agent raftClient;
 	private final Config agentConfig;
 	private final Config.ServiceManagerConf smConf;
+	private final String sessionName;
 	private volatile boolean closed;
 	private volatile TaskCompletionSource<Boolean> loginFuture = new TaskCompletionSource<>();
 	// 断线或换主重连后重放已注册服务，恢复服务端可能被 onClose 清理的状态
@@ -59,9 +60,14 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	}
 
 	public ServiceManagerAgentWithRaft(Config config) throws Exception {
+		this(config, "");
+	}
+
+	public ServiceManagerAgentWithRaft(Config config, String defaultSessionName) throws Exception {
 		// 禁止空白 sessionName，避免多个未配置节点共享同一会话行互相接管
 		var smConf = config.getServiceManagerConf();
-		if (smConf == null || smConf.getSessionName().isBlank())
+		sessionName = smConf == null || smConf.getSessionName().isEmpty() ? defaultSessionName : smConf.getSessionName();
+		if (smConf == null || sessionName.isBlank())
 			throw new IllegalStateException("ServiceManagerConf.sessionName must not be blank " +
 					"(session name must be unique per server). " +
 					"Configure <ServiceManagerConf sessionName=\"...\"/> or set it via setSessionName().");
@@ -87,7 +93,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 		if (future == null)
 			return;
 		var login = new Login();
-		login.Argument.setSessionName(smConf.getSessionName());
+		login.Argument.setSessionName(sessionName);
 
 		agent.send(login, p -> {
 			if (closed)

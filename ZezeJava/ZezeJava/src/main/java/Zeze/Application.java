@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
-import java.util.ServiceLoader;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
@@ -113,6 +112,7 @@ public final class Application extends ReentrantLock {
 	private final EnumMap<Config.DbType, DatabaseProvider> databaseProviders = new EnumMap<>(Config.DbType.class);
 	private final @Nullable DatabaseRocksDb localDatabase;
 	private @Nullable FileMutex localDatabaseMutex;
+	private final ArrayList<Database> startedDatabases = new ArrayList<>();
 	private final ArrayList<Database> databasesInUse = new ArrayList<>(); // 仅记录本实例成功取得的启动登记。
 	private final LongConcurrentHashMap<Table> tables = new LongConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Table> tableNameMap = new ConcurrentHashMap<>();
@@ -169,14 +169,7 @@ public final class Application extends ReentrantLock {
 	}
 
 	DatabaseProvider getDatabaseProvider(Config.DbType type) {
-		return databaseProviders.computeIfAbsent(type, key -> {
-			for (var provider : ServiceLoader.load(DatabaseProvider.class)) {
-				if (provider.getType() == key)
-					return provider;
-			}
-			throw new IllegalStateException("DatabaseType=" + key + " requires the " + key
-					+ " module on the runtime classpath");
-		});
+		return databaseProviders.computeIfAbsent(type, DatabaseProvider::load);
 	}
 
 	public Application(String solutionName) throws Exception {
@@ -190,9 +183,7 @@ public final class Application extends ReentrantLock {
 				var smConf = conf.getServiceManagerConf();
 				if (smConf == null)
 					throw new IllegalStateException("ServiceManager=raft requires a ServiceManagerConf node");
-				if (smConf.getSessionName().isEmpty())
-					smConf.setSessionName(raftSessionNamePrefix + "#" + conf.getServerId());
-				yield new ServiceManagerAgentWithRaft(conf);
+				yield new ServiceManagerAgentWithRaft(conf, raftSessionNamePrefix + "#" + conf.getServerId());
 			}
 			case "disable" -> null;
 			default -> new Agent(conf);
@@ -215,40 +206,16 @@ public final class Application extends ReentrantLock {
 		this.exitedInstanceId = Long.getLong(Daemon.propertyNameExitedInstanceId, 0L);
 		procedureLockWatcher = new ProcedureLockWatcher(this);
 
-		Task.tryInitThreadPool(this.getConfig(), null, null); // 如需定制线程池，须在创建 Application 前初始化。
-
 		serviceManager = createServiceManager(conf, projectName);
-		boolean databasesCreated = false;
-		try {
-			conf.createDatabase(this, databases);
-			databasesCreated = true; // createDatabase失败时由其自身回收已创建的库。
-			localDatabase = isNoDatabase() ? null
+		conf.createDatabase(this, databases);
+		localDatabase = isNoDatabase() ? null
 				: (DatabaseRocksDb)getDatabase(Config.localDatabaseName(conf.getServerId()));
-			ZezeCounter.tryInit();
-
-			if (!isNoDatabase()) {
-				autoKey = new AutoKey.Module(this);
-				queueModule = new Zeze.Collections.Queue.Module(this);
-				delayRemove = new DelayRemove(this);
-				takeover = new Takeover(this);
-			}
-		} catch (Throwable failure) {
-			closeConstructionResources(new Cleanup(failure), databasesCreated);
-			throw failure;
+		if (!isNoDatabase()) {
+			autoKey = new AutoKey.Module(this);
+			queueModule = new Zeze.Collections.Queue.Module(this);
+			delayRemove = new DelayRemove(this);
+			takeover = new Takeover(this);
 		}
-	}
-
-	private void closeConstructionResources(Cleanup errors, boolean databasesCreated) {
-		if (databasesCreated) {
-			// 先逆序关闭数据库，再关闭后端共享资源和应用的服务管理器。
-			var acquired = new ArrayList<>(databases.values());
-			for (int i = acquired.size() - 1; i >= 0; --i)
-				errors.run(acquired.get(i)::close);
-		}
-		for (var provider : databaseProviders.values())
-			errors.run(provider::stop);
-		if (serviceManager != null)
-			errors.run(serviceManager::close);
 	}
 
 	public @Nullable AppBase getAppBase() {
@@ -330,7 +297,7 @@ public final class Application extends ReentrantLock {
 	public void registerExtensions(java.util.List<Schema.Extension> definitions) {
 		lock();
 		try {
-			if (startState == StartState.eStarting || isStart())
+			if (startState != StartState.eUninitialized)
 				throw new IllegalStateException("Register dynamic extensions before startup");
 			schemas.registerExtensions(definitions);
 		} finally {
@@ -816,7 +783,7 @@ public final class Application extends ReentrantLock {
 			try {
 				startUnderLock();
 			} catch (Throwable failure) {
-				// 从首次 setInUse 起就可能持有资源，包括尚未进入 Checkpoint 阶段的失败。
+				// 启动失败也按正常停机顺序释放已取得的资源。
 				new Cleanup(failure).run(this::stop);
 				throw failure;
 			}
@@ -837,38 +804,17 @@ public final class Application extends ReentrantLock {
 			throw new IllegalStateException("Application.stop() must run outside a transaction and its callbacks");
 		lock();
 		try {
-			if (startState == StartState.eUninitialized || startState == StartState.eStopped)
+			if (startState == StartState.eStopped || startState == StartState.eStopping)
 				return;
-
-			stopUnderLock();
-
-			clearTablesOnStop();
-			startState = StartState.eStopped;
-		} finally {
-			unlock();
-		}
-	}
-
-	/** 正常放弃尚未启动的应用时，将清理失败报告给调用者。 */
-	public void closeUninitialized() {
-		var errors = new Cleanup();
-		closeUninitialized(errors);
-		errors.throwIfFailed();
-	}
-
-	/** 构造/组装失败回滚：仅当尚未 start（eUninitialized）时释放构造期创建的数据库与服务管理器，幂等转入 eStopped。 */
-	public void closeUninitialized(Throwable failure) {
-		closeUninitialized(new Cleanup(failure));
-	}
-
-	private void closeUninitialized(Cleanup errors) {
-		lock();
-		try {
-			if (startState != StartState.eUninitialized)
-				return;
-			startState = StartState.eStopped;
-			closeConstructionResources(errors, true);
-			clearTablesOnStop();
+			var errors = new Cleanup();
+			try {
+				if (startState != StartState.eUninitialized)
+					stopUnderLock(errors);
+			} finally {
+				clearTablesOnStop();
+				startState = StartState.eStopped;
+			}
+			errors.throwIfFailed();
 		} finally {
 			unlock();
 		}
@@ -876,6 +822,10 @@ public final class Application extends ReentrantLock {
 
 	// 由公开 start/stop 持有 Application 的原有锁后调用。
 	private void startUnderLock() throws Exception {
+		schemas.activateExtensions();
+		// JVM 共享运行环境，由进程管理，单个 Application.stop 不关闭。
+		Task.tryInitThreadPool(conf, null, null);
+		ZezeCounter.tryInit();
 		logSystemProperties(false);
 		logZezeVersion();
 		var serverId = conf.getServerId();
@@ -883,6 +833,12 @@ public final class Application extends ReentrantLock {
 
 		var hasDatabase = !isNoDatabase();
 		if (hasDatabase) {
+			for (var provider : databaseProviders.values())
+				provider.start();
+			for (var db : databases.values()) {
+				if (db != localDatabase)
+					startDatabase(db);
+			}
 			if ("true".equalsIgnoreCase(System.getProperty(Daemon.propertyNameClearInUse))) {
 				conf.clearInUse(databases);
 			}
@@ -914,9 +870,6 @@ public final class Application extends ReentrantLock {
 				serviceManager.waitReady();
 			}
 		}
-
-		for (var provider : databaseProviders.values())
-			provider.start();
 
 		if (hasDatabase) {
 			atomicOpenDatabase();
@@ -980,7 +933,7 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
-	private void stopUnderLock() {
+	private void stopUnderLock(Cleanup errors) {
 		Future<?> running;
 		synchronized (checkpointGate) {
 			startState = StartState.eStopping;
@@ -992,48 +945,42 @@ public final class Application extends ReentrantLock {
 
 		if (running != null) {
 			// 检查点任务失败不能中断后续停机步骤。
-			try {
-				running.get();
-			} catch (java.util.concurrent.ExecutionException e) {
-				logger.error("checkpoint task exception (ignored to complete stop)", e);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-			}
+			errors.run(running::get);
 		}
 
 		if (deadlockBreaker != null) {
-			stopStep("deadlockBreaker.shutdown", deadlockBreaker::shutdown);
+			errors.run(deadlockBreaker::shutdown);
 			deadlockBreaker = null;
 		}
 
-		ShutdownHook.remove(this);
+		errors.run(() -> ShutdownHook.remove(this));
 		logger.info("Stop ServerId={}", conf.getServerId());
 
 		var tk = takeover;
 		if (tk != null) // 早期释放：正常关闭刷新租约宽限期，一个TTL后可被接管（缩容；数据库尚未关闭）。
-			stopStep("takeover.release", tk::release);
+			errors.run(tk::release);
 
 		// 先停止事务生产组件并等待在途任务，再进入 DRAINING 关提交闸门、完成终检点，最后撤销 GlobalCoordinator 权限。
 		// 整个排空与终检点期间 AchillesHeelDaemon 保持存活，确保若停机挂起超过租约仍会立即熔断！
 		if (delayRemove != null) {
-			stopStep("delayRemove.stop", delayRemove::stop);
+			errors.run(delayRemove::stop);
 			delayRemove = null;
 		}
 
 		if (safeBatch != null) {
-			stopStep("safeBatch.stop", safeBatch::stop);
+			errors.run(safeBatch::stop);
 			safeBatch = null;
 		}
 		if (timer != null) {
-			stopStep("timer.stop", timer::stop);
+			errors.run(timer::stop);
 			timer = null;
 		}
 
 		if (globalAgent != null)
-			stopStep("globalAgent.beginDraining", globalAgent::beginDraining);
+			errors.run(globalAgent::beginDraining);
 
 		if (globalAgent != null && checkpoint != null)
-			stopStep("checkpointRun before close commit gate", this::checkpointRun);
+			errors.run(this::checkpointRun);
 
 		var cp = checkpoint;
 		boolean flushDrainedCleanly = true;
@@ -1041,7 +988,7 @@ public final class Application extends ReentrantLock {
 			// 先撤销入口，再由 stopAndJoin 关闸排空提交，避免终检点遗漏迟到的脏集。
 			checkpoint = null;
 			var cpDrained = new boolean[]{true};
-			stopStep("checkpoint.stopAndJoin", () -> {
+			errors.run(() -> {
 				try {
 					cp.stopAndJoin();
 				} catch (Throwable ex) {
@@ -1067,7 +1014,7 @@ public final class Application extends ReentrantLock {
 
 		if (flushWhenReduceTimerTask != null) {
 			var task = flushWhenReduceTimerTask;
-			stopStep("flushWhenReduceTimerTask.cancel", () -> task.cancel(false));
+			errors.run(() -> task.cancel(false));
 			flushWhenReduceTimerTask = null;
 		}
 
@@ -1075,31 +1022,30 @@ public final class Application extends ReentrantLock {
 			var ga = globalAgent;
 			if (!flushDrainedCleanly) {
 				// 存在在途/未排空落盘时严禁发 NormalClose 跳过 DB 栅栏吊销，必须先污点熔断再关闭连接
-				stopStep("globalAgent.markAllTaintedAndHalt", () -> ga.markAllTaintedAndHalt(
+				errors.run(() -> ga.markAllTaintedAndHalt(
 						"Application.stop checkpoint flush not cleanly drained"));
 			}
-			stopStep("globalAgent.stop", ga::stop);
+			errors.run(ga::stop);
 		}
 
 		// 确认 NormalClose 交权完成（RELEASED）后再停止守护线程。
 		if (achillesHeelDaemon != null) {
-			stopStep("achillesHeelDaemon.stopAndJoin", achillesHeelDaemon::stopAndJoin);
+			errors.run(achillesHeelDaemon::stopAndJoin);
 			achillesHeelDaemon = null;
 		}
 
 		if (serviceManager != null)
-			stopStep("serviceManager.close", serviceManager::close);
+			errors.run(serviceManager::close);
 
 		boolean leaseTaintedOnStop = globalAgent != null && globalAgent.isAnyLeaseTainted();
 		if (!isHalted() && !leaseTaintedOnStop)
-			clearOwnedDatabaseRegistrations();
+			clearOwnedDatabaseRegistrations(errors);
 		else
 			databasesInUse.clear();
 
 		try {
-			for (var e : databases.entrySet()) {
-				var database = e.getValue();
-				stopStep("db.close '" + e.getKey() + '\'', () -> {
+			for (var database : startedDatabases.reversed()) {
+				errors.run(() -> {
 					database.close();
 					if (database == localDatabase && localDatabaseMutex != null)
 						LocalDatabaseDirectory.deleteOwned(Path.of(database.getDatabaseUrl()));
@@ -1108,14 +1054,15 @@ public final class Application extends ReentrantLock {
 		} finally {
 			// 推迟置空 globalAgent 至全部数据库/TableX.cache 关闭后，确保停服窗口内并发读仍经由 RELEASED 门禁 fail-closed
 			globalAgent = null;
+			startedDatabases.clear();
 			if (localDatabaseMutex != null) {
-				localDatabaseMutex.close();
+				errors.run(localDatabaseMutex::close);
 				localDatabaseMutex = null;
 			}
 		}
 
-		for (var provider : databaseProviders.values())
-			stopStep(provider.getType() + ".stop", provider::stop);
+		for (var provider : new ArrayList<>(databaseProviders.values()).reversed())
+			errors.run(provider::stop);
 		databaseProviders.clear();
 	}
 
@@ -1139,13 +1086,19 @@ public final class Application extends ReentrantLock {
 			throw failure;
 		}
 		localDatabaseMutex = mutex;
-		database.openLocal();
+		startDatabase(database);
 	}
 
-	private void clearOwnedDatabaseRegistrations() {
+	private void startDatabase(Database database) {
+		// Database.start 负责自身的部分启动失败，成功后才移交给 Application。
+		database.start();
+		startedDatabases.add(database);
+	}
+
+	private void clearOwnedDatabaseRegistrations(Cleanup errors) {
 		for (int i = databasesInUse.size() - 1; i >= 0; --i) {
 			var database = databasesInUse.get(i);
-			stopStep("clearInUse '" + database.getConf().getName() + '\'', () -> {
+			errors.run(() -> {
 				database.requireDirectOperates().clearInUse(
 					conf.getServerId(), conf.getGlobalCoordinatorHostNameOrAddress());
 			});
@@ -1154,16 +1107,6 @@ public final class Application extends ReentrantLock {
 	}
 
 	// 隔离各停机步骤的异常，保证剩余资源仍能释放。
-	static void stopStep(String name, Action0 action) {
-		try {
-			action.run();
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			logger.error("stop step '{}' interrupted, continue", name, e);
-		} catch (Throwable e) {
-			logger.error("stop step '{}' exception, continue", name, e);
-		}
-	}
 
 	public void checkpointRun() {
 		// 单次快照读取，避免 stop 在判空与调用间清空字段。

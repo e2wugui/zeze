@@ -71,7 +71,7 @@ public class HandshakeBase extends Service {
 	 * 服务端启用 Aes 模式但未配置 SecureIp 时告警：NAT/端口映射下两侧地址不一致会导致密钥派生失配。
 	 */
 	private void checkAesSecureIp() {
-		var options = getConfig().getHandshakeOptions();
+		var options = getHandshakeOptions();
 		if (options.getEncryptType() == Constant.eEncryptTypeAes && options.getSecureIp() == null) {
 			// 仅服务端告警（客户端密钥派生不读 SecureIp）
 			if (!serverRole)
@@ -98,7 +98,7 @@ public class HandshakeBase extends Service {
 
 	// 加密模式下同时装配解码准入门禁，已有同 TypeId 工厂则保留（如自定义 KeepAlive）
 	private void addHandshakeFactoryHandle(long typeId, Service.ProtocolFactoryHandle<? extends Protocol<?>> handle) {
-		if (getConfig().getHandshakeOptions().getEncryptType() != Constant.eEncryptTypeDisable)
+		if (getHandshakeOptions().getEncryptType() != Constant.eEncryptTypeDisable)
 			armDecodeAdmission(typeId);
 		if (!getFactorys().containsKey(typeId))
 			AddFactoryHandle(typeId, handle);
@@ -144,7 +144,7 @@ public class HandshakeBase extends Service {
 	}
 
 	private int serverCompressS2c(int s2cHint) {
-		var options = getConfig().getHandshakeOptions();
+		var options = getHandshakeOptions();
 		if (options.getCompressS2c() != Constant.eCompressTypeDisable) { // 必须选择一种压缩
 			if (options.isSupportedCompress(s2cHint)) // 优先客户端选择的压缩,但服务器需支持
 				return s2cHint;
@@ -154,7 +154,7 @@ public class HandshakeBase extends Service {
 	}
 
 	private int serverCompressC2s(int c2sHint) {
-		var options = getConfig().getHandshakeOptions();
+		var options = getHandshakeOptions();
 		if (options.getCompressC2s() != Constant.eCompressTypeDisable) { // 必须选择一种压缩
 			if (options.isSupportedCompress(c2sHint)) // 优先客户端选择的压缩,但服务器需支持
 				return c2sHint;
@@ -171,9 +171,9 @@ public class HandshakeBase extends Service {
 				throw new IllegalStateException("re-handshake on secured connection");
 
 			// 校验客户端上报的加密类型与服务端配置一致，防止降级篡改
-			if (p.Argument.encryptType != getConfig().getHandshakeOptions().getEncryptType())
+			if (p.Argument.encryptType != getHandshakeOptions().getEncryptType())
 				throw new IllegalStateException("encryptType mismatch: " + p.Argument.encryptType
-						+ " expect " + getConfig().getHandshakeOptions().getEncryptType());
+						+ " expect " + getHandshakeOptions().getEncryptType());
 
 			byte[] inputKey = null;
 			byte[] outputKey = null;
@@ -186,8 +186,8 @@ public class HandshakeBase extends Service {
 				BigInteger rand = Helper.makeDHRandom();
 				byte[] material = Helper.computeDHKey(group, data, rand).toByteArray();
 				var localInet = sender.getLocalInet();
-				byte[] key = getConfig().getHandshakeOptions().getSecureIp() != null
-						? getConfig().getHandshakeOptions().getSecureIp()
+				byte[] key = getHandshakeOptions().getSecureIp() != null
+						? getHandshakeOptions().getSecureIp()
 						: (localInet != null ? localInet.getAddress().getAddress() : ByteBuffer.Empty);
 				logger.debug("{} localIp={}", sender.getSessionId(), Arrays.toString(key));
 				int half = material.length / 2;
@@ -209,7 +209,7 @@ public class HandshakeBase extends Service {
 				break;
 			}
 			case Constant.eEncryptTypeRsaAes:
-				var rsaPriKey = getConfig().getHandshakeOptions().getRsaPriKey();
+				var rsaPriKey = getHandshakeOptions().getRsaPriKey();
 				if (rsaPriKey == null)
 					throw new IllegalStateException("need RsaPriKeyFile in ServiceConf");
 				inputKey = Cert.decryptRsa(rsaPriKey, p.Argument.encryptParam);
@@ -248,7 +248,7 @@ public class HandshakeBase extends Service {
 			if (p.getSender() instanceof TcpSocket tcp && tcp.isSecurity())
 				throw new IllegalStateException("re-handshake on secured connection");
 
-			var options = getConfig().getHandshakeOptions();
+			var options = getHandshakeOptions();
 			var clientEncryptType = options.getEncryptType();
 			var serverEncryptType = p.Argument.encryptType;
 			// 客户端要求加密时拒绝服务端推荐明文（含仅压缩场景），防止静默降级
@@ -342,7 +342,7 @@ public class HandshakeBase extends Service {
 		// 这样当服务器新增了压缩算法，并且推荐了新的，客户端可以兼容它。
 		if (c == Constant.eCompressTypeDisable)
 			return c; // 推荐关闭压缩就关闭
-		var options = getConfig().getHandshakeOptions();
+		var options = getHandshakeOptions();
 		if (options.isSupportedCompress(c))
 			return c; // 支持的压缩，直接使用推荐的。
 		return Constant.eCompressTypeMppc; // 使用最老的压缩。
@@ -360,7 +360,7 @@ public class HandshakeBase extends Service {
 				encryptParam = Helper.generateDHResponse(1, randomBigInt).toByteArray();
 				break;
 			case Constant.eEncryptTypeRsaAes:
-				var rsaPubKey = getConfig().getHandshakeOptions().getRsaPubKey();
+				var rsaPubKey = getHandshakeOptions().getRsaPubKey();
 				if (rsaPubKey == null)
 					throw new IllegalStateException("need RsaPubKey in ServiceConf");
 				var random64 = Helper.makeRandValues(64); // inputIv + inputKey + outputIv + outputKey

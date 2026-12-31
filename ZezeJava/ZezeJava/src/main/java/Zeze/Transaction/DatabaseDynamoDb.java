@@ -6,6 +6,7 @@ import java.util.Map;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Util.Cleanup;
 import Zeze.Util.KV;
 import Zeze.Util.StableHash;
 import com.amazonaws.services.dynamodbv2.AmazonDynamoDB;
@@ -37,26 +38,23 @@ import org.jspecify.annotations.Nullable;
 public class DatabaseDynamoDb extends Database {
 	private static final Logger logger = LogManager.getLogger(DatabaseDynamoDb.class);
 
-	private final AmazonDynamoDB dynamoDbClient;
+	private AmazonDynamoDB dynamoDbClient;
 
 	public DatabaseDynamoDb(@Nullable Application zeze, Config.DatabaseConf conf) {
-		this(zeze, conf, createClient(conf));
+		super(zeze, conf);
 	}
 
 	DatabaseDynamoDb(@Nullable Application zeze, Config.DatabaseConf conf, AmazonDynamoDB client) {
-		super(zeze, conf);
+		this(zeze, conf);
 		dynamoDbClient = client;
-		try {
-			setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesDynamoDb());
-		} catch (Throwable failure) {
-			try {
-				client.shutdown();
-			} catch (Throwable shutdownFailure) {
-				if (failure != shutdownFailure)
-					failure.addSuppressed(shutdownFailure);
-			}
-			throw failure;
-		}
+	}
+
+	@Override
+	protected void startDatabase() {
+		var conf = getConf();
+		if (dynamoDbClient == null)
+			dynamoDbClient = createClient(conf);
+		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesDynamoDb());
 	}
 
 	private static AmazonDynamoDB createClient(Config.DatabaseConf conf) {
@@ -70,18 +68,9 @@ public class DatabaseDynamoDb extends Database {
 	}
 
 	@Override
-	public void close() {
-		// 分别捕获，确保 super.close() 异常时仍能 shutdown 客户端连接池。
-		try {
-			super.close();
-		} catch (Throwable e) { // logger.error
-			logger.error("Database.close exception:", e);
-		}
-		try {
-			dynamoDbClient.shutdown();
-		} catch (Throwable e) { // logger.error
-			logger.error("dynamoDbClient.shutdown exception:", e);
-		}
+	protected void closeDatabase(Cleanup errors) {
+		if (dynamoDbClient != null)
+			errors.run(dynamoDbClient::shutdown);
 	}
 
 	@Override

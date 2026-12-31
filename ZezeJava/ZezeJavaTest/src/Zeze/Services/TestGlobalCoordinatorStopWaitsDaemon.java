@@ -63,7 +63,7 @@ public class TestGlobalCoordinatorStopWaitsDaemon {
 
 		AsyncSocket connect() throws Exception {
 			var connector = new Connector("127.0.0.1", PORT, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 			start();
 			return connector.WaitReady();
 		}

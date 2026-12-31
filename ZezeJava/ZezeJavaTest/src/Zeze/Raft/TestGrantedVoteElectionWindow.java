@@ -172,7 +172,7 @@ public class TestGrantedVoteElectionWindow {
 				stateField.setAccessible(true);
 				stateField.set(raft, Raft.RaftState.Leader);
 				long nowBoot = Zeze.Util.BootClock.bootTimeNanos();
-				raft.getServer().getConfig().forEachConnector(
+				raft.getServer().forEachConnector(
 						c -> ((Server.ConnectorEx)c).recordQuorumAck(5L, nowBoot));
 				var readyTermField = Raft.class.getDeclaredField("leaderReadyTerm");
 				readyTermField.setAccessible(true);

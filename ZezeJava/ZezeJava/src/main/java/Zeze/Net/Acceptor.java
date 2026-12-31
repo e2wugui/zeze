@@ -3,7 +3,6 @@ package Zeze.Net;
 import java.net.InetSocketAddress;
 import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
-import org.w3c.dom.Element;
 
 /**
  * 服务端监听项：绑定 ip/port 配置并持有监听 socket。
@@ -15,28 +14,8 @@ public class Acceptor extends ReentrantLock {
 	private @Nullable AsyncSocket socket;
 
 	public Acceptor(int port, @Nullable String ip) {
-		this.ip = ip != null ? ip : "";
+		this.ip = AcceptorConf.resolveIp(ip != null ? ip : "");
 		this.port = port;
-		fixIp();
-	}
-
-	public Acceptor(Element self) {
-		ip = self.getAttribute("Ip");
-		String attr = self.getAttribute("Port");
-		port = attr.isEmpty() ? 0 : Integer.parseInt(attr);
-		fixIp();
-	}
-
-	private void fixIp() {
-		if (ip.equals("@internal"))
-			ip = Helper.selectOneIpAddress(true);
-		else if (ip.equals("@external"))
-			ip = Helper.selectOneIpAddress(false);
-		else
-			return;
-
-		if (ip.isBlank())
-			throw new IllegalStateException("Acceptor.Ip invalid: " + ip);
 	}
 
 	public final String getIp() {

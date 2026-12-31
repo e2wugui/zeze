@@ -13,7 +13,7 @@ import java.util.concurrent.locks.LockSupport;
 import Zeze.Application;
 import Zeze.Builtin.RedoQueue.RunTask;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.Connector;
 import Zeze.Net.Service;
 import Zeze.Net.ServiceConf;
@@ -48,13 +48,13 @@ public class TestRedoQueueCompletionPersistence {
 		var port = DualStackPortAllocator.probe(InetAddress.getByName("127.0.0.1"));
 		var config = TakeoverTestEnv.newConf("off", 60_000, 60_000);
 		var service = new ServiceConf();
-		service.addAcceptor(new Acceptor(port, "127.0.0.1"));
+		service.addAcceptor(new AcceptorConf(port, "127.0.0.1"));
 		config.getServiceConfMap().put("RedoQueueServer", service);
 		var app = new Application("RedoQueueCompletion", config);
 		var server = new RedoQueueServer(app);
 		var queue = new RedoQueue(directory.resolve("queue").toString(), new Config());
 		var connector = new Connector("127.0.0.1", port);
-		queue.getConfig().addConnector(connector);
+		queue.addConnector(connector);
 		var applied = new CopyOnWriteArrayList<Integer>();
 		var committed = new CountDownLatch(2);
 		for (int type : List.of(1, 2)) {

@@ -82,16 +82,21 @@ public class TestServiceManagerEarlyCallback {
 		var early = new java.util.concurrent.atomic.AtomicLong();
 		var constructing = new AtomicBoolean(true);
 		// 构造器在 TCP bind 后同步调用 localServer.start()。用测试连接器在该调用返回前完成请求。
-		service.addConnector(new Connector("127.0.0.1", PORT, false) {
+		service.addConnector(new Zeze.Net.ConnectorConf("127.0.0.1", PORT, false) {
 			@Override
-			public void start() {
-				try {
-					var id = allocate(connectOnce());
-					Assertions.assertTrue(constructing.get());
-					early.set(id);
-				} catch (Exception e) {
-					throw new AssertionError("构造期分配失败", e);
-				}
+			public Connector create() {
+				return new Connector(this) {
+					@Override
+					public void start() {
+						try {
+							var id = allocate(connectOnce());
+							Assertions.assertTrue(constructing.get());
+							early.set(id);
+						} catch (Exception e) {
+							throw new AssertionError("构造期分配失败", e);
+						}
+					}
+				};
 			}
 		});
 		sm = new ServiceManagerServer(null, PORT, config);
@@ -105,14 +110,14 @@ public class TestServiceManagerEarlyCallback {
 	private AsyncSocket connectOnce() throws Exception {
 		for (int attempt = 1; ; ++attempt) {
 			var connector = new Connector("127.0.0.1", PORT, false);
-			requireNonNull(client).getConfig().addConnector(connector);
+			requireNonNull(client).addConnector(connector);
 			client.start();
 			try {
 				return connector.WaitReady();
 			} catch (Exception e) {
 				if (!(e instanceof java.util.concurrent.TimeoutException) || attempt >= 6)
 					throw e;
-				client.getConfig().removeConnector(connector);
+				client.removeConnector(connector);
 				connector.stop();
 				//noinspection BusyWait
 				Thread.sleep(200);

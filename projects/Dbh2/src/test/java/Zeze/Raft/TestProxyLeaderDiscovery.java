@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.regex.Matcher;
 import Zeze.Dbh2.Dbh2;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.RaftConfig.Node;
 import Zeze.Util.RocksDatabase;
@@ -67,7 +67,7 @@ public class TestProxyLeaderDiscovery {
 		var nodes = new ArrayList<Dbh2>();
 		var config = Zeze.Config.load();
 		var svcConf = new ServiceConf();
-		svcConf.addAcceptor(new Acceptor(ports[3], "127.0.0.1"));
+		svcConf.addAcceptor(new AcceptorConf(ports[3], "127.0.0.1"));
 		config.getServiceConfMap().put(ProxyServer.eProxyServerName, svcConf);
 		var proxyServer = new ProxyServer(config, 3000);
 		try {
@@ -107,6 +107,7 @@ public class TestProxyLeaderDiscovery {
 					var term = leader.getLogSequence().getTerm();
 					var agent = new Agent("test.proxyLeaderDiscovery", RaftConfig.loadFromString(clientXml), null, proxyAgent);
 					try {
+						agent.getClient().start();
 						var discovered = agent.getLeader();
 						var observedTerm = agent.getTerm();
 						if (!leader.isLeader() || term != leader.getLogSequence().getTerm())

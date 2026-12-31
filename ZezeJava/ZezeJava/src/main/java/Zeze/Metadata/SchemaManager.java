@@ -1,5 +1,6 @@
 package Zeze.Metadata;
 
+import java.util.ArrayList;
 import java.util.List;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -35,6 +36,7 @@ public final class SchemaManager {
 
 	private final Store store;
 	private boolean explicitlyConfigured;
+	private final ArrayList<Schema.Extension> pendingExtensions = new ArrayList<>();
 	private volatile SchemaAssembler assembler = new SchemaAssembler();
 	private volatile @Nullable SchemaRuntime runtime;
 	private volatile @Nullable SchemaSnapshot lastReadSchema;
@@ -54,8 +56,16 @@ public final class SchemaManager {
 	}
 
 	public void registerExtensions(List<Schema.Extension> definitions) {
-		assembler.registerExtensions(definitions);
+		pendingExtensions.addAll(definitions);
 		explicitlyConfigured = true;
+	}
+
+	/** 生成的 Bean/Data 共用进程级类型索引。应用构造成功且开始启动后才整批发布。 */
+	public void activateExtensions() {
+		if (!pendingExtensions.isEmpty()) {
+			assembler.registerExtensions(pendingExtensions);
+			pendingExtensions.clear();
+		}
 	}
 
 	public void setManual(SchemaSnapshot manual) {
@@ -68,6 +78,7 @@ public final class SchemaManager {
 	}
 
 	public void prepare(Iterable<? extends Table> tables) throws Exception {
+		activateExtensions();
 		var next = assembler.assembleRuntime(tables, store.appVersion());
 		var snapshot = next.snapshot();
 		// 仅首次且没有任何声明时跳过。显式空声明和所有表暂时缺席都需要检查历史。

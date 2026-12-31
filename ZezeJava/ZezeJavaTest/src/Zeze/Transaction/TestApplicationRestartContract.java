@@ -11,11 +11,7 @@ import org.junit.jupiter.api.Test;
 import Zeze.Application;
 import Zeze.Config;
 
-/**
- * FND3-47：应用停机后会释放构造期组件，重复 start() 无法恢复这些组件。
- * 契约化为显式拒绝：非eUninitialized的start()抛IllegalStateException指路新建实例；
- * 全新实例（eUninitialized初始态）首次启动不受影响。
- */
+/** FND3-47：Application 是一次性实例。即使未启动就 stop，也必须创建新实例才能启动。 */
 @Fast
 public class TestApplicationRestartContract {
 	// 独立serverId避免zeze_cache_<serverId>目录与其他测试冲突。
@@ -56,13 +52,11 @@ public class TestApplicationRestartContract {
 	}
 
 	@Test
-	public void testStopOnFreshAppKeepsInstanceUsable() throws Exception {
+	public void stopOnFreshAppIsTerminal() throws Exception {
 		app = newApp();
-		var takeover = app.getTakeover();
-		app.stop(); // 未启动的实例应保留构造期组件。
-		Assertions.assertDoesNotThrow(app::start, "对未启动实例的stop不得影响后续start");
-		Assertions.assertTrue(app.isStart());
-		Assertions.assertSame(takeover, app.getTakeover());
+		app.stop();
+		Assertions.assertEquals(Application.StartState.eStopped, app.getStartState());
+		Assertions.assertThrows(IllegalStateException.class, app::start);
 	}
 
 	@Test

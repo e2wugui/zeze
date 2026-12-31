@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import Zeze.Builtin.Dbh2.Commit.BPrepareBatches;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.ServiceConf;
 import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
@@ -30,7 +30,7 @@ public class Dbh2FullTest {
 			var config = new Config();
 			config.setServiceManager("disable");
 			var service = new ServiceConf();
-			service.addAcceptor(new Acceptor(0, "127.0.0.1"));
+			service.addAcceptor(new AcceptorConf(0, "127.0.0.1"));
 			config.getServiceConfMap().put("Zeze.Dbh2.Commit", service);
 			try (var coordinator = new CommitServer(config, 102)) {
 				var endpoint = coordinator.getAcceptorAddress();
@@ -100,7 +100,7 @@ public class Dbh2FullTest {
 			var config = new Config();
 			config.setServiceManager("disable");
 			var service = new ServiceConf();
-			service.addAcceptor(new Acceptor(address.getValue(), address.getKey()));
+			service.addAcceptor(new AcceptorConf(address.getValue(), address.getKey()));
 			config.getServiceConfMap().put("Zeze.Dbh2.Commit", service);
 			var attempts = new AtomicInteger();
 			// 复用原地址和 CommitRocks。只模拟旧桶已回收，避免等待 30 分钟宽限期。

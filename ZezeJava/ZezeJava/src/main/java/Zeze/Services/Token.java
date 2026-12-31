@@ -140,7 +140,7 @@ public final class Token extends AbstractToken {
 			AddFactoryHandle(NotifyTopic.TypeId_, new Zeze.Net.Service.ProtocolFactoryHandle<>(NotifyTopic::new,
 					this::ProcessNotifyTopic, TransactionLevel.None, DispatchMode.Normal));
 
-			var opt = getConfig().getHandshakeOptions();
+			var opt = getHandshakeOptions();
 			if (opt.getKeepCheckPeriod() == 0)
 				opt.setKeepCheckPeriod(5);
 			if (opt.getKeepRecvTimeout() == 0)
@@ -161,11 +161,10 @@ public final class Token extends AbstractToken {
 			try {
 				if (connector != null)
 					stop();
-				var cfg = getConfig();
-				int n = cfg.connectorCount();
+				int n = connectorCount();
 				if (n != 1)
 					throw new IllegalStateException("connectorCount = " + n + " != 1");
-				cfg.forEachConnector(c -> this.connector = c);
+				forEachConnector(c -> this.connector = c);
 				super.start();
 			} finally {
 				unlock();
@@ -313,7 +312,7 @@ public final class Token extends AbstractToken {
 		TokenServer(Config config) {
 			super("TokenServer", config);
 
-			var opt = getConfig().getHandshakeOptions();
+			var opt = getHandshakeOptions();
 			if (opt.getKeepCheckPeriod() == 0)
 				opt.setKeepCheckPeriod(5);
 			if (opt.getKeepRecvTimeout() == 0)
@@ -599,11 +598,10 @@ public final class Token extends AbstractToken {
 				tokenMapTable = db.getOrAddTable("tokenMap");
 				service = new TokenServer(conf != null ? conf : new Config().loadAndParse());
 				RegisterProtocols(service);
-				var sc = service.getConfig();
-				if (sc.acceptorCount() == 0)
-					sc.addAcceptor(new Acceptor(port > 0 ? port : DEFAULT_PORT, host));
+				if (service.acceptorCount() == 0)
+					service.addAcceptor(new Acceptor(port > 0 ? port : DEFAULT_PORT, host));
 				else {
-					sc.forEachAcceptor2(acceptor -> {
+					service.forEachAcceptor2(acceptor -> {
 						if (host != null)
 							acceptor.setIp(host);
 						if (port > 0)

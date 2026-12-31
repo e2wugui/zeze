@@ -65,14 +65,13 @@ public class TestAgentStopFencesRecovery {
 					</raft>
 					""");
 			agent = new Agent("TestAgentStopFencesRecovery." + name, conf, new Config());
-			// 禁用自动 tick，直接控制真实 resend 入口的交错顺序。
+			// 尚未启动自动 tick，直接控制真实 resend 入口的交错顺序。
 			var timer = Agent.class.getDeclaredField("resendTask");
 			timer.setAccessible(true);
-			((Future<?>)Objects.requireNonNull(timer.get(agent))).cancel(false);
-			timer.set(agent, null);
-			var config = Objects.requireNonNull(agent.getClient()).getConfig();
-			config.removeConnector(Objects.requireNonNull(config.findConnector(connector.getName())));
-			config.addConnector(connector);
+			org.junit.jupiter.api.Assertions.assertNull(timer.get(agent));
+			var client = Objects.requireNonNull(agent.getClient());
+			client.removeConnector(Objects.requireNonNull(client.findConnector(connector.getName())));
+			client.addConnector(connector);
 			agent.setOnSetLeader(__ -> callbacks.incrementAndGet());
 		}
 

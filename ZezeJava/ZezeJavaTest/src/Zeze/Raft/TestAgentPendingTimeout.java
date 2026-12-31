@@ -1,7 +1,6 @@
 package Zeze.Raft;
 
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import Zeze.Config;
 import Zeze.Net.RpcTimeoutException;
@@ -24,7 +23,7 @@ public class TestAgentPendingTimeout {
 			// 单次扫描固定队列顺序和时间，不依赖周期任务调度或实际网络。
 			var timer = Agent.class.getDeclaredField("resendTask");
 			timer.setAccessible(true);
-			((Future<?>)timer.get(agent)).cancel(true);
+			org.junit.jupiter.api.Assertions.assertNull(timer.get(agent));
 
 			var retry = new GetLeader();
 			retry.setTimeout(-1);

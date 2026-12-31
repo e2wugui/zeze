@@ -160,7 +160,7 @@ public final class GameWorld {
 		if (cfg.sm) {
 			config.setServiceManager("");
 			var smConf = new Zeze.Net.ServiceConf();
-			smConf.addConnector(new Zeze.Net.Connector("127.0.0.1", 5001, false));
+			smConf.addConnector(new Zeze.Net.ConnectorConf("127.0.0.1", 5001, false));
 			config.getServiceConfMap().put("Zeze.Services.ServiceManager.Agent", smConf);
 		} else {
 			config.setServiceManager("disable");

@@ -87,7 +87,7 @@ public class TestJdbcConstructionResources {
 	}
 
 	private static DatabaseJdbc construct(String backend, Config.DatabaseConf conf) {
-		return JdbcTestBackend.parse(backend).create(conf);
+		return JdbcTestBackend.parse(backend).construct(conf);
 	}
 
 	private static Config.DatabaseConf conf(String url, boolean disabled) {
@@ -113,7 +113,10 @@ public class TestJdbcConstructionResources {
 		var state = new State();
 		states.put(url, state);
 		try {
-			assertSame(state.failure, assertThrows(SQLException.class, () -> construct(backend, conf(url, false))));
+			var db = construct(backend, conf(url, false));
+			assertNull(db.dataSource);
+			assertEquals(0, state.opened.get());
+			assertSame(state.failure, assertThrows(SQLException.class, db::start));
 			assertTrue(state.opened.get() > 0, "必须已启动真实 Druid 池");
 			assertEquals(state.opened.get(), state.closed.get(), "未交付的池必须释放全部物理连接");
 			assertFalse(DruidDataSourceStatManager.getDruidDataSourceInstances().stream()
@@ -128,23 +131,28 @@ public class TestJdbcConstructionResources {
 	}
 
 	@Test
-	void disabledOperatesKeepsPoolLazy() {
+	void disabledOperatesKeepsPoolLazy() throws SQLException {
 		for (var backend : new String[]{"MySql", "PostgreSQL", "SqlServer"})
 			disabledOperatesKeepsPoolLazy(backend);
 	}
 
-	private static void disabledOperatesKeepsPoolLazy(String backend) {
+	private static void disabledOperatesKeepsPoolLazy(String backend) throws SQLException {
 		var url = "jdbc:mysql://construction.invalid/" + UUID.randomUUID();
 		var state = new State();
 		states.put(url, state);
 		try {
 			var db = construct(backend, conf(url, true));
-			try {
+			assertNull(db.dataSource);
+			db.start();
+			try (db) {
 				assertEquals(0, state.opened.get());
 				assertFalse(db.dataSource.isClosed());
-			} finally {
-				db.close();
+				// Druid ignores close() before init(). Exercise the first actual pool use as well.
+				db.dataSource.init();
+				assertTrue(state.opened.get() > 0);
 			}
+			assertTrue(db.dataSource.isClosed());
+			assertEquals(state.opened.get(), state.closed.get());
 		} finally {
 			states.remove(url);
 		}

@@ -48,10 +48,10 @@ public class TestRaftAppliedServiceResponses {
 			var field = ServiceManagerAgentWithRaft.class.getDeclaredField("raftClient");
 			field.setAccessible(true);
 			transport = (Zeze.Raft.Agent)field.get(agent);
-			// 未启动网络：由测试交付单次应答，关闭自动重发驱动以固定完成时序。
+			// 未启动网络：由测试交付单次应答，确认无自动重发驱动以固定完成时序。
 			field = Zeze.Raft.Agent.class.getDeclaredField("resendTask");
 			field.setAccessible(true);
-			((Future<?>)field.get(transport)).cancel(false);
+			org.junit.jupiter.api.Assertions.assertNull(field.get(transport));
 		}
 
 		@SuppressWarnings("unchecked")

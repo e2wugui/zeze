@@ -12,7 +12,7 @@ import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.RedoQueue.RunTask;
 import Zeze.Config;
-import Zeze.Net.Acceptor;
+import Zeze.Net.AcceptorConf;
 import Zeze.Net.Binary;
 import Zeze.Net.Service;
 import Zeze.Net.ServiceConf;
@@ -77,7 +77,7 @@ public class TestRedoQueueServerDispatch {
 		dbConf.setDatabaseUrl(FastServerIds.URL_TEST_REDO_QUEUE_SERVER_DISPATCH);
 		serverConf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var serviceConf = new ServiceConf();
-		serviceConf.addAcceptor(new Acceptor(Port, null));
+		serviceConf.addAcceptor(new AcceptorConf(Port, null));
 		serverConf.getServiceConfMap().put("RedoQueueServer", serviceConf);
 
 		var appBase = new AppBase() {

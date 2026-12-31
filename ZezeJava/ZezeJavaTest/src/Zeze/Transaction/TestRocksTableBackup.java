@@ -22,7 +22,9 @@ public class TestRocksTableBackup {
 		var config = new Config.DatabaseConf();
 		config.setDatabaseType(Config.DbType.RocksDb);
 		config.setDatabaseUrl(directory.resolve("backup").toString());
-		return new DatabaseRocksDb(null, config);
+		var db = new DatabaseRocksDb(null, config);
+		db.start();
+		return db;
 	}
 
 	private static RocksDatabase rocks(DatabaseRocksDb database) throws Exception {

@@ -76,7 +76,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 			super.globalCoordinatorHashIndex = globalCoordinatorHashIndex;
 			connector.setInitialReconnectDelay(200);
 			connector.setMaxReconnectDelay(AchillesHeelConfig.reconnectTimer);
-			client.getConfig().addConnector(connector);
+			client.addConnector(connector);
 		}
 
 		@Override

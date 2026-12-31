@@ -9,22 +9,28 @@ import java.net.ServerSocket;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongPredicate;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Services.HandshakeOptions;
 import Zeze.Services.Handshake.KeepAlive;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action1;
 import Zeze.Util.Factory;
+import Zeze.Util.Func3;
 import Zeze.Util.FuncLong;
 import Zeze.Util.GlobalTimer;
 import Zeze.Util.KVNotNull;
@@ -69,7 +75,11 @@ public class Service extends ReentrantLock {
 	private String instanceName = ""; // 用来区分多实例的Service，用于日志，不影响逻辑。
 	private final @Nullable Application zeze;
 	private SocketOptions socketOptions; // 同一个 Service 下的所有连接都是用相同配置。
-	private ServiceConf config;
+	private final ServiceConf config;
+	private final HandshakeOptions handshakeOptions;
+	private final CopyOnWriteArrayList<Acceptor> acceptors = new CopyOnWriteArrayList<>();
+	private final ConcurrentHashMap<String, Connector> connectors = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, WebsocketHandle> websockets = new ConcurrentHashMap<>();
 	private LongSupplier sessionIdGenerator = staticSessionIdAtomicLong::getAndIncrement;
 	protected final LongConcurrentHashMap<AsyncSocket> socketMap = new LongConcurrentHashMap<>();
 	private final LongConcurrentHashMap<ProtocolFactoryHandle<? extends Protocol<?>>> factorys = new LongConcurrentHashMap<>();
@@ -124,8 +134,14 @@ public class Service extends ReentrantLock {
 	public Service(String name, @Nullable Application app, @Nullable Config config) {
 		this.name = name;
 		zeze = app;
-		this.config = initConfig(config);
-		socketOptions = this.config.getSocketOptions();
+		var definition = config != null ? config.getServiceConf(name) : null;
+		this.config = definition != null ? definition : new ServiceConf();
+		var options = definition == null && config != null ? config.getDefaultServiceConf() : this.config;
+		socketOptions = options.getSocketOptions().copy();
+		handshakeOptions = new HandshakeOptions(options.getHandshakeOptions());
+		this.config.forEachAcceptor(a -> addAcceptor(a.create()));
+		this.config.forEachConnector(c -> addConnector(c.create()));
+		this.config.forEachWebsocket(w -> addWebsocket(w.create()));
 		noProcedure = app == null || app.isNoDatabase();
 		var template = defaultSessionIdGenFunc;
 		if (template != null)
@@ -164,19 +180,142 @@ public class Service extends ReentrantLock {
 		}
 	}
 
-	private ServiceConf initConfig(@Nullable Config config) {
-		var sc = config != null ? config.getServiceConf(name) : null;
-		if (sc == null) {
-			// setup program default
-			sc = new ServiceConf();
-			if (config != null) {
-				// reference to config default
-				sc.setSocketOptions(config.getDefaultServiceConf().getSocketOptions());
-				sc.setHandshakeOptions(config.getDefaultServiceConf().getHandshakeOptions());
+	public final HandshakeOptions getHandshakeOptions() {
+		return handshakeOptions;
+	}
+
+	public final void addWebsocket(WebsocketHandle websocket) {
+		websockets.compute(websocket.getName(), (key, previous) -> {
+			if (previous != null)
+				throw new IllegalStateException("Duplicate Websocket=" + key);
+			websocket.setService(this);
+			return websocket;
+		});
+	}
+
+	public final void addConnector(Connector connector) {
+		connectors.compute(connector.getName(), (key, previous) -> {
+			if (previous != null)
+				throw new IllegalStateException("Duplicate Connector=" + key);
+			connector.SetService(this);
+			return connector;
+		});
+	}
+
+	public @Nullable Connector findConnector(String name) {
+		return connectors.get(name);
+	}
+
+	public @Nullable Connector findConnector(String host, int port) {
+		return findConnector(host + "_" + port);
+	}
+
+	/**
+	 * 查找，不存在则创建。
+	 *
+	 * @param host          peer address or name
+	 * @param port          peer port
+	 * @param autoReconnect auto reconnect when socket close.
+	 * @param getOrAdd      out. connector returned.
+	 * @return true if addNew
+	 */
+	public boolean tryGetOrAddConnector(String host, int port, boolean autoReconnect,
+										@Nullable OutObject<Connector> getOrAdd) {
+		return tryGetOrAddConnector(host, port, autoReconnect, getOrAdd, Connector::new);
+	}
+
+	public boolean tryGetOrAddConnector(String host, int port, boolean autoReconnect,
+										@Nullable OutObject<Connector> getOrAdd,
+										Func3<String, Integer, Boolean, Connector> cf) {
+		var name = host + "_" + port;
+		final var addNew = new OutObject<Connector>();
+		var c = connectors.computeIfAbsent(name, __ -> {
+			Connector add;
+			try {
+				add = cf.call(host, port, autoReconnect);
+			} catch (Exception e) {
+				throw Task.forceThrow(e);
 			}
+			add.SetService(this);
+			addNew.value = add;
+			return add;
+		});
+		if (getOrAdd != null)
+			getOrAdd.value = c;
+		return addNew.value != null;
+	}
+
+	public void removeConnector(Connector c) {
+		connectors.remove(c.getName(), c);
+	}
+
+	public void ForEachConnector(Action1<Connector> action) throws Exception {
+		for (var c : connectors.values()) {
+			action.run(c);
 		}
-		sc.setService(this);
-		return sc;
+	}
+
+	public void forEachConnector(Consumer<Connector> action) {
+		for (var a : connectors.values())
+			action.accept(a);
+	}
+
+	public int connectorCount() {
+		return connectors.size();
+	}
+
+	public boolean forEachConnector2(Predicate<Connector> func) {
+		for (var c : connectors.values()) {
+			if (!func.test(c))
+				return false;
+		}
+		return true;
+	}
+
+	public final void addAcceptor(Acceptor a) {
+		synchronized (acceptors) {
+			for (var existing : acceptors) {
+				if (existing.getName().equals(a.getName()))
+					throw new IllegalStateException("Duplicate Acceptor=" + a.getName());
+			}
+			a.SetService(this);
+			acceptors.add(a);
+		}
+	}
+
+	public void removeAcceptor(Acceptor a) {
+		acceptors.remove(a);
+	}
+
+	public void ForEachAcceptor(Action1<Acceptor> action) throws Exception {
+		for (var a : acceptors)
+			action.run(a);
+	}
+
+	public void forEachAcceptor(Consumer<Acceptor> action) {
+		for (var a : acceptors)
+			action.accept(a);
+	}
+
+	public boolean forEachAcceptor2(Function<Acceptor, Boolean> func) {
+		for (var a : acceptors) {
+			if (!func.apply(a))
+				return false;
+		}
+		return true;
+	}
+
+	public void forEachWebsocket(Consumer<WebsocketHandle> action) {
+		for (var w : websockets.values())
+			action.accept(w);
+	}
+
+	public int acceptorCount() {
+		return acceptors.size();
+	}
+
+	public void stopListen() {
+		forEachAcceptor(Acceptor::stop);
 	}
 
 	public void setSelectors(@Nullable Selectors selectors) {
@@ -217,21 +356,12 @@ public class Service extends ReentrantLock {
 		if (socketOptions.getNoDelay() != null)
 			return;
 		var defaults = config != null ? config.getDefaultServiceConf().getSocketOptions() : null;
-		if (socketOptions == defaults) {
-			socketOptions = socketOptions.copy();
-			this.config.setSocketOptions(socketOptions);
-		}
 		socketOptions.setNoDelay(defaults == null || !Boolean.FALSE.equals(defaults.getNoDelay()));
 	}
 
+	/** 声明配置。实际端点及有效选项由 Service 持有，运行期通过本实例访问。 */
 	public ServiceConf getConfig() {
 		return config;
-	}
-
-	public void setConfig(ServiceConf conf) {
-		//noinspection ConstantValue
-		if (conf != null)
-			config = conf;
 	}
 
 	public final LongSupplier getSessionIdGenerator() {
@@ -360,7 +490,9 @@ public class Service extends ReentrantLock {
 		keepAliveCheckStopped = false;
 		try {
 			tryStartKeepAliveCheckTimer();
-			config.start();
+			forEachAcceptor(Acceptor::start);
+			forEachConnector(Connector::start);
+			forEachWebsocket(WebsocketHandle::start);
 			if (serviceTask == null)
 				serviceTask = startServiceTask();
 			tryStartStatisticLog();
@@ -398,7 +530,9 @@ public class Service extends ReentrantLock {
 		serviceTask = null;
 		if (task != null)
 			errors.run(() -> task.cancel(false));
-		errors.run(config::stop);
+		forEachAcceptor(acceptor -> errors.run(acceptor::stop));
+		forEachConnector(connector -> errors.run(connector::stop));
+		forEachWebsocket(websocket -> errors.run(websocket::stop));
 		Future<?> keepTimer;
 		ServiceStatisticLog automaticLog = null;
 		lock();
@@ -992,7 +1126,7 @@ public class Service extends ReentrantLock {
 		// KV.key构造后不变：先累积再create。
 		var ip = new String[]{""};
 		var port = new int[]{0};
-		config.forEachAcceptor2(a -> {
+		forEachAcceptor2(a -> {
 			if (!a.getIp().isEmpty() && a.getPort() != 0) {
 				// 找到ip，port都配置成明确地址的。
 				ip[0] = a.getIp();
@@ -1092,7 +1226,7 @@ public class Service extends ReentrantLock {
 		}
 		try {
 			if (keepCheckTimer == null && !keepAliveCheckStopped) {
-				var period = getConfig().getHandshakeOptions().getKeepCheckPeriod() * 1000L;
+				var period = getHandshakeOptions().getKeepCheckPeriod() * 1000L;
 				if (period > 0) {
 					keepCheckTimer = TaskSpec.ofAction(this::checkKeepAlive).schedulePeriodNow(
 							Random.getInstance().nextLong(period) + 1, period);
@@ -1104,7 +1238,7 @@ public class Service extends ReentrantLock {
 	}
 
 	private void checkKeepAlive() throws Exception {
-		var conf = getConfig().getHandshakeOptions();
+		var conf = getHandshakeOptions();
 		var keepRecvTimeout = conf.getKeepRecvTimeout() > 0 ? conf.getKeepRecvTimeout() : Integer.MAX_VALUE;
 		var keepSendTimeout = conf.getKeepSendTimeout() > 0 ? conf.getKeepSendTimeout() : Integer.MAX_VALUE;
 		long now = GlobalTimer.getCurrentSeconds();
@@ -1158,7 +1292,7 @@ public class Service extends ReentrantLock {
 
 	public void connect(String hostNameOrAddress, int port, boolean autoReconnect) {
 		var out = new OutObject<Connector>();
-		config.tryGetOrAddConnector(hostNameOrAddress, port, autoReconnect, out);
+		tryGetOrAddConnector(hostNameOrAddress, port, autoReconnect, out);
 		var connector = out.value;
 		if (connector == null)
 			throw new IllegalStateException("tryGetOrAddConnector did not return connector for "

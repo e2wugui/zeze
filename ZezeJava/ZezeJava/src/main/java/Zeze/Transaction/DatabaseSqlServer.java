@@ -27,7 +27,12 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 	public DatabaseSqlServer(@Nullable Application zeze, DatabaseConf conf) {
 		super(zeze, conf);
-		initializeDirectOperates(() -> conf.isDisableOperates() ? new NullOperates() : new OperatesSqlServer());
+	}
+
+	@Override
+	protected void startDatabase() {
+		super.startDatabase();
+		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesSqlServer());
 	}
 
 	@Override

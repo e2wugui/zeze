@@ -52,6 +52,7 @@ public class TestDatabaseMongoDb {
 		databaseConf.setDatabaseUrl(url);
 		databaseConf.setName("mongodb");
 		var db = new DatabaseMongoDb(null, databaseConf);
+		db.start();
 		try {
 			var name = "test_walk_" + java.util.UUID.randomUUID().toString().replace("-", "");
 			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, StableHash.hash32(name)));
@@ -96,6 +97,7 @@ public class TestDatabaseMongoDb {
 		databaseConf.setDatabaseUrl(url);
 		databaseConf.setName("mongodb");
 		var db = new DatabaseMongoDb(null, databaseConf);
+		db.start();
 		try {
 			var name = "test_fence_" + java.util.UUID.randomUUID().toString().replace("-", "");
 			var table = Assertions.assertInstanceOf(Database.AbstractKVTable.class, db.openTable(name, StableHash.hash32(name)));

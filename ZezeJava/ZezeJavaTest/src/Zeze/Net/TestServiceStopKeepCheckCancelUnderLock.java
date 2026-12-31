@@ -55,7 +55,7 @@ public class TestServiceStopKeepCheckCancelUnderLock {
 		ServiceEx() {
 			super("StopCancelServer", new Config());
 			// keepCheck：period=1s，KeepRecvTimeout=1s（活跃时间1秒即超时触发onKeepAliveTimeout）
-			var opt = getConfig().getHandshakeOptions();
+			var opt = getHandshakeOptions();
 			opt.setKeepCheckPeriod(1);
 			opt.setKeepRecvTimeout(1);
 		}

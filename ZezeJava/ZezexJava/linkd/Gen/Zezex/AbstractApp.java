@@ -4,42 +4,6 @@ package Zezex;
 import org.jspecify.annotations.Nullable;
 
 public abstract class AbstractApp extends Zeze.AppBase {
-    @FunctionalInterface
-    protected interface Factory {
-        App build(Core core) throws Exception;
-    }
-
-    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {
-        var core = new Core(config);
-        try {
-            return assemble(factory.build(core));
-        } catch (Throwable failure) {
-            rollbackUninitialized(core.Zeze, failure);
-            throw failure;
-        }
-    }
-
-    public static final class Core {
-        public final Zeze.Application Zeze;
-        public final Zezex.LinkdService LinkdService;
-        public final Zezex.ProviderService ProviderService;
-
-        public Core() throws Exception {
-            this(null);
-        }
-
-        public Core(Zeze.@Nullable Config config) throws Exception {
-            this.Zeze = new Zeze.Application("linkd", config);
-            try {
-                this.LinkdService = new Zezex.LinkdService(this.Zeze);
-                this.ProviderService = new Zezex.ProviderService(this.Zeze);
-            } catch (Throwable e) {
-                this.Zeze.closeUninitialized(e);
-                throw e;
-            }
-        }
-    }
-
     public final Zeze.Application Zeze;
 
     public final Zezex.LinkdService LinkdService;
@@ -48,26 +12,16 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final Zezex.Linkd.ModuleLinkd Zezex_Linkd;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this(new Core(config));
+        this.Zeze = new Zeze.Application("linkd", config);
+        this.LinkdService = new Zezex.LinkdService(this.Zeze);
+        this.ProviderService = new Zezex.ProviderService(this.Zeze);
+        var _modules_ = createModules(moduleClasses());
+        this.Zezex_Linkd = (Zezex.Linkd.ModuleLinkd)_modules_[0];
     }
 
-    protected AbstractApp(Core core) throws Exception {
-        this.Zeze = core.Zeze;
-        this.LinkdService = core.LinkdService;
-        this.ProviderService = core.ProviderService;
-        try {
-            this.Zeze.initialize(this);
-            var _modules_ = createModules(moduleClasses());
-            this.Zezex_Linkd = (Zezex.Linkd.ModuleLinkd)_modules_[0];
-        } catch (Throwable e) {
-            rollbackUninitialized(e);
-            throw e;
-        }
-    }
-
-    protected static App assemble(App app) throws Exception {
-        app.initializeModules(app.Zezex_Linkd);
-        return app;
+    protected final void initializeModules() throws Exception {
+        Zeze.initialize(this);
+        super.initializeModules(Zezex_Linkd);
     }
 
     @Override

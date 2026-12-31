@@ -199,7 +199,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 
 		Login connectAndTryLogin(int serverId, long instanceId, long exitedInstanceId) throws Exception {
 			var connector = new Connector("127.0.0.1", port, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 			start();
 			socket = connector.WaitReady();
 			for (int attempt = 1; attempt <= 12; attempt++) {
@@ -251,7 +251,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 
 		long connectAndReLogin(int serverId, long instanceId, long permissionEpoch) throws Exception {
 			var connector = new Connector("127.0.0.1", port, false);
-			getConfig().addConnector(connector);
+			addConnector(connector);
 			start();
 			socket = connector.WaitReady();
 			for (int attempt = 1; attempt <= 15; attempt++) {

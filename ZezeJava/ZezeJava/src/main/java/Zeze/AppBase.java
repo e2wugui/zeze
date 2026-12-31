@@ -1,6 +1,7 @@
 package Zeze;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -16,13 +17,14 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * 一次性应用基类：提供模块表、动态扩展、服务访问与统一启停生命周期。
- * 构造期间只组装依赖，startManaged 串行启动，stop 逆序尝试全部清理。
+ * 构造期间只组装依赖，start 串行启动，stop 逆序尝试全部清理。
  * 清理动作在启动前登记，必须能处理部分启动。失败保留首个异常，后续异常加入 suppressed。
  */
 public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 	private enum State { CREATED, STARTING, STARTED, STOPPING, STOPPED }
 
 	private final ArrayDeque<Action0> cleanup = new ArrayDeque<>();
+	private final ArrayList<Schema.Extension> runtimeExtensions = new ArrayList<>();
 	private volatile State state = State.CREATED;
 	private boolean notified;
 	private @Nullable Runnable detach;
@@ -133,7 +135,7 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 		return app;
 	}
 
-	/** 按模块类清单注册静态动态扩展并实例化模块（含按需装载/生成 redirect 子类）。 */
+	/** 按模块类清单收集动态扩展并实例化模块（含按需装载/生成 redirect 子类）。 */
 	public IModule[] createModules(Class<?>[] moduleClasses) {
 		var zeze = getZeze();
 		for (var moduleClass : moduleClasses) {
@@ -143,7 +145,7 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 			if (zeze != null)
 				zeze.registerExtensions(def.extensions());
 			else
-				DynamicRegistry.registerExtensions(def.extensions());
+				runtimeExtensions.addAll(def.extensions());
 		}
 		return GenModule.instance.createRedirectModules(this, moduleClasses);
 	}
@@ -164,42 +166,18 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 		modules.remove(moduleFullName);
 	}
 
-	/** 子类全部 final 字段赋值后、模块 Register/Initialize 之前执行的装配钩子。 */
-	protected void onAssemble() throws Exception {
-	}
-
+	/** 所有 final 字段赋值后依次绑定重定向、注册、初始化。这里不得取得运行资源。 */
 	protected final void initializeModules(IModule... ordered) throws Exception {
-		try {
-			onAssemble();
-			for (var module : ordered)
-				module.Register();
-			for (var module : ordered) {
-				module.Initialize(this);
-				if (modules.putIfAbsent(module.getFullName(), module) != null)
-					throw new IllegalStateException("duplicate module name: " + module.getFullName());
-			}
-		} catch (Throwable failure) {
-			rollbackUninitialized(failure);
-			throw failure;
+		for (var module : ordered) {
+			if (module instanceof GenModule.RedirectModule redirect)
+				redirect.bindRedirect(requireZeze().requireRedirect());
 		}
-	}
-
-	protected static void rollbackUninitialized(Application zeze, Throwable failure) {
-		var app = zeze.getAppBase();
-		if (app != null)
-			app.rollbackUninitialized(failure);
-		else
-			zeze.closeUninitialized(failure);
-	}
-
-	protected final void rollbackUninitialized(Throwable failure) {
-		lock();
-		try {
-			if (state == State.STOPPED || state == State.STOPPING)
-				return;
-			drain(new Cleanup(failure));
-		} finally {
-			unlock();
+		for (var module : ordered)
+			module.Register();
+		for (var module : ordered) {
+			module.Initialize(this);
+			if (modules.putIfAbsent(module.getFullName(), module) != null)
+				throw new IllegalStateException("duplicate module name: " + module.getFullName());
 		}
 	}
 
@@ -222,7 +200,10 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 		start.run();
 	}
 
-	protected final void startManaged(Action0 startup) throws Exception {
+	protected void onStart() throws Exception {
+	}
+
+	public final void start() throws Exception {
 		lock();
 		try {
 			if (state == State.STARTED)
@@ -231,9 +212,14 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 				throw new IllegalStateException(getClass().getName() + " cannot start in " + state);
 			state = State.STARTING;
 			try {
-				var zeze = requireZeze();
-				zeze.start();
-				startup.run();
+				var zeze = getZeze();
+				if (zeze != null)
+					zeze.start();
+				if (!runtimeExtensions.isEmpty()) {
+					DynamicRegistry.registerExtensions(runtimeExtensions);
+					runtimeExtensions.clear();
+				}
+				onStart();
 				state = State.STARTED;
 			} catch (Throwable failure) {
 				drain(new Cleanup(failure));
@@ -286,12 +272,8 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 		while (!cleanup.isEmpty())
 			errors.run(cleanup.pop());
 		var zeze = getZeze();
-		if (zeze != null) {
-			if (zeze.getStartState() == Application.StartState.eUninitialized)
-				errors.run(zeze::closeUninitialized);
-			else
-				errors.run(zeze::stop);
-		}
+		if (zeze != null)
+			errors.run(zeze::stop);
 		state = State.STOPPED;
 		if (detach != null) {
 			detach.run();

@@ -86,10 +86,16 @@ public final class GenModule extends ReentrantLock {
 		return className.startsWith(REDIRECT_PREFIX) ? className : REDIRECT_PREFIX + className.replace('.', '_');
 	}
 
+	public interface RedirectModule {
+		void bindRedirect(Zeze.Arch.RedirectBase redirect);
+	}
+
 	public static <T extends IModule> T createRedirectModule(Class<T> moduleClass, AppBase app) {
 		try {
 			Class<?> genClass = Class.forName(getRedirectClassName(moduleClass));
-			return newModule(genClass, app);
+			T module = newModule(genClass, app);
+			((RedirectModule)module).bindRedirect(app.requireZeze().requireRedirect());
+			return module;
 		} catch (ReflectiveOperationException e) {
 			throw Task.forceThrow(e);
 		}
@@ -287,8 +293,8 @@ public final class GenModule extends ReentrantLock {
 			sb.appendLine("import org.jspecify.annotations.Nullable;");
 		sb.appendLine();
 		sb.appendLine("@NullMarked");
-		sb.appendLine("public class {} extends {} {", genClassName, moduleClass.getName());
-		sb.appendLine("    private final Zeze.Arch.RedirectBase _redirect_;");
+		sb.appendLine("public class {} extends {} implements Zeze.Arch.Gen.GenModule.RedirectModule {", genClassName, moduleClass.getName());
+		sb.appendLine("    private Zeze.Arch.RedirectBase _redirect_;");
 		sb.appendLine();
 
 		int moduleId = moduleClass.getField("ModuleId").getInt(null);
@@ -493,7 +499,12 @@ public final class GenModule extends ReentrantLock {
 			sb.appendLine("        super(_app_);");
 		} else
 			sb.appendLine("    public {}(Zeze.AppBase _app_) {", genClassName);
-		sb.appendLine("        _redirect_ = _app_.requireZeze().requireRedirect();");
+		sb.appendLine("    }");
+		sb.appendLine();
+		sb.appendLine("    @Override");
+		sb.appendLine("    @SuppressWarnings({\"unchecked\", \"RedundantSuppression\"})");
+		sb.appendLine("    public void bindRedirect(Zeze.Arch.RedirectBase redirect) {");
+		sb.appendLine("        _redirect_ = redirect;");
 		sb.appendLine();
 		sb.append(sbHandles.toString());
 		sb.appendLine("    }");

@@ -42,7 +42,7 @@ public class TestThreadingSemaphoreServiceDomain {
 
 	private static Service client(int port) throws Exception {
 		var client = new Service("SemaphoreServiceDomainClient");
-		client.getConfig().addConnector(new Connector("127.0.0.1", port, false));
+		client.addConnector(new Connector("127.0.0.1", port, false));
 		client.newClientSocket("127.0.0.1", port, null, null);
 		long deadline = System.nanoTime() + 10_000_000_000L;
 		while (client.GetSocket() == null) {
@@ -60,7 +60,7 @@ public class TestThreadingSemaphoreServiceDomain {
 		var firstClient = client(firstServer);
 		var secondClient = client(secondServer);
 		var firstPort = new int[1];
-		firstClient.getConfig().forEachConnector(connector -> firstPort[0] = connector.getPort());
+		firstClient.forEachConnector(connector -> firstPort[0] = connector.getPort());
 		var aliasClient = client(firstPort[0]);
 		var first = new Threading(firstClient, 17);
 		var sameService = new Threading(aliasClient, 17);
