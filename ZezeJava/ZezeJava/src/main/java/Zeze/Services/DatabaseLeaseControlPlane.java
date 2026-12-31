@@ -141,11 +141,8 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 	}
 
 	@Override
-	public void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs) {
-		updateControl(deploymentId, state -> {
-			state.bindLeaseTimeouts(leaseDurationMs, reclaimTimeoutMs);
-			return null;
-		});
+	public int bindDeployment(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs, int keyBytes) {
+		return updateControl(deploymentId, state -> state.bindDeployment(leaseDurationMs, reclaimTimeoutMs, keyBytes));
 	}
 
 	@Override

@@ -411,4 +411,4 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 2. **Raft 模式**：模块 `11001` 内部表名仍为 `Global` / `SessionLease`，但历史 Raft 日志中记录了旧 `RaftRpc` 的 `TypeId_`。升级前请先排空/停服并按需清理或重建协调器 Raft 日志目录，避免重放旧 `TypeId_` 日志失败。
 3. **代码重生成**：如独立工程副本了 `solution.zeze.xml`（例如 `zezeboot`），同步将模块与组件名更新为 `GlobalCoordinatorWithRaft` / `GlobalCoordinatorWithRaftAgent` 并使用配套 `Gen.exe` 重新生成。
 4. `GlobalSpillDirectory` 的**根锁文件和溢写目录**从 `.zeze-<旧缩写>.lock` 和 `<旧缩写>-s*`（缩写全小写）改为 `.zeze-global.lock` 和 `global-s*`。新版不会自动清理旧版异常退出后残留的溢写目录，升级停服后可手动清理。
-5. **控制面持久化格式**升级为标准 Zeze Bean Tag 编码，数据库键 `Zeze.LeaseControlPlane.v2.<deploymentId>` 保持不变。新版兼容历史裸格式记录，首次写回时自动原地升级。若旧记录缺失历史租约时长，且仍含活跃租约或分片隔离标记，新启动配置中的租约时长和回收窗口分别不得低于 `AchillesHeelConfig` 中的 `DEFAULT_LEASE_DURATION_MS` 和 `DEFAULT_GLOBAL_LEASE_RECLAIM_MS`，以免提前回收历史读租约。
+5. 控制面仅接受 Zeze Bean Tag 格式，不再读取旧裸格式。升级前停掉全部应用与协调器，清空该部署的数据库和 Raft 数据目录，再以统一配置启动。普通版首次启动按 InputBufferMaxProtocolSize 固定部署的 Reclaim 单键上限。后续节点必须能容纳该上限，更大的接收缓冲区只增加批次容量。

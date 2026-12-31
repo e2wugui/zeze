@@ -45,15 +45,6 @@ public interface LeaseControlPlane {
 
 		@Override
 		public void encode(ByteBuffer bb) {
-			bb.WriteLong(permissionEpoch);
-			bb.WriteInt(serverId);
-			bb.WriteLong8(instanceId);
-			bb.WriteInt(shardIndex);
-			bb.WriteLong(globalTerm);
-		}
-
-		/** 标准 Zeze Bean Tag 编码，供控制面新格式使用，支持未来向后兼容扩展字段。 */
-		void encodeBean(ByteBuffer bb) {
 			int lastId = 0;
 			if (permissionEpoch != 0L) {
 				lastId = bb.WriteTag(lastId, TAG_PERMISSION_EPOCH, ByteBuffer.INTEGER);
@@ -78,7 +69,7 @@ public interface LeaseControlPlane {
 			bb.WriteByte(0);
 		}
 
-		static ActiveLeaseRecord decodeBean(IByteBuffer bb) {
+		public static ActiveLeaseRecord decodeRecord(IByteBuffer bb) {
 			long epoch = 0L;
 			int sid = 0;
 			long inst = 0L;
@@ -104,15 +95,6 @@ public interface LeaseControlPlane {
 		public void decode(IByteBuffer bb) {
 			throw new UnsupportedOperationException("use decodeRecord");
 		}
-
-		public static ActiveLeaseRecord decodeRecord(IByteBuffer bb) {
-			long epoch = bb.ReadLong();
-			int sid = bb.ReadInt();
-			long inst = bb.ReadLong8();
-			int shard = bb.ReadInt();
-			long term = bb.ReadLong();
-			return new ActiveLeaseRecord(epoch, sid, inst, shard, term);
-		}
 	}
 
 	/** 非 Raft GlobalCoordinator 启动或热备切主选举成功后从控制面取得的权威状态快照。 */
@@ -134,7 +116,12 @@ public interface LeaseControlPlane {
 	}
 
 	/** 首次启动原子绑定部署的租约参数。后续节点必须在选主或启动 Raft 之前验证一致。 */
-	void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs);
+	default void bindLeaseTimeouts(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs) {
+		bindDeployment(deploymentId, leaseDurationMs, reclaimTimeoutMs, 0);
+	}
+
+	/** 同时绑定租期和普通版单键预算，返回部署的授权上限。无 Reclaim 协议的调用传 0。 */
+	int bindDeployment(String deploymentId, int leaseDurationMs, int reclaimTimeoutMs, int keyBytes);
 
 	/**
 	 * 非 Raft 分片 GlobalCoordinator 启动/切主时推进 {@code globalTerm} 并单调记录 {@code maxSlots}；

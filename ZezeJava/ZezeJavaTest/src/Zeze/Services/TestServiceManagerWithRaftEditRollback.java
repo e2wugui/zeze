@@ -69,7 +69,7 @@ public class TestServiceManagerWithRaftEditRollback {
 		Zeze.Util.Task.tryInitThreadPool();
 		RaftClusterWait.prepareSmSelectors();
 		try (var cluster = new SmRaftTestCluster(RaftTestPorts.EDIT_ROLLBACK)) {
-			cluster.stopPeriodicReconciliation();
+			// 未决超时会退位，保留下一任 Leader 重登窗口结束后的会话对账。
 			var nodes = cluster.nodes();
 			int leaderIndex = RaftClusterWait.awaitLeader(nodes);
 			var leader = nodes.get(leaderIndex);
@@ -96,8 +96,10 @@ public class TestServiceManagerWithRaftEditRollback {
 			} finally {
 				agent.close();
 			}
-			waitSessionsCleaned(nodes, leaderIndex);
-			Assertions.assertEquals(term, raft.getLogSequence().getTerm(), "快速重试必须在原任期内完成");
+			int next = RaftClusterWait.awaitLeader(nodes);
+			Assertions.assertTrue(requireNonNull(nodes.get(next).getRaft()).getLogSequence().getTerm() > term,
+					"未决日志退位后应进入新任期");
+			waitSessionsCleaned(nodes, next);
 		}
 	}
 
@@ -130,6 +132,8 @@ public class TestServiceManagerWithRaftEditRollback {
 		socket.close(new java.io.IOException("test disconnect"));
 		probe.assertRetry(0);
 		probe.assertRetry(1);
+		Assertions.assertFalse(raft.isLeader());
+		Assertions.assertEquals(pendingIndex, raft.getLogSequence().getUndeterminedPendingIndex());
 		raft.lock();
 		try {
 			Assertions.assertEquals(pendingIndex, raft.getLogSequence().getLastIndex(),

@@ -337,25 +337,6 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 			}
 			global = openedStore;
 
-			GlobalLeaseCoordinator coord;
-			try {
-				coord = GlobalLeaseCoordinator.open(
-						config, configuredControlPlane, configuredFenceDatabases,
-						effDeployId, effShardIndex, effShardCount, effTopology,
-						effLeaseMs, effReclaimMs, effSlots);
-			} catch (Throwable ex) {
-				try {
-					openedStore.close();
-				} catch (Throwable closeEx) {
-					ex.addSuppressed(closeEx);
-				}
-				throw ex;
-			}
-			coord.setOnReclaimFreeze(sessionManager::freezeReclaimEpoch);
-			coord.setOnDeposed(this::onCoordinatorDeposed);
-			coord.setLiveActiveEpochsSupplier(sessionManager::snapshotLiveActiveEpochs);
-			leaseCoordinator = coord;
-
 			try {
 				server = new ServerService(config);
 				int maxProtocolSize = getServer().getSocketOptions().getInputBufferMaxProtocolSize();
@@ -371,7 +352,6 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 									+ " reclaim budget ({}) for max KV global key ({} bytes); larger keys will be rejected on Acquire",
 							maxProtocolSize, recommendedMinSize, Database.eMaxKeyLength + 4);
 				}
-				maxReclaimableKeyBytes = maxKeyBytes;
 
 				getServer().AddFactoryHandle(Acquire.TypeId_, new Service.ProtocolFactoryHandle<>(
 						Acquire::new, this::processAcquireRequest, TransactionLevel.None, DispatchMode.Direct));
@@ -390,11 +370,24 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				getServer().AddFactoryHandle(KeepAlive.TypeId_, new Service.ProtocolFactoryHandle<>(
 						KeepAlive::new, this::processKeepAliveRequest, TransactionLevel.None, DispatchMode.Direct));
 
+				// 先完成本机校验和实际绑定，选主成功并启动守护后才允许客户端握手。
+				serverSocket = getServer().newServerSocket(ipaddress, port,
+						new Acceptor(port, ipaddress != null ? ipaddress.getHostAddress() : null));
+				var coord = GlobalLeaseCoordinator.open(
+						config, configuredControlPlane, configuredFenceDatabases,
+						effDeployId, effShardIndex, effShardCount, effTopology,
+						effLeaseMs, effReclaimMs, effSlots, maxKeyBytes);
+				maxReclaimableKeyBytes = coord.reclaimKeyBytes;
+				if (maxReclaimableKeyBytes < maxKeyBytes)
+					logger.info("GlobalCoordinator uses deployment Reclaim key limit {} bytes (local capacity {})",
+							maxReclaimableKeyBytes, maxKeyBytes);
+				coord.setOnReclaimFreeze(sessionManager::freezeReclaimEpoch);
+				coord.setOnDeposed(this::onCoordinatorDeposed);
+				coord.setLiveActiveEpochsSupplier(sessionManager::snapshotLiveActiveEpochs);
+				leaseCoordinator = coord;
 				open = true;
 				if (ENABLE_PERF)
 					perf = new GlobalCoordinatorPerf("", serialIdGenerator, () -> lockExecutor);
-				serverSocket = getServer().newServerSocket(ipaddress, port,
-						new Acceptor(port, ipaddress != null ? ipaddress.getHostAddress() : null));
 
 				// 守护周期严格使用已归一化协调器导出的推荐周期，防止 LeaseDurationMs=0 或低裕度配置饿死任期自检
 				long daemonPeriodMs = coord.recommendedDaemonPeriodMs();
@@ -405,13 +398,18 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				achillesHeelDaemonTimer.start();
 				if (openedStore.isSpillEnabled())
 					ShutdownHook.add(spillShutdownKey, this::stop);
+				getServer().accepting = true;
 			} catch (Throwable e) {
 				try {
 					if (open) {
 						stop();
 					} else {
-						coord.close();
-						leaseCoordinator = null;
+						if (serverSocket != null) {
+							serverSocket.close();
+							serverSocket = null;
+						}
+						if (server != null)
+							server.stop();
 						openedStore.close();
 					}
 				} catch (Throwable ex) {
@@ -550,6 +548,7 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 		try {
 			if (!open)
 				return;
+			getServer().accepting = false;
 			open = false;
 			stopping = true;
 		} finally {
@@ -2355,12 +2354,18 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 	}
 
 	private static final class ServerService extends Service {
+		private volatile boolean accepting;
+
 		ServerService(@Nullable Config config) {
 			super("GlobalCoordinator", config);
 		}
 
 		@Override
 		public void OnSocketAccept(AsyncSocket so) throws Exception {
+			if (!accepting) {
+				so.close();
+				return;
+			}
 			logger.info("OnSocketAccept {}", so);
 			super.OnSocketAccept(so);
 		}

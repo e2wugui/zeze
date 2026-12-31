@@ -125,6 +125,49 @@ public class TestGlobalCoordinatorReclaimKeyCapacity {
 	}
 
 	@Test
+	public void testFailedStartupPreservesLiveTerm() throws Exception {
+		String tag = UUID.randomUUID().toString();
+		String dep = "dep-start-" + tag;
+		String url = "mem_start_" + tag;
+		var cp = new InMemoryLeaseControlPlane();
+		var active = new GlobalCoordinatorServer();
+		var candidate = new GlobalCoordinatorServer();
+		for (var server : List.of(active, candidate)) {
+			server.setShardMeta(dep, 0, 1, "local");
+			server.setLeaseControlPlane(cp);
+		}
+		var ip = InetAddress.getLoopbackAddress();
+		try {
+			active.start(ip, 0, memoryDbConfig(url, 4096));
+			long term = cp.getCurrentTerm(dep, 0);
+			assertTrue(term > 0);
+			assertThrows(IllegalArgumentException.class, () -> candidate.start(ip, 0,
+					memoryDbConfig(url, BReclaimParam.RESERVED_BYTES + 1)));
+			assertEquals(term, cp.getCurrentTerm(dep, 0));
+			try (var occupied = new java.net.ServerSocket(0, 1, ip)) {
+				var ex = assertThrows(IllegalStateException.class,
+						() -> candidate.start(ip, occupied.getLocalPort(), memoryDbConfig(url, 4096)));
+				assertTrue(ex.getCause() instanceof java.net.BindException);
+			}
+			assertEquals(term, cp.getCurrentTerm(dep, 0));
+			candidate.start(ip, 0, memoryDbConfig(url, 4096));
+			assertEquals(term + 1, cp.getCurrentTerm(dep, 0));
+		} finally {
+			candidate.stop();
+			active.stop();
+		}
+	}
+
+	@Test
+	public void testInMemoryDeploymentKeepsFirstKeyBudget() {
+		var cp = new InMemoryLeaseControlPlane();
+		assertEquals(128, cp.bindDeployment("keys", 15_000, 20_000, 128));
+		assertThrows(IllegalStateException.class, () -> cp.bindDeployment("keys", 15_000, 20_000, 127));
+		assertEquals(128, cp.bindDeployment("keys", 15_000, 20_000, 256));
+		assertEquals(64, cp.bindDeployment("other", 15_000, 20_000, 64));
+	}
+
+	@Test
 	public void testServerStartRejectsTooSmallProtocolLimit() {
 		String tag = UUID.randomUUID().toString();
 		var server = new GlobalCoordinatorServer();
@@ -199,7 +242,10 @@ public class TestGlobalCoordinatorReclaimKeyCapacity {
 		s2.setShardMeta(dep, 0, 1, "local");
 		s2.setLeaseTimeouts(15_000, 20_000);
 		s2.setFenceSlotCount(16);
-		s2.start(InetAddress.getLoopbackAddress(), 0, memoryDbConfig(dbUrl, limit));
+		var error = assertThrows(IllegalStateException.class, () -> s2.start(
+				InetAddress.getLoopbackAddress(), 0, memoryDbConfig(dbUrl, limit - 1)));
+		assertTrue(error.getMessage().contains("Reclaim key capacity"));
+		s2.start(InetAddress.getLoopbackAddress(), 0, memoryDbConfig(dbUrl, limit * 2));
 		try (var c = new RawClient(portOf(s2))) {
 			var so = c.connect();
 			var rl = new ReLogin();
@@ -212,7 +258,8 @@ public class TestGlobalCoordinatorReclaimKeyCapacity {
 			rl.SendForWait(so, 5_000).await();
 			assertEquals(0L, rl.getResultCode());
 			assertTrue(rl.Result.needReclaim);
-			assertEquals(limit, rl.Result.reclaimMaxBytes);
+			assertEquals(term1 + 1, rl.Result.globalTerm);
+			assertEquals(limit * 2, rl.Result.reclaimMaxBytes);
 
 			var rc = new Reclaim();
 			rc.Argument.serverId = serverId;
@@ -223,6 +270,9 @@ public class TestGlobalCoordinatorReclaimKeyCapacity {
 			assertEquals(1, rc.Argument.fillBatch(List.of(maxKey), 0, rl.Result.reclaimMaxBytes));
 			rc.SendForWait(so, 5_000).await();
 			assertEquals(0L, rc.getResultCode());
+			var larger = new Acquire(overKey, StateModify);
+			larger.SendForWait(so, 5_000).await();
+			assertEquals(AcquireKeyTooLarge, larger.getResultCode());
 		} finally {
 			s2.stop();
 		}

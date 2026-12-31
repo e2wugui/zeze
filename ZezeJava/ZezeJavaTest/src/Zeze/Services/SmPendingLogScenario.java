@@ -35,6 +35,7 @@ final class SmPendingLogScenario {
 	static final class PendingRemoval implements AutoCloseable {
 		final Raft leader;
 		final long index;
+		final long term;
 		private final ArrayList<Raft> followers = new ArrayList<>();
 
 		PendingRemoval(SmRaftTestCluster cluster, SmRaftTestCluster.Peer peer, BServiceInfo info) throws Exception {
@@ -48,6 +49,7 @@ final class SmPendingLogScenario {
 						followers.add(raft);
 					}
 				}
+				term = leader.getLogSequence().getTerm();
 				var remove = new Edit();
 				remove.Argument.getRemove().add(info);
 				Assertions.assertEquals(Procedure.RaftRetry, peer.call(remove), "多数派被阻塞时删除应超时返回RaftRetry");
@@ -67,12 +69,26 @@ final class SmPendingLogScenario {
 		void assertPending() {
 			leader.lock();
 			try {
-				Assertions.assertTrue(leader.isReadyLeader(), "故障窗口中原Leader仍应在任");
+				Assertions.assertFalse(leader.isLeader(), "未决超时后原 Leader 必须退位");
+				Assertions.assertEquals(index, leader.getLogSequence().getUndeterminedPendingIndex());
 				Assertions.assertEquals(index, leader.getLogSequence().getLastIndex(), "不得追加依赖旧基线的业务日志");
 				Assertions.assertTrue(leader.getLogSequence().getLastApplied() < index, "前序删除必须仍未应用");
 			} finally {
 				leader.unlock();
 			}
+		}
+
+		boolean awaitRemovalOutcome() throws Exception {
+			var log = leader.getLogSequence();
+			await(() -> !log.hasUndeterminedPendingLog() && log.getLastApplied() >= index,
+					60_000, "恢复多数派后必须确定删除日志的命运");
+			// 同索引同任期即原删除已提交；由更高任期覆盖则应用层需重试。
+			var read = log.getClass().getDeclaredMethod("readLogHeader", long.class);
+			read.setAccessible(true);
+			var entry = (Zeze.Raft.RaftLog)read.invoke(log, index);
+			Assertions.assertNotNull(entry);
+			Assertions.assertTrue(entry.getTerm() >= term);
+			return entry.getTerm() == term;
 		}
 
 		@Override

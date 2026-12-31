@@ -106,6 +106,7 @@ public final class GlobalLeaseCoordinator {
 	private final int shardCount;
 	private final String topologyHash;
 	private final int leaseDurationMs;
+	final int reclaimKeyBytes;
 	private final int globalReclaimTimeoutMs;
 	private final int fenceSlotCount;
 	private final boolean raftMode;
@@ -173,12 +174,12 @@ public final class GlobalLeaseCoordinator {
 
 	private GlobalLeaseCoordinator(
 			String deploymentId, int shardIndex, int shardCount, String topologyHash,
-			int leaseDurationMs, int globalReclaimTimeoutMs, int fenceSlotCount, boolean raftMode,
+			int leaseDurationMs, int globalReclaimTimeoutMs, int fenceSlotCount, boolean raftMode, int keyBytes,
 			LeaseControlPlane controlPlane, List<Database> ownedDatabases, List<DatabaseProvider> ownedProviders) {
 		validateShardMeta(shardIndex, shardCount);
 		validateLeaseTimeouts(leaseDurationMs, globalReclaimTimeoutMs);
 		// 在 Async 推进任期、Raft 节点启动之前拒绝不一致的租约窗口，避免提前回收旧主发出的读租约。
-		controlPlane.bindLeaseTimeouts(deploymentId, leaseDurationMs, globalReclaimTimeoutMs);
+		reclaimKeyBytes = controlPlane.bindDeployment(deploymentId, leaseDurationMs, globalReclaimTimeoutMs, keyBytes);
 		this.deploymentId = deploymentId;
 		this.shardIndex = shardIndex;
 		this.shardCount = shardCount;
@@ -202,6 +203,16 @@ public final class GlobalLeaseCoordinator {
 			@Nullable Collection<Database> injectedDatabases,
 			String deploymentId, int shardIndex, int shardCount, String topologySpec,
 			int leaseDurationMs, int globalReclaimTimeoutMs, int fenceSlotCount) {
+		return open(config, injectedControlPlane, injectedDatabases, deploymentId, shardIndex, shardCount,
+				topologySpec, leaseDurationMs, globalReclaimTimeoutMs, fenceSlotCount, 0);
+	}
+
+	static GlobalLeaseCoordinator open(
+			@Nullable Config config,
+			@Nullable LeaseControlPlane injectedControlPlane,
+			@Nullable Collection<Database> injectedDatabases,
+			String deploymentId, int shardIndex, int shardCount, String topologySpec,
+			int leaseDurationMs, int globalReclaimTimeoutMs, int fenceSlotCount, int keyBytes) {
 		int effLeaseMs = leaseDurationMs > 0 ? leaseDurationMs : AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS;
 		int effReclaimMs = globalReclaimTimeoutMs > 0 ? globalReclaimTimeoutMs : AchillesHeelConfig.DEFAULT_GLOBAL_LEASE_RECLAIM_MS;
 		validateLeaseTimeouts(effLeaseMs, effReclaimMs);
@@ -222,7 +233,7 @@ public final class GlobalLeaseCoordinator {
 					deploymentId.isEmpty() ? "default" : deploymentId,
 					shardIndex, effShardCount, topoHash, effLeaseMs, effReclaimMs,
 					fenceSlotCount > 0 ? fenceSlotCount : LeaseFence.DEFAULT_SLOT_COUNT,
-					false, cp, owned, ownedProviders);
+					false, keyBytes, cp, owned, ownedProviders);
 		} catch (Throwable ex) {
 			LeaseControlPlaneFactory.closeQuietly(owned);
 			LeaseControlPlaneFactory.stopProvidersQuietly(ownedProviders);
@@ -260,7 +271,7 @@ public final class GlobalLeaseCoordinator {
 					deploymentId.isEmpty() ? "default" : deploymentId,
 					shardIndex, effShardCount, "", effLeaseMs, effReclaimMs,
 					fenceSlotCount > 0 ? fenceSlotCount : LeaseFence.DEFAULT_SLOT_COUNT,
-					true, cp, owned, ownedProviders);
+					true, 0, cp, owned, ownedProviders);
 		} catch (Throwable ex) {
 			LeaseControlPlaneFactory.closeQuietly(owned);
 			LeaseControlPlaneFactory.stopProvidersQuietly(ownedProviders);
