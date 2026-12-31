@@ -34,6 +34,7 @@ import Zeze.Component.Timer;
 import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaManager;
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCoordinatorWithRaftAgent;
 import Zeze.Services.ServiceManager.AbstractAgent;
@@ -199,7 +200,7 @@ public final class Application extends ReentrantLock {
 	public Application(String projectName, @Nullable Config config) throws Exception {
 		this.projectName = projectName;
 		conf = config != null ? config : Config.load();
-		schemas = new SchemaManager(this);
+		schemas = new SchemaManager(new ApplicationSchemaStore());
 		if (conf.getServerId() > 0x3FFF) // 16383 encoded size = 2 bytes
 			throw new IllegalStateException("serverId too big. > 16383.");
 		long propInstanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
@@ -651,6 +652,63 @@ public final class Application extends ReentrantLock {
 
 	void publishSchema() throws Exception {
 		schemas.publish();
+	}
+
+	private final class ApplicationSchemaStore implements SchemaManager.Store {
+		private Database.Operates operations() {
+			return getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
+		}
+
+		private ByteBuffer key() {
+			return ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
+		}
+
+		@Override
+		public long appVersion() {
+			return conf.getAppVersion();
+		}
+
+		@Override
+		public boolean allowReuseVariableIdWithSameType() {
+			return conf.getAllowSchemasReuseVariableIdWithSameType();
+		}
+
+		@Override
+		public SchemaManager.@Nullable StoredData read() {
+			var stored = operations().getDataWithVersion(key());
+			return stored != null && stored.data != null
+					? new SchemaManager.StoredData(stored.data, stored.version) : null;
+		}
+
+		@Override
+		public boolean compareAndSave(ByteBuffer data, long expectedVersion) {
+			var versionRc = operations().saveDataWithSameVersion(key(), data, expectedVersion);
+			return versionRc == null || versionRc.getValue();
+		}
+
+		@Override
+		public void backupTable(String tableName, int previousVersion) throws Exception {
+			var table = getTable(tableName);
+			if (table != null && table.isMemory())
+				return;
+			var db = table != null ? registeredDatabase(table)
+					: getDatabase(conf.getTableConf(tableName).getDatabaseName());
+			db.renameTable(tableName, "zeze_backup_" + tableName + "_" + previousVersion);
+		}
+
+		@Override
+		public String description() {
+			return "serverId=" + conf.getServerId();
+		}
+
+		// 预检早于 Table.open()，此时 Table.getDatabase() 尚不可用。动态表也可能沿用模板的选库配置。
+		private Database registeredDatabase(Table table) {
+			for (var db : databases.values()) {
+				if (db.getTable(table.getName()) == table)
+					return db;
+			}
+			throw new IllegalStateException("No registered database for table " + table.getName());
+		}
 	}
 
 	private Database.Operates lockDefaultDatabase() throws InterruptedException {
