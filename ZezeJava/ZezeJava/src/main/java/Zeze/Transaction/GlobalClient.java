@@ -30,6 +30,7 @@ public final class GlobalClient extends Service {
 	private static final IOException loginException = new IOException("login failed");
 	private static final IOException reloginTimeoutException = new IOException("relogin timeout");
 	private static final IOException reclaimFailedException = new IOException("reclaim failed");
+	private static final int MAX_RECLAIM_BATCH_RETRIES = 3;
 
 	private final GlobalAgent globalAgent;
 	private final Application zeze;
@@ -187,7 +188,7 @@ public final class GlobalClient extends Service {
 					// 直到 Reclaim 成功才续期租约并调用 super.OnHandshakeDone(so) 放行新 Acquire！
 					agent.getGlobalAgent().invalidateAllShares();
 					sendReclaim(so, agent, reLogin.Result.globalTerm, agent.snapshotModifyKeys(), 0,
-							reLogin.Result.reclaimMaxBytes);
+							reLogin.Result.reclaimMaxBytes, 0);
 				} else {
 					super.OnHandshakeDone(so);
 				}
@@ -201,7 +202,12 @@ public final class GlobalClient extends Service {
 	}
 
 	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long globalTerm,
-							 List<Binary> snapshot, int offset, int serverReclaimMaxBytes) {
+							 List<Binary> snapshot, int offset, int serverReclaimMaxBytes, int retries) {
+		if (so.isClosed() || agent.isActiveClose() || agent.getConnector().getSocket() != so
+				|| agent.getGlobalTerm() != globalTerm || zeze.isHalted() || zeze.isFatalStopping()) {
+			so.close(reclaimFailedException);
+			return;
+		}
 		try {
 			agent.assertLeaseValidOrHalt();
 		} catch (Application.LeaseHaltedError ignored) {
@@ -293,14 +299,28 @@ public final class GlobalClient extends Service {
 				}
 				return 0;
 			}
+			// 服务端确认读盘失败且未推进本批偏移。仅在原连接、原任期内复用快照重发，
+			// 超时或绑定变化时仍由 ReLogin 从头恢复。重试不能延长本地读租约。
+			if (rc == GlobalCoordinatorConst.GlobalReclaiming && retries < MAX_RECLAIM_BATCH_RETRIES) {
+				long delayMs = 25L << retries;
+				if (debugBypass || deadline - BootClock.bootTimeNanos() > TimeUnit.MILLISECONDS.toNanos(delayMs)) {
+					try {
+						TaskSpec.ofAction(() -> sendReclaim(so, agent, globalTerm, snapshot, offset,
+								serverReclaimMaxBytes, retries + 1)).name("GlobalClient.ReclaimRetry").scheduleNow(delayMs);
+						return 0;
+					} catch (RuntimeException ex) {
+						logger.warn("GlobalClient Reclaim retry scheduling failed", ex);
+					}
+				}
+			}
 			if (rc != 0) {
-				logger.warn("GlobalClient Reclaim transient fail code={}, will retry", rc);
+				logger.warn("GlobalClient Reclaim transient fail code={}, reconnecting", rc);
 				so.close(reclaimFailedException);
 				return 0;
 			}
 			try {
 				if (end < snapshot.size()) {
-					sendReclaim(so, agent, globalTerm, snapshot, end, serverReclaimMaxBytes);
+					sendReclaim(so, agent, globalTerm, snapshot, end, serverReclaimMaxBytes, 0);
 					return 0;
 				}
 				if (!agent.onReclaimSuccess(so, sendBoot, globalTerm)) {

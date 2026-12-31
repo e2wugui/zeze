@@ -724,6 +724,57 @@ public class TestGlobalLeaseFenceAndFailover {
 	}
 
 	@Test
+	@harness.Regression
+	@Timeout(45)
+	public void clientRetriesOnlyUnconfirmedReclaimBatch() throws Exception {
+		Task.tryInitThreadPool();
+		int id = nextId.getAndIncrement();
+		String url = "lease_reclaim_batch_" + id;
+		var global = new GlobalCoordinatorServer();
+		global.setShardMeta("reclaim-batch-" + id, 0, 1, "127.0.0.1");
+		global.setCacheCapacity(0);
+		int port = startOnNonEphemeralPort(global, smallReclaimConfig(url));
+		try (var node = new Node(id, port, url)) {
+			for (long i = 1; i <= 32; i++)
+				node.write(i, (int)i);
+			var agent = node.agent();
+			var connector = (Zeze.Net.Connector)readField(agent, "connector");
+			long logins = agent.getLoginTimes().get();
+			connector.setAutoReconnect(false);
+			connector.stop();
+			global.stop();
+			global.start(InetAddress.getLoopbackAddress(), port, smallReclaimConfig(url));
+			var service = (Zeze.Net.Service)readField(global, "server");
+			@SuppressWarnings("unchecked")
+			var factory = (Zeze.Net.Service.ProtocolFactoryHandle<Zeze.Services.GlobalCoordinator.Reclaim>)
+					Objects.requireNonNull(service.findProtocolFactoryHandle(Zeze.Services.GlobalCoordinator.Reclaim.TypeId_));
+			var original = Objects.requireNonNull(factory.Handle);
+			var batches = new java.util.concurrent.CopyOnWriteArrayList<Zeze.Services.GlobalCoordinator.Reclaim>();
+			factory.Handle = rpc -> {
+				batches.add(rpc);
+				if (batches.size() == 2) {
+					// 模拟第二批未推进偏移的临时失败，其他请求均走正式处理流程。
+					rpc.SendResultCode(GlobalCoordinatorConst.GlobalReclaiming);
+					return 0;
+				}
+				return original.handle(rpc);
+			};
+			connector.start();
+			connector.GetReadySocket(10000);
+			Assertions.assertTrue(batches.size() >= 3);
+			Assertions.assertTrue(batches.get(1).Argument.offset > 0);
+			Assertions.assertEquals(batches.get(1).Argument.offset, batches.get(2).Argument.offset);
+			Assertions.assertEquals(batches.get(1).Argument.modifyKeys, batches.get(2).Argument.modifyKeys);
+			Assertions.assertTrue(batches.stream().allMatch(rpc -> rpc.getSender() == batches.getFirst().getSender()));
+			Assertions.assertEquals(logins + 1, agent.getLoginTimes().get());
+			Assertions.assertFalse(Objects.requireNonNull(global.getLeaseCoordinatorOrNull()).isReclaiming());
+			Assertions.assertFalse(node.app.isHalted());
+		} finally {
+			global.stop();
+		}
+	}
+
+	@Test
 	public void testStandbyGlobalFailoverModifyOnlyReclaimAndShareGenInvalidation() throws Exception {
 		Task.tryInitThreadPool();
 		int baseId = nextId.getAndAdd(3);
