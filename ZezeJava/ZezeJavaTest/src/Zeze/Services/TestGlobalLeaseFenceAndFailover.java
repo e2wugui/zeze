@@ -156,6 +156,56 @@ public class TestGlobalLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void raftWarmupReadsOneControlSnapshotAndCachesOnlyRevocations() throws Exception {
+		Task.tryInitThreadPool();
+		String dep = "warmup-" + java.util.UUID.randomUUID();
+		var conf = new Config.DatabaseConf();
+		conf.setDatabaseType(Config.DbType.Memory);
+		conf.setDatabaseUrl("lease_" + dep);
+		var db = new DatabaseMemory(null, conf);
+		try {
+			var cp = new DatabaseLeaseControlPlane(db, List.of(db));
+			var coord = GlobalLeaseCoordinator.openForRaft(null, cp, List.of(db), dep, 0, 1, 30000, 40000, 4);
+			try {
+				coord.onRaftLeaderReady(1);
+				var epochs = new ArrayList<Long>();
+				for (int i = 1; i <= 32; i++)
+					epochs.add(coord.allocateEpochForRaft(1, i, 100L + i));
+				long term = cp.getCurrentTerm(dep, 0);
+				cp.markLeasesClosedCleanly(dep, 0, term, epochs.subList(1, 16));
+				cp.markLeaseRevokedAndFence(dep, 0, term, epochs.get(16), 4, false);
+				epochs.add(epochs.getLast() + 1); // 尚未分配的 epoch 不能误判为已吊销。
+				var ops = db.requireDirectOperates();
+				var reads = new AtomicInteger();
+				writeField(db, "directOperates", Proxy.newProxyInstance(Database.Operates.class.getClassLoader(),
+						new Class<?>[]{Database.Operates.class}, (proxy, method, args) -> {
+							if (method.getName().equals("getDataWithVersion"))
+								reads.incrementAndGet();
+							return method.invoke(ops, args);
+						}));
+				coord.warmUpRaftRevocations(1, List.of());
+				coord.warmUpRaftRevocations(2, epochs);
+				Assertions.assertEquals(0, reads.get());
+				coord.warmUpRaftRevocations(1, epochs);
+				Assertions.assertEquals(1, reads.get());
+				for (long ep : epochs)
+					Assertions.assertEquals(cp.isEpochRevoked(dep, ep), coord.isEpochRevokedLocal(ep), "epoch=" + ep);
+				long live = epochs.getFirst();
+				cp.markLeaseClosedCleanly(dep, 0, term, live);
+				Assertions.assertTrue(coord.isEpochRevoked(live), "预热后仍须实时查询未吊销的代次");
+				coord.onRaftStepDown(1);
+				reads.set(0);
+				coord.warmUpRaftRevocations(1, epochs);
+				Assertions.assertEquals(0, reads.get());
+			} finally {
+				coord.close();
+			}
+		} finally {
+			db.close();
+		}
+	}
+
+	@Test
 	public void leaseWindowMustAllowIdleRenewal() {
 		for (boolean raft : new boolean[]{false, true}) {
 			String dep = "short-window-" + java.util.UUID.randomUUID();

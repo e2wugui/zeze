@@ -1055,6 +1055,25 @@ public final class GlobalLeaseCoordinator {
 
 	// ============================== Raft 模式强任期围栏接口 ==============================
 
+	void warmUpRaftRevocations(long raftTerm, Collection<Long> epochs) {
+		if (epochs.isEmpty())
+			return;
+		var rl = dbOpLock.readLock();
+		rl.lock();
+		try {
+			if (closed.get() || raftTerm != raftLatestTerm.get() || raftTerm <= raftSteppedDownTerm.get())
+				return;
+			var revoked = controlPlane.findRevokedEpochs(deploymentId, epochs);
+			// 读控制面期间可能已退位。只缓存明确的吊销结论，不缓存存活结论。
+			if (closed.get() || raftTerm != raftLatestTerm.get() || raftTerm <= raftSteppedDownTerm.get())
+				return;
+			for (long ep : revoked)
+				markLocalRevoked(ep);
+		} finally {
+			rl.unlock();
+		}
+	}
+
 	public void onRaftLeaderReady(long raftTerm) {
 		if (!raftMode || raftTerm <= 0 || closed.get())
 			return;

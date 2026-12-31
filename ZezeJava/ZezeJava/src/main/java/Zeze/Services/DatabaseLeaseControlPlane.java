@@ -3,7 +3,9 @@ package Zeze.Services;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
@@ -312,6 +314,18 @@ public final class DatabaseLeaseControlPlane implements LeaseControlPlane {
 		if (permissionEpoch <= 0)
 			return true;
 		return readControl(deploymentId).isRevoked(permissionEpoch);
+	}
+
+	@Override
+	public Set<Long> findRevokedEpochs(String deploymentId, Collection<Long> permissionEpochs) {
+		if (permissionEpochs.isEmpty())
+			return Set.of();
+		var state = readControl(deploymentId);
+		var revoked = new HashSet<Long>();
+		for (long ep : permissionEpochs)
+			if (ep <= 0 || state.isRevoked(ep))
+				revoked.add(ep);
+		return revoked;
 	}
 
 	@Override

@@ -386,17 +386,15 @@ public class GlobalCoordinatorWithRaft
 							// 预热控制面吊销状态，让守护线程尽快补齐墓碑并释放旧锁。
 							var restoredEpochs = new ArrayList<Long>();
 							sessions.forEach(h -> {
-								if (h.leaderTerm == readyTerm && h.permissionEpoch > 0)
+								if (h.leaderTerm == readyTerm && h.permissionEpoch > 0
+										&& !leaseCoordinator.isEpochRevokedLocal(h.permissionEpoch))
 									restoredEpochs.add(h.permissionEpoch);
 							});
-							for (long ep : restoredEpochs) {
-								if (closed || activeLeaderTerm != readyTerm)
-									break;
-								try {
-									leaseCoordinator.isEpochRevoked(ep);
-								} catch (Throwable probeEx) {
-									logger.warn("onLeaderReady probe isEpochRevoked failed for epoch={}", ep, probeEx);
-								}
+							try {
+								if (!closed && activeLeaderTerm == readyTerm)
+									leaseCoordinator.warmUpRaftRevocations(readyTerm, restoredEpochs);
+							} catch (Throwable probeEx) {
+								logger.warn("onLeaderReady revocation warmup failed for term={}", readyTerm, probeEx);
 							}
 						} catch (Throwable e) {
 							logger.error("RebuildSessionsFromStorage(onLeaderReady) exception", e);

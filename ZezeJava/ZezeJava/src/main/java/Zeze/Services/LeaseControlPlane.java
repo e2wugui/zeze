@@ -1,6 +1,7 @@
 package Zeze.Services;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import Zeze.Serialize.ByteBuffer;
@@ -166,6 +167,15 @@ public interface LeaseControlPlane {
 
 	/** 是否已在控制面登记为已吊销或已结束。 */
 	boolean isEpochRevoked(String deploymentId, long permissionEpoch);
+
+	/** 返回输入中已经吊销或结束的代次，仅用于预热。未命中的代次仍须在授权时实时校验。 */
+	default Set<Long> findRevokedEpochs(String deploymentId, Collection<Long> permissionEpochs) {
+		var revoked = new HashSet<Long>();
+		for (long ep : permissionEpochs)
+			if (isEpochRevoked(deploymentId, ep))
+				revoked.add(ep);
+		return revoked;
+	}
 
 	/** 查询当前分片权威任期（用于检测双主脑裂）。 */
 	long getCurrentTerm(String deploymentId, int shardIndex);
