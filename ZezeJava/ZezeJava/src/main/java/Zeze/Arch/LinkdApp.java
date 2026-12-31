@@ -25,7 +25,7 @@ public class LinkdApp {
 	public final LinkdService linkdService;
 	// 这两个参数可以自动设置，但不够可靠，生产环境最好手动设置。
 	public final String providerIp;
-	public int providerPort;
+	public volatile int providerPort;
 	public @Nullable Action1<ServerSocket> onServerSocketBindAction;
 	private @Nullable LinkdLoad linkdLoad;
 
@@ -116,11 +116,15 @@ public class LinkdApp {
 		if (null == linkInfo)
 			linkInfo = new BLinkInfo.Data();
 
-		if (linkInfo.getIp().isBlank()) {
+		if (linkInfo.getIp().isBlank() || linkInfo.getPort() == 0) {
 			var passive = linkdService.getOnePassiveAddress();
-			linkInfo.setIp(passive.getKey());
-			linkInfo.setPort(passive.getValue());
+			if (linkInfo.getIp().isBlank())
+				linkInfo.setIp(passive.getKey());
+			if (linkInfo.getPort() == 0)
+				linkInfo.setPort(passive.getValue());
 		}
+		if (providerPort == 0)
+			providerPort = linkdProviderService.getOnePassiveAddress().getValue();
 		var bb = ByteBuffer.Allocate();
 		linkInfo.encode(bb);
 

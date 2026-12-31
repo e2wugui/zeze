@@ -33,6 +33,7 @@ public class TestLinkdLifecycle {
 			try (var app = App.create(fresh, -1, 0, 0)) {
 				app.start();
 				assertTrue(console.boundPort() > 0);
+				assertTrue(app.LinkdApp.providerPort > 0);
 				assertTrue(app.getHttpServer().getPort() > 0);
 				assertTrue(Objects.requireNonNull(app.LinkdApp.getLinkdLoad()).getLinkdPort() > 0);
 				try (var connection = queue.accept()) {

@@ -33,7 +33,7 @@ public class ProviderApp extends ReentrantLock {
 
 	// 这两个参数可以自动设置，但不够可靠，生产环境最好手动设置。
 	public final String directIp;
-	public int directPort;
+	public volatile int directPort;
 
 	public final @Nullable ProviderDistribute distribute;
 
