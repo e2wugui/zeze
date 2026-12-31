@@ -268,6 +268,29 @@ public class TestGlobalCoordinatorWithRaftAgentLogin {
 	}
 
 	@Test
+	@Timeout(6)
+	public void waitLoginHonorsConfiguredTimeout(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftXml = tempDir.resolve("raft-login-timeout.xml");
+		Files.writeString(raftXml, """
+				<raft Name="test_raft_login_timeout"><node Host="127.0.0.1" Port="19635"/></raft>
+				""");
+		var app = newTestApp(harness.FastServerIds.takeoverPoolNext(), 200);
+		var global = new GlobalCoordinatorWithRaftAgent(app, new String[]{raftXml.toString()});
+		try {
+			var agent = global.getAgents()[0];
+			long start = System.nanoTime();
+			var failure = Assertions.assertThrows(IllegalStateException.class, agent::waitLoginSuccess);
+			long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+			Assertions.assertEquals("login timeout.", failure.getMessage());
+			Assertions.assertTrue(elapsed >= 150 && elapsed < 3000, "login wait ms=" + elapsed);
+		} finally {
+			global.stop();
+			app.stop();
+		}
+	}
+
+	@Test
 	@Timeout(20)
 	public void synchronousSendRejectionRetriesWithoutLeaderChange(@TempDir Path tempDir) throws Exception {
 		Task.tryInitThreadPool();

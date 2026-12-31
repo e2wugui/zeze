@@ -664,12 +664,18 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 			}
 		}
 
+		private int loginTimeoutMs(Config config) {
+			int timeout = config.getGlobalCoordinatorLoginTimeout();
+			return timeout > 0 ? timeout : raftClient.getRaftConfig().getAgentTimeout();
+		}
+
 		public final void waitLoginSuccess() {
 			globalCoordinatorWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
 			if (activeClose)
 				throw new IllegalStateException("GlobalCoordinatorWithRaftAgent closed.");
 			globalCoordinatorWithRaftAgent.assertAllLeasesValidOrHalt();
-			var deadline = BootClock.bootTimeMillis() + getConfig().loginTimeout;
+			// 同一次等待跨越切主与重试，不重置预算。已绑定分片还受集群最早租约截止时间限制。
+			var deadline = BootClock.bootTimeMillis() + loginTimeoutMs(zeze.getConfig());
 			for (; ; ) {
 				globalCoordinatorWithRaftAgent.assertAllLeasesNotTaintedOrExpiredOrHalt();
 				if (activeClose)
@@ -845,7 +851,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				login.Argument.setInstanceId(zeze.getInstanceId());
 				login.Argument.setExitedInstanceId(zeze.getExitedInstanceId());
 				login.setIgnoreDebugTimeout(true);
-				login.setTimeout(config.getGlobalCoordinatorLoginTimeout());
+				login.setTimeout(loginTimeoutMs(config));
 				long sendBoot = BootClock.bootTimeNanos();
 				var leaderBefore = agent.getLeader();
 				var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
@@ -889,7 +895,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 					future.setException(halted);
 					return;
 				}
-				int reloginTimeout = config.getGlobalCoordinatorLoginTimeout();
+				int reloginTimeout = loginTimeoutMs(config);
 				long deadline = leaseDeadlineBootNanos;
 				long nowBoot = BootClock.bootTimeNanos();
 				// 防并发 taint 置 Long.MIN_VALUE 导致减法有符号下溢
@@ -913,7 +919,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 						future.setException(new IllegalStateException("Lease expired before sending Raft ReLogin"));
 						return;
 					}
-					reloginTimeout = (int)Math.min(reloginTimeout, Math.max(500L, remainMs));
+					reloginTimeout = (int)Math.min(reloginTimeout, remainMs);
 				}
 				var relogin = new ReLogin();
 				relogin.Argument.setServerId(config.getServerId());
