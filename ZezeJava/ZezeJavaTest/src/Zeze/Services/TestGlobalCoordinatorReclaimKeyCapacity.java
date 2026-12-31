@@ -125,6 +125,40 @@ public class TestGlobalCoordinatorReclaimKeyCapacity {
 	}
 
 	@Test
+	public void testFailedStartupPreservesLiveTerm() throws Exception {
+		String tag = UUID.randomUUID().toString();
+		String dep = "dep-start-" + tag;
+		String url = "mem_start_" + tag;
+		var cp = new InMemoryLeaseControlPlane();
+		var active = new GlobalCoordinatorServer();
+		var candidate = new GlobalCoordinatorServer();
+		for (var server : List.of(active, candidate)) {
+			server.setShardMeta(dep, 0, 1, "local");
+			server.setLeaseControlPlane(cp);
+		}
+		var ip = InetAddress.getLoopbackAddress();
+		try {
+			active.start(ip, 0, memoryDbConfig(url, 4096));
+			long term = cp.getCurrentTerm(dep, 0);
+			assertTrue(term > 0);
+			assertThrows(IllegalArgumentException.class, () -> candidate.start(ip, 0,
+					memoryDbConfig(url, BReclaimParam.RESERVED_BYTES + 1)));
+			assertEquals(term, cp.getCurrentTerm(dep, 0));
+			try (var occupied = new java.net.ServerSocket(0, 1, ip)) {
+				var ex = assertThrows(IllegalStateException.class,
+						() -> candidate.start(ip, occupied.getLocalPort(), memoryDbConfig(url, 4096)));
+				assertTrue(ex.getCause() instanceof java.net.BindException);
+			}
+			assertEquals(term, cp.getCurrentTerm(dep, 0));
+			candidate.start(ip, 0, memoryDbConfig(url, 4096));
+			assertEquals(term + 1, cp.getCurrentTerm(dep, 0));
+		} finally {
+			candidate.stop();
+			active.stop();
+		}
+	}
+
+	@Test
 	public void testServerStartRejectsTooSmallProtocolLimit() {
 		String tag = UUID.randomUUID().toString();
 		var server = new GlobalCoordinatorServer();
