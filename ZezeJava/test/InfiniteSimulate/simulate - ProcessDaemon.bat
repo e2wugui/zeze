@@ -3,7 +3,8 @@ setlocal
 pushd %~dp0
 
 rem -ea -XX:NativeMemoryTracking=detail
-java -Dlogname=SimulateWithDaemon -cp .;..\..\ZezeJavaTest\lib\* Zeze.Services.Daemon ^
-     java -Dlogname=Simulate      -cp .;..\..\ZezeJavaTest\lib\*;..\..\ZezeJavaTest\build\classes\java\test;..\..\ZezeJavaTest\build\resources\test Infinite.Simulate
+call ..\..\gradlew.bat -p ..\.. :ZezeJavaTest:writeTestClasspath -PzezeTestDatabase=Dbh2 %* || exit /b 1
+java -Dlogname=SimulateWithDaemon @..\..\ZezeJavaTest\build\test-runtime-classpath.args Zeze.Services.Daemon ^
+     java -Dlogname=Simulate      @..\..\ZezeJavaTest\build\test-runtime-classpath.args Infinite.Simulate
 
 pause

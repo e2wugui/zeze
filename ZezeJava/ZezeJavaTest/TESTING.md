@@ -80,7 +80,7 @@ Dbh2 扩展从类路径读取 [dbh2.xml](../../projects/Dbh2/src/testFixtures/re
 
 随附的客户端配置使用 `LocalCommit="false"` 和 `CommitServerAddress="127.0.0.1:7788"`。测试环境启用时，扩展使用独立配置启动本机 CommitServer，已有服务则直接复用。会话结束只关闭本次启动的服务。改为其他地址时，请自行提供对应的 CommitServer。改用 `LocalCommit="true"` 时，每个测试应用使用独立的动态监听端口。
 
-直接启动测试 JVM 时，可先运行 `gradlew.bat :ZezeJavaTest:copyTestLib -PzezeTestDatabase=Dbh2` 准备依赖。运行时类路径需包含 Dbh2 主 JAR 和 `-test-fixtures.jar`，并传入 `-Dzeze.test.database=Dbh2`。
+直接启动测试 JVM 时，可先运行 `gradlew.bat :ZezeJavaTest:writeTestClasspath -PzezeTestDatabase=Dbh2` 生成 `ZezeJavaTest/build/test-runtime-classpath.args`，再通过 `java @ZezeJavaTest/build/test-runtime-classpath.args -Dzeze.test.database=Dbh2 ...` 启动（或直接运行 `gradlew.bat :ZezeJavaTest:runTestMain -PmainClass=... -PzezeTestDatabase=Dbh2 -PjvmArgs="-Dzeze.test.database=Dbh2"`）。运行时类路径需包含 Dbh2 主 JAR 和 `-test-fixtures.jar`。
 
 MongoDB 普通表的单键 `find` 默认使用主节点 `MAJORITY` 读。若需在主节点切换或网络分区时避免旧主返回较旧的已提交版本，可按库设置 `MongoFindReadConcern="LINEARIZABLE"`，代价是每次点查都需要额外确认。此选项不影响 global 控制记录的线性一致读、遍历与计数的多数派读以及事务的快照读。
 
@@ -114,7 +114,7 @@ Memory 语义测试直接创建 `Config`，不调用该助手；使用共享测�
 python -B -m unittest discover -s Gen/tests
 Push-Location ZezeJava
 .\gradlew.bat :ZezeJavaTest:allFastTest
-.\gradlew.bat :ZezeJavaTest:copyTestLib
+.\gradlew.bat :ZezeJava:copyJar
 Pop-Location
 python -B Gen/tests/schema_upgrade.py
 ```

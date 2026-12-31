@@ -150,14 +150,59 @@ sourceSets {
     }
 }
 
-// simulate.bat 等直跑 bat 的运行时依赖同步：testRuntimeClasspath 全量（ZezeJava 主 jar + 测试依赖，
-// 含 Verify 阶段 Tasks.verify() 用到的 junit——缺失会 NoClassDefFoundError 令 main 退出而 JVM
-// 悬挂在非守护线程，无 ShutdownHook 不进第二轮，表面像挂死）。**必须全量**：Sync 是镜像语义，
-// from 若只挑子集会删光 lib 里其余 jar（2026-11-12 只挑 junit 两 jar 清掉整目录实锤）。
-// lib\* 是 gitignored 本地产物，新 clone 先跑 test/build.bat。
-tasks.register('copyTestLib', Sync) {
-    from configurations.testRuntimeClasspath
-    into 'lib'
+// ZezeJavaTest 为纯测试模块，不向源码树落盘 lib/。
+tasks.named('copyJar') {
+    enabled = false
+}
+
+// 为需要直接拉起 java 进程的批处理（如 ProcessDaemon、TestDatabaseHalt）或手工直跑 JVM
+// 生成 build 内的 @argfile，避免复制 jar 到源码树。
+def testClasspathArgfile = layout.buildDirectory.file('test-runtime-classpath.args')
+tasks.register('writeTestClasspath') {
+    group = 'verification'
+    description = '将 test 源集运行时类路径写入 build/test-runtime-classpath.args（供 java @argfile 使用）。'
+    dependsOn tasks.named('testClasses')
+    def classpathProvider = provider {
+        (['.'] + sourceSets.test.runtimeClasspath.files.collect {
+            it.absolutePath.replace('\\', '/')
+        }).join(File.pathSeparator)
+    }
+    inputs.property('classpath', classpathProvider)
+    outputs.file(testClasspathArgfile)
+    doLast {
+        def out = testClasspathArgfile.get().asFile
+        out.parentFile.mkdirs()
+        out.setText("-cp \"${classpathProvider.get()}\"\n", 'UTF-8')
+    }
+}
+
+// 通过 Gradle testRuntimeClasspath 直接运行测试源集中的 main 入口，不落盘 lib/。
+// 用法：gradlew.bat :ZezeJavaTest:runTestMain -PmainClass=Infinite.Simulate [-PworkDir=...] [-PjvmArgs="..."] [-PappArgs="..."] [-PzezeTestDatabase=Dbh2]
+tasks.register('runTestMain', JavaExec) {
+    group = 'application'
+    description = '按 testRuntimeClasspath 运行测试源集中的 main 类（-PmainClass=...）。'
+    dependsOn tasks.named('testClasses')
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    def mainClassProp = findProperty('mainClass')?.toString()?.trim()
+    def workDirProp = findProperty('workDir')?.toString()?.trim()
+    def jvmArgsProp = findProperty('jvmArgs')?.toString()?.trim()
+    def appArgsProp = findProperty('appArgs')?.toString()?.trim()
+    if (mainClassProp)
+        mainClass = mainClassProp
+    if (workDirProp) {
+        workingDir = rootProject.file(workDirProp)
+        classpath = files(workingDir) + sourceSets.test.runtimeClasspath
+    } else {
+        classpath = sourceSets.test.runtimeClasspath
+    }
+    if (jvmArgsProp)
+        jvmArgs(jvmArgsProp.split(/\s+/) as List<String>)
+    if (appArgsProp)
+        args(appArgsProp.split(/\s+/) as List<String>)
+    doFirst {
+        if (!mainClass.isPresent())
+            throw new GradleException('请通过 -PmainClass=<全限定类名> 指定要运行的入口类。')
+    }
 }
 
 // 与模块同级，保留 ../formal 和源码检查的相对路径。持久发号水位不能随 clean 重置。
@@ -425,7 +470,7 @@ tasks.register('verifyCodecBench', JavaExec) {
 // - log/ 内 7 天前的滚动日志（zeze_error.* 101MB/天）：近 7 天保留失败取证；根治需动
 //   生产共享的 log4j2.xml 保留策略，不在本任务射程。
 // 不清理：zeze_local_*/ 目录（Application.start 先删后开已自洽，rocksdb 数据有取证价值）、
-// lib/（运行时依赖 jar）、test.ks（SSL 测试密钥库）、*.zeze.pal（PersistentAtomicLong 持久水位，
+// test.ks（SSL 测试密钥库）、*.zeze.pal（PersistentAtomicLong 持久水位，
 //   设计上不可删除——raft 按 (clientId=发号器名, requestId) 去重回放，删 pal 令下轮 JVM 从 1
 //   重发号，与桶内上轮已 applied 存根撞号，回放旧应答当新数据交付。pal 是水位非残留，
 //   小文件，累积可接受）。

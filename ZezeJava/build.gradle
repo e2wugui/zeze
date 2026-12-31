@@ -28,7 +28,6 @@ allprojects {
                     'ZezeJavaTest/CommitRocks100',
                     'ZezeJavaTest/CommitRocks101',
                     'ZezeJavaTest/dbhome',
-                    'ZezeJavaTest/lib',
                     'ZezeJavaTest/log',
                     'ZezeJavaTest/manager0',
                     'ZezeJavaTest/manager1',

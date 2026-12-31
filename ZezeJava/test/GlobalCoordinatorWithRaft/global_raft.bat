@@ -2,6 +2,9 @@
 setlocal
 pushd %~dp0
 
-java -ea -Dlogname=GlobalRaft -cp .;..\..\ZezeJavaTest\lib\*;..\..\ZezeJavaTest\build\libs\ZezeJavaTest-2.1.6-SNAPSHOT.jar GlobalRaft.TestGlobalCoordinatorWithRaft
+call ..\..\gradlew.bat -p ..\.. :ZezeJavaTest:runTestMain ^
+    -PmainClass=Zeze.Raft.TestGlobalCoordinatorWithRaft ^
+    -PworkDir="%CD%" ^
+    -PjvmArgs="-ea -Dlogname=GlobalRaft" %*
 
 pause

@@ -3,6 +3,10 @@ setlocal
 pushd %~dp0
 
 rem -ea -XX:NativeMemoryTracking=detail
-java -Dlogname=TwoTestBug -cp .;..\..\ZezeJavaTest\lib\*;..\..\ZezeJavaTest\build\libs\ZezeJavaTest-2.1.6-SNAPSHOT.jar Infinite.TwoTestBug
+call ..\..\gradlew.bat -p ..\.. :ZezeJavaTest:runTestMain ^
+    -PmainClass=Infinite.TwoTestBug ^
+    -PworkDir="%CD%" ^
+    -PjvmArgs="-Dlogname=TwoTestBug" ^
+    -PzezeTestDatabase=Dbh2 %*
 
 pause

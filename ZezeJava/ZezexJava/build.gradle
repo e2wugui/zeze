@@ -1,0 +1,10 @@
+subprojects {
+    tasks.register('clearJar', Delete) {
+        delete 'lib'
+    }
+
+    tasks.register('copyJar', Sync) {
+        from configurations.runtimeClasspath
+        into 'lib'
+    }
+}

@@ -1,4 +1,4 @@
-"""JDK 21 end-to-end probe. Run after PublishGen and :ZezeJavaTest:copyTestLib."""
+"""JDK 21 end-to-end probe. Run after PublishGen and :ZezeJava:classes :ZezeJava:copyJar."""
 import os
 import re
 import subprocess
@@ -6,9 +6,29 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+ZEZE = ROOT / "ZezeJava/ZezeJava"
 TEST = ROOT / "ZezeJava/ZezeJavaTest"
 GEN = ROOT / "publish/Gen.exe"
-CP = os.environ.get("ZEZE_TEST_CLASSPATH", os.pathsep.join(str(p) for p in sorted((TEST / "lib").glob("*.jar")))).replace("\\", "/")
+
+
+def default_classpath():
+    classes = ZEZE / "build/classes/java/main"
+    resources = ZEZE / "build/resources/main"
+    jars = sorted((ZEZE / "lib").glob("*.jar"))
+    if not classes.is_dir() or not jars:
+        raise RuntimeError(
+            "Missing ZezeJava classes or lib jars; run "
+            "'gradlew.bat :ZezeJava:classes :ZezeJava:copyJar' in ZezeJava first "
+            "or set ZEZE_TEST_CLASSPATH."
+        )
+    entries = [classes]
+    if resources.is_dir():
+        entries.append(resources)
+    entries.extend(jars)
+    return os.pathsep.join(str(p) for p in entries)
+
+
+CP = (os.environ.get("ZEZE_TEST_CLASSPATH") or default_classpath()).replace("\\", "/")
 
 
 def compile_java(root, out, *sources):

@@ -3,6 +3,6 @@ setlocal
 pushd %~dp0
 
 cd ..
-call gradlew.bat build copyJar :ZezeJavaTest:copyTestLib
+call gradlew.bat build copyJar
 
 pause
