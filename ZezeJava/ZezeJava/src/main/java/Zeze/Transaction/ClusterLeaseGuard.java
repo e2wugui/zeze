@@ -92,8 +92,35 @@ public final class ClusterLeaseGuard {
 			return;
 		}
 		if (BootClock.bootTimeNanos() >= minDeadline
-				&& !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()) {
+				&& !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled() && confirmExpiry(agents)) {
 			markAllTaintedAndHalt(zeze, agents, logPrefix + " read lease expired");
+		}
+	}
+
+	// 续租先在分片锁内更新截止时间，再发布集群摘要。旧摘要只触发复核，不能据此直接熔断。
+	// 不持有摘要锁获取分片锁，避免与 markTaintedStateLocked 的锁序相反。
+	private boolean confirmExpiry(GlobalAgentBase[] agents) {
+		for (;;) {
+			long now = BootClock.bootTimeNanos();
+			for (var agent : agents) {
+				if (now < agent.getLeaseDeadlineBootNanos())
+					continue;
+				agent.lock();
+				try {
+					if (agent.isLeaseActiveOrDraining() && agent.isExpiredLocked(BootClock.bootTimeNanos())) {
+						agent.markTaintedStateLocked();
+						return true;
+					}
+				} finally {
+					agent.unlock();
+				}
+			}
+			recompute(agents);
+			long deadline = minLeaseDeadlineBootNanos;
+			if (deadline == Long.MIN_VALUE)
+				return true;
+			if (BootClock.bootTimeNanos() < deadline)
+				return false;
 		}
 	}
 
@@ -110,7 +137,7 @@ public final class ClusterLeaseGuard {
 		long minDeadline = minLeaseDeadlineBootNanos;
 		boolean clusterExpiredOrTainted = anyTainted || minDeadline == Long.MIN_VALUE
 				|| (minDeadline != Long.MAX_VALUE && !GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled()
-				&& BootClock.bootTimeNanos() >= minDeadline);
+				&& BootClock.bootTimeNanos() >= minDeadline && confirmExpiry(agents));
 		if (clusterExpiredOrTainted) {
 			markTainted();
 			for (var a : agents)
