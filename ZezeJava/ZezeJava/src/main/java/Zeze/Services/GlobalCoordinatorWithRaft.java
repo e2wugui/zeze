@@ -1212,520 +1212,128 @@ public class GlobalCoordinatorWithRaft
 		long fireTerm = sender.leaderTerm;
 		long senderEpoch = sender.permissionEpoch;
 
-		while (true) {
-			if (!isSessionsReadyForTerm(fireTerm)) {
-				rpc.Result.setState(StateInvalid);
-				return Zeze.Transaction.Procedure.RaftRetry;
-			}
-			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(globalTableKey));
+		if (!isSessionsReadyForTerm(fireTerm)) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(globalTableKey));
 
-			BCacheState cs = globalStates.getOrAdd(globalTableKey);
-			if (cs.getAcquireStatePending() == StateRemoved)
-				continue;
+		BCacheState cs = globalStates.getOrAdd(globalTableKey);
 
-			if (cs.getModify() != 0L && cs.getShare().size() != 0)
-				throw new IllegalStateException("CacheState state error");
+		if (cs.getModify() != 0L && cs.getShare().size() != 0)
+			throw new IllegalStateException("CacheState state error");
 
-			while (cs.getAcquireStatePending() != StateInvalid && cs.getAcquireStatePending() != StateRemoved) {
-				if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
-					rpc.Result.setState(StateInvalid);
-					return sender.resolveInactiveErrorCode();
-				}
-				switch (cs.getAcquireStatePending()) {
-				case StateShare:
-					if (cs.getModify() == 0L)
-						throw new IllegalStateException("CacheState state error");
-					if (cs.getModify() == senderEpoch) {
-						rpc.Result.setState(StateInvalid);
-						return AcquireShareDeadLockFound;
-					}
-					break;
-				case StateModify:
-					if (cs.getModify() == senderEpoch || cs.getShare().containsKey(senderEpoch)) {
-						rpc.Result.setState(StateInvalid);
-						return AcquireShareDeadLockFound;
-					}
-					break;
-				case StateRemoving:
-					break;
-				}
-				lockey.await();
-				if (cs.getModify() != 0L && cs.getShare().size() != 0)
-					throw new IllegalStateException("CacheState state error");
-			}
-
-			if (cs.getAcquireStatePending() == StateRemoved)
-				continue;
-			if (!isSessionsReadyForTerm(fireTerm)) {
-				rpc.Result.setState(StateInvalid);
-				return Zeze.Transaction.Procedure.RaftRetry;
-			}
+		while (cs.getAcquireStatePending() != StateInvalid && cs.getAcquireStatePending() != StateRemoved) {
 			if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
 				rpc.Result.setState(StateInvalid);
 				return sender.resolveInactiveErrorCode();
 			}
-			// 已应用过的 Acquire 重发副本不得再次发起 Reduce 改写当前持有者，也不盲目重放过期成功态，交由客户端新号重试。
-			if (isAcquireAlreadyApplied(rpc)) {
+			switch (cs.getAcquireStatePending()) {
+			case StateShare:
+				if (cs.getModify() == 0L)
+					throw new IllegalStateException("CacheState state error");
+				if (cs.getModify() == senderEpoch) {
+					rpc.Result.setState(StateInvalid);
+					return AcquireShareDeadLockFound;
+				}
+				break;
+			case StateModify:
+				if (cs.getModify() == senderEpoch || cs.getShare().containsKey(senderEpoch)) {
+					rpc.Result.setState(StateInvalid);
+					return AcquireShareDeadLockFound;
+				}
+				break;
+			case StateRemoving:
+				break;
+			}
+			lockey.await();
+			if (cs.getModify() != 0L && cs.getShare().size() != 0)
+				throw new IllegalStateException("CacheState state error");
+		}
+
+		// await 让出了键锁。同键可能已重建，当前事务仍引用旧 Bean，必须整笔回滚重试。
+		if (cs.getAcquireStatePending() == StateRemoved) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		if (!isSessionsReadyForTerm(fireTerm)) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
+			rpc.Result.setState(StateInvalid);
+			return sender.resolveInactiveErrorCode();
+		}
+		// 已应用过的 Acquire 重发副本不得再次发起 Reduce 改写当前持有者，也不盲目重放过期成功态，交由客户端新号重试。
+		if (isAcquireAlreadyApplied(rpc)) {
+			rpc.Result.setState(StateInvalid);
+			return AcquireShareFailed;
+		}
+
+		cs.setAcquireStatePending(StateShare);
+		Transaction.requireCurrent().runWhileRollback(() -> {
+			if (cs.getAcquireStatePending() == StateShare) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+			}
+		});
+		pruneReleasedEpochs(cs, fireTerm);
+		serialId.getAndIncrement();
+		var reduceTid = new Id128[]{Id128.Zero};
+		if (cs.getModify() != 0L) {
+			if (cs.getModify() == senderEpoch) {
+				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+				if (aliveRc != 0L) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return aliveRc;
+				}
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+				rpc.Result.setState(StateModify);
+				cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
+				rpc.setResultCode(AcquireShareAlreadyIsModify);
+				return 0;
+			}
+
+			long modifyEpoch = cs.getModify();
+			var targetHolder = sessionsByEpoch.get(modifyEpoch);
+			if (targetHolder == null || targetHolder.leaseState != LeaseState.ACTIVE
+					|| targetHolder.leaderTerm != fireTerm) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
 				rpc.Result.setState(StateInvalid);
 				return AcquireShareFailed;
 			}
-
-			cs.setAcquireStatePending(StateShare);
-			Transaction.requireCurrent().runWhileRollback(() -> {
-				if (cs.getAcquireStatePending() == StateShare) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-				}
-			});
-			pruneReleasedEpochs(cs, fireTerm);
-			serialId.getAndIncrement();
-			var reduceTid = new Id128[]{Id128.Zero};
-			if (cs.getModify() != 0L) {
-				if (cs.getModify() == senderEpoch) {
-					long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-					if (aliveRc != 0L) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-						rpc.Result.setState(StateInvalid);
-						return aliveRc;
-					}
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					rpc.Result.setState(StateModify);
-					cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
-					rpc.setResultCode(AcquireShareAlreadyIsModify);
-					return 0;
-				}
-
-				long modifyEpoch = cs.getModify();
-				var targetHolder = sessionsByEpoch.get(modifyEpoch);
-				if (targetHolder == null || targetHolder.leaseState != LeaseState.ACTIVE
-						|| targetHolder.leaderTerm != fireTerm) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					return AcquireShareFailed;
-				}
-				var reduceResultState = new OutInt(StateReduceNetError);
-				var reduceDone = new boolean[]{false};
-				if (targetHolder.reduce(globalTableKey, fresh, r -> {
-					if (ENABLE_PERF)
-						perf.onReduceEnd(r);
-					if (r.isTimeout()) {
-						targetHolder.setError(r.getSender());
-						reduceResultState.value = StateReduceRpcTimeout;
-					} else if (!GlobalCoordinatorConst.isReduceResultCodeSuccess(r.getResultCode())) {
-						targetHolder.setError(r.getSender());
-						reduceResultState.value = StateReduceNetError;
-					} else {
-						int rs = r.Result.getState();
-						if (rs != StateShare && rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
-							targetHolder.setError(r.getSender());
-						reduceResultState.value = rs;
-						reduceTid[0] = r.Result.getReduceTid();
-					}
-					lockey.enter();
-					try {
-						reduceDone[0] = true;
-						lockey.pulseAll();
-					} finally {
-						lockey.exit();
-					}
-					return 0;
-				})) {
-					while (!reduceDone[0])
-						lockey.await();
-				}
-
-				if (!isSessionsReadyForTerm(fireTerm)) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					return Zeze.Transaction.Procedure.RaftRetry;
-				}
-
-				boolean targetLogicallyReleased = cs.getModify() == modifyEpoch
-						&& isEpochLogicallyReleased(modifyEpoch, fireTerm);
-				if (targetLogicallyReleased) {
-					// 被降级方已在等待 Reduce 期间合法释放（CLOSED/REVOKED）：清空占位后继续评估授予 sender。
-					cs.setModify(0L);
+			var reduceResultState = new OutInt(StateReduceNetError);
+			var reduceDone = new boolean[]{false};
+			if (targetHolder.reduce(globalTableKey, fresh, r -> {
+				if (ENABLE_PERF)
+					perf.onReduceEnd(r);
+				if (r.isTimeout()) {
+					targetHolder.setError(r.getSender());
+					reduceResultState.value = StateReduceRpcTimeout;
+				} else if (!GlobalCoordinatorConst.isReduceResultCodeSuccess(r.getResultCode())) {
+					targetHolder.setError(r.getSender());
+					reduceResultState.value = StateReduceNetError;
 				} else {
-					if (cs.getModify() != modifyEpoch
-							|| targetHolder.leaseState != LeaseState.ACTIVE
-							|| targetHolder.leaderTerm != fireTerm
-							|| sessionsByEpoch.get(modifyEpoch) != targetHolder
-							|| targetHolder.isExpired(BootClock.bootTimeNanos())
-							|| leaseCoordinator.isEpochRevokedLocal(modifyEpoch)
-							|| isInFlightTerminal(modifyEpoch)) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-						rpc.Result.setState(StateInvalid);
-						return AcquireShareFailed;
-					}
-
-					if (reduceResultState.value == StateReduceErrorFreshAcquire) {
-						cs.setAcquireStatePending(StateInvalid);
-						if (ENABLE_PERF)
-							perf.onOthers("XXX Fresh " + StateShare);
-						rpc.Result.setState(StateInvalid);
-						lockey.pulseAll();
-						return StateReduceErrorFreshAcquire;
-					}
-					if (reduceResultState.value != StateShare && reduceResultState.value != StateInvalid) {
-						// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错。
-						cs.setAcquireStatePending(StateInvalid);
-						if (ENABLE_PERF)
-							perf.onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
-						rpc.Result.setState(StateInvalid);
-						lockey.pulseAll();
-						return AcquireShareFailed;
-					}
-
-					// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
-					if (reduceResultState.value == StateShare)
-						cs.getShare().put(modifyEpoch, cs.getModifyRequestId());
-					cs.setModify(0L);
-				}
-
-				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-				if (aliveRc != 0L) {
-					if (aliveRc == Zeze.Transaction.Procedure.RaftRetry) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-						rpc.Result.setState(StateInvalid);
-						return aliveRc;
-					}
-					if (cs.getModify() == 0L && cs.getShare().size() == 0) {
-						cs.setAcquireStatePending(StateRemoved);
-						globalStates.remove(globalTableKey);
-						Transaction.requireCurrent().runWhileRollback(() -> {
-							if (cs.getAcquireStatePending() == StateRemoved) {
-								cs.setAcquireStatePending(StateInvalid);
-								lockey.pulseAll();
-							}
-						});
-					} else {
-						cs.setAcquireStatePending(StateInvalid);
-					}
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					rpc.setResultCode(aliveRc);
-					return 0;
-				}
-				cs.getShare().put(senderEpoch, grantRequestId(cs, senderEpoch, rpc));
-				cs.setAcquireStatePending(StateInvalid);
-				lockey.pulseAll();
-				rpc.Result.setReduceTid(reduceTid[0]);
-				return 0;
-			}
-
-			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-			if (aliveRc != 0L) {
-				cs.setAcquireStatePending(StateInvalid);
-				lockey.pulseAll();
-				rpc.Result.setState(StateInvalid);
-				return aliveRc;
-			}
-			cs.getShare().put(senderEpoch, grantRequestId(cs, senderEpoch, rpc));
-			cs.setAcquireStatePending(StateInvalid);
-			lockey.pulseAll();
-			rpc.Result.setReduceTid(reduceTid[0]);
-			return 0;
-		}
-	}
-
-	private long acquireModify(Acquire rpc, CacheHolder sender) throws Exception {
-		var globalTableKey = rpc.Argument.getGlobalKey();
-		var fresh = rpc.getResultCode();
-		rpc.setResultCode(0);
-		long fireTerm = sender.leaderTerm;
-		long senderEpoch = sender.permissionEpoch;
-
-		while (true) {
-			if (!isSessionsReadyForTerm(fireTerm)) {
-				rpc.Result.setState(StateInvalid);
-				return Zeze.Transaction.Procedure.RaftRetry;
-			}
-			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(globalTableKey));
-
-			BCacheState cs = globalStates.getOrAdd(globalTableKey);
-			if (cs.getAcquireStatePending() == StateRemoved)
-				continue;
-
-			if (cs.getModify() != 0L && cs.getShare().size() != 0)
-				throw new IllegalStateException("CacheState state error");
-
-			while (cs.getAcquireStatePending() != StateInvalid && cs.getAcquireStatePending() != StateRemoved) {
-				if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
-					rpc.Result.setState(StateInvalid);
-					return sender.resolveInactiveErrorCode();
-				}
-				switch (cs.getAcquireStatePending()) {
-				case StateShare:
-					if (cs.getModify() == 0L) {
-						logger.error("cs state must be modify");
-						throw new IllegalStateException("CacheState state error");
-					}
-					if (cs.getModify() == senderEpoch) {
-						rpc.Result.setState(StateInvalid);
-						return AcquireModifyDeadLockFound;
-					}
-					break;
-				case StateModify:
-					if (cs.getModify() == senderEpoch || cs.getShare().containsKey(senderEpoch)) {
-						rpc.Result.setState(StateInvalid);
-						return AcquireModifyDeadLockFound;
-					}
-					break;
-				case StateRemoving:
-					break;
-				}
-				lockey.await();
-				if (cs.getModify() != 0L && cs.getShare().size() != 0)
-					throw new IllegalStateException("CacheState state error");
-			}
-			if (cs.getAcquireStatePending() == StateRemoved)
-				continue;
-			if (!isSessionsReadyForTerm(fireTerm)) {
-				rpc.Result.setState(StateInvalid);
-				return Zeze.Transaction.Procedure.RaftRetry;
-			}
-			if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
-				rpc.Result.setState(StateInvalid);
-				return sender.resolveInactiveErrorCode();
-			}
-			// 已应用过的 Acquire 重发副本不得再次发起 Reduce 改写当前持有者，也不盲目重放过期成功态，交由客户端新号重试。
-			if (isAcquireAlreadyApplied(rpc)) {
-				rpc.Result.setState(StateInvalid);
-				return AcquireModifyFailed;
-			}
-
-			cs.setAcquireStatePending(StateModify);
-			Transaction.requireCurrent().runWhileRollback(() -> {
-				if (cs.getAcquireStatePending() == StateModify) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-				}
-			});
-			pruneReleasedEpochs(cs, fireTerm);
-			serialId.getAndIncrement();
-			var reduceTid = new Id128[]{Id128.Zero};
-			if (cs.getModify() != 0L) {
-				if (cs.getModify() == senderEpoch) {
-					long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-					if (aliveRc != 0L) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-						rpc.Result.setState(StateInvalid);
-						return aliveRc;
-					}
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
-					rpc.setResultCode(AcquireModifyAlreadyIsModify);
-					return 0;
-				}
-
-				long modifyEpoch = cs.getModify();
-				var targetHolder = sessionsByEpoch.get(modifyEpoch);
-				if (targetHolder == null || targetHolder.leaseState != LeaseState.ACTIVE
-						|| targetHolder.leaderTerm != fireTerm) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					return AcquireModifyFailed;
-				}
-				var reduceResultState = new OutInt(StateReduceNetError);
-				var reduceDone = new boolean[]{false};
-				if (targetHolder.reduce(globalTableKey, fresh, r -> {
-					if (ENABLE_PERF)
-						perf.onReduceEnd(r);
-					if (r.isTimeout()) {
+					int rs = r.Result.getState();
+					if (rs != StateShare && rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
 						targetHolder.setError(r.getSender());
-						reduceResultState.value = StateReduceRpcTimeout;
-					} else if (!GlobalCoordinatorConst.isReduceResultCodeSuccess(r.getResultCode())) {
-						targetHolder.setError(r.getSender());
-						reduceResultState.value = StateReduceNetError;
-					} else {
-						int rs = r.Result.getState();
-						if (rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
-							targetHolder.setError(r.getSender());
-						reduceResultState.value = rs;
-						reduceTid[0] = r.Result.getReduceTid();
-					}
-					lockey.enter();
-					try {
-						reduceDone[0] = true;
-						lockey.pulseAll();
-					} finally {
-						lockey.exit();
-					}
-					return 0;
-				})) {
-					while (!reduceDone[0])
-						lockey.await();
+					reduceResultState.value = rs;
+					reduceTid[0] = r.Result.getReduceTid();
 				}
-
-				if (!isSessionsReadyForTerm(fireTerm)) {
-					cs.setAcquireStatePending(StateInvalid);
+				lockey.enter();
+				try {
+					reduceDone[0] = true;
 					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					return Zeze.Transaction.Procedure.RaftRetry;
+				} finally {
+					lockey.exit();
 				}
-
-				boolean targetLogicallyReleased = cs.getModify() == modifyEpoch
-						&& isEpochLogicallyReleased(modifyEpoch, fireTerm);
-				if (targetLogicallyReleased) {
-					cs.setModify(0L);
-				} else {
-					if (cs.getModify() != modifyEpoch
-							|| targetHolder.leaseState != LeaseState.ACTIVE
-							|| targetHolder.leaderTerm != fireTerm
-							|| sessionsByEpoch.get(modifyEpoch) != targetHolder
-							|| targetHolder.isExpired(BootClock.bootTimeNanos())
-							|| leaseCoordinator.isEpochRevokedLocal(modifyEpoch)
-							|| isInFlightTerminal(modifyEpoch)) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-						rpc.Result.setState(StateInvalid);
-						return AcquireModifyFailed;
-					}
-
-					if (reduceResultState.value == StateReduceErrorFreshAcquire) {
-						cs.setAcquireStatePending(StateInvalid);
-						if (ENABLE_PERF)
-							perf.onOthers("XXX Fresh " + StateModify);
-						rpc.Result.setState(StateInvalid);
-						lockey.pulseAll();
-						return StateReduceErrorFreshAcquire;
-					}
-					if (reduceResultState.value != StateInvalid) {
-						// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错。
-						cs.setAcquireStatePending(StateInvalid);
-						if (ENABLE_PERF)
-							perf.onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
-						rpc.Result.setState(StateInvalid);
-						lockey.pulseAll();
-						return AcquireModifyFailed;
-					}
-
-					// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
-					cs.setModify(0L);
-				}
-
-				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
-				if (aliveRc != 0L) {
-					if (aliveRc == Zeze.Transaction.Procedure.RaftRetry) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-						rpc.Result.setState(StateInvalid);
-						return aliveRc;
-					}
-					if (cs.getModify() == 0L && cs.getShare().size() == 0) {
-						cs.setAcquireStatePending(StateRemoved);
-						globalStates.remove(globalTableKey);
-						Transaction.requireCurrent().runWhileRollback(() -> {
-							if (cs.getAcquireStatePending() == StateRemoved) {
-								cs.setAcquireStatePending(StateInvalid);
-								lockey.pulseAll();
-							}
-						});
-					} else {
-						cs.setAcquireStatePending(StateInvalid);
-					}
-					lockey.pulseAll();
-					rpc.Result.setState(StateInvalid);
-					rpc.setResultCode(aliveRc);
-					return 0;
-				}
-				cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
-				cs.setModify(senderEpoch);
-				cs.getShare().remove(senderEpoch);
-				cs.setAcquireStatePending(StateInvalid);
-				lockey.pulseAll();
-				rpc.Result.setReduceTid(reduceTid[0]);
 				return 0;
-			}
-
-			ArrayList<KV<CacheHolder, Reduce>> reducePending = new ArrayList<>();
-			IdentityHashSet<CacheHolder> reduceSucceed = new IdentityHashSet<>();
-			var waitReduceDone = new boolean[]{false};
-			boolean senderIsShare = cs.getShare().containsKey(senderEpoch);
-			if (senderIsShare)
-				reduceSucceed.add(sender);
-			for (long shareEpoch : cs.getShare().keys()) {
-				if (shareEpoch == senderEpoch)
-					continue;
-				var shareTarget = sessionsByEpoch.get(shareEpoch);
-				if (shareTarget == null || shareTarget.leaderTerm != fireTerm)
-					break;
-				var kv = CacheHolder.reduceWaitLater(sessionsByEpoch, shareEpoch, globalTableKey, fresh);
-				if (kv == null || kv.getKey() != shareTarget)
-					break;
-				reducePending.add(kv);
-			}
-			var errorFreshAcquire = new boolean[1];
-			if (cs.getShare().size() != 0 && (!senderIsShare || !reducePending.isEmpty())) {
-				TaskSpec.ofAction(() -> {
-					var freshAcquire = false;
-					for (var kv : reducePending) {
-						CacheHolder session = kv.getKey();
-						Reduce reduce = kv.getValue();
-						try {
-							var future = reduce.getFuture();
-							if (future == null)
-								throw new IllegalStateException("Reduce RPC future is null");
-							future.await();
-							if (reduce.isTimeout()
-									|| !GlobalCoordinatorConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
-								session.setError(reduce.getSender());
-								if (ENABLE_PERF)
-									perf.onReduceEnd(reduce);
-								continue;
-							}
-							switch (reduce.Result.getState()) {
-							case StateInvalid:
-								reduceSucceed.add(session);
-								break;
-							case StateReduceErrorFreshAcquire:
-								freshAcquire = true;
-								break;
-							default:
-								session.setError(reduce.getSender());
-								logger.error("Reduce {}=>{} AcquireState={} CacheState={} res={}",
-										sender, session, StateModify, cs, reduce.Result);
-								break;
-							}
-							if (ENABLE_PERF)
-								perf.onReduceEnd(reduce);
-						} catch (Throwable ex) {
-							if (ENABLE_PERF) {
-								if (reduce.isTimeout())
-									perf.onReduceEnd(reduce);
-								else
-									perf.onReduceCancel(reduce);
-							}
-							session.setError(reduce.getSender());
-							if (Task.getRootCause(ex) instanceof RpcTimeoutException) {
-								logger.warn("Reduce Timeout {}=>{} AcquireState={} CacheState={} arg={}",
-										sender, session, StateModify, cs, reduce.Argument);
-							} else {
-								logger.error("Reduce {}=>{} AcquireState={} CacheState={} arg={}",
-										sender, session, StateModify, cs, reduce.Argument, ex);
-							}
-						}
-					}
-					lockey.enter();
-					try {
-						errorFreshAcquire[0] = freshAcquire;
-						waitReduceDone[0] = true;
-						lockey.pulseAll();
-					} finally {
-						lockey.exit();
-					}
-				}).name("GlobalCoordinatorWithRaft.AcquireModify.WaitReduce")
-						.dispatchMode(Zeze.Transaction.DispatchMode.Critical).runNow();
-				while (!waitReduceDone[0])
+			})) {
+				while (!reduceDone[0])
 					lockey.await();
 			}
 
@@ -1736,77 +1344,466 @@ public class GlobalCoordinatorWithRaft
 				return Zeze.Transaction.Procedure.RaftRetry;
 			}
 
-			// 先清理等待 Reduce 期间已逻辑释放（CLOSED/REVOKED）的旧 Share；REVOKING 仍保留占位
-			boolean reducedAnyOther = pruneReleasedEpochs(cs, fireTerm);
-			// 仅移除仍处于 ACTIVE、未超期未吊销、任期匹配且未切代的其他已降级者；严禁剥离已冻结/已替换的旧持有者或自身
-			long nowShareBoot = BootClock.bootTimeNanos();
-			for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
-				CacheHolder succeed = it.value();
-				long succeedEp = succeed.permissionEpoch;
-				if (succeedEp != senderEpoch
-						&& succeed.leaseState == LeaseState.ACTIVE
-						&& succeed.leaderTerm == fireTerm
-						&& sessionsByEpoch.get(succeedEp) == succeed
-						&& !succeed.isExpired(nowShareBoot)
-						&& !leaseCoordinator.isEpochRevokedLocal(succeedEp)
-						&& !isInFlightTerminal(succeedEp)) {
-					if (cs.getShare().containsKey(succeedEp)) {
-						cs.getShare().remove(succeedEp);
-						reducedAnyOther = true;
-					}
+			boolean targetLogicallyReleased = cs.getModify() == modifyEpoch
+					&& isEpochLogicallyReleased(modifyEpoch, fireTerm);
+			if (targetLogicallyReleased) {
+				// 被降级方已在等待 Reduce 期间合法释放（CLOSED/REVOKED）：清空占位后继续评估授予 sender。
+				cs.setModify(0L);
+			} else {
+				if (cs.getModify() != modifyEpoch
+						|| targetHolder.leaseState != LeaseState.ACTIVE
+						|| targetHolder.leaderTerm != fireTerm
+						|| sessionsByEpoch.get(modifyEpoch) != targetHolder
+						|| targetHolder.isExpired(BootClock.bootTimeNanos())
+						|| leaseCoordinator.isEpochRevokedLocal(modifyEpoch)
+						|| isInFlightTerminal(modifyEpoch)) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return AcquireShareFailed;
 				}
-			}
 
-			int remainingShares = cs.getShare().size();
-			boolean onlySenderRemains = remainingShares == 0
-					|| (senderIsShare && remainingShares == 1 && cs.getShare().containsKey(senderEpoch));
-			if (!onlySenderRemains) {
-				cs.setAcquireStatePending(StateInvalid);
-				if (ENABLE_PERF)
-					perf.onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
-				rpc.Result.setState(StateInvalid);
-				lockey.pulseAll();
-				rpc.setResultCode(errorFreshAcquire[0]
-						? StateReduceErrorFreshAcquire
-						: AcquireModifyFailed);
-				rpc.Result.setReduceTid(reduceTid[0]);
-				return 0;
+				if (reduceResultState.value == StateReduceErrorFreshAcquire) {
+					cs.setAcquireStatePending(StateInvalid);
+					if (ENABLE_PERF)
+						perf.onOthers("XXX Fresh " + StateShare);
+					rpc.Result.setState(StateInvalid);
+					lockey.pulseAll();
+					return StateReduceErrorFreshAcquire;
+				}
+				if (reduceResultState.value != StateShare && reduceResultState.value != StateInvalid) {
+					// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错。
+					cs.setAcquireStatePending(StateInvalid);
+					if (ENABLE_PERF)
+						perf.onOthers("XXX 8 " + StateShare + " " + reduceResultState.value);
+					rpc.Result.setState(StateInvalid);
+					lockey.pulseAll();
+					return AcquireShareFailed;
+				}
+
+				// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
+				if (reduceResultState.value == StateShare)
+					cs.getShare().put(modifyEpoch, cs.getModifyRequestId());
+				cs.setModify(0L);
 			}
 
 			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
 			if (aliveRc != 0L) {
-				if (reducedAnyOther && aliveRc != Zeze.Transaction.Procedure.RaftRetry) {
-					if (cs.getModify() == 0L && cs.getShare().size() == 0) {
-						cs.setAcquireStatePending(StateRemoved);
-						globalStates.remove(globalTableKey);
-						Transaction.requireCurrent().runWhileRollback(() -> {
-							if (cs.getAcquireStatePending() == StateRemoved) {
-								cs.setAcquireStatePending(StateInvalid);
-								lockey.pulseAll();
-							}
-						});
-					} else {
-						cs.setAcquireStatePending(StateInvalid);
-					}
+				if (aliveRc == Zeze.Transaction.Procedure.RaftRetry) {
+					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 					rpc.Result.setState(StateInvalid);
-					rpc.setResultCode(aliveRc);
-					return 0;
+					return aliveRc;
 				}
-				cs.setAcquireStatePending(StateInvalid);
+				if (cs.getModify() == 0L && cs.getShare().size() == 0) {
+					cs.setAcquireStatePending(StateRemoved);
+					globalStates.remove(globalTableKey);
+					Transaction.requireCurrent().runWhileRollback(() -> {
+						if (cs.getAcquireStatePending() == StateRemoved) {
+							cs.setAcquireStatePending(StateInvalid);
+							lockey.pulseAll();
+						}
+					});
+				} else {
+					cs.setAcquireStatePending(StateInvalid);
+				}
 				lockey.pulseAll();
 				rpc.Result.setState(StateInvalid);
-				return aliveRc;
+				rpc.setResultCode(aliveRc);
+				return 0;
 			}
-			cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
-			if (senderIsShare)
-				cs.getShare().remove(senderEpoch);
-			cs.setModify(senderEpoch);
+			cs.getShare().put(senderEpoch, grantRequestId(cs, senderEpoch, rpc));
 			cs.setAcquireStatePending(StateInvalid);
 			lockey.pulseAll();
 			rpc.Result.setReduceTid(reduceTid[0]);
 			return 0;
 		}
+
+		long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+		if (aliveRc != 0L) {
+			cs.setAcquireStatePending(StateInvalid);
+			lockey.pulseAll();
+			rpc.Result.setState(StateInvalid);
+			return aliveRc;
+		}
+		cs.getShare().put(senderEpoch, grantRequestId(cs, senderEpoch, rpc));
+		cs.setAcquireStatePending(StateInvalid);
+		lockey.pulseAll();
+		rpc.Result.setReduceTid(reduceTid[0]);
+		return 0;
+	}
+
+	private long acquireModify(Acquire rpc, CacheHolder sender) throws Exception {
+		var globalTableKey = rpc.Argument.getGlobalKey();
+		var fresh = rpc.getResultCode();
+		rpc.setResultCode(0);
+		long fireTerm = sender.leaderTerm;
+		long senderEpoch = sender.permissionEpoch;
+
+		if (!isSessionsReadyForTerm(fireTerm)) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(globalTableKey));
+
+		BCacheState cs = globalStates.getOrAdd(globalTableKey);
+
+		if (cs.getModify() != 0L && cs.getShare().size() != 0)
+			throw new IllegalStateException("CacheState state error");
+
+		while (cs.getAcquireStatePending() != StateInvalid && cs.getAcquireStatePending() != StateRemoved) {
+			if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
+				rpc.Result.setState(StateInvalid);
+				return sender.resolveInactiveErrorCode();
+			}
+			switch (cs.getAcquireStatePending()) {
+			case StateShare:
+				if (cs.getModify() == 0L) {
+					logger.error("cs state must be modify");
+					throw new IllegalStateException("CacheState state error");
+				}
+				if (cs.getModify() == senderEpoch) {
+					rpc.Result.setState(StateInvalid);
+					return AcquireModifyDeadLockFound;
+				}
+				break;
+			case StateModify:
+				if (cs.getModify() == senderEpoch || cs.getShare().containsKey(senderEpoch)) {
+					rpc.Result.setState(StateInvalid);
+					return AcquireModifyDeadLockFound;
+				}
+				break;
+			case StateRemoving:
+				break;
+			}
+			lockey.await();
+			if (cs.getModify() != 0L && cs.getShare().size() != 0)
+				throw new IllegalStateException("CacheState state error");
+		}
+		if (cs.getAcquireStatePending() == StateRemoved) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		if (!isSessionsReadyForTerm(fireTerm)) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		if (sender.leaseState != LeaseState.ACTIVE || sender.leaderTerm != activeLeaderTerm) {
+			rpc.Result.setState(StateInvalid);
+			return sender.resolveInactiveErrorCode();
+		}
+		// 已应用过的 Acquire 重发副本不得再次发起 Reduce 改写当前持有者，也不盲目重放过期成功态，交由客户端新号重试。
+		if (isAcquireAlreadyApplied(rpc)) {
+			rpc.Result.setState(StateInvalid);
+			return AcquireModifyFailed;
+		}
+
+		cs.setAcquireStatePending(StateModify);
+		Transaction.requireCurrent().runWhileRollback(() -> {
+			if (cs.getAcquireStatePending() == StateModify) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+			}
+		});
+		pruneReleasedEpochs(cs, fireTerm);
+		serialId.getAndIncrement();
+		var reduceTid = new Id128[]{Id128.Zero};
+		if (cs.getModify() != 0L) {
+			if (cs.getModify() == senderEpoch) {
+				long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+				if (aliveRc != 0L) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return aliveRc;
+				}
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+				cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
+				rpc.setResultCode(AcquireModifyAlreadyIsModify);
+				return 0;
+			}
+
+			long modifyEpoch = cs.getModify();
+			var targetHolder = sessionsByEpoch.get(modifyEpoch);
+			if (targetHolder == null || targetHolder.leaseState != LeaseState.ACTIVE
+					|| targetHolder.leaderTerm != fireTerm) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+				rpc.Result.setState(StateInvalid);
+				return AcquireModifyFailed;
+			}
+			var reduceResultState = new OutInt(StateReduceNetError);
+			var reduceDone = new boolean[]{false};
+			if (targetHolder.reduce(globalTableKey, fresh, r -> {
+				if (ENABLE_PERF)
+					perf.onReduceEnd(r);
+				if (r.isTimeout()) {
+					targetHolder.setError(r.getSender());
+					reduceResultState.value = StateReduceRpcTimeout;
+				} else if (!GlobalCoordinatorConst.isReduceResultCodeSuccess(r.getResultCode())) {
+					targetHolder.setError(r.getSender());
+					reduceResultState.value = StateReduceNetError;
+				} else {
+					int rs = r.Result.getState();
+					if (rs != StateInvalid && rs != StateReduceErrorFreshAcquire)
+						targetHolder.setError(r.getSender());
+					reduceResultState.value = rs;
+					reduceTid[0] = r.Result.getReduceTid();
+				}
+				lockey.enter();
+				try {
+					reduceDone[0] = true;
+					lockey.pulseAll();
+				} finally {
+					lockey.exit();
+				}
+				return 0;
+			})) {
+				while (!reduceDone[0])
+					lockey.await();
+			}
+
+			if (!isSessionsReadyForTerm(fireTerm)) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+				rpc.Result.setState(StateInvalid);
+				return Zeze.Transaction.Procedure.RaftRetry;
+			}
+
+			boolean targetLogicallyReleased = cs.getModify() == modifyEpoch
+					&& isEpochLogicallyReleased(modifyEpoch, fireTerm);
+			if (targetLogicallyReleased) {
+				cs.setModify(0L);
+			} else {
+				if (cs.getModify() != modifyEpoch
+						|| targetHolder.leaseState != LeaseState.ACTIVE
+						|| targetHolder.leaderTerm != fireTerm
+						|| sessionsByEpoch.get(modifyEpoch) != targetHolder
+						|| targetHolder.isExpired(BootClock.bootTimeNanos())
+						|| leaseCoordinator.isEpochRevokedLocal(modifyEpoch)
+						|| isInFlightTerminal(modifyEpoch)) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return AcquireModifyFailed;
+				}
+
+				if (reduceResultState.value == StateReduceErrorFreshAcquire) {
+					cs.setAcquireStatePending(StateInvalid);
+					if (ENABLE_PERF)
+						perf.onOthers("XXX Fresh " + StateModify);
+					rpc.Result.setState(StateInvalid);
+					lockey.pulseAll();
+					return StateReduceErrorFreshAcquire;
+				}
+				if (reduceResultState.value != StateInvalid) {
+					// 发送失败与回调超时/异常/非法状态均已按对应连接调用 setErrorIfSession，此处不再无参置错。
+					cs.setAcquireStatePending(StateInvalid);
+					if (ENABLE_PERF)
+						perf.onOthers("XXX 9 " + StateModify + " " + reduceResultState.value);
+					rpc.Result.setState(StateInvalid);
+					lockey.pulseAll();
+					return AcquireModifyFailed;
+				}
+
+				// 先落实活跃 holder 已完成的降级结果，避免因 sender 断连/过期/吊销回滚丢弃 holder 的真实释放
+				cs.setModify(0L);
+			}
+
+			long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+			if (aliveRc != 0L) {
+				if (aliveRc == Zeze.Transaction.Procedure.RaftRetry) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+					rpc.Result.setState(StateInvalid);
+					return aliveRc;
+				}
+				if (cs.getModify() == 0L && cs.getShare().size() == 0) {
+					cs.setAcquireStatePending(StateRemoved);
+					globalStates.remove(globalTableKey);
+					Transaction.requireCurrent().runWhileRollback(() -> {
+						if (cs.getAcquireStatePending() == StateRemoved) {
+							cs.setAcquireStatePending(StateInvalid);
+							lockey.pulseAll();
+						}
+					});
+				} else {
+					cs.setAcquireStatePending(StateInvalid);
+				}
+				lockey.pulseAll();
+				rpc.Result.setState(StateInvalid);
+				rpc.setResultCode(aliveRc);
+				return 0;
+			}
+			cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
+			cs.setModify(senderEpoch);
+			cs.getShare().remove(senderEpoch);
+			cs.setAcquireStatePending(StateInvalid);
+			lockey.pulseAll();
+			rpc.Result.setReduceTid(reduceTid[0]);
+			return 0;
+		}
+
+		ArrayList<KV<CacheHolder, Reduce>> reducePending = new ArrayList<>();
+		IdentityHashSet<CacheHolder> reduceSucceed = new IdentityHashSet<>();
+		var waitReduceDone = new boolean[]{false};
+		boolean senderIsShare = cs.getShare().containsKey(senderEpoch);
+		if (senderIsShare)
+			reduceSucceed.add(sender);
+		for (long shareEpoch : cs.getShare().keys()) {
+			if (shareEpoch == senderEpoch)
+				continue;
+			var shareTarget = sessionsByEpoch.get(shareEpoch);
+			if (shareTarget == null || shareTarget.leaderTerm != fireTerm)
+				break;
+			var kv = CacheHolder.reduceWaitLater(sessionsByEpoch, shareEpoch, globalTableKey, fresh);
+			if (kv == null || kv.getKey() != shareTarget)
+				break;
+			reducePending.add(kv);
+		}
+		var errorFreshAcquire = new boolean[1];
+		if (cs.getShare().size() != 0 && (!senderIsShare || !reducePending.isEmpty())) {
+			TaskSpec.ofAction(() -> {
+				var freshAcquire = false;
+				for (var kv : reducePending) {
+					CacheHolder session = kv.getKey();
+					Reduce reduce = kv.getValue();
+					try {
+						var future = reduce.getFuture();
+						if (future == null)
+							throw new IllegalStateException("Reduce RPC future is null");
+						future.await();
+						if (reduce.isTimeout()
+								|| !GlobalCoordinatorConst.isReduceResultCodeSuccess(reduce.getResultCode())) {
+							session.setError(reduce.getSender());
+							if (ENABLE_PERF)
+								perf.onReduceEnd(reduce);
+							continue;
+						}
+						switch (reduce.Result.getState()) {
+						case StateInvalid:
+							reduceSucceed.add(session);
+							break;
+						case StateReduceErrorFreshAcquire:
+							freshAcquire = true;
+							break;
+						default:
+							session.setError(reduce.getSender());
+							logger.error("Reduce {}=>{} AcquireState={} CacheState={} res={}",
+									sender, session, StateModify, cs, reduce.Result);
+							break;
+						}
+						if (ENABLE_PERF)
+							perf.onReduceEnd(reduce);
+					} catch (Throwable ex) {
+						if (ENABLE_PERF) {
+							if (reduce.isTimeout())
+								perf.onReduceEnd(reduce);
+							else
+								perf.onReduceCancel(reduce);
+						}
+						session.setError(reduce.getSender());
+						if (Task.getRootCause(ex) instanceof RpcTimeoutException) {
+							logger.warn("Reduce Timeout {}=>{} AcquireState={} CacheState={} arg={}",
+									sender, session, StateModify, cs, reduce.Argument);
+						} else {
+							logger.error("Reduce {}=>{} AcquireState={} CacheState={} arg={}",
+									sender, session, StateModify, cs, reduce.Argument, ex);
+						}
+					}
+				}
+				lockey.enter();
+				try {
+					errorFreshAcquire[0] = freshAcquire;
+					waitReduceDone[0] = true;
+					lockey.pulseAll();
+				} finally {
+					lockey.exit();
+				}
+			}).name("GlobalCoordinatorWithRaft.AcquireModify.WaitReduce")
+					.dispatchMode(Zeze.Transaction.DispatchMode.Critical).runNow();
+			while (!waitReduceDone[0])
+				lockey.await();
+		}
+
+		if (!isSessionsReadyForTerm(fireTerm)) {
+			cs.setAcquireStatePending(StateInvalid);
+			lockey.pulseAll();
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+
+		// 先清理等待 Reduce 期间已逻辑释放（CLOSED/REVOKED）的旧 Share；REVOKING 仍保留占位
+		boolean reducedAnyOther = pruneReleasedEpochs(cs, fireTerm);
+		// 仅移除仍处于 ACTIVE、未超期未吊销、任期匹配且未切代的其他已降级者；严禁剥离已冻结/已替换的旧持有者或自身
+		long nowShareBoot = BootClock.bootTimeNanos();
+		for (var it = reduceSucceed.iterator(); it.moveToNext(); ) {
+			CacheHolder succeed = it.value();
+			long succeedEp = succeed.permissionEpoch;
+			if (succeedEp != senderEpoch
+					&& succeed.leaseState == LeaseState.ACTIVE
+					&& succeed.leaderTerm == fireTerm
+					&& sessionsByEpoch.get(succeedEp) == succeed
+					&& !succeed.isExpired(nowShareBoot)
+					&& !leaseCoordinator.isEpochRevokedLocal(succeedEp)
+					&& !isInFlightTerminal(succeedEp)) {
+				if (cs.getShare().containsKey(succeedEp)) {
+					cs.getShare().remove(succeedEp);
+					reducedAnyOther = true;
+				}
+			}
+		}
+
+		int remainingShares = cs.getShare().size();
+		boolean onlySenderRemains = remainingShares == 0
+				|| (senderIsShare && remainingShares == 1 && cs.getShare().containsKey(senderEpoch));
+		if (!onlySenderRemains) {
+			cs.setAcquireStatePending(StateInvalid);
+			if (ENABLE_PERF)
+				perf.onOthers("XXX 10 " + StateModify + ' ' + errorFreshAcquire[0]);
+			rpc.Result.setState(StateInvalid);
+			lockey.pulseAll();
+			rpc.setResultCode(errorFreshAcquire[0]
+					? StateReduceErrorFreshAcquire
+					: AcquireModifyFailed);
+			rpc.Result.setReduceTid(reduceTid[0]);
+			return 0;
+		}
+
+		long aliveRc = sender.checkAliveAndMarkGranted(BootClock.bootTimeNanos(), rpc.requireSender().getSessionId());
+		if (aliveRc != 0L) {
+			if (reducedAnyOther && aliveRc != Zeze.Transaction.Procedure.RaftRetry) {
+				if (cs.getModify() == 0L && cs.getShare().size() == 0) {
+					cs.setAcquireStatePending(StateRemoved);
+					globalStates.remove(globalTableKey);
+					Transaction.requireCurrent().runWhileRollback(() -> {
+						if (cs.getAcquireStatePending() == StateRemoved) {
+							cs.setAcquireStatePending(StateInvalid);
+							lockey.pulseAll();
+						}
+					});
+				} else {
+					cs.setAcquireStatePending(StateInvalid);
+				}
+				lockey.pulseAll();
+				rpc.Result.setState(StateInvalid);
+				rpc.setResultCode(aliveRc);
+				return 0;
+			}
+			cs.setAcquireStatePending(StateInvalid);
+			lockey.pulseAll();
+			rpc.Result.setState(StateInvalid);
+			return aliveRc;
+		}
+		cs.setModifyRequestId(grantRequestId(cs, senderEpoch, rpc));
+		if (senderIsShare)
+			cs.getShare().remove(senderEpoch);
+		cs.setModify(senderEpoch);
+		cs.setAcquireStatePending(StateInvalid);
+		lockey.pulseAll();
+		rpc.Result.setReduceTid(reduceTid[0]);
+		return 0;
 	}
 
 	// Raft Agent 按发送顺序分配持久化递增请求号，重发沿用原号。仅在同一键、同一 epoch 内比较。
@@ -1826,107 +1823,105 @@ public class GlobalCoordinatorWithRaft
 								  long expectedSessionId) throws Exception {
 		var gkey = rpc.Argument.getGlobalKey();
 		long senderEpoch = sender.permissionEpoch;
-		while (true) {
-			if (!isSessionsReadyForTerm(term)) {
-				rpc.Result.setState(StateInvalid);
-				return Zeze.Transaction.Procedure.RaftRetry;
-			}
-			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(gkey));
+		if (!isSessionsReadyForTerm(term)) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
+		var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(gkey));
 
-			BCacheState cs = globalStates.get(gkey);
-			if (cs != null && cs.getAcquireStatePending() == StateRemoved)
-				continue;
+		BCacheState cs = globalStates.get(gkey);
 
-			while (cs != null && cs.getAcquireStatePending() == StateRemoving)
-				lockey.await();
-			if (cs != null && cs.getAcquireStatePending() == StateRemoved)
-				continue;
+		while (cs != null && cs.getAcquireStatePending() == StateRemoving)
+			lockey.await();
+		if (cs != null && cs.getAcquireStatePending() == StateRemoved) {
+			rpc.Result.setState(StateInvalid);
+			return Zeze.Transaction.Procedure.RaftRetry;
+		}
 
-			long rejectRc = 0L;
-			sender.lock();
-			try {
-				long ep = sender.permissionEpoch;
-				if (ep > 0 && leaseCoordinator.isEpochRevokedLocal(ep)) {
-					rejectRc = SessionRevoked;
-				} else {
-					var curRaft = rocks.getRaft();
-					if (sender.leaderTerm != activeLeaderTerm
-							|| !isSessionsReadyForTerm(term)
-							|| !isActiveFreshLeader(curRaft, term)) {
-						rejectRc = Zeze.Transaction.Procedure.RaftRetry;
-					} else if (ep > 0 && inFlightRevokes.contains(ep)) {
-						rejectRc = isActiveFreshLeader(curRaft, term)
-								? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
-					} else if (ep > 0 && inFlightCloses.contains(ep)) {
-						rejectRc = NormalCloseUnbindFail;
-					} else if (sender.leaseState != LeaseState.ACTIVE) {
-						rejectRc = sender.resolveInactiveErrorCode();
-					} else if (sender.generation != generation || sender.sessionId != expectedSessionId) {
-						rejectRc = BindConflict;
-					} else if (sender.isExpired(BootClock.bootTimeNanos())) {
-						rejectRc = isActiveFreshLeader(curRaft, term)
-								? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
-					}
-				}
-			} finally {
-				sender.unlock();
-			}
-			if (rejectRc != 0L) {
-				rpc.Result.setState(StateInvalid);
-				return rejectRc;
-			}
-			// 已应用过的自愿释放重发幂等返回当前状态，绝不撤销更晚的授权。
-			if (isAcquireAlreadyApplied(rpc)) {
-				rpc.Result.setState(cs != null ? getSenderCacheState(cs, sender) : StateInvalid);
-				rpc.setResultCode(0);
-				return 0;
-			}
-			// 记录原本不存在：免走一次无效 Raft Remove 共识直接返回 StateInvalid。
-			if (cs == null) {
-				rpc.Result.setState(StateInvalid);
-				rpc.setResultCode(0);
-				return 0;
-			}
-			// 淘汰释放超时后同一会话可能已重新获权。旧释放不得撤销更晚的授权。
-			if (rpc.getUnique().getRequestId() <= lastGrantRequestId(cs, senderEpoch)
-					|| cs.getAcquireStatePending() == StateShare || cs.getAcquireStatePending() == StateModify) {
-				if (isDebugEnabled)
-					logger.debug("Release 0 {} {} {}", sender, gkey, cs);
-				rpc.Result.setState(getSenderCacheState(cs, sender));
-				rpc.setResultCode(0);
-				return 0;
-			}
-
-			cs.setAcquireStatePending(StateRemoving);
-			Transaction.requireCurrent().runWhileRollback(() -> {
-				if (cs.getAcquireStatePending() == StateRemoving) {
-					cs.setAcquireStatePending(StateInvalid);
-					lockey.pulseAll();
-				}
-			});
-
-			pruneReleasedEpochs(cs, term);
-			if (cs.getModify() == senderEpoch)
-				cs.setModify(0L);
-			cs.getShare().remove(senderEpoch);
-
-			if (cs.getModify() == 0L && cs.getShare().size() == 0) {
-				cs.setAcquireStatePending(StateRemoved);
-				globalStates.remove(gkey);
-				Transaction.requireCurrent().runWhileRollback(() -> {
-					if (cs.getAcquireStatePending() == StateRemoved) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-					}
-				});
+		long rejectRc = 0L;
+		sender.lock();
+		try {
+			long ep = sender.permissionEpoch;
+			if (ep > 0 && leaseCoordinator.isEpochRevokedLocal(ep)) {
+				rejectRc = SessionRevoked;
 			} else {
-				cs.setAcquireStatePending(StateInvalid);
+				var curRaft = rocks.getRaft();
+				if (sender.leaderTerm != activeLeaderTerm
+						|| !isSessionsReadyForTerm(term)
+						|| !isActiveFreshLeader(curRaft, term)) {
+					rejectRc = Zeze.Transaction.Procedure.RaftRetry;
+				} else if (ep > 0 && inFlightRevokes.contains(ep)) {
+					rejectRc = isActiveFreshLeader(curRaft, term)
+							? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
+				} else if (ep > 0 && inFlightCloses.contains(ep)) {
+					rejectRc = NormalCloseUnbindFail;
+				} else if (sender.leaseState != LeaseState.ACTIVE) {
+					rejectRc = sender.resolveInactiveErrorCode();
+				} else if (sender.generation != generation || sender.sessionId != expectedSessionId) {
+					rejectRc = BindConflict;
+				} else if (sender.isExpired(BootClock.bootTimeNanos())) {
+					rejectRc = isActiveFreshLeader(curRaft, term)
+							? SessionRevoked : Zeze.Transaction.Procedure.RaftRetry;
+				}
 			}
-			lockey.pulseAll();
+		} finally {
+			sender.unlock();
+		}
+		if (rejectRc != 0L) {
+			rpc.Result.setState(StateInvalid);
+			return rejectRc;
+		}
+		// 已应用过的自愿释放重发幂等返回当前状态，绝不撤销更晚的授权。
+		if (isAcquireAlreadyApplied(rpc)) {
+			rpc.Result.setState(cs != null ? getSenderCacheState(cs, sender) : StateInvalid);
+			rpc.setResultCode(0);
+			return 0;
+		}
+		// 记录原本不存在：免走一次无效 Raft Remove 共识直接返回 StateInvalid。
+		if (cs == null) {
 			rpc.Result.setState(StateInvalid);
 			rpc.setResultCode(0);
 			return 0;
 		}
+		// 淘汰释放超时后同一会话可能已重新获权。旧释放不得撤销更晚的授权。
+		if (rpc.getUnique().getRequestId() <= lastGrantRequestId(cs, senderEpoch)
+				|| cs.getAcquireStatePending() == StateShare || cs.getAcquireStatePending() == StateModify) {
+			if (isDebugEnabled)
+				logger.debug("Release 0 {} {} {}", sender, gkey, cs);
+			rpc.Result.setState(getSenderCacheState(cs, sender));
+			rpc.setResultCode(0);
+			return 0;
+		}
+
+		cs.setAcquireStatePending(StateRemoving);
+		Transaction.requireCurrent().runWhileRollback(() -> {
+			if (cs.getAcquireStatePending() == StateRemoving) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+			}
+		});
+
+		pruneReleasedEpochs(cs, term);
+		if (cs.getModify() == senderEpoch)
+			cs.setModify(0L);
+		cs.getShare().remove(senderEpoch);
+
+		if (cs.getModify() == 0L && cs.getShare().size() == 0) {
+			cs.setAcquireStatePending(StateRemoved);
+			globalStates.remove(gkey);
+			Transaction.requireCurrent().runWhileRollback(() -> {
+				if (cs.getAcquireStatePending() == StateRemoved) {
+					cs.setAcquireStatePending(StateInvalid);
+					lockey.pulseAll();
+				}
+			});
+		} else {
+			cs.setAcquireStatePending(StateInvalid);
+		}
+		lockey.pulseAll();
+		rpc.Result.setState(StateInvalid);
+		rpc.setResultCode(0);
+		return 0;
 	}
 
 	// 供单测直接调用验证 StateRemoved 事务回滚复位逻辑
@@ -1957,60 +1952,56 @@ public class GlobalCoordinatorWithRaft
 	private int release(CacheHolder sender, Binary gkey, boolean noWait, long generation, long term)
 			throws InterruptedException {
 		long senderEpoch = sender.permissionEpoch;
-		while (true) {
-			var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(gkey));
+		var lockey = Transaction.requireCurrent().addPessimismLock(locks.get(gkey));
 
-			BCacheState cs = globalStates.getOrAdd(gkey);
-			if (cs.getAcquireStatePending() == StateRemoved)
-				continue;
+		BCacheState cs = globalStates.getOrAdd(gkey);
 
-			while (cs.getAcquireStatePending() != StateInvalid && cs.getAcquireStatePending() != StateRemoved) {
-				switch (cs.getAcquireStatePending()) {
-				case StateShare:
-				case StateModify:
-					if (isDebugEnabled)
-						logger.debug("Release 0 {} {} {}", sender, gkey, cs);
-					if (noWait)
-						return getSenderCacheState(cs, sender);
-					break;
-				case StateRemoving:
-					break;
-				}
-				lockey.await();
+		while (cs.getAcquireStatePending() != StateInvalid && cs.getAcquireStatePending() != StateRemoved) {
+			switch (cs.getAcquireStatePending()) {
+			case StateShare:
+			case StateModify:
+				if (isDebugEnabled)
+					logger.debug("Release 0 {} {} {}", sender, gkey, cs);
+				if (noWait)
+					return getSenderCacheState(cs, sender);
+				break;
+			case StateRemoving:
+				break;
 			}
-			if (cs.getAcquireStatePending() == StateRemoved)
-				continue;
-			var raft = rocks.getRaft();
-			if (sender.generation != generation || raft == null || !raft.isLeader()
-					|| raft.getLogSequence().getTerm() != term)
-				return getSenderCacheState(cs, sender);
-			cs.setAcquireStatePending(StateRemoving);
+			lockey.await();
+		}
+		if (cs.getAcquireStatePending() == StateRemoved)
+			return StateRemoved; // 外层 Procedure 将非 StateInvalid 转为 RaftRetry。
+		var raft = rocks.getRaft();
+		if (sender.generation != generation || raft == null || !raft.isLeader()
+				|| raft.getLogSequence().getTerm() != term)
+			return getSenderCacheState(cs, sender);
+		cs.setAcquireStatePending(StateRemoving);
+		Transaction.requireCurrent().runWhileRollback(() -> {
+			if (cs.getAcquireStatePending() == StateRemoving) {
+				cs.setAcquireStatePending(StateInvalid);
+				lockey.pulseAll();
+			}
+		});
+
+		if (cs.getModify() == senderEpoch)
+			cs.setModify(0L);
+		cs.getShare().remove(senderEpoch);
+
+		if (cs.getModify() == 0L && cs.getShare().size() == 0) {
+			cs.setAcquireStatePending(StateRemoved);
+			globalStates.remove(gkey);
 			Transaction.requireCurrent().runWhileRollback(() -> {
-				if (cs.getAcquireStatePending() == StateRemoving) {
+				if (cs.getAcquireStatePending() == StateRemoved) {
 					cs.setAcquireStatePending(StateInvalid);
 					lockey.pulseAll();
 				}
 			});
-
-			if (cs.getModify() == senderEpoch)
-				cs.setModify(0L);
-			cs.getShare().remove(senderEpoch);
-
-			if (cs.getModify() == 0L && cs.getShare().size() == 0) {
-				cs.setAcquireStatePending(StateRemoved);
-				globalStates.remove(gkey);
-				Transaction.requireCurrent().runWhileRollback(() -> {
-					if (cs.getAcquireStatePending() == StateRemoved) {
-						cs.setAcquireStatePending(StateInvalid);
-						lockey.pulseAll();
-					}
-				});
-			} else {
-				cs.setAcquireStatePending(StateInvalid);
-			}
-			lockey.pulseAll();
-			return StateInvalid;
+		} else {
+			cs.setAcquireStatePending(StateInvalid);
 		}
+		lockey.pulseAll();
+		return StateInvalid;
 	}
 
 	private static int getSenderCacheState(BCacheState cs, CacheHolder sender) {

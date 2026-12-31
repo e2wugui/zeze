@@ -78,7 +78,7 @@ public class TestGlobalCoordinatorRaftAcquirePendingReset {
 	private static int leaderPort;
 	private static @Nullable Peer clientA;
 	private static @Nullable Peer clientB;
-	private static @Nullable Table<Binary, BCacheState> globalStates; // 反射取得，只读
+	private static @Nullable Table<Binary, BCacheState> globalStates;
 	private static final AtomicLong requestIds = new AtomicLong();
 
 	/** 裸协议raft客户端：Login/Acquire正常收发；Reduce到达后park住由测试控制应答时机。 */
@@ -334,6 +334,92 @@ public class TestGlobalCoordinatorRaftAcquirePendingReset {
 		return f.getLong(holder);
 	}
 
+	private static void checkRecreatedRecord(AsyncSocket client, AsyncSocket onServer) throws Exception {
+		var leader = requireNonNull(global);
+		var rocks = leader.getRocks();
+		var table = requireNonNull(globalStates);
+		var key = new Binary("Acquire.RecreatedRecord");
+		var holder = requireNonNull(onServer.getUserState());
+		long epoch = epochOf(holder);
+		Assertions.assertEquals(0, sendAcquire(client, key, GlobalCoordinatorConst.StateModify).getResultCode());
+		var locksField = GlobalCoordinatorWithRaft.class.getDeclaredField("locks");
+		locksField.setAccessible(true);
+		var lockey = ((GlobalLocks)locksField.get(leader)).get(key);
+		var lockField = GlobalLockey.class.getDeclaredField("lock");
+		var condField = GlobalLockey.class.getDeclaredField("cond");
+		lockField.setAccessible(true);
+		condField.setAccessible(true);
+		var lock = (java.util.concurrent.locks.ReentrantLock)lockField.get(lockey);
+		var cond = (java.util.concurrent.locks.Condition)condField.get(lockey);
+		var original = new AtomicReference<BCacheState>();
+		Assertions.assertEquals(0, rocks.newProcedure(() -> {
+			var cs = requireNonNull(table.get(key));
+			original.set(cs);
+			cs.setAcquireStatePending(GlobalCoordinatorConst.StateRemoving);
+			return 0L;
+		}).call());
+		var waiters = new ArrayList<FutureTask<Long>>();
+		try {
+			for (int state : new int[]{GlobalCoordinatorConst.StateShare, GlobalCoordinatorConst.StateModify}) {
+				var rpc = new Acquire();
+				rpc.Argument.setGlobalKey(key);
+				rpc.Argument.setState(state);
+				rpc.setSender(onServer);
+				var method = GlobalCoordinatorWithRaft.class.getDeclaredMethod(
+						state == GlobalCoordinatorConst.StateShare ? "acquireShare" : "acquireModify",
+						Acquire.class, holder.getClass());
+				method.setAccessible(true);
+				var task = new FutureTask<Long>(() -> rocks.newProcedure(() -> {
+					long rc = (long)method.invoke(leader, rpc, holder);
+					// 即使实现回退也不提交对已被替换的记录的编辑。
+					return rc == 0 ? Zeze.Transaction.Procedure.LogicError : rc;
+				}).call());
+				waiters.add(task);
+				Thread.ofPlatform().daemon().start(task);
+			}
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			for (;;) {
+				lockey.lock();
+				try {
+					if (lock.getWaitQueueLength(cond) == waiters.size())
+						break;
+				} finally {
+					lockey.unlock();
+				}
+				Assertions.assertTrue(System.nanoTime() < deadline, "两个申请都应在旧记录上等待");
+				Thread.sleep(10);
+			}
+			lockey.lock();
+			try {
+				original.get().setAcquireStatePending(GlobalCoordinatorConst.StateRemoved);
+				Assertions.assertEquals(0, rocks.newProcedure(() -> {
+					table.remove(key);
+					return 0L;
+				}).call());
+				Assertions.assertEquals(0, rocks.newProcedure(() -> {
+					var replacement = table.getOrAdd(key);
+					Assertions.assertNotSame(original.get(), replacement);
+					replacement.setModify(epoch);
+					return 0L;
+				}).call());
+			} finally {
+				lockey.unlock();
+			}
+		} finally {
+			lockey.lock();
+			try {
+				original.get().setAcquireStatePending(GlobalCoordinatorConst.StateRemoved);
+				lockey.pulseAll();
+			} finally {
+				lockey.unlock();
+			}
+		}
+		for (var waiter : waiters)
+			Assertions.assertEquals(Zeze.Transaction.Procedure.RaftRetry, waiter.get(10, TimeUnit.SECONDS));
+		Assertions.assertEquals(GlobalCoordinatorConst.AcquireModifyAlreadyIsModify,
+				sendAcquire(client, key, GlobalCoordinatorConst.StateModify).getResultCode());
+	}
+
 	private static void checkErrorReply(Peer owner, AsyncSocket ownerSocket, AsyncSocket requester,
 			int ownerState, int requestedState) throws Exception {
 		// 每个子用例独立测试一次完整 Reduce 往返：清除上一用例因 setError() 置位的防抖熔断时间
@@ -408,6 +494,7 @@ public class TestGlobalCoordinatorRaftAcquirePendingReset {
 			sendLogin(ownerSocket, 9203);
 			sendLogin(requesterSocket, 9204);
 			var onServer = serverSocketOf(9204);
+			checkRecreatedRecord(requesterSocket, onServer);
 			Assertions.assertAll("raft Reduce reply admission",
 					() -> checkErrorReply(owner, ownerSocket, onServer, 2, 1),
 					() -> checkErrorReply(owner, ownerSocket, onServer, 2, 2),
