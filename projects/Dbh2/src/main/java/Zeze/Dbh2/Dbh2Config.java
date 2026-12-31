@@ -175,9 +175,12 @@ public class Dbh2Config implements Config.ICustomize {
 		if (!attr.isBlank())
 			migrationTimeoutMs = Long.parseLong(attr);
 
-		attr = self.getAttribute("CommitSyncWrite");
-		if (!attr.isBlank())
+		attr = self.getAttribute("CommitSyncWrite").strip();
+		if (!attr.isEmpty()) {
+			if (!"true".equalsIgnoreCase(attr) && !"false".equalsIgnoreCase(attr))
+				throw new IllegalArgumentException("CommitSyncWrite must be true or false, got: " + attr);
 			commitSyncWrite = Boolean.parseBoolean(attr);
+		}
 
 		attr = self.getAttribute("CommitRocksHome");
 		if (!attr.isBlank())
