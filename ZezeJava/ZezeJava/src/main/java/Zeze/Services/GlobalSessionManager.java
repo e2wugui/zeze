@@ -205,9 +205,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 	}
 
 	/** 供 60s 周期对账控制面孤儿活跃代次：无在途登录分配且序列号未变动时返回本地权威活跃代次集合。 */
-	java.util.@Nullable Set<Long> snapshotLiveActiveEpochs() {
-		var activeSessions = host.getSessionsOrNull();
-		if (activeSessions == null || !host.isOpen())
+	java.util.@Nullable Set<Long> snapshotLiveActiveEpochs(LongConcurrentHashMap<H> activeSessions) {
+		if (!host.isOpen() || host.getSessionsOrNull() != activeSessions)
 			return null;
 		long seqBefore = loginAllocSeq.get();
 		if (inFlightLogins.get() > 0)
@@ -217,7 +216,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			if (s.permissionEpoch() > 0)
 				live.add(s.permissionEpoch());
 		});
-		if (inFlightLogins.get() > 0 || loginAllocSeq.get() != seqBefore || !host.isOpen())
+		if (inFlightLogins.get() > 0 || loginAllocSeq.get() != seqBefore
+				|| !host.isOpen() || host.getSessionsOrNull() != activeSessions)
 			return null;
 		return live;
 	}
@@ -244,15 +244,15 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 	 * 冻结会话、踢出连接并摘除 {@code sessions}，直接返回落墓碑后的释锁回调；
 	 * 若主权威失效或 RECLAIM 已被 {@link #finishReclaim} 完成/移交则返回 {@code null}。
 	 */
-	@Nullable Runnable freezeReclaimEpoch(int serverId, long revokedEpoch) {
+	@Nullable Runnable freezeReclaimEpoch(GlobalLeaseCoordinator coord, int serverId, long revokedEpoch) {
 		var activeSessions = host.getSessionsOrNull();
 		if (activeSessions == null)
 			return () -> {};
 		var slotLock = host.serverSlotLock(serverId);
 		slotLock.lock();
 		try {
-			var coord = host.getLeaseCoordinator();
-			if (!coord.isLeaderAuthorityValid() || !coord.isReclaimPending(revokedEpoch))
+			if (host.getLeaseCoordinatorOrNull() != coord || !coord.isLeaderAuthorityValid()
+					|| !coord.isReclaimPending(revokedEpoch))
 				return null;
 			var target = activeSessions.get(serverId);
 			if (target == null || target.permissionEpoch() != revokedEpoch) {
@@ -277,9 +277,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 	}
 
 	/** 本机 globalTerm 已被新主抢占：立即踢出全部本地连接，禁止继续续租或授权。 */
-	void onCoordinatorDeposed() {
-		var activeSessions = host.getSessionsOrNull();
-		if (activeSessions == null)
+	void onCoordinatorDeposed(LongConcurrentHashMap<H> activeSessions) {
+		if (host.getSessionsOrNull() != activeSessions)
 			return;
 		var all = new ArrayList<H>();
 		activeSessions.forEach(all::add);
@@ -287,6 +286,8 @@ final class GlobalSessionManager<H extends GlobalSessionManager.SessionHandle> {
 			var slotLock = host.serverSlotLock(session.serverId());
 			slotLock.lock();
 			try {
+				if (host.getSessionsOrNull() != activeSessions)
+					return;
 				session.lock();
 				try {
 					if (session.isActive()) {

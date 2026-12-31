@@ -21,6 +21,7 @@ import Zeze.Util.AbstractAsyncLock;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import static java.util.Objects.requireNonNull;
@@ -79,6 +80,43 @@ public class TestGlobalRestartKeepsCurrentOwnership {
 		var acquire = new Acquire(KEY, GlobalCoordinatorConst.StateModify);
 		acquire.SendForWait(socket, 5000).get();
 		return acquire;
+	}
+
+	@Test
+	@Regression
+	@Timeout(30)
+	public void delayedDepositionMustNotKickRestartedSessions() throws Exception {
+		Task.tryInitThreadPool();
+		var global = new GlobalCoordinatorServer();
+		global.getGlobalConfig().initialCapacity = 31;
+		global.setCacheCapacity(0);
+		global.setLeaseControlPlane(new InMemoryLeaseControlPlane());
+		var client = new Client();
+		try {
+			start(global);
+			var old = requireNonNull(global.getLeaseCoordinatorOrNull());
+			// 模拟旧任期自检已取出退位回调，在 callback.run() 前被挂起。
+			var deposed = (Runnable)field(old, "onDeposed");
+			global.stop();
+			var socket = client.connect(start(global), 42);
+			var current = requireNonNull(global.getLeaseCoordinatorOrNull());
+			assertTrue(current.getGlobalTerm() > old.getGlobalTerm());
+			assertEquals(0, acquire(socket).getResultCode());
+			var sessions = (LongConcurrentHashMap<?>)field(global, "sessions");
+			var holder = (GlobalCoordinatorServer.CacheHolder)requireNonNull(sessions.get(42));
+
+			deposed.run();
+			assertSame(holder, sessions.get(42));
+			assertTrue(holder.isActive());
+			assertEquals(GlobalCoordinatorConst.AcquireModifyAlreadyIsModify, acquire(socket).getResultCode());
+			// 当前代次自己的退位回调仍须正常冻结会话。
+			((Runnable)field(current, "onDeposed")).run();
+			assertFalse(holder.isActive());
+			assertNull(sessions.get(42));
+		} finally {
+			client.stop();
+			global.stop();
+		}
 	}
 
 	@Test

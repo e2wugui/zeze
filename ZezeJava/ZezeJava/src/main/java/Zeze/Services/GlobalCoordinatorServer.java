@@ -381,9 +381,11 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				if (maxReclaimableKeyBytes < maxKeyBytes)
 					logger.info("GlobalCoordinator uses deployment Reclaim key limit {} bytes (local capacity {})",
 							maxReclaimableKeyBytes, maxKeyBytes);
-				coord.setOnReclaimFreeze(sessionManager::freezeReclaimEpoch);
-				coord.setOnDeposed(this::onCoordinatorDeposed);
-				coord.setLiveActiveEpochsSupplier(sessionManager::snapshotLiveActiveEpochs);
+				// stop/start 会替换会话表。异步回调只能处理注册时的那一代会话。
+				var startedSessions = getSessions();
+				coord.setOnReclaimFreeze((sid, ep) -> sessionManager.freezeReclaimEpoch(coord, sid, ep));
+				coord.setOnDeposed(() -> sessionManager.onCoordinatorDeposed(startedSessions));
+				coord.setLiveActiveEpochsSupplier(() -> sessionManager.snapshotLiveActiveEpochs(startedSessions));
 				leaseCoordinator = coord;
 				open = true;
 				if (ENABLE_PERF)
@@ -515,10 +517,6 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 				logger.info("After NormalClose global.MemoryCount={}", getGlobal().memorySize());
 			}
 		}
-	}
-
-	private void onCoordinatorDeposed() {
-		sessionManager.onCoordinatorDeposed();
 	}
 
 	private void achillesHeelDaemon() {
@@ -2260,7 +2258,7 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 		public void kickLocked() {
 			generationUpdater.incrementAndGet(this);
 			var peer = owner.getServer().GetSocket(sessionId);
-			if (peer != null) {
+			if (peer != null && peer.getUserState() == this) {
 				peer.setUserState(null);
 				peer.close(kickException);
 			}

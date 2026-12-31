@@ -3592,7 +3592,7 @@ public class TestGlobalLeaseFenceAndFailover {
 				long epA = holderA.permissionEpoch();
 
 				// RECLAIM 不再处于 PENDING 时，freezeReclaimEpoch 必须返回 null 且不污染 localRevokedEpochs
-				Assertions.assertNull(sm.freezeReclaimEpoch(sidA, epA),
+				Assertions.assertNull(sm.freezeReclaimEpoch(coord, sidA, epA),
 						"freezeReclaimEpoch must return null when epoch is no longer RECLAIM_PENDING");
 				Assertions.assertFalse(coord.isEpochRevokedLocal(epA),
 						"Aborted freezeReclaimEpoch must NOT mark live epoch locally revoked");
