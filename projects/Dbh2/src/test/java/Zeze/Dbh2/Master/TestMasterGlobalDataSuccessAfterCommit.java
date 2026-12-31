@@ -29,6 +29,66 @@ import org.junit.jupiter.api.Test;
 @Fast
 @Extra
 public class TestMasterGlobalDataSuccessAfterCommit {
+	@Test
+	void emptyVersionKeySurvivesInstanceCleanupAndRestart(@TempDir Path home) throws Exception {
+		var master = new Master(home.toString(), new Zeze.Config());
+		var value = new Binary(new byte[]{42});
+		try {
+			var write = new SaveDataWithSameVersion();
+			write.Argument.setKey(Binary.Empty);
+			write.Argument.setData(value);
+			write.Argument.setVersion(7);
+			Assertions.assertEquals(0, master.ProcessSaveDataWithSameVersionRequest(write));
+			var clear = new ClearInUse();
+			clear.Argument.setLocalId(123);
+			Assertions.assertEquals(0, master.ProcessClearInUseRequest(clear));
+			var set = new SetInUse();
+			set.Argument.setLocalId(7);
+			set.Argument.setGlobal("group");
+			Assertions.assertEquals(0, master.ProcessSetInUseRequest(set));
+		} finally {
+			master.close();
+		}
+		master = new Master(home.toString(), new Zeze.Config());
+		try {
+			var clear = new ClearInUse();
+			clear.Argument.setLocalId(7);
+			Assertions.assertEquals(0, master.ProcessClearInUseRequest(clear));
+			var read = new GetDataWithVersion();
+			read.Argument.setKey(Binary.Empty);
+			Assertions.assertEquals(0, master.ProcessGetDataWithVersionRequest(read));
+			Assertions.assertEquals(value, read.Result.getData());
+			Assertions.assertEquals(7, read.Result.getVersion());
+		} finally {
+			master.close();
+		}
+	}
+
+	@Test
+	void upgradesRegisteredLegacyGlobalWithoutExposingItAsVersionData(@TempDir Path home) throws Exception {
+		try (var db = new RocksDatabase(home.resolve(Master.MasterDbName).toString(),
+				RocksDatabase.DbType.eOptimisticTransactionDb)) {
+			var key = Zeze.Serialize.ByteBuffer.Allocate();
+			key.WriteInt(7);
+			db.getOrAddTable("instance").put(key.Copy(), new byte[0]);
+			db.getOrAddTable("data").put(new byte[0], new byte[]{'g'});
+		}
+		var master = new Master(home.toString(), new Zeze.Config());
+		try {
+			var other = new SetInUse();
+			other.Argument.setLocalId(8);
+			other.Argument.setGlobal("other");
+			Assertions.assertEquals(BSetInUse.eGlobalNotSame, IModule.getErrorCode(master.ProcessSetInUseRequest(other)));
+			Assertions.assertEquals(BGetDataWithVersion.eDataNotExists,
+					IModule.getErrorCode(master.ProcessGetDataWithVersionRequest(new GetDataWithVersion())));
+			var same = new SetInUse();
+			same.Argument.setLocalId(8);
+			same.Argument.setGlobal("g");
+			Assertions.assertEquals(0, master.ProcessSetInUseRequest(same));
+		} finally {
+			master.close();
+		}
+	}
 	private static void failReply(Master master, Zeze.Net.Rpc<?, ?> request,
 			org.junit.jupiter.api.function.Executable invoke) {
 		var socket = mock(Zeze.Net.AsyncSocket.class);

@@ -88,6 +88,7 @@ public class Master extends AbstractMaster {
 	private final AutoKeyServer autoKeyServer;
 	private final RocksDatabase.Table seedTable;
 	private final RocksDatabase.Table zezeInstanceTable;
+	private final RocksDatabase.Table zezeGlobalTable;
 	private final RocksDatabase.Table zezeDataTable;
 	private final Dbh2Config dbh2Config = new Dbh2Config();
 	private final Config zezeConfig;
@@ -118,6 +119,8 @@ public class Master extends AbstractMaster {
 			seedTable = masterDb.getOrAddTable("seed");
 			zezeInstanceTable = masterDb.getOrAddTable("instance");
 			zezeDataTable = masterDb.getOrAddTable("data");
+			zezeGlobalTable = masterDb.getOrAddTable("global");
+			migrateGlobalMarker();
 
 			var dbs = new File(home).listFiles();
 			if (null != dbs) {
@@ -712,6 +715,26 @@ public class Master extends AbstractMaster {
 
 	private static final byte[] emptyValue = new byte[0];
 
+	// 旧版将全局标记与首个实例原子写入，最后一个实例退出时原子删除。
+	// 无实例时保留 data 空键；已有独立标记时也不能再触碰该键。
+	private void migrateGlobalMarker() throws RocksDBException {
+		if (zezeGlobalTable.get(emptyValue) != null)
+			return;
+		try (var it = zezeInstanceTable.iterator()) {
+			it.seekToFirst();
+			if (!RocksDatabase.isValidOrThrow(it))
+				return;
+		}
+		var marker = zezeDataTable.get(emptyValue);
+		if (marker == null)
+			throw new IllegalStateException("Dbh2 Master has registered instances but no global marker");
+		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
+			zezeGlobalTable.put(trans, emptyValue, marker);
+			zezeDataTable.delete(trans, emptyValue);
+			trans.commit();
+		}
+	}
+
 	@Override
 	protected long ProcessSetInUseRequest(SetInUse r) throws Exception {
 		r.setResultCode(errorCode(BSetInUse.eDefaultError));
@@ -730,7 +753,7 @@ public class Master extends AbstractMaster {
 			zezeInstanceTable.put(trans, bbKey.Bytes, bbKey.ReadIndex, bbKey.size(),
 					emptyValue, 0, emptyValue.length);
 
-			var currentGlobal = zezeDataTable.get(emptyValue);
+			var currentGlobal = zezeGlobalTable.get(emptyValue);
 			if (null != currentGlobal) {
 				if (0 != Arrays.compare(currentGlobal, r.Argument.getGlobal().getBytes(StandardCharsets.UTF_8))) {
 					r.setResultCode(errorCode(BSetInUse.eGlobalNotSame));
@@ -738,7 +761,7 @@ public class Master extends AbstractMaster {
 				}
 			} else {
 				r.setResultCode(errorCode(BSetInUse.eInsertGlobalError));
-				zezeDataTable.put(trans, emptyValue, r.Argument.getGlobal().getBytes(StandardCharsets.UTF_8));
+				zezeGlobalTable.put(trans, emptyValue, r.Argument.getGlobal().getBytes(StandardCharsets.UTF_8));
 			}
 
 			try (var it = zezeInstanceTable.iterator()) {
@@ -783,7 +806,7 @@ public class Master extends AbstractMaster {
 					return 0;
 				}
 			}
-			zezeDataTable.delete(trans, emptyValue);
+			zezeGlobalTable.delete(trans, emptyValue);
 			trans.commit();
 			r.setResultCode(errorCode(BClearInUse.eSuccess));
 		} finally {
