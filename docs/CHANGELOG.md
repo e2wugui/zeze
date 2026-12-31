@@ -47,7 +47,7 @@
 - json：裸键紧贴注释解析错误、十六进制末尾溢出丢位、整数解析浮点丢负零符号等修复（`33c88b960`、`a7be535ee`、`dd392ab8f`）
 - timer：每周表达式同时指定日期与星期、在线取消转发遗漏离线定时器、冷在线调度入口校验调用者等修复（`445ea49d1`、`42e2c772e`、`f2d128ef8`）
 - net/netty：multipart 空终结帧、停服后懒启动重建心跳、Zstd 源缓冲分配失败遗留原生流、静态文件服务保留文件系统根路径等修复（`76cf4ba47`、`048561e2c`、`480d5320c`、`7f7ff14b3`）
-- gcm/daemon/autokey：降级等待统计真实应答、可靠应答校验对端、水位等待中断后号段恢复（`f0f558418`、`dfaf89960`、`caa506f45`）
+- global/daemon/autokey：降级等待统计真实应答、可靠应答校验对端、水位等待中断后号段恢复（`f0f558418`、`dfaf89960`、`caa506f45`）
 - transaction/storage：内存遍历丢失结束回调、RocksDB 读取失败误当迭代结束、版本化保存布尔契约等修复（`c87e4dfb1`、`050824041`、`337daffc2`）
 
 ### 破坏性变更
@@ -101,7 +101,7 @@
 - Gen 生成包引入 JSpecify 空值契约：生成包 `@NullMarked`、可空处 `@Nullable`；主库同步补空值声明（`a53b2f2b9`、`331708f9f`）
 - dbh2：修复闲置代理回收与恢复关闭两处反向锁序死锁；MasterDatabase 不再误毁已发布桶；redo 重发的重复批次由 error 降为 warn（`7aed099e3`、`ad68faa9d`、`5c73c117f`）
 - Takeover 新增 version 梯队通知：同 version 优先争抢、失败超时按升序逐档、低于死者 version 永不参与、TakeoverDone 回执即停（`c1237d74c`）
-- services/globalcache：SM 客户端退订时序、旧连接归属同名新会话误删、GCM 旧释放跨重启删新权限等修复（`4c410e79c`、`31645d0d1`、`39fbd1409`）
+- services/globalcache：SM 客户端退订时序、旧连接归属同名新会话误删、Global 旧释放跨重启删新权限等修复（`4c410e79c`、`31645d0d1`、`39fbd1409`）
 - net：HttpFileService 支持 TLS 文件消息、DecompressMppcZstd 混合输入、DbWeb 五项修复（大整数舍入、首表加载、查询参数编码等）（`a6d1fa764`、`de8f6d8a4`、`19eeaf051`）
 - AsyncLock 重构：拆分 AbstractAsyncLock / AsyncLock(Executor) / InlineAsyncLock，解耦全局线程池与 Task 停机补偿（`de70cbaac`）
 - 测试基建：test_soak.sh 四车道浸泡驱动；GameSim 补 PList 负载（`b27762d8b`、`35eb0eff3`）
@@ -131,7 +131,7 @@
 - MQ：消息物理回收落地（段文件+索引列族，`MQConfig.SegmentRecycleEnabled` 门控）；毒消息重投上限 + 死信；客户端生命周期闭合；rocketmq-client 4.9.8 → 5.5.1 与主工程统一（`e581831d4`、`c41f511d6`、`93fd6bf9a`、`007c73ad9`）
 - RPC 新增 `sendCallbackBrokenTimeout`（连接断/超时才回调）与 `sendCallbackAlways`（false 也回调），Game/Arch.Online 通知路径换用（`1cb2a177c`、`b5118ee8c`）
 - DbWeb 六个数据端点强制 token 鉴权（X-Zeze-Token，失配 403；无参构造自动生成随机 token）（`96121919c`）
-- net/services：Connector.Ready 等待超时 5s→30s（修复 STW/慢 DNS 假超时）；RPC 应答会合补 typeId/连接校验；HttpExchange 事务/redo 语义修复五连；GCM release 世代守卫；ServiceManager 入口校验与上限（`55f8b283a`、`5bde20dd8`、`0d44ff868`、`3feed1782`、`88ed31631`）
+- net/services：Connector.Ready 等待超时 5s→30s（修复 STW/慢 DNS 假超时）；RPC 应答会合补 typeId/连接校验；HttpExchange 事务/redo 语义修复五连；Global release 世代守卫；ServiceManager 入口校验与上限（`55f8b283a`、`5bde20dd8`、`0d44ff868`、`3feed1782`、`88ed31631`）
 - Timer 修复簇：接管丢链版本致停摆、同名误取消、装载坏行不阻塞其他定时器（`dc267e1c4`、`189cdfc57`、`e28328bfb`）
 - Json 引擎大修：keyHash 碰撞防护、无引号非 ASCII 慢路径、三处慢路径合并、拆除 JDK8/JDK9-17 兼容垫片（`3fe55117a`、`81bee757c`、`fa83d0a05`、`b6d601493`）
 - AsyncLock 正确性三连（深队列 SOE、拒绝兜底交接破坏互斥等）；RocksDatabase close-safe 资源契约下沉（`de761e76a`、`628a87569`、`b96d659ed`）
@@ -248,11 +248,11 @@
 
 - RocksDb 主库 commit 改 sync 写（兑现 WhenCommit 掉电承诺）（`95d511254`）
 - `renameTable` 由直接 drop 旧表（丢数据）改为安全路径（`9b98a408c`）；CheckpointMode.Immediately 此前不落库（重启丢已提交数据）修复（`1ef1d17f0`）
-- TableX 装载旧值覆盖未 flush 脏数据、GCM 断连跨进程丢更新、TableCache LRU 死循环（`88a6c5165`、`fbc29442e`、`e9e9d83b3`）
+- TableX 装载旧值覆盖未 flush 脏数据、Global 断连跨进程丢更新、TableCache LRU 死循环（`88a6c5165`、`fbc29442e`、`e9e9d83b3`）
 - KV 表 key 长度上限统一收紧 2712→900（8 个 KV 后端全入口检查，超限抛含表名异常）（`e86e24c3c`）
 - 持久化容器 decode 负长度从静默清空改抛 ISE（堵无异常丢数据路径）（`4227d73a6`）
 - WebSocket 分片无上限 OOM、HttpServer 上传无总量上限、WebsocketClient 重连全场景失效、HaProxy 解析、MppcZstd 压缩流等网络修复系列（`d51388b9d`、`f13164284`、`3058fdfe2`、`513af0d39`）
-- GCM 异步 acquire 异常路径申请位不复位致 key 永久冻结、SM-raft 提交前应答回滚收敛、AllocateId 号段重复发放（`040671990`、`c0bc79b87`、`2eee0da1d`）
+- Global 异步 acquire 异常路径申请位不复位致 key 永久冻结、SM-raft 提交前应答回滚收敛、AllocateId 号段重复发放（`040671990`、`c0bc79b87`、`2eee0da1d`）
 - LoginQueue 冷启动首次分配延迟消除（token 等待 2.4s → 毫秒级）（`0eb9c4a27`）
 - dbh2：分桶期间墓碑复活、walk 多桶分页丢失、分桶失败不回滚致永久卡死、Master AB-BA 死锁等（`c1d00d543`、`070ff8f10`、`a1b0ebe5e`、`d94af5a89`）
 - MQ 投递正确性系列（ack 越位致重启后消息永久丢失、消费者崩溃分区永久积压等）；Onz saga end/cancel 从未生效、2PC 决策破坏（`9bdaa45a6`、`1db0853cb`、`0a8988104`、`7bb1577ac`）
@@ -273,4 +273,4 @@
 - OnlineSpec：`sendRpcForWait` 在运行中的事务内抛 ISE（原为立即发送，自适应事务下必死锁）；`sendError` 改名 `onSendError`；`trying/trySend` 更名 `quietWhenAbsent`（`f103fc85c`、`71ad6d503`、`b03fc9e8a`）
 - Task/OneByOne/Timer/Online 旧 API 共 200+ 处标 @Deprecated（未删除、签名不变，可渐进迁移到 Spec 家族）（`bed97bbb0`、`f46824064`、`ed08d1615`、`3957970ee`）
 - `DatabaseMemory.clear()` 改为清数据不删表实例；DatabaseRocksDb 本地缓存标志改构造参数显式传递（`1570ce649`、`26d9164cc`）
-- ZezeJavaTest 从 JUnit3/4 迁移到 JUnit 6（Jupiter）；`gradlew test`（@Fast）/ `integrationTest` / `bench` 三车道；测试 JVM 内自动启动 SM/GCM，test_all.bat 删除（`37bc29d21`、`5d0fc6471`）
+- ZezeJavaTest 从 JUnit3/4 迁移到 JUnit 6（Jupiter）；`gradlew test`（@Fast）/ `integrationTest` / `bench` 三车道；测试 JVM 内自动启动 SM/Global，test_all.bat 删除（`37bc29d21`、`5d0fc6471`）

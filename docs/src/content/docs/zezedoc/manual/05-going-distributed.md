@@ -146,7 +146,7 @@ Zeze 的破解之道是**分组**：把全局数据按规则切成若干分组�
 
 ## GlobalCoordinator：缓存一致性的守护者
 
-分组解决了"同一份数据被高频写入"的问题，但跨 Server 的数据访问仍然需要一套**缓存一致性协议**来保证正确性。这就是 **GlobalCoordinator（GlobalCoordinator）** 的职责。
+分组解决了"同一份数据被高频写入"的问题，但跨 Server 的数据访问仍然需要一套**缓存一致性协议**来保证正确性。这就是 **GlobalCoordinator**（简称 Global）的职责。
 
 GlobalCoordinator 为每份数据维护三种权限状态：
 

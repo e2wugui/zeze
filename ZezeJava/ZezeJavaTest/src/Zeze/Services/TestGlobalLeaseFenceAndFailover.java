@@ -739,13 +739,13 @@ public class TestGlobalLeaseFenceAndFailover {
 			var cConnector = (Zeze.Net.Connector)readField(c.agent(), "connector");
 			cConnector.stop();
 
-			// 模拟 GCM1 崩溃停机，立即在同一端口拉起热备 GCM2（共享同一业务库控制面）
+			// 模拟 global1 崩溃停机，立即在同一端口拉起热备 global2（共享同一业务库控制面）
 			global1.stop();
 
 			global2 = startRebindWithRetry(depId, port, dbUrl);
 
 			var coord2 = Objects.requireNonNull(global2.getLeaseCoordinatorOrNull());
-			Assertions.assertTrue(coord2.getGlobalTerm() > oldTermA, "Standby GCM2 must advance globalTerm");
+			Assertions.assertTrue(coord2.getGlobalTerm() > oldTermA, "Standby global2 must advance globalTerm");
 
 			// 等待 A 与 B 自动 ReLogin + Modify-Only RECLAIM，且失联 C 在 1.2s RECLAIM 超时后被 D-Direct 吊销
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
@@ -755,14 +755,14 @@ public class TestGlobalLeaseFenceAndFailover {
 					&& System.nanoTime() < deadline) {
 				Thread.sleep(25);
 			}
-			Assertions.assertFalse(coord2.isReclaiming(), "GCM2 must exit RECLAIM into SERVING");
+			Assertions.assertFalse(coord2.isReclaiming(), "global2 must exit RECLAIM into SERVING");
 			Assertions.assertFalse(a.app.isHalted(), "Healthy GS A must survive failover without halting");
 			Assertions.assertFalse(b.app.isHalted(), "Healthy GS B must survive failover without halting");
 			Assertions.assertTrue(
 					((GlobalAgent)Objects.requireNonNull(a.app.getGlobalAgent())).getShareGen() > oldShareGenA,
 					"shareGen must increment on RECLAIM to invalidate old StateShare O(1)");
 
-			// 验证 1：A 重建的 Modify(key=1) 仍在 GCM2 锁表中，B 读 key=1 会触发 Reduce(A) 刷出 111
+			// 验证 1：A 重建的 Modify(key=1) 仍在 global2 的锁表中，B 读 key=1 会触发 Reduce(A) 刷出 111
 			Assertions.assertEquals(111, b.read(1L));
 
 			for (long key = 10; key < 26; key++)

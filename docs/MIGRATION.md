@@ -28,7 +28,7 @@ v2.0.0 是主断点（JDK、依赖、API 家族、线格式），v2.0.x 各版�
 | GTable 动态单元格只接受 `DYNAMIC` 值类型 | 本次升级 | 旧数据读取 | [动态行迁移](#gtable-dynamic-row) |
 | Java 完整值解码取消 `BEAN` 和 `DYNAMIC` 双向隐式转换 | 本次升级 | 字段类型变更 | [字段类型迁移](#bean-dynamic-tags) |
 | Java 动态编号 0 保留给空值，字段映射方法改为 protected | 本次升级 | API、重生成 | [动态空值迁移](#dynamic-empty-id) |
-| `GlobalCacheManager` 全量改名为 `GlobalCoordinator`（去 `Async`、`GCMConfig`→`GlobalConfig`） | 本次升级 | API、XML 配置、线格式（需重生成） | [GlobalCoordinator 改名迁移](#global-coordinator-rename) |
+| `GlobalCacheManager` 改名为 `GlobalCoordinator`（简称 `Global`，服务端去掉 `Async`） | 本次升级 | API、XML 配置、线格式（需重生成） | [GlobalCoordinator 改名迁移](#global-coordinator-rename) |
 
 升级时请按目标版本核对下列事项。
 
@@ -363,11 +363,11 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 
 ## 11. `GlobalCacheManager` 改名为 `GlobalCoordinator`
 
-`GlobalCacheManager` 及其缩写 `Gcm`/`GCM` 统一重构为 `GlobalCoordinator` / `Global`，并去除历史遗留的 `Async` 后缀。本次为**破坏性改名**（不保留旧 XML 别名与旧协议号），请同批升级协调服务端与全部应用节点。
+`GlobalCacheManager` 改名为 `GlobalCoordinator`，简称 `Global`。本次为**破坏性改名**（不保留旧 XML 别名与旧协议号），请同批升级协调服务端与全部应用节点。
 
 ### 代码与类/包名迁移
 
-命名收敛遵循三条规则：`GlobalCacheManager*` → `GlobalCoordinator*`（服务端去 `Async`）、`Gcm*`/`GCM*` → `Global*`、原有 `Global*`（如 `GlobalAgent`、`GlobalClient`、`IGlobalAgent`、`GlobalStateStore`）保持不变：
+将全名 `GlobalCacheManager` 替换为 `GlobalCoordinator`，服务端名称同时去掉 `Async`。原有的 `GlobalAgent`、`GlobalClient`、`IGlobalAgent`、`GlobalStateStore` 等名称保持不变。
 
 | 旧符号 / 包 / 任务 | 新符号 / 包 / 任务 |
 |---|---|
@@ -376,13 +376,19 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 | `Zeze.Services.GlobalCacheManagerConst` / `...Perf` | `Zeze.Services.GlobalCoordinatorConst` / `...Perf` |
 | `Zeze.Services.GlobalCacheManager.*`（非 Raft 协议包） | `Zeze.Services.GlobalCoordinator.*` |
 | `Zeze.Builtin.GlobalCacheManagerWithRaft.*`（模块 `11001`） | `Zeze.Builtin.GlobalCoordinatorWithRaft.*`（模块 `11001`，需重生成） |
-| `Zeze.Services.GCMConfig` | `Zeze.Services.GlobalConfig` |
-| `Zeze.Services.GcmLeaseCoordinator` / `GcmSessionManager` / `GcmSpillDirectory` | `Zeze.Services.GlobalLeaseCoordinator` / `GlobalSessionManager` / `GlobalSpillDirectory` |
-| `GlobalCacheManagerConst.GcmNotLeader` / `GcmReclaiming` / `CleanupErrorGlobalCacheManagerHashIndex` | `GlobalCoordinatorConst.GlobalNotLeader` / `GlobalReclaiming` / `CleanupErrorGlobalCoordinatorHashIndex` |
-| `AchillesHeelConfig.DEFAULT_GCM_LEASE_RECLAIM_MS` | `AchillesHeelConfig.DEFAULT_GLOBAL_LEASE_RECLAIM_MS` |
+| `GlobalCacheManagerConst.CleanupErrorGlobalCacheManagerHashIndex` | `GlobalCoordinatorConst.CleanupErrorGlobalCoordinatorHashIndex` |
 | `Config.get/setGlobalCacheManagerHostNameOrAddress` / `...Port` / `...LoginTimeout` / `GlobalCacheManagersConf` | `Config.get/setGlobalCoordinatorHostNameOrAddress` / `...Port` / `...LoginTimeout` / `GlobalCoordinatorsConf` |
-| `IGlobalAgent.getGlobalCacheManagerHashIndex` / `getGcmConfig` / `getGcmTerm` / `gcmTerm` / `gcmReclaimTimeoutMs` | `IGlobalAgent.getGlobalCoordinatorHashIndex` / `getGlobalConfig` / `getGlobalTerm` / `globalTerm` / `globalReclaimTimeoutMs` |
+| `IGlobalAgent.getGlobalCacheManagerHashIndex` | `IGlobalAgent.getGlobalCoordinatorHashIndex` |
 | Gradle 任务 `startGlobalCacheManager` / `startGlobalCacheManagerAsync` | `startGlobalCoordinator` |
+
+旧版还用 `GlobalCacheManager` 三个单词的首字母作缩写。按标识符的命名风格，将缩写替换为 `Global`、`global` 或 `GLOBAL`。
+
+| 位置 | 迁移后的名称 |
+|---|---|
+| `Zeze.Services` 下的类 | `GlobalConfig`、`GlobalLeaseCoordinator`、`GlobalSessionManager`、`GlobalSpillDirectory` |
+| `GlobalCoordinatorConst` 返回码 | `GlobalNotLeader`、`GlobalReclaiming` |
+| `AchillesHeelConfig` 回收超时常量 | `DEFAULT_GLOBAL_LEASE_RECLAIM_MS` |
+| 方法和字段 | `getGlobalConfig`、`getGlobalTerm`、`globalTerm`、`globalReclaimTimeoutMs` |
 
 ### XML 配置迁移（破坏性）
 
@@ -395,7 +401,8 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 | `GlobalCacheManagerPort="..."` | `GlobalCoordinatorPort="..."` |
 | `GlobalCacheManagerLoginTimeout="..."` | `GlobalCoordinatorLoginTimeout="..."` |
 | `<GlobalCacheManagersConf>...</GlobalCacheManagersConf>` | `<GlobalCoordinatorsConf>...</GlobalCoordinatorsConf>` |
-| `<CustomizeConf Name="GlobalCacheManager" ... GcmReclaimTimeoutMs="..."/>` | `<CustomizeConf Name="GlobalCoordinator" ... GlobalReclaimTimeoutMs="..."/>` |
+| `<CustomizeConf Name="GlobalCacheManager" .../>` | `<CustomizeConf Name="GlobalCoordinator" .../>` |
+| `CustomizeConf` 中以旧缩写开头、以 `ReclaimTimeoutMs` 结尾的属性 | `GlobalReclaimTimeoutMs="..."` |
 | `<ServiceConf Name="GlobalCacheManager" .../>` | `<ServiceConf Name="GlobalCoordinator" .../>` |
 
 ### 线格式、持久化与升级注意事项
@@ -403,4 +410,5 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 1. **协议号变更（不支持跨版本混跑）**：非 Raft 协议（`Zeze.Services.GlobalCoordinator.*`）按类全名哈希计算 `ProtocolId_`，Raft 协议模块（`Zeze.Builtin.GlobalCoordinatorWithRaft.*`）改名重生成后 `ProtocolId_` / `TypeId_` 亦同步变化。客户端（GS）与协调服务端必须同步停机切换，不允许新旧版本混连。
 2. **Raft 模式**：模块 `11001` 内部表名仍为 `Global` / `SessionLease`，但历史 Raft 日志中记录了旧 `RaftRpc` 的 `TypeId_`。升级前请先排空/停服并按需清理或重建协调器 Raft 日志目录，避免重放旧 `TypeId_` 日志失败。
 3. **代码重生成**：如独立工程副本了 `solution.zeze.xml`（例如 `zezeboot`），同步将模块与组件名更新为 `GlobalCoordinatorWithRaft` / `GlobalCoordinatorWithRaftAgent` 并使用配套 `Gen.exe` 重新生成。
-4. **本地溢写目录与控制面持久化格式**：`GlobalSpillDirectory` 根锁文件与目录前缀由 `.zeze-gcm.lock` / `gcm-s*` 改为 `.zeze-global.lock` / `global-s*`。旧版本异常退出可能残留的 `gcm-s*` 目录不会被新版本自动清理，升级停服后可手动清理。控制面数据库键（`Zeze.LeaseControlPlane.v2.<deploymentId>`）未变更，序列化格式升级为标准 Zeze Bean Tag 编码并向后兼容历史裸格式记录（首次写回自动原地升级为新格式）；若旧记录仍含未排空活跃租约或分片隔离标记且缺失历史租约时长，新启动配置不得低于默认租约/回收窗口（30s / 35s），防止提前回收历史读租约。
+4. `GlobalSpillDirectory` 的**根锁文件和溢写目录**从 `.zeze-<旧缩写>.lock` 和 `<旧缩写>-s*`（缩写全小写）改为 `.zeze-global.lock` 和 `global-s*`。新版不会自动清理旧版异常退出后残留的溢写目录，升级停服后可手动清理。
+5. **控制面持久化格式**升级为标准 Zeze Bean Tag 编码，数据库键 `Zeze.LeaseControlPlane.v2.<deploymentId>` 保持不变。新版兼容历史裸格式记录，首次写回时自动原地升级。若旧记录缺失历史租约时长，且仍含活跃租约或分片隔离标记，新启动配置中的租约时长和回收窗口分别不得低于 `AchillesHeelConfig` 中的 `DEFAULT_LEASE_DURATION_MS` 和 `DEFAULT_GLOBAL_LEASE_RECLAIM_MS`，以免提前回收历史读租约。

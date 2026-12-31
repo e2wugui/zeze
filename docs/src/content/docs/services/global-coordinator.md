@@ -4,7 +4,7 @@ sidebar:
   order: 2
 ---
 
-GlobalCoordinator（GlobalCoordinator）是 Zeze **缓存一致性**协议的核心组件。在分布式事务中，多个服务器可能同时缓存同一份数据，GlobalCoordinator 通过权限模型（Modify/Share/Invalid）协调各服务器的缓存状态，保证事务的正确性。GlobalCoordinator 是 Zeze 实现无死锁乐观锁事务的关键基础设施。
+GlobalCoordinator（简称 Global）是 Zeze **缓存一致性**协议的核心组件。在分布式事务中，多个服务器可能同时缓存同一份数据，GlobalCoordinator 通过权限模型（Modify/Share/Invalid）协调各服务器的缓存状态，保证事务的正确性。GlobalCoordinator 是 Zeze 实现无死锁乐观锁事务的关键基础设施。
 
 ## 缓存同步协议
 

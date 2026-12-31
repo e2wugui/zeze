@@ -117,7 +117,7 @@ Checkpoint 的触发策略由 `CheckpointMode` 配置决定，目前实际可用
 - **Share**：只读权限，能读不能改；
 - **Invalid**：不持有该记录的有效缓存。
 
-核心规则：**同一条记录在全局范围内，最多只有一个实例拥有 Modify 权限**。这个权限由 **GlobalCoordinator**（GlobalCoordinator）统一分配。
+核心规则：**同一条记录在全局范围内，最多只有一个实例拥有 Modify 权限**。这个权限由 **GlobalCoordinator**（简称 Global）统一分配。
 
 ### 权限降级与数据同步
 

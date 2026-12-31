@@ -5,7 +5,7 @@ category: reference
 order: 15
 ---
 
-> 本文档描述 Zeze 缓存一致性协议核心组件 `GlobalCoordinator`（GlobalCoordinator）的三种权限状态、Acquire/Reduce 协议、运行模式与性能特征，供分布式缓存协调开发检索参考。
+> 本文档描述 Zeze 缓存一致性协议核心组件 `GlobalCoordinator`（简称 `Global`）的三种权限状态、Acquire/Reduce 协议、运行模式与性能特征，供分布式缓存协调开发检索参考。
 
 ## 定位
 
