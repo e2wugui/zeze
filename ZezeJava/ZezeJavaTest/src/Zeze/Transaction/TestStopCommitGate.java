@@ -13,12 +13,14 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import Zeze.Application;
 import Zeze.Config;
@@ -169,6 +171,39 @@ public class TestStopCommitGate {
 		assertEquals(1, commits.get());
 	}
 
+	@Test
+	public void stopRejectedInTransactionAndFinalCallbacks() throws Exception {
+		var table = new TestPersistentRecordLoad.Values();
+		app.openDynamicTable("", table);
+		var events = new ArrayList<String>();
+		var nested = app.newProcedure(() -> {
+			events.add("nested");
+			return Procedure.Success;
+		}, "StopGate.Nested");
+		Consumer<String> checkCallback = name -> {
+			assertTrue(Transaction.requireCurrent().isCompleted());
+			assertThrows(IllegalStateException.class, nested::call);
+			assertThrows(IllegalStateException.class, app::stop);
+			events.add(name);
+		};
+		table.getChangeListenerMap().addListener((key, record) -> checkCallback.accept("listener"));
+
+		for (long result : new long[]{Procedure.LogicError, Procedure.Success}) {
+			assertEquals(result, app.newProcedure(() -> {
+				assertThrows(IllegalStateException.class, app::stop);
+				assertEquals(Procedure.Success, nested.call());
+				Transaction.whileRollback(() -> checkCallback.accept("rollback"));
+				Transaction.whileCommit(() -> checkCallback.accept("commit"));
+				table.put(1L, new TestPersistentRecordLoad.Value());
+				return result;
+			}, "StopGate.Transaction").call());
+		}
+		assertEquals(List.of("nested", "rollback", "nested", "listener", "commit"), events);
+		assertTrue(app.isStart());
+		app.stop();
+		assertEquals(Application.StartState.eStopped, app.getStartState());
+	}
+
 	/** 停机后新事务（直接构造Procedure绕过newProcedure的isStart检查）在perform入口被拒。 */
 	@Test
 	public void testEntryRejectedAfterStop() throws Exception {
@@ -209,9 +244,15 @@ public class TestStopCommitGate {
 			}
 			assertEquals(1, stopped.getCount(), "终检点必须等待已有提交使用权释放");
 			assertNull(app.getCheckpoint());
-			// stop 正持有 Application 锁等本线程释放提交许可，卸表必须立即拒绝。
+			// stop 正持有 Application 锁等待提交结束，卸表和事务内再次停机都必须在加锁前拒绝。
 			assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
 				assertThrows(IllegalStateException.class, () -> app.removeTable("", table));
+				Transaction.create(app.getLocks());
+				try {
+					assertThrows(IllegalStateException.class, app::stop);
+				} finally {
+					Transaction.destroy();
+				}
 			});
 			assertTrue(table.isOpen(), "撤销 checkpoint 入口后仍须保留终检点需要的表");
 		} finally {

@@ -54,6 +54,7 @@ import Zeze.Transaction.Procedure;
 import Zeze.Transaction.ProcedureLockWatcher;
 import Zeze.Transaction.Table;
 import Zeze.Transaction.TableKey;
+import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action0;
 import Zeze.Util.Cleanup;
@@ -828,7 +829,11 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
+	/** 停机须在事务及其回调之外执行。 */
 	public void stop() throws Exception {
+		// 必须在加锁前拒绝，另一停机线程可能正持锁等待当前提交结束。
+		if (Transaction.getCurrent() != null)
+			throw new IllegalStateException("Application.stop() must run outside a transaction and its callbacks");
 		lock();
 		try {
 			if (startState == StartState.eUninitialized || startState == StartState.eStopped)

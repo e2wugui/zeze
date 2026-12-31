@@ -193,7 +193,9 @@ try {
 | whileCommit | `finalCommit` 阶段，数据写入后触发 |
 | whileRollback | `finalRollback` 阶段，日志清空后触发 |
 
-事务进入 `Completed` 状态时**立即执行**。
+`ChangeListener`、`whileCommit` 和 `whileRollback` 在当前线程同步执行，此时事务已进入 `Completed` 状态。只有 `Running` 状态允许嵌套调用 `Procedure.call()`，在这些回调中直接调用会抛出 `IllegalStateException`。
+
+只要当前线程仍有事务，调用 `Application.stop()` 就会抛出 `IllegalStateException`，包括事务体和上述回调。需要停机时，等最外层 `Procedure.call()` 返回后再调用 `stop()`。回调也可以通知其他线程停机，但不能在回调中等待停机完成。
 
 ### 典型场景
 

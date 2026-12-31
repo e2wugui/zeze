@@ -108,7 +108,7 @@ table.getChangeListenerMap().removeListener(listener);
 | 维度 | 说明 |
 |------|------|
 | 触发时机 | 事务 `finalCommit` 阶段，**先于** `whileCommit` 回调触发（均在提交成功后，但 listener 先于 whileCommit 执行） |
-| 事务内回调 | **不应**再对同表写操作 |
+| 事务内回调 | 只读访问当前变更记录。直接调用 `Procedure.call()` 或 `Application.stop()` 会抛出 `IllegalStateException` |
 | 非事务上下文 | 直接修改**不触发**监听器 |
 
 监听器**严格绑定事务提交**——只有经过事务提交的修改才会触发通知。
