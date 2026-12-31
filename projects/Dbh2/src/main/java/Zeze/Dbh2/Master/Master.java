@@ -714,9 +714,9 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessSetInUseRequest(SetInUse r) throws Exception {
+		r.setResultCode(errorCode(BSetInUse.eDefaultError));
 		lock();
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
-			r.setResultCode(errorCode(BSetInUse.eDefaultError));
 
 			var bbKey = ByteBuffer.Allocate();
 			bbKey.WriteInt(r.Argument.getLocalId());
@@ -763,9 +763,9 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessClearInUseRequest(ClearInUse r) throws Exception {
+		r.setResultCode(errorCode(BClearInUse.eDefaultError));
 		lock();
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
-			r.setResultCode(errorCode(BClearInUse.eDefaultError));
 
 			var bbKey = ByteBuffer.Allocate();
 			bbKey.WriteInt(r.Argument.getLocalId());
@@ -795,9 +795,9 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessSaveDataWithSameVersionRequest(SaveDataWithSameVersion r) throws Exception {
+		r.setResultCode(errorCode(BSaveDataWithSameVersion.eDefaultError));
 		lock();
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
-			r.setResultCode(errorCode(BSaveDataWithSameVersion.eDefaultError));
 			var id = r.Argument.getKey();
 			var exist = zezeDataTable.get(id.bytesUnsafe(), id.getOffset(), id.size());
 			var bbData = ByteBuffer.Allocate();

@@ -29,6 +29,43 @@ import org.junit.jupiter.api.Test;
 @Fast
 @Extra
 public class TestMasterGlobalDataSuccessAfterCommit {
+	private static void assertBeginFailure(Zeze.Net.Rpc<?, ?> request, int expected,
+			org.junit.jupiter.api.function.Executable invoke) {
+		var socket = mock(Zeze.Net.AsyncSocket.class);
+		request.setSender(socket);
+		var replies = new java.util.ArrayList<Integer>();
+		when(socket.Send(request)).thenAnswer(call -> {
+			replies.add(IModule.getErrorCode(request.getResultCode()));
+			return true;
+		});
+		Assertions.assertThrows(IllegalStateException.class, invoke);
+		Assertions.assertEquals(java.util.List.of(expected), replies);
+		Assertions.assertFalse(request.trySendResultCode(-1));
+	}
+
+	@Test
+	void beginFailureNeverRepliesSuccess(@TempDir Path home) throws Exception {
+		var master = new Master(home.toString(), new Zeze.Config());
+		var field = Master.class.getDeclaredField("masterDb");
+		field.setAccessible(true);
+		var real = field.get(master);
+		try {
+			var unavailable = mock(RocksDatabase.class);
+			when(unavailable.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions()))
+					.thenThrow(new IllegalStateException("begin failure"));
+			field.set(master, unavailable);
+			var set = new SetInUse();
+			assertBeginFailure(set, BSetInUse.eDefaultError, () -> master.ProcessSetInUseRequest(set));
+			var clear = new ClearInUse();
+			assertBeginFailure(clear, BClearInUse.eDefaultError, () -> master.ProcessClearInUseRequest(clear));
+			var save = new SaveDataWithSameVersion();
+			assertBeginFailure(save, BSaveDataWithSameVersion.eDefaultError,
+					() -> master.ProcessSaveDataWithSameVersionRequest(save));
+		} finally {
+			field.set(master, real);
+			master.close();
+		}
+	}
 
 	// 仅替换产生事务的数据库引用，现有表和校验读取仍走真实 Rocks。同步提交入口即观测点。
 	private static void rejectCommit(Master master, Zeze.Net.Rpc<?, ?> request, int success,
