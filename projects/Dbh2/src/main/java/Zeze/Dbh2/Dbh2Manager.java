@@ -481,9 +481,10 @@ public class Dbh2Manager {
 			registerStateLock.unlock();
 		}
 		var acceptorAddress = masterService.getAcceptorAddress();
+		int registeredCount = dbh2s.size();
 		var dbh2sAtMaster = regSocket != null
-				? masterAgent.register(regSocket, acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size())
-				: masterAgent.register(acceptorAddress.getKey(), acceptorAddress.getValue(), dbh2s.size());
+				? masterAgent.register(regSocket, acceptorAddress.getKey(), acceptorAddress.getValue(), registeredCount)
+				: masterAgent.register(acceptorAddress.getKey(), acceptorAddress.getValue(), registeredCount);
 		var dbh2sAtMasterMiss = new HashMap<String, BDbh2Config.Data>();
 		for (var dbh2 : dbh2sAtMaster.getDbh2Configs()) {
 			var sortedNames = RaftConfig.loadFromString(dbh2.getRaftConfig()).getSortedNames();
@@ -492,6 +493,14 @@ public class Dbh2Manager {
 		}
 		for (var dbh2 : dbh2sAtMasterMiss.values())
 			createBucket(dbh2.getDatabase(), dbh2.getTable(), dbh2.getRaftConfig());
+		// 补建和并发创建都可能改变注册时的桶数，必须在同一连接确认数量后再就绪。
+		int currentCount = dbh2s.size();
+		if (currentCount != registeredCount) {
+			if (regSocket != null)
+				masterAgent.reportBucketCount(regSocket, currentCount);
+			else
+				masterAgent.reportBucketCount(currentCount);
+		}
 		if (regSocket != null)
 			masterAgent.setDbh2Ready(regSocket);
 		else
@@ -611,9 +620,11 @@ public class Dbh2Manager {
 			return;
 		try {
 			double reportedLoad = loadComplete ? loadManager : -1.0;
-			if (reportSocket != null)
+			if (reportSocket != null) {
 				masterAgent.reportLoad(reportSocket, reportedLoad);
-			else
+				// 校准并发创建、销毁的异步报告乱序或丢失。
+				masterAgent.reportBucketCount(reportSocket, dbh2s.size());
+			} else
 				masterAgent.reportLoad(reportedLoad);
 		} catch (Exception ex) {
 			// 仅复位出错的对应 Master 连接，避免误清并发刚就绪的新连接

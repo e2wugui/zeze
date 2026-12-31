@@ -424,9 +424,13 @@ public class MasterAgent extends AbstractMasterAgent implements IAutoKeyAgent {
 	}
 
 	public void reportBucketCount(int count) {
+		reportBucketCount(service.GetSocket(), count);
+	}
+
+	public void reportBucketCount(@Nullable AsyncSocket so, int count) {
 		var r = new ReportBucketCount();
 		r.Argument.setCount(count);
-		r.SendForWait(service.GetSocket()).await();
+		r.SendForWait(so != null ? so : service.GetSocket()).await();
 		if (r.getResultCode() != 0)
 			throw new RuntimeException("reportBucketCount error=" + IModule.getErrorCode(r.getResultCode()));
 	}
