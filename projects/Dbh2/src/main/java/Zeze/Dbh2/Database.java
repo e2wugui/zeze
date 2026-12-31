@@ -394,8 +394,13 @@ public class Database extends Zeze.Transaction.Database {
 				shared.addRef();
 				return shared;
 			});
-			table.startCreateIfNeeded();
-			return new Dbh2PrefixTable(table, id, false);
+			try {
+				table.startCreateIfNeeded();
+				return new Dbh2PrefixTable(table, id, false);
+			} catch (Throwable ex) {
+				table.decRef(); // 没有返回句柄，调用方无法归还本次引用。
+				throw ex;
+			}
 		}
 		return new Dbh2Table(name, false);
 	}
@@ -673,8 +678,19 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		private void createTableWithRetry(long retryDelayMs, long deadlineMs) {
-			if (closed)
+			if (closed || ready.isDone())
 				return;
+			try {
+				dispatchCreate(retryDelayMs, deadlineMs);
+			} catch (Throwable ex) {
+				// 首次派发和定时重试都可能在注册回调前同步失败。
+				if (ready.setException(ex) && registered)
+					tables.remove(name, this);
+				throw ex;
+			}
+		}
+
+		private void dispatchCreate(long retryDelayMs, long deadlineMs) {
 			dbh2AgentManager.createTableAsync(
 					Database.this.masterAgent, Database.this.masterName,
 					Database.this.databaseName, name,

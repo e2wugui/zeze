@@ -19,6 +19,44 @@ import static org.mockito.Mockito.*;
 public class TestDbh2PrefixTableReadiness {
 	@Test
 	@Timeout(10)
+	void dispatchFailureWakesExistingHandleAndAllowsFreshOpen() throws Exception {
+		var manager = mock(Dbh2AgentManager.class);
+		var master = mock(MasterAgent.class);
+		when(manager.openDatabase(anyString(), anyString())).thenReturn(master);
+		var conf = new Config.DatabaseConf();
+		conf.setDatabaseUrl("dbh2://127.0.0.1:1/prefixDispatch");
+		var database = new Database(null, manager, conf);
+		var shared = new java.util.concurrent.atomic.AtomicReference<Zeze.Transaction.Database.Table>();
+		try {
+			doAnswer(invocation -> {
+				// 模拟首次派发尚未返回时另一个调用者已拿到同一物理表。
+				shared.set(database.openTable("second___shared", 2));
+				throw new IllegalStateException("dispatch failed");
+			}).doAnswer(invocation -> {
+				Action2<Integer, Boolean> callback = invocation.getArgument(4);
+				callback.run(0, true);
+				return null;
+			}).when(manager).createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());
+			assertThrows(IllegalStateException.class, () -> database.openTable("first___shared", 1));
+			var stale = shared.get();
+			assertTrue(assertThrows(RuntimeException.class, stale::waitReady).getMessage().contains("dispatch failed"));
+			var reopened = database.openTable("third___shared", 3);
+			try {
+				stale.close();
+				reopened.waitReady();
+				verify(manager, times(2)).createTableAsync(eq(master), anyString(), anyString(), eq("shared"), any());
+			} finally {
+				reopened.close();
+			}
+		} finally {
+			if (shared.get() != null)
+				shared.get().close();
+			database.close();
+		}
+	}
+
+	@Test
+	@Timeout(10)
 	void sharedCreationFailureReachesBothPrefixesAndAllowsReopening() throws Exception {
 		var manager = mock(Dbh2AgentManager.class);
 		var master = mock(MasterAgent.class);
