@@ -562,4 +562,88 @@ public class TestAppLifecycleContract {
 		}
 	}
 
+	@Test
+	void acceptorSetIpResolvesSpecialAddressConsistently() {
+		var conf = new Zeze.Net.AcceptorConf(8080, "127.0.0.1");
+		var acceptor = new Acceptor(8080, "127.0.0.1");
+		var resolved = new Zeze.Net.AcceptorConf(8080, "@internal").getIp();
+		conf.setIp("@internal");
+		acceptor.setIp("@internal");
+		Assertions.assertEquals(resolved, conf.getIp());
+		Assertions.assertEquals(resolved, acceptor.getIp());
+		Assertions.assertEquals(resolved + "_8080", conf.getName());
+	}
+
+	@Test
+	void serviceManagerAgentRejectsRestartAfterStop() throws Exception {
+		var config = new Config();
+		config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
+		var agent = new Zeze.Services.ServiceManager.Agent(config);
+		agent.stop();
+		Assertions.assertThrows(IllegalStateException.class, agent::start);
+	}
+
+	@Test
+	void raftAgentRejectsStartAfterStopWithoutLeakingResendTask() throws Exception {
+		var raftConfig = Zeze.Raft.RaftConfig.loadFromSortedNames("-127.0.0.1_10004-127.0.0.1_10005-127.0.0.1_10006");
+		var config = new Config();
+		config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
+		var agent = new Zeze.Raft.Agent("StoppedRaftAgent", raftConfig, config);
+		var client = Objects.requireNonNull(agent.getClient());
+		agent.stop();
+		Assertions.assertThrows(IllegalStateException.class, client::start);
+		var resendField = Zeze.Raft.Agent.class.getDeclaredField("resendTask");
+		resendField.setAccessible(true);
+		Assertions.assertNull(resendField.get(agent));
+	}
+
+	@Test
+	void id128UdpClientOpenFailureDoesNotRetainClosedSocket() throws Exception {
+		var client = new Zeze.Services.ServiceManager.Id128UdpClient(null, "127.0.0.1", 0, () -> 1L);
+		try {
+			// port=0 在 DatagramSocket.connect 时抛 UncheckedIOException，不得残留已关闭 socket 引用。
+			Assertions.assertThrows(java.io.UncheckedIOException.class, client::start);
+			var udpField = Zeze.Services.ServiceManager.Id128UdpClient.class.getDeclaredField("udp");
+			udpField.setAccessible(true);
+			Assertions.assertNull(udpField.get(client));
+		} finally {
+			client.stop();
+		}
+	}
+
+	@Test
+	void redirectModuleGuardsUnboundAndDoubleBind() throws Exception {
+		var config = new Config();
+		config.setServiceManager("disable");
+		config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
+		var dbConf = new Config.DatabaseConf();
+		dbConf.setDatabaseType(Config.DbType.Memory);
+		dbConf.setDatabaseUrl("mem://redirect-guard-" + java.util.UUID.randomUUID());
+		config.getDatabaseConfMap().put("", dbConf);
+		var zeze = new Application("RedirectGuardTest", config);
+		var app = new AppBase() {
+			@Override
+			public Application getZeze() {
+				return zeze;
+			}
+		};
+		try {
+			var modules = app.createModules(new Class<?>[]{Zeze.Component.Timer.class});
+			var timer = (Zeze.Component.Timer)modules[0];
+			var redirectModule = (Zeze.Arch.Gen.GenModule.RedirectModule)timer;
+			// 未绑定前调用 redirect 方法抛明确 IllegalStateException（而非 NPE）。
+			var method = timer.getClass().getDeclaredMethod("redirectCancel", int.class, String.class);
+			method.setAccessible(true);
+			var invokeEx = Assertions.assertThrows(java.lang.reflect.InvocationTargetException.class,
+					() -> method.invoke(timer, 1, "t1"));
+			Assertions.assertInstanceOf(IllegalStateException.class, invokeEx.getCause());
+			// 绑定一次后再次绑定抛出 IllegalStateException。
+			var redirect = new Zeze.Arch.RedirectBase(null);
+			redirectModule.bindRedirect(redirect);
+			Assertions.assertThrows(IllegalStateException.class, () -> redirectModule.bindRedirect(redirect));
+		} finally {
+			app.stop();
+		}
+	}
+
 }

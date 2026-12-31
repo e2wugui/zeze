@@ -42,6 +42,11 @@ public final class ShutdownHook {
 		});
 	}
 
+	/**
+	 * 触发类加载并注册 JVM 停机钩子。
+	 * 配合 {@code log4j2.xml} 的 {@code shutdownHook="disable"}，供未启动 {@code Application}
+	 * 等框架宿主但需在进程退出时刷盘关闭日志的独立入口显式调用。
+	 */
 	public static void init() {
 		// 只用来确保上面的static块已执行
 	}

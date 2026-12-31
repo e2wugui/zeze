@@ -47,7 +47,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	// 事务内 setFetchSize 启用游标分批防大表 OOM，并局部关闭 idle_in_transaction_session_timeout 避免慢回调断连。
 	private long walkCursor(String sql, JdbcWalkRow row) throws Exception {
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(false);
 			try (var ps = conn.prepareStatement(sql)) {
 				try (var st = conn.createStatement()) {
@@ -153,7 +153,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 	public void renameTable(String tableOldName, String tableNewName) throws Exception {
 		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为已完成，均不存在则报错。
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			if (!tableExists(conn, tableOldName)) {
 				if (tableExists(conn, tableNewName))
@@ -180,7 +180,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 	@Override
 	public void relationalSql(String sql, Action1<ResultSet> handle) throws Exception {
 		assertGlobalLeaseValid();
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(sql)) {
 				try (var rs = ps.executeQuery()) {
@@ -201,7 +201,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				"DROP FUNCTION IF EXISTS _ZezeSetInUse_(INTEGER, BYTEA, INTEGER)",
 				"DROP FUNCTION IF EXISTS _ZezeClearInUse_(INTEGER, BYTEA, INTEGER)",
 		};
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(false);
 			for (var sql : drops) {
 				try (var ps = conn.prepareStatement(sql)) {
@@ -405,7 +405,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		@Override
 		public void setInUse(int localId, String global) {
 			for (int i = 0; i < 64; ++i) {
-				try (var conn = dataSource.getConnection()) {
+				try (var conn = requireDataSource().getConnection()) {
 					switch (callInUse(conn, "_ZezeSetInUse_", localId, global)) {
 						case 0:
 							return;
@@ -434,7 +434,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public int clearInUse(int localId, String global) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				return callInUse(conn, "_ZezeClearInUse_", localId, global);
 			} catch (SQLException e) {
 				throw Task.forceThrow(e);
@@ -443,7 +443,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public @Nullable DataWithVersion getDataWithVersion(ByteBuffer key) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement("SELECT data,version FROM _ZezeDataWithVersion_ WHERE id=?")) {
 					ps.setBytes(1, key.CopyIf());
@@ -468,7 +468,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			if (key.isEmpty())
 				throw new IllegalArgumentException("key is empty");
 
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareCall("{CALL _ZezeSaveDataWithSameVersion_(?,?,?,?)}")) {
 					ps.setBytes(1, key.CopyIf()); // in_id
@@ -494,7 +494,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		}
 
 		public OperatesPostgreSQL() {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				var tableDataWithVersionSql = "CREATE TABLE IF NOT EXISTS _ZezeDataWithVersion_(" +
 						"id BYTEA NOT NULL PRIMARY KEY, " +
@@ -541,7 +541,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var createRecordSql = "INSERT INTO _ZezeDataWithVersion_ VALUES(?,?,?) ON CONFLICT(id) DO NOTHING;";
 			var lockSql = "UPDATE _ZezeDataWithVersion_ SET version=EXTRACT(EPOCH FROM NOW())::bigint+" + LOCK_LEASE_SECONDS
 					+ " WHERE id=? AND version<=EXTRACT(EPOCH FROM NOW())::bigint;";
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(createRecordSql)) {
 					ps.setBytes(1, keyOfLock);
@@ -561,7 +561,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		@Override
 		public void unlock() {
 			var unlockSql = "UPDATE _ZezeDataWithVersion_ SET version=0 WHERE id=?";
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(unlockSql)) {
 					ps.setBytes(1, keyOfLock);
@@ -628,7 +628,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			if (r == null)
 				throw new IllegalStateException("relational table metadata missing: " + name);
 			keyColumns = r.currentKeyColumns;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				// 不依赖可关闭或本地化的警告。只有本次 CREATE 成功才允许跳过物理列核对。
 				try (var ps = conn.prepareStatement(r.createTableSql(false))) {
@@ -659,7 +659,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public long getSize() {
-			return dropped ? -1 : queryLong1(dataSource, "SELECT count(*) FROM " + name);
+			return dropped ? -1 : queryLong1(requireDataSource(), "SELECT count(*) FROM " + name);
 		}
 
 		@Override
@@ -683,7 +683,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				return;
 
 			var sql = "DROP TABLE IF EXISTS " + name;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					dropped = true; // set flag before real drop.
@@ -698,7 +698,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 		// 实际存在的物理列（幂等重放的判定目录）。表名由PG按DDL的同一规则解析。
 		private java.util.HashSet<String> getPhysicalColumns() throws SQLException {
 			var columns = new java.util.HashSet<String>();
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				try (var ps = conn.prepareStatement(SQL_PHYSICAL_COLUMNS)) {
 					ps.setString(1, name);
 					try (var rs = ps.executeQuery()) {
@@ -776,7 +776,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var sql = sb.toString();
 			logger.info("tryAlter {}", sql);
 
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.executeUpdate();
@@ -927,7 +927,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			// isNew 仅用来在Schemas比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
 			// create table if not exists 在表已存在时返回warning，由此检测isNew（原子性由数据库保证）。
 			var isNew = true;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				var sql = "CREATE TABLE IF NOT EXISTS " + name
 						+ "(id BYTEA NOT NULL PRIMARY KEY, value BYTEA NOT NULL)";
@@ -963,7 +963,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 		@Override
 		public long getSize() {
-			return dropped ? -1 : queryLong1(dataSource, "SELECT count(*) FROM " + name);
+			return dropped ? -1 : queryLong1(requireDataSource(), "SELECT count(*) FROM " + name);
 		}
 
 		@Override
@@ -987,7 +987,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				return;
 
 			var sql = "DROP TABLE IF EXISTS " + name;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					dropped = true; // set flag before real drop.
@@ -1007,7 +1007,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
 			var k = key.CopyIf();
 			byte[] v = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sqlFind)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sqlFind)) {
 				ps.setBytes(1, k);
 				try (var rs = ps.executeQuery()) {
 					if (rs.next())
@@ -1106,7 +1106,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var sql = "SELECT * FROM " + name + (exclusiveStartKey != null ? " WHERE id>?" : "")
 					+ " ORDER BY id LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1133,7 +1133,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var sql = "SELECT id FROM " + name + (exclusiveStartKey != null ? " WHERE id>?" : "")
 					+ " ORDER BY id LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1160,7 +1160,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var sql = "SELECT * FROM " + name + (exclusiveStartKey != null ? " WHERE id<?" : "")
 					+ " ORDER BY id DESC LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1187,7 +1187,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			var sql = "SELECT id FROM " + name + (exclusiveStartKey != null ? " WHERE id<?" : "")
 					+ " ORDER BY id DESC LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1227,7 +1227,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				+ "state SMALLINT NOT NULL, "
 				+ "seq BIGINT NOT NULL, "
 				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id))";
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(ddl)) {
 				ps.executeUpdate();
@@ -1248,7 +1248,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				+ LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID + ", "
 				+ LeaseFence.STATE_FLOOR + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) DO NOTHING";
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.setString(1, deploymentId);
@@ -1303,7 +1303,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 				+ LeaseFence.STATE_REVOKED + ", 0) ON CONFLICT (deployment_id, permission_epoch, slot_id) "
 				+ "DO UPDATE SET state=" + LeaseFence.STATE_REVOKED;
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
 				try (var ps = conn.prepareStatement(sql)) {
 					for (int slot = 0; slot < maxSlots; slot++) {
@@ -1339,7 +1339,7 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 
 	private long queryEstimatedSize(String name) {
 		// 与实际查询按同一 search_path、限定名和引号规则解析物理表。
-		return queryLong1(dataSource, "SELECT reltuples FROM pg_catalog.pg_class WHERE oid = pg_catalog.to_regclass(?)", name);
+		return queryLong1(requireDataSource(), "SELECT reltuples FROM pg_catalog.pg_class WHERE oid = pg_catalog.to_regclass(?)", name);
 	}
 
 	public static long queryLong1(DruidDataSource dataSource, String sql) {

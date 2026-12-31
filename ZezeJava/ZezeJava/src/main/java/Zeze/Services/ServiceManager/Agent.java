@@ -42,6 +42,8 @@ public final class Agent extends AbstractAgent {
 	private final ConcurrentHashMap<BServiceInfo, BServiceInfo> registers = new ConcurrentHashMap<>();
 
 	private @Nullable Threading threading;
+	private boolean started;
+	private boolean stopped;
 
 	public AgentClient getClient() {
 		return client;
@@ -51,8 +53,11 @@ public final class Agent extends AbstractAgent {
 	public void start() throws Exception {
 		lock();
 		try {
-			if (threading != null)
+			if (stopped)
+				throw new IllegalStateException("ServiceManager.Agent already stopped");
+			if (started)
 				return;
+			started = true;
 			prepareClient();
 			client.start();
 			if (tid128UdpClient != null)
@@ -310,6 +315,9 @@ public final class Agent extends AbstractAgent {
 		replay.close();
 		lock();
 		try {
+			if (stopped)
+				return;
+			stopped = true;
 			var errors = new Zeze.Util.Cleanup();
 			if (tid128UdpClient != null) {
 				errors.run(tid128UdpClient::stop);

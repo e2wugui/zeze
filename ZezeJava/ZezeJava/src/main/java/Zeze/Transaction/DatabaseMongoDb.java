@@ -44,9 +44,9 @@ import org.jspecify.annotations.Nullable;
 
 /** MongoDB 数据库后端：collection 承载 KV 表，会话事务落库，条件写实现 Operates。 */
 public class DatabaseMongoDb extends Database {
-	MongoClient mongoClient;
-	MongoDatabase mongoDatabase;
-	private ReadConcern findReadConcern;
+	volatile @Nullable MongoClient mongoClient;
+	volatile @Nullable MongoDatabase mongoDatabase;
+	private volatile @Nullable ReadConcern findReadConcern;
 
 	public DatabaseMongoDb(@Nullable Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
@@ -60,14 +60,36 @@ public class DatabaseMongoDb extends Database {
 	@Override
 	protected void startDatabase() {
 		var conf = getConf();
-		if (mongoClient == null)
-			mongoClient = MongoClients.create(conf.getDatabaseUrl());
+		var client = mongoClient;
+		if (client == null)
+			client = mongoClient = MongoClients.create(conf.getDatabaseUrl());
 		findReadConcern = switch (conf.getMongoFindReadConcern()) {
 		case MAJORITY -> ReadConcern.MAJORITY;
 		case LINEARIZABLE -> ReadConcern.LINEARIZABLE;
 		};
-		mongoDatabase = mongoClient.getDatabase(conf.getDatabaseName());
+		mongoDatabase = client.getDatabase(conf.getDatabaseName());
 		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesMongoDb());
+	}
+
+	private MongoClient requireClient() {
+		var client = mongoClient;
+		if (client == null)
+			throw new IllegalStateException("DatabaseMongoDb not started: " + getDatabaseUrl());
+		return client;
+	}
+
+	private MongoDatabase requireDatabase() {
+		var db = mongoDatabase;
+		if (db == null)
+			throw new IllegalStateException("DatabaseMongoDb not started: " + getDatabaseUrl());
+		return db;
+	}
+
+	private ReadConcern requireFindReadConcern() {
+		var concern = findReadConcern;
+		if (concern == null)
+			throw new IllegalStateException("DatabaseMongoDb not started: " + getDatabaseUrl());
+		return concern;
 	}
 
 	private static void closeAfterFailure(AutoCloseable resource, Throwable failure) {
@@ -89,15 +111,16 @@ public class DatabaseMongoDb extends Database {
 		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为上次重命名已完成，两者均不存在则报错。
 		var exists = new java.util.HashSet<String>();
-		for (var n : mongoDatabase.listCollectionNames())
+		var db = requireDatabase();
+		for (var n : db.listCollectionNames())
 			exists.add(n);
 		if (!exists.contains(tableOldName)) {
 			if (exists.contains(tableNewName))
 				return;
 			throw new IllegalStateException("renameTable: source collection not found: " + tableOldName);
 		}
-		var collection = mongoDatabase.getCollection(tableOldName);
-		collection.renameCollection(new MongoNamespace(mongoDatabase.getName(), tableNewName),
+		var collection = db.getCollection(tableOldName);
+		collection.renameCollection(new MongoNamespace(db.getName(), tableNewName),
 				new RenameCollectionOptions().dropTarget(false));
 	}
 
@@ -130,13 +153,13 @@ public class DatabaseMongoDb extends Database {
 			col = fenceCollection;
 			if (col == null) {
 				try {
-					mongoDatabase.createCollection(LeaseFence.TABLE_NAME);
+					requireDatabase().createCollection(LeaseFence.TABLE_NAME);
 				} catch (MongoCommandException e) {
 					if (e.getErrorCode() != 48)
 						throw e;
 				}
 				// ReadConcern.SNAPSHOT 由 TransactionOptions 控制，不强加到非事务点查/GC 上；强制主节点读与多数派写。
-				col = mongoDatabase.getCollection(LeaseFence.TABLE_NAME);
+				col = requireDatabase().getCollection(LeaseFence.TABLE_NAME);
 				var maj = col.withWriteConcern(WriteConcern.MAJORITY);
 				if (maj != null)
 					col = maj;
@@ -201,7 +224,7 @@ public class DatabaseMongoDb extends Database {
 		while (true) {
 			attempt++;
 			boolean sentinelMissing = false;
-			try (var session = mongoClient.startSession()) {
+			try (var session = requireClient().startSession()) {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
 						.writeConcern(WriteConcern.MAJORITY)
@@ -327,7 +350,7 @@ public class DatabaseMongoDb extends Database {
 		int attempt = 0;
 		while (true) {
 			attempt++;
-			try (var session = mongoClient.startSession()) {
+			try (var session = requireClient().startSession()) {
 				session.startTransaction(TransactionOptions.builder()
 						.readConcern(ReadConcern.SNAPSHOT)
 						.writeConcern(WriteConcern.MAJORITY)
@@ -377,7 +400,7 @@ public class DatabaseMongoDb extends Database {
 			int attempt = 0;
 			while (true) {
 				attempt++;
-				try (var session = mongoClient.startSession()) {
+				try (var session = requireClient().startSession()) {
 					session.startTransaction(TransactionOptions.builder()
 							.readConcern(ReadConcern.SNAPSHOT)
 							.writeConcern(WriteConcern.MAJORITY)
@@ -435,7 +458,7 @@ public class DatabaseMongoDb extends Database {
 
 	@Override
 	public Transaction beginTransaction() {
-		var session = mongoClient.startSession();
+		var session = requireClient().startSession();
 		try {
 			return new MongoTrans(session);
 		} catch (Throwable failure) {
@@ -446,15 +469,19 @@ public class DatabaseMongoDb extends Database {
 
 	@Override
 	protected void closeDatabase(Cleanup errors) {
-		if (mongoClient != null)
-			errors.run(mongoClient::close);
+		var client = mongoClient;
+		mongoClient = null;
+		mongoDatabase = null;
+		findReadConcern = null;
+		if (client != null)
+			errors.run(client::close);
 	}
 
 	// 多数派失联或分区旧 Primary 下 LINEARIZABLE 读会阻塞，设置服务端上限避免驱动默认 socketTimeoutMS=0 无限挂死
 	private static final long POINT_READ_MAX_TIME_MS = 5_000L;
 
 	private boolean supportsLinearizableRead() {
-		var desc = mongoClient.getClusterDescription();
+		var desc = requireClient().getClusterDescription();
 		return desc != null && (desc.getType() == ClusterType.REPLICA_SET
 				|| desc.getType() == ClusterType.SHARDED
 				|| desc.getType() == ClusterType.LOAD_BALANCED);
@@ -612,7 +639,7 @@ public class DatabaseMongoDb extends Database {
 			this.name = name;
 			var isNew = true;
 			try {
-				mongoDatabase.createCollection(name);
+				requireDatabase().createCollection(name);
 			} catch (MongoCommandException e) {
 				if (e.getErrorCode() == 48)
 					isNew = false; // collection 已经存在。
@@ -620,7 +647,7 @@ public class DatabaseMongoDb extends Database {
 					throw e;
 			}
 			this.isNew = isNew;
-			var col = mongoDatabase.getCollection(name);
+			var col = requireDatabase().getCollection(name);
 			var prim = col.withReadPreference(ReadPreference.primary());
 			this.collection = prim != null ? prim : col;
 		}
@@ -644,7 +671,7 @@ public class DatabaseMongoDb extends Database {
 				return null;
 
 			var filter = Filters.eq("_id", key.CopyIf());
-			var iterable = readCollection(findReadConcern).find(filter);
+			var iterable = readCollection(requireFindReadConcern()).find(filter);
 			if (supportsLinearizableRead()) {
 				var timed = iterable.maxTime(POINT_READ_MAX_TIME_MS, TimeUnit.MILLISECONDS);
 				if (timed != null)

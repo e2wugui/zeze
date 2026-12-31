@@ -38,7 +38,7 @@ import org.jspecify.annotations.Nullable;
 public class DatabaseDynamoDb extends Database {
 	private static final Logger logger = LogManager.getLogger(DatabaseDynamoDb.class);
 
-	private AmazonDynamoDB dynamoDbClient;
+	private volatile @Nullable AmazonDynamoDB dynamoDbClient;
 
 	public DatabaseDynamoDb(@Nullable Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
@@ -67,10 +67,19 @@ public class DatabaseDynamoDb extends Database {
 				.build();
 	}
 
+	private AmazonDynamoDB requireClient() {
+		var client = dynamoDbClient;
+		if (client == null)
+			throw new IllegalStateException("DatabaseDynamoDb not started: " + getDatabaseUrl());
+		return client;
+	}
+
 	@Override
 	protected void closeDatabase(Cleanup errors) {
-		if (dynamoDbClient != null)
-			errors.run(dynamoDbClient::shutdown);
+		var client = dynamoDbClient;
+		dynamoDbClient = null;
+		if (client != null)
+			errors.run(client::shutdown);
 	}
 
 	@Override
@@ -133,7 +142,7 @@ public class DatabaseDynamoDb extends Database {
 							? Map.of(":oldv", new AttributeValue().withB(java.nio.ByteBuffer.wrap(oldBytes)))
 							: null);
 			try {
-				dynamoDbClient.putItem(req);
+				requireClient().putItem(req);
 			} catch (ConditionalCheckFailedException e) {
 				return KV.create(version, false); // 并发修改/插入：调用方(schemasCompatible)重读重试。
 			}
@@ -159,7 +168,7 @@ public class DatabaseDynamoDb extends Database {
 			// TransactWriteItems 单请求上限 100 项，分批提交仅保证单批原子，需上层控制关联记录集规模。
 			for (var begin = 0; begin < writes.size(); begin += TRANSACT_WRITE_ITEMS_MAX) {
 				var items = writes.subList(begin, Math.min(begin + TRANSACT_WRITE_ITEMS_MAX, writes.size()));
-				dynamoDbClient.transactWriteItems(new TransactWriteItemsRequest().withTransactItems(items));
+				requireClient().transactWriteItems(new TransactWriteItemsRequest().withTransactItems(items));
 			}
 			writes.clear();
 		}
@@ -205,7 +214,7 @@ public class DatabaseDynamoDb extends Database {
 			keySchemas.add(keySchema);
 			var provisionedThroughput = new ProvisionedThroughput(10L, 10L);
 			try {
-				dynamoDbClient.createTable(attributeDefinitions, name, keySchemas, provisionedThroughput);
+				requireClient().createTable(attributeDefinitions, name, keySchemas, provisionedThroughput);
 				isNew = true;
 			} catch (ResourceInUseException exists) {
 				isNew = false;
@@ -223,7 +232,7 @@ public class DatabaseDynamoDb extends Database {
 		public void waitReady() {
 			var deadline = System.currentTimeMillis() + 60_000;
 			while (true) {
-				var status = dynamoDbClient.describeTable(name).getTable().getTableStatus();
+				var status = requireClient().describeTable(name).getTable().getTableStatus();
 				if (TableStatus.ACTIVE.toString().equals(status) || TableStatus.UPDATING.toString().equals(status))
 					return;
 				if (System.currentTimeMillis() > deadline)
@@ -249,7 +258,7 @@ public class DatabaseDynamoDb extends Database {
 			var req = new GetItemRequest(name, keyPrimary);
 			// 必须使用强一致读，避免记录跨进程接管后冷读到过期副本。
 			req.setConsistentRead(true);
-			var item = dynamoDbClient.getItem(req).getItem();
+			var item = requireClient().getItem(req).getItem();
 			if (item == null)
 				return null;
 
@@ -282,7 +291,7 @@ public class DatabaseDynamoDb extends Database {
 			req.setConsistentRead(true);
 			long count = 0;
 			while (true) {
-				var scanResult = dynamoDbClient.scan(req);
+				var scanResult = requireClient().scan(req);
 				for (var item : scanResult.getItems()) {
 					var key = copyIf(item.get("key").getB());
 					var value = copyIf(item.get("value").getB());
@@ -312,7 +321,7 @@ public class DatabaseDynamoDb extends Database {
 			req.setConsistentRead(true);
 			long count = 0;
 			while (true) {
-				var scanResult = dynamoDbClient.scan(req);
+				var scanResult = requireClient().scan(req);
 				for (var item : scanResult.getItems()) {
 					var key = copyIf(item.get("key").getB());
 					count++; // 中断项计入返回值，与其他后端对齐

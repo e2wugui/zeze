@@ -23,7 +23,7 @@ public class Acceptor extends ReentrantLock {
 	}
 
 	public final void setIp(@Nullable String ip) {
-		this.ip = ip != null ? ip : "";
+		this.ip = AcceptorConf.resolveIp(ip != null ? ip : "");
 	}
 
 	public final int getPort() {

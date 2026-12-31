@@ -144,14 +144,16 @@ public class TestJdbcConstructionResources {
 			var db = construct(backend, conf(url, true));
 			assertNull(db.dataSource);
 			db.start();
+			var dataSource = db.requireDataSource();
 			try (db) {
 				assertEquals(0, state.opened.get());
-				assertFalse(db.dataSource.isClosed());
+				assertFalse(dataSource.isClosed());
 				// Druid ignores close() before init(). Exercise the first actual pool use as well.
-				db.dataSource.init();
+				dataSource.init();
 				assertTrue(state.opened.get() > 0);
 			}
-			assertTrue(db.dataSource.isClosed());
+			assertNull(db.dataSource);
+			assertTrue(dataSource.isClosed());
 			assertEquals(state.opened.get(), state.closed.get());
 		} finally {
 			states.remove(url);

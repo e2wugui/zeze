@@ -53,8 +53,8 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	public final Application zeze;
 	private final String producerGroup;
 	private final ClientConfig clientConfig = new ClientConfig();
-	private TransactionMQProducer producer;
-	private ThreadPoolExecutor checkExecutor;
+	private volatile @Nullable TransactionMQProducer producer;
+	private @Nullable ThreadPoolExecutor checkExecutor;
 	private @Nullable TimerFuture<?> tSentCleanFuture;
 	// stop 幂等标志：确保 liveInstances 递减与停机动作只执行一次
 	private final AtomicBoolean stopped = new AtomicBoolean();
@@ -72,32 +72,34 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	synchronized void prepareClient() {
 		if (stopped.get() || checkExecutor != null)
 			throw new IllegalStateException("Producer already started or stopped");
-		if (producer == null)
-			producer = new TransactionMQProducer(producerGroup);
-		ClientConfigs.copyRoutingIdentity(clientConfig, producer);
-		producer.setTransactionListener(this);
-		checkExecutor = new ThreadPoolExecutor(2, 5, 100, TimeUnit.SECONDS, new ArrayBlockingQueue<>(2000),
+		var p = producer;
+		if (p == null)
+			p = producer = new TransactionMQProducer(producerGroup);
+		ClientConfigs.copyRoutingIdentity(clientConfig, p);
+		p.setTransactionListener(this);
+		var executor = new ThreadPoolExecutor(2, 5, 100, TimeUnit.SECONDS, new ArrayBlockingQueue<>(2000),
 				r -> new Thread(r, "client-transaction-msg-check-thread"));
+		checkExecutor = executor;
 		int count = liveInstances.incrementAndGet();
 		if (count > 1)
 			logger.warn("RocketMQ.Producer: {} live instances, ensure a single producer per group ({})", count, producerGroup);
-		producer.setExecutorService(checkExecutor);
+		p.setExecutorService(executor);
 	}
 
 	public synchronized void start() throws MQClientException {
 		if (stopped.get() || checkExecutor != null)
 			throw new IllegalStateException("Producer already started or stopped");
-		// 按配置校验 tSent 所在数据库非 Memory，避免重启丢失回查记录
-		var dbConf = zeze.getConfig().getDatabaseConfMap()
-			.get(zeze.getConfig().getTableConf(_tSent.getName()).getDatabaseName());
-		if (dbConf != null && dbConf.getDatabaseType() == Config.DbType.Memory)
-			throw new IllegalStateException("RocketMQ.Producer tSent must reside in a persistent database,"
-					+ " but its DatabaseConf is Memory (tSent 数据随进程重启灭失，重启前已提交本地事务的半消息"
-					+ "回查恒 UNKNOW 被 broker 回查耗尽丢弃；默认DatabaseConf即Memory，漏配数据库的应用静默落入)。"
-					+ "请为tSent显式配置持久库。 producerGroup=" + producerGroup);
 		try {
+			// 按配置校验 tSent 所在数据库非 Memory，避免重启丢失回查记录
+			var dbConf = zeze.getConfig().getDatabaseConfMap()
+				.get(zeze.getConfig().getTableConf(_tSent.getName()).getDatabaseName());
+			if (dbConf != null && dbConf.getDatabaseType() == Config.DbType.Memory)
+				throw new IllegalStateException("RocketMQ.Producer tSent must reside in a persistent database,"
+						+ " but its DatabaseConf is Memory (tSent 数据随进程重启灭失，重启前已提交本地事务的半消息"
+						+ "回查恒 UNKNOW 被 broker 回查耗尽丢弃；默认DatabaseConf即Memory，漏配数据库的应用静默落入)。"
+						+ "请为tSent显式配置持久库。 producerGroup=" + producerGroup);
 			prepareClient();
-			producer.start();
+			getProducer().start();
 			tSentCleanFuture = TaskSpec.ofAction(this::cleanExpiredTSent)
 					.scheduleAtPeriodNow(3, 30, 24 * 60 * 60 * 1000);
 		} catch (Throwable failure) {
@@ -115,18 +117,24 @@ public class Producer extends AbstractProducer implements TransactionListener {
 		if (!stopped.compareAndSet(false, true))
 			return;
 		var errors = new Zeze.Util.Cleanup();
-		if (tSentCleanFuture != null)
-			errors.run(() -> tSentCleanFuture.cancel(false));
-		if (checkExecutor != null) {
-			errors.run(checkExecutor::shutdown);
+		var cleanFuture = tSentCleanFuture;
+		tSentCleanFuture = null;
+		if (cleanFuture != null)
+			errors.run(() -> cleanFuture.cancel(false));
+		var executor = checkExecutor;
+		checkExecutor = null;
+		if (executor != null) {
+			errors.run(executor::shutdown);
 			errors.run(() -> {
-				if (!checkExecutor.awaitTermination(STOP_AWAIT_MILLIS, TimeUnit.MILLISECONDS))
+				if (!executor.awaitTermination(STOP_AWAIT_MILLIS, TimeUnit.MILLISECONDS))
 					logger.warn("RocketMQ.Producer transaction check executor not drained in {}ms", STOP_AWAIT_MILLIS);
 			});
 		}
-		if (producer != null)
-			errors.run(producer::shutdown);
-		if (checkExecutor != null)
+		var p = producer;
+		producer = null;
+		if (p != null)
+			errors.run(p::shutdown);
+		if (executor != null)
 			liveInstances.decrementAndGet();
 		var state = zeze.getStartState();
 		if (state == Application.StartState.eUninitialized || state == Application.StartState.eStopped)
@@ -135,9 +143,10 @@ public class Producer extends AbstractProducer implements TransactionListener {
 	}
 
 	public TransactionMQProducer getProducer() {
-		if (producer == null)
-			throw new IllegalStateException("Producer has not started");
-		return producer;
+		var p = producer;
+		if (stopped.get() || p == null)
+			throw new IllegalStateException("Producer is not running");
+		return p;
 	}
 
 	/**

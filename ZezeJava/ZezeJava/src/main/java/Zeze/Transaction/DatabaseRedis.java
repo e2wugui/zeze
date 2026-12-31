@@ -32,7 +32,7 @@ import redis.clients.jedis.params.SetParams;
 public class DatabaseRedis extends Database {
 	private static final Logger logger = LogManager.getLogger(DatabaseRedis.class);
 
-	private JedisPool pool;
+	private volatile @Nullable JedisPool pool;
 
 	public DatabaseRedis(@Nullable Application zeze, Config.DatabaseConf conf) {
 		super(zeze, conf);
@@ -47,18 +47,28 @@ public class DatabaseRedis extends Database {
 			config.setMaxTotal(1024); // 并发连接上限,默认8
 			config.setMaxIdle(8); // 空闲连接上限,默认8
 			config.setMaxWait(Duration.ofMillis(10_000)); // 等待可用连接的时长上限,超时会抛JedisConnectionException,默认-1表示没有超时
-			pool = new JedisPool(config, new URI(getDatabaseUrl()));
+		var p = new JedisPool(config, new URI(getDatabaseUrl()));
+		pool = p;
 		} catch (URISyntaxException e) {
 			throw Task.forceThrow(e);
 		}
-		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesRedis(pool));
+		setDirectOperates(conf.isDisableOperates() ? new NullOperates() : new OperatesRedis(requirePool()));
+	}
+
+	private JedisPool requirePool() {
+		var p = pool;
+		if (p == null)
+			throw new IllegalStateException("DatabaseRedis not started: " + getDatabaseUrl());
+		return p;
 	}
 
 	@Override
 	protected void closeDatabase(Cleanup errors) {
 		logger.info("close: {}", getDatabaseUrl());
-		if (pool != null)
-			errors.run(pool::close);
+		var p = pool;
+		pool = null;
+		if (p != null)
+			errors.run(p::close);
 	}
 
 	@Override
@@ -68,7 +78,7 @@ public class DatabaseRedis extends Database {
 
 	@Override
 	public Transaction beginTransaction() {
-		return new RedisTransaction(pool);
+		return new RedisTransaction(requirePool());
 	}
 
 	public static final class RedisTransaction implements Transaction {
@@ -155,7 +165,7 @@ public class DatabaseRedis extends Database {
 
 		@Override
 		public @Nullable ByteBuffer find(ByteBuffer key) {
-			try (var jedis = pool.getResource()) {
+			try (var jedis = requirePool().getResource()) {
 				var value = jedis.hget(keyOfSet, key.CopyIf());
 				return value != null ? ByteBuffer.Wrap(value) : null;
 			}
@@ -178,7 +188,7 @@ public class DatabaseRedis extends Database {
 		public long walk(TableWalkHandleRaw callback) throws Exception {
 			var count = 0L;
 			var cursor = ScanParams.SCAN_POINTER_START_BINARY;
-			try (var jedis = pool.getResource()) {
+			try (var jedis = requirePool().getResource()) {
 				while (true) {
 					var result = jedis.hscan(keyOfSet, cursor);
 					for (var entry : result.getResult()) {
@@ -273,7 +283,7 @@ public class DatabaseRedis extends Database {
 		// 全局启动锁租期（秒），兼顾启动期表迁移耗时与崩溃后自动过期恢复。
 		private static final int LOCK_LEASE_SECONDS = 600;
 
-		private JedisPool pool;
+		private final JedisPool pool;
 		private final ReentrantLockHelper lockHelper = new ReentrantLockHelper();
 
 		public OperatesRedis(JedisPool pool) {

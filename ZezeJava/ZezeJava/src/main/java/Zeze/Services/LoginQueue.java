@@ -287,7 +287,7 @@ public class LoginQueue extends AbstractLoginQueue {
 		var s = so.getService();
 		if (s == null)
 			throw new IllegalStateException("socket has no service");
-		var maxConnections = s.getConfig().getMaxConnections();
+		var maxConnections = s.getMaxConnections();
 		if (queuedCount.get() < maxConnections) {
 			allocateLock.lock();
 			try {

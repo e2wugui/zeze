@@ -1,15 +1,24 @@
 // auto-generated @formatter:off
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank implements Zeze.Arch.Gen.GenModule.RedirectModule {
-    private Zeze.Arch.RedirectBase _redirect_;
+    private volatile Zeze.Arch.@Nullable RedirectBase _redirect_;
+
+    private Zeze.Arch.RedirectBase requireRedirect() {
+        var redirect = _redirect_;
+        if (redirect == null)
+            throw new IllegalStateException("Redirect is not bound: " + getClass().getName());
+        return redirect;
+    }
 
     @Override
     public Zeze.Arch.RedirectFuture<Long> removeRank(int hash, Zeze.Builtin.Game.Rank.BConcurrentKey keyHint, long roleId) {
         var _f_ = new Zeze.Arch.RedirectFuture<Long>();
         try {
+            var _redirect_ = requireRedirect();
             var _t_ = _redirect_.choiceHash(this, hash, getConcurrentLevel(keyHint.getRankType()));
             if (_t_ == null) { // local: loop-back
                 return _redirect_.runFuture(Zeze.Transaction.TransactionLevel.Serializable,
@@ -64,6 +73,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank implements Zeze.Arch
     public Zeze.Arch.RedirectFuture<Long> updateRank(int hash, Zeze.Builtin.Game.Rank.BConcurrentKey keyHint, long roleId, Zeze.Transaction.Bean value) {
         var _f_ = new Zeze.Arch.RedirectFuture<Long>();
         try {
+            var _redirect_ = requireRedirect();
             var _t_ = _redirect_.choiceHash(this, hash, getConcurrentLevel(keyHint.getRankType()));
             if (_t_ == null) { // local: loop-back
                 return _redirect_.runFuture(Zeze.Transaction.TransactionLevel.Serializable,
@@ -124,9 +134,11 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank implements Zeze.Arch
     @Override
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public void bindRedirect(Zeze.Arch.RedirectBase redirect) {
+        if (_redirect_ != null)
+            throw new IllegalStateException("Redirect already bound: " + getClass().getName());
         _redirect_ = redirect;
 
-        _redirect_.handles.put("Zeze.Game.Rank:removeRank", new Zeze.Arch.RedirectHandle(
+        redirect.handles.put("Zeze.Game.Rank:removeRank", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.Serializable, (_hash_, _params_) -> {
                 Zeze.Builtin.Game.Rank.BConcurrentKey keyHint;
                 long roleId;
@@ -142,7 +154,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank implements Zeze.Arch
                     roleId = 0;
                 return super.removeRank(_hash_, keyHint, roleId);
             }, null, 0));
-        _redirect_.handles.put("Zeze.Game.Rank:updateRank", new Zeze.Arch.RedirectHandle(
+        redirect.handles.put("Zeze.Game.Rank:updateRank", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.Serializable, (_hash_, _params_) -> {
                 Zeze.Builtin.Game.Rank.BConcurrentKey keyHint;
                 long roleId;

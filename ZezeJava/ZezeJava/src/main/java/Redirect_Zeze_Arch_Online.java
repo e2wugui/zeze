@@ -1,13 +1,22 @@
 // auto-generated @formatter:off
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 @NullMarked
 public class Redirect_Zeze_Arch_Online extends Zeze.Arch.Online implements Zeze.Arch.Gen.GenModule.RedirectModule {
-    private Zeze.Arch.RedirectBase _redirect_;
+    private volatile Zeze.Arch.@Nullable RedirectBase _redirect_;
+
+    private Zeze.Arch.RedirectBase requireRedirect() {
+        var redirect = _redirect_;
+        if (redirect == null)
+            throw new IllegalStateException("Redirect is not bound: " + getClass().getName());
+        return redirect;
+    }
 
     @Override
     protected void redirectRemoveLocal(int serverId, String account) {
+        var _redirect_ = requireRedirect();
         var _t_ = _redirect_.choiceServer(this, serverId, false);
         if (_t_ == null) { // local: loop-back
             _redirect_.runVoid(Zeze.Transaction.TransactionLevel.None,
@@ -40,9 +49,11 @@ public class Redirect_Zeze_Arch_Online extends Zeze.Arch.Online implements Zeze.
     @Override
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
     public void bindRedirect(Zeze.Arch.RedirectBase redirect) {
+        if (_redirect_ != null)
+            throw new IllegalStateException("Redirect already bound: " + getClass().getName());
         _redirect_ = redirect;
 
-        _redirect_.handles.put("Zeze.Arch.Online:redirectRemoveLocal", new Zeze.Arch.RedirectHandle(
+        redirect.handles.put("Zeze.Arch.Online:redirectRemoveLocal", new Zeze.Arch.RedirectHandle(
             Zeze.Transaction.TransactionLevel.None, (_hash_, _params_) -> {
                 String account;
                 var _b_ = _params_.Wrap();

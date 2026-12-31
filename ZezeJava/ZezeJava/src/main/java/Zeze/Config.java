@@ -485,7 +485,7 @@ public final class Config {
 			localConf.setDatabaseUrl(localName);
 			localConf.setDatabaseType(DbType.RocksDb);
 			localConf.setDisableOperates(true);
-			map.put(localName, DatabaseRocksDb.createLocal(zeze, localConf));
+			map.put(localName, new DatabaseRocksDb(zeze, localConf));
 		}
 	}
 
@@ -494,8 +494,12 @@ public final class Config {
 	}
 
 	public void clearInUse(HashMap<String, Database> databases) {
+		clearInUse(databases.values());
+	}
+
+	public void clearInUse(Iterable<Database> databases) {
 		// 不close：实例所有权在调用方（Application.stop的db.close步骤自会关）。
-		for (var db : databases.values())
+		for (var db : databases)
 			db.requireDirectOperates().clearInUse(getServerId(), getGlobalCoordinatorHostNameOrAddress());
 	}
 
@@ -503,20 +507,23 @@ public final class Config {
 		// 清理所有用户配置的数据库，不构造也不触碰自动生成的本地 RocksDB。
 		var created = new ArrayList<Database>();
 		int started = 0;
-		DatabaseProvider provider = null;
+		var providers = new java.util.EnumMap<DbType, DatabaseProvider>(DbType.class);
+		var startedProviders = new ArrayList<DatabaseProvider>();
 		var errors = new Zeze.Util.Cleanup();
 		try {
 			for (var dbConf : getDatabaseConfMap().values()) {
 				if (dbConf.databaseType == DbType.Dbh2) {
-					if (provider == null)
-						provider = DatabaseProvider.load(DbType.Dbh2);
+					var provider = providers.computeIfAbsent(dbConf.databaseType, DatabaseProvider::load);
 					created.add(provider.createDatabase(null, this, dbConf));
 				} else
 					created.add(createDatabase(zeze, dbConf));
 			}
-			if (provider != null) {
+			if (!providers.isEmpty()) {
 				Task.tryInitThreadPool(this, null, null);
-				provider.start();
+				for (var provider : providers.values()) {
+					provider.start();
+					startedProviders.add(provider);
+				}
 			}
 			for (var db : created) {
 				db.start();
@@ -525,11 +532,11 @@ public final class Config {
 			for (var db : created)
 				errors.run(() -> db.requireDirectOperates().clearInUse(getServerId(), getGlobalCoordinatorHostNameOrAddress()));
 		} catch (Throwable failure) {
-			errors = new Zeze.Util.Cleanup(failure);
+			errors.add(failure);
 		} finally {
 			while (started > 0)
 				errors.run(created.get(--started)::close);
-			if (provider != null)
+			for (var provider : startedProviders.reversed())
 				errors.run(provider::stop);
 		}
 		errors.throwIfFailed();

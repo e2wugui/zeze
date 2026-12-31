@@ -72,12 +72,15 @@ public final class Agent {
 	public boolean dispatchProtocolToInternalThreadPool;
 	private volatile int pendingLimit = -1; // -1 表示不限制（非严格并发保护）
 	private @Nullable Future<?> resendTask;
+	private boolean started;
 	// stop 时置位且不可复位；配合 send/sendForWait 注册 pending 后的二次检查，保证所有已注册请求都能被排空或补完成。
 	private volatile boolean stopped;
 	// 一次性重发窗口配置告警标志
 	private final AtomicBoolean warnedResendNeverTrigger = new AtomicBoolean();
 
 	private @Nullable Action1<Agent> onSetLeader;
+	// 锁序：startLock -> mutex -> client.lock()；stop() 仅持 mutex，不阻塞于启动期首发现等待。
+	private final Lock startLock = new ReentrantLock();
 	private final Lock mutex = new ReentrantLock();
 	private final @Nullable ProxyAgent proxyAgent;
 
@@ -474,25 +477,52 @@ public final class Agent {
 				StopServerConnector::new, null, TransactionLevel.None, DispatchMode.Normal));
 	}
 
-	private void startClient() {
-		if (proxyAgent != null) {
-			proxyAgent.addAgent(this);
-			var firstNode = raftConfig.getNodes().values().iterator().next();
-			var firstLeader = proxyAgent.getLeader(firstNode);
-			if (firstLeader == null)
-				throw new IllegalStateException("proxy leader not found, node not configured with proxy: "
-						+ firstNode.getName());
-			leader = firstLeader;
-			logger.info("proxy first leader {} {}_{}",
-					firstLeader.getName(), firstLeader.getConnector().getHostNameOrAddress(), firstLeader.getConnector().getPort());
-			// 预先建立全部代理节点连接，供后续 GetLeader 首发现使用。
-			for (var node : raftConfig.getNodes().values())
-				proxyAgent.getLeader(node);
+	private void startClient(Zeze.Util.Action0 startNet) throws Exception {
+		startLock.lock();
+		try {
+			mutex.lock();
+			try {
+				if (stopped)
+					throw new IllegalStateException("Raft Agent already stopped: " + getName());
+				if (started)
+					return;
+				started = true;
+			} finally {
+				mutex.unlock();
+			}
+			try {
+				startNet.run();
+				if (proxyAgent != null) {
+					proxyAgent.addAgent(this);
+					var firstNode = raftConfig.getNodes().values().iterator().next();
+					var firstLeader = proxyAgent.getLeader(firstNode);
+					if (firstLeader == null)
+						throw new IllegalStateException("proxy leader not found, node not configured with proxy: "
+								+ firstNode.getName());
+					leader = firstLeader;
+					logger.info("proxy first leader {} {}_{}",
+							firstLeader.getName(), firstLeader.getConnector().getHostNameOrAddress(), firstLeader.getConnector().getPort());
+					// 预先建立全部代理节点连接，供后续 GetLeader 首发现使用。
+					for (var node : raftConfig.getNodes().values())
+						proxyAgent.getLeader(node);
+					// 代理模式下在协议工厂注册完成后主动并行查询 Leader，加速首个请求命中真实 Leader。
+					discoverLeaderByGetLeader();
+				}
+				mutex.lock();
+				try {
+					if (stopped)
+						throw new IllegalStateException("Raft Agent stopped during start: " + getName());
+					resendTask = TaskSpec.ofAction(this::resend).schedulePeriodNow(1000, 1000);
+				} finally {
+					mutex.unlock();
+				}
+			} catch (Throwable failure) {
+				new Zeze.Util.Cleanup(failure).run(this::stop);
+				throw failure;
+			}
+		} finally {
+			startLock.unlock();
 		}
-		// 代理模式下在协议工厂注册完成后主动并行查询 Leader，加速首个请求命中真实 Leader。
-		if (proxyAgent != null)
-			discoverLeaderByGetLeader();
-		resendTask = TaskSpec.ofAction(this::resend).schedulePeriodNow(1000, 1000);
 	}
 
 	// 代理模式首发现超时预算；耗尽无权威应答时在 ProxyAgent 标记短窗免疫。
@@ -820,16 +850,8 @@ public final class Agent {
 		}
 
 		@Override
-		public synchronized void start() throws Exception {
-			if (agent.resendTask != null)
-				return;
-			try {
-				super.start();
-				agent.startClient();
-			} catch (Throwable failure) {
-				new Zeze.Util.Cleanup(failure).run(agent::stop);
-				throw failure;
-			}
+		public void start() throws Exception {
+			agent.startClient(super::start);
 		}
 
 		public Agent getAgent() {

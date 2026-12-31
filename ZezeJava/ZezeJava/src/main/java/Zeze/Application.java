@@ -840,10 +840,10 @@ public final class Application extends ReentrantLock {
 					startDatabase(db);
 			}
 			if ("true".equalsIgnoreCase(System.getProperty(Daemon.propertyNameClearInUse))) {
-				conf.clearInUse(databases);
+				conf.clearInUse(startedDatabases);
 			}
 
-			for (var db : databases.values()) {
+			for (var db : startedDatabases) {
 				db.requireDirectOperates().setInUse(serverId, conf.getGlobalCoordinatorHostNameOrAddress());
 				databasesInUse.add(db);
 			}
@@ -1105,8 +1105,6 @@ public final class Application extends ReentrantLock {
 		}
 		databasesInUse.clear();
 	}
-
-	// 隔离各停机步骤的异常，保证剩余资源仍能释放。
 
 	public void checkpointRun() {
 		// 单次快照读取，避免 stop 在判空与调用间清空字段。

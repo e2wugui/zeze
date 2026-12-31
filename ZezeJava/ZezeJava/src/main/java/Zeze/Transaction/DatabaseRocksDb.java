@@ -22,18 +22,9 @@ public class DatabaseRocksDb extends Database {
 	private volatile @Nullable RocksDatabase rocksDb;
 	// 写选项由 DatabaseUrl 的 ?sync=true 决定（默认普通写）。
 	private final boolean sync;
-	private WriteOptions writeOptions;
+	private volatile @Nullable WriteOptions writeOptions;
 
 	public DatabaseRocksDb(@Nullable Application zeze, Config.DatabaseConf conf) {
-		this(zeze, conf, false);
-	}
-
-	/** 本地表库的目录在 Application.start 清理，随后才能打开。 */
-	public static DatabaseRocksDb createLocal(Application zeze, Config.DatabaseConf conf) {
-		return new DatabaseRocksDb(zeze, conf, true);
-	}
-
-	private DatabaseRocksDb(@Nullable Application zeze, Config.DatabaseConf conf, boolean deferred) {
 		super(zeze, conf);
 
 		// DatabaseUrl 支持 ?sync=true：homePath/.lock 文件名不能带 query，用前剥离。
@@ -51,8 +42,6 @@ public class DatabaseRocksDb extends Database {
 		}
 		sync = syncWrite;
 		this.homePath = homePath;
-		if (deferred)
-			setDirectOperates(new NullOperates());
 	}
 
 	@Override
@@ -75,12 +64,25 @@ public class DatabaseRocksDb extends Database {
 		return db;
 	}
 
+	private WriteOptions requireWriteOptions() {
+		var options = writeOptions;
+		if (options == null)
+			throw new IllegalStateException("database not opened: " + getDatabaseUrl());
+		return options;
+	}
+
 	@Override
 	protected void closeDatabase(Cleanup errors) {
 		logger.info("Close: {}", getDatabaseUrl());
 		var db = rocksDb;
+		rocksDb = null;
+		writeOptions = null;
 		if (db != null && !db.isClosed()) {
-			errors.run(() -> db.getRocksDb().syncWal());
+			try {
+				db.getRocksDb().syncWal();
+			} catch (RocksDBException e) {
+				logger.warn("RocksDB syncWal failed on close: {}", getDatabaseUrl(), e);
+			}
 			errors.run(db::close);
 		}
 	}
@@ -190,7 +192,7 @@ public class DatabaseRocksDb extends Database {
 				return;
 
 			// 写选项由 DatabaseUrl 的 ?sync=true 决定（默认普通写），本地缓存库恒普通写。
-			var options = writeOptions;
+			var options = requireWriteOptions();
 			if (verifyAction != null) {
 				lock();
 				try {
@@ -522,7 +524,7 @@ public class DatabaseRocksDb extends Database {
 				var value = ByteBuffer.Allocate(5 + 9 + dv.data.size());
 				dv.encode(value);
 				// schemas 版本记录与事务提交同选项（?sync=true 决定，默认普通写；见类头注释）。
-				table.put(writeOptions, key.Bytes, key.ReadIndex, key.size(), value.Bytes, value.ReadIndex, value.size());
+				table.put(requireWriteOptions(), key.Bytes, key.ReadIndex, key.size(), value.Bytes, value.ReadIndex, value.size());
 				return KV.create(version, true);
 			} catch (RocksDBException e) {
 				throw Task.forceThrow(e);

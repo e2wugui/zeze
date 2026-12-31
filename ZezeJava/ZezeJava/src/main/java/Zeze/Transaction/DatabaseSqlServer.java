@@ -44,7 +44,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 	public void renameTable(String oldName, String newName) throws Exception {
 		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为已完成，均不存在则报错。
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			if (!tableExists(conn, oldName)) {
 				if (tableExists(conn, newName))
 					return;
@@ -73,7 +73,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				"DROP PROCEDURE IF EXISTS _ZezeSetInUse_",
 				"DROP PROCEDURE IF EXISTS _ZezeClearInUse_",
 		};
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(false);
 			try {
 				for (var sql : drops) {
@@ -124,7 +124,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			var lockSql = "UPDATE _ZezeDataWithVersion_ SET version=DATEDIFF_BIG(second, '1970-01-01', SYSUTCDATETIME())+"
 					+ LOCK_LEASE_SECONDS
 					+ " WHERE id=? AND version<=DATEDIFF_BIG(second, '1970-01-01', SYSUTCDATETIME())";
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 				try (var cmd = connection.prepareStatement(createRecordSql)) {
 					cmd.setBytes(1, keyOfLock);
@@ -143,7 +143,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		@Override
 		public void unlock() {
 			var unlockSql = "UPDATE _ZezeDataWithVersion_ SET version=0 WHERE id=?";
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 				try (var cmd = connection.prepareStatement(unlockSql)) {
 					cmd.setBytes(1, keyOfLock);
@@ -158,7 +158,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		public void setInUse(int localId, String global) {
 			// 并发首启可能触发 1205 死锁，有限次重试。
 			for (int i = 0; i < 64; ++i) {
-				try (var connection = dataSource.getConnection()) {
+				try (var connection = requireDataSource().getConnection()) {
 					connection.setAutoCommit(true);
 					try (var cmd = connection.prepareCall("{CALL _ZezeSetInUse_(?, ?, ?)}")) {
 						cmd.setInt(1, localId);
@@ -197,7 +197,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		@Override
 		public int clearInUse(int localId, String global) {
 			for (int i = 0; i < 64; ++i) {
-				try (var connection = dataSource.getConnection()) {
+				try (var connection = requireDataSource().getConnection()) {
 					connection.setAutoCommit(true);
 					try (var cmd = connection.prepareCall("{CALL _ZezeClearInUse_(?, ?, ?)}")) {
 						cmd.setInt(1, localId);
@@ -218,7 +218,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 		@Override
 		public @Nullable DataWithVersion getDataWithVersion(ByteBuffer key) {
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 				String sql = "SELECT data,version FROM _ZezeDataWithVersion_ WHERE id=?";
 				try (var cmd = connection.prepareStatement(sql)) {
@@ -243,7 +243,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (key.isEmpty())
 				throw new IllegalArgumentException("key is empty.");
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 				try (var cmd = connection.prepareCall(saveDataWithSameVersionCall)) {
 					cmd.setBytes(1, key.CopyIf()); // @id
@@ -269,7 +269,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 		}
 
 		public OperatesSqlServer() {
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(false);
 				try {
 					String TableDataWithVersion = "BEGIN TRY "
@@ -521,7 +521,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			this.name = name;
 
 			// isNew 仅用来在Schemas比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				DatabaseMetaData meta = connection.getMetaData();
 				try (ResultSet resultSet = meta.getTables(null, null, this.name, new String[]{"TABLE"})) {
 					isNew = !resultSet.next();
@@ -530,7 +530,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				throw Task.forceThrow(e);
 			}
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "BEGIN TRY "
@@ -558,7 +558,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				return null;
 
 			var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT value FROM " + getName() + " WHERE id = ?";
@@ -649,7 +649,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (dropped)
 				return 0;
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT id,value FROM " + getName();
@@ -681,7 +681,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (dropped)
 				return 0;
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT id FROM " + getName();
@@ -712,7 +712,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (dropped || proposeLimit <= 0)
 				return null;
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT top (?) id,value FROM " + getName()
@@ -743,7 +743,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (dropped || proposeLimit <= 0)
 				return null;
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT top (?) id FROM " + getName()
@@ -774,7 +774,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (dropped || proposeLimit <= 0)
 				return null;
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT top (?) id,value FROM " + getName()
@@ -805,7 +805,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 			if (dropped || proposeLimit <= 0)
 				return null;
 
-			try (var connection = dataSource.getConnection()) {
+			try (var connection = requireDataSource().getConnection()) {
 				connection.setAutoCommit(true);
 
 				String sql = "SELECT top (?) id FROM " + getName()
@@ -843,7 +843,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				return;
 
 			var sql = "DROP TABLE IF EXISTS " + name;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					dropped = true; // set flag before real drop.
@@ -857,13 +857,13 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 
 		@Override
 		public long getSize() {
-			return dropped ? -1 : queryLong1(dataSource, "SELECT count_big(*) FROM " + name);
+			return dropped ? -1 : queryLong1(requireDataSource(), "SELECT count_big(*) FROM " + name);
 		}
 
 		@Override
 		public long getSizeApproximation() {
 			return dropped ? -1 :
-					queryLong1(dataSource, "SELECT p.rows FROM sys.partitions p WHERE p.object_id = OBJECT_ID('"
+					queryLong1(requireDataSource(), "SELECT p.rows FROM sys.partitions p WHERE p.object_id = OBJECT_ID('"
 							+ name + "') AND p.index_id IN (0, 1);"); // -- 0=堆表, 1=聚集索引
 		}
 	}
@@ -894,7 +894,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				+ "END TRY BEGIN CATCH "
 				+ "IF ERROR_NUMBER() <> 2714 BEGIN ; THROW; END "
 				+ "END CATCH";
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(ddl)) {
 				ps.executeUpdate();
@@ -923,7 +923,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				+ "IF ERROR_NUMBER() NOT IN (2627, 2601) BEGIN ; THROW; END "
 				+ "END CATCH";
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.setString(1, deploymentId);
@@ -983,7 +983,7 @@ public final class DatabaseSqlServer extends DatabaseJdbc {
 				+ "WHEN NOT MATCHED THEN INSERT (deployment_id, permission_epoch, slot_id, state, seq) "
 				+ "VALUES (s.deployment_id, s.permission_epoch, s.slot_id, " + LeaseFence.STATE_REVOKED + ", 0);";
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
 				try (var ps = conn.prepareStatement(sql)) {
 					for (int slot = 0; slot < maxSlots; slot++) {

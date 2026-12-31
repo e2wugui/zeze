@@ -14,16 +14,20 @@ public final class Cleanup {
 		failure = cause;
 	}
 
+	public void add(Throwable error) {
+		if (error instanceof InterruptedException)
+			Thread.currentThread().interrupt();
+		if (failure == null)
+			failure = error;
+		else if (failure != error)
+			failure.addSuppressed(error);
+	}
+
 	public void run(Action0 action) {
 		try {
 			action.run();
 		} catch (Throwable error) {
-			if (error instanceof InterruptedException)
-				Thread.currentThread().interrupt();
-			if (failure == null)
-				failure = error;
-			else if (failure != error)
-				failure.addSuppressed(error);
+			add(error);
 		}
 	}
 

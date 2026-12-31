@@ -288,13 +288,18 @@ public final class GenModule extends ReentrantLock {
 		sb.appendLine("// auto-generated @" + "formatter:off");
 		sb.appendLine();
 		sb.appendLine("import org.jspecify.annotations.NullMarked;");
-		if (overrides.stream().anyMatch(m -> m.getDefineString().contains("@Nullable")
-			|| Gen.instance.getTypeName(m.method.getAnnotatedReturnType()).contains("@Nullable")))
-			sb.appendLine("import org.jspecify.annotations.Nullable;");
+		sb.appendLine("import org.jspecify.annotations.Nullable;");
 		sb.appendLine();
 		sb.appendLine("@NullMarked");
 		sb.appendLine("public class {} extends {} implements Zeze.Arch.Gen.GenModule.RedirectModule {", genClassName, moduleClass.getName());
-		sb.appendLine("    private Zeze.Arch.RedirectBase _redirect_;");
+		sb.appendLine("    private volatile Zeze.Arch.@Nullable RedirectBase _redirect_;");
+		sb.appendLine();
+		sb.appendLine("    private Zeze.Arch.RedirectBase requireRedirect() {");
+		sb.appendLine("        var redirect = _redirect_;");
+		sb.appendLine("        if (redirect == null)");
+		sb.appendLine("            throw new IllegalStateException(\"Redirect is not bound: \" + getClass().getName());");
+		sb.appendLine("        return redirect;");
+		sb.appendLine("    }");
 		sb.appendLine();
 
 		int moduleId = moduleClass.getField("ModuleId").getInt(null);
@@ -347,6 +352,7 @@ public final class GenModule extends ReentrantLock {
 					sb.appendLine("{}try {", prefix);
 					prefix = "            ";
 				}
+				sb.appendLine("{}var _redirect_ = requireRedirect();", prefix);
 
 				choiceTargetRunLoopback(sb, m, returnName, prefix);
 
@@ -448,7 +454,7 @@ public final class GenModule extends ReentrantLock {
 				sb.appendLine();
 
 				// Handles
-				sbHandles.appendLine("        _redirect_.handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
+				sbHandles.appendLine("        redirect.handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
 				sbHandles.appendLine("            Zeze.Transaction.TransactionLevel.{}, (_hash_, _params_) -> {", m.transactionLevel);
 				boolean genLocal = false;
 				for (int i = 0; i < m.inputParameters.size(); ++i) {
@@ -504,6 +510,8 @@ public final class GenModule extends ReentrantLock {
 		sb.appendLine("    @Override");
 		sb.appendLine("    @SuppressWarnings({\"unchecked\", \"RedundantSuppression\"})");
 		sb.appendLine("    public void bindRedirect(Zeze.Arch.RedirectBase redirect) {");
+		sb.appendLine("        if (_redirect_ != null)");
+		sb.appendLine("            throw new IllegalStateException(\"Redirect already bound: \" + getClass().getName());");
 		sb.appendLine("        _redirect_ = redirect;");
 		sb.appendLine();
 		sb.append(sbHandles.toString());
@@ -611,7 +619,7 @@ public final class GenModule extends ReentrantLock {
 		sb.appendLine();
 
 		// handles
-		sbHandles.appendLine("        _redirect_.handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
+		sbHandles.appendLine("        redirect.handles.put(\"{}:{}\", new Zeze.Arch.RedirectHandle(", moduleFullName, m.method.getName());
 		sbHandles.appendLine("            Zeze.Transaction.TransactionLevel.{}, (_hash_, _params_) -> {", m.transactionLevel);
 		if (!m.inputParameters.isEmpty()) {
 			sbHandles.appendLine("                var _b_ = _params_.Wrap();");

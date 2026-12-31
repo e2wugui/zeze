@@ -20,7 +20,14 @@ import org.jspecify.annotations.Nullable;
 
 /** JDBC 数据库公共基类：统一 Druid 连接池配置与 JdbcTrans 连接事务的借还管理。 */
 public abstract class DatabaseJdbc extends Database {
-	protected DruidDataSource dataSource;
+	protected volatile @Nullable DruidDataSource dataSource;
+
+	protected final DruidDataSource requireDataSource() {
+		var ds = dataSource;
+		if (ds == null)
+			throw new IllegalStateException("DatabaseJdbc not started: " + getDatabaseUrl());
+		return ds;
+	}
 
 	// JDBC walk流式抓取的逐行回调（MySQL walkStreamed与PG walkCursor共用）：
 	// 返回false中断walk，计数语义遵循Database.AbstractKVTable.walk契约。
@@ -125,7 +132,7 @@ public abstract class DatabaseJdbc extends Database {
 									   ZezeCounter.LongObserver counter) {
 		// 统计最后执行，保证连接先归还，查询或回调异常优先于统计异常。
 		try (var ignored = selectTimer(counter);
-			 var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			 var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 			setParams(ps, 1, key.getParams());
 			try (var rs = ps.executeQuery()) {
 				if (!rs.next())
@@ -165,7 +172,7 @@ public abstract class DatabaseJdbc extends Database {
 												@Nullable SQLStatement start, int proposeLimit,
 												TableWalkDatabaseHandle callback) throws Exception {
 		var sql = relationalWalkSql(name, keyColumns, mode, start) + " LIMIT ?";
-		try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+		try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 			int limitIndex = 1;
 			if (start != null) {
 				setParams(ps, 1, start.getParams());
@@ -184,15 +191,17 @@ public abstract class DatabaseJdbc extends Database {
 
 	@Override
 	protected void closeDatabase(Cleanup errors) {
-		if (dataSource != null)
-			errors.run(dataSource::close);
+		var ds = dataSource;
+		dataSource = null;
+		if (ds != null)
+			errors.run(ds::close);
 	}
 
 	@Override
 	public Transaction beginTransaction() {
 		Connection conn = null;
 		try {
-			conn = dataSource.getConnection();
+			conn = requireDataSource().getConnection();
 			return new JdbcTrans(conn);
 		} catch (SQLException e) {
 			// JdbcTrans 构造失败时归还已借连接，防止连接池泄漏。
@@ -274,7 +283,7 @@ public abstract class DatabaseJdbc extends Database {
 		ensureFloorSentinelRow(deploymentId);
 		for (int attempt = 1; attempt <= 16; attempt++) {
 			boolean sentinelMissing = false;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
 				try {
 					try (var qps = conn.prepareStatement(sqlSelectFloorForShare())) {
@@ -369,7 +378,7 @@ public abstract class DatabaseJdbc extends Database {
 		// 阶段一（短事务）：原子推进单调底线哨兵并立即提交释放行 X 锁，与并发 activateFenceSlot 严格串行且不跨 DELETE 持锁。
 		boolean floorAdvanced = false;
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
 				try {
 					advanceFloorSentinel(conn, deploymentId, minActiveEpoch);
@@ -409,7 +418,7 @@ public abstract class DatabaseJdbc extends Database {
 		for (int batch = 0; batch < 10_000; batch++) {
 			int deleted = -1;
 			for (int attempt = 1; attempt <= 16; attempt++) {
-				try (var conn = dataSource.getConnection()) {
+				try (var conn = requireDataSource().getConnection()) {
 					conn.setAutoCommit(true);
 					try (var ps = conn.prepareStatement(chunkSql)) {
 						ps.setString(1, deploymentId);

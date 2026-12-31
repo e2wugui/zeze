@@ -34,7 +34,8 @@ public class Id128UdpClient {
 	private final @Nullable AbstractAgent agent;
 	private final String ip;
 	private final int port;
-	private DatagramSocket udp;
+	private volatile @Nullable DatagramSocket udp;
+	private boolean started;
 	private boolean stopped;
 	private final Thread worker = new Thread(this::run, "Id128UdpClient");
 	private final ConcurrentHashMap<String, FutureNode> currentFuture = new ConcurrentHashMap<>();
@@ -54,35 +55,42 @@ public class Id128UdpClient {
 	}
 
 	// 独立客户端也支持调用方自行驱动收发，不开启 worker。
-	private void openSocket() throws IOException {
+	private DatagramSocket openSocket() throws IOException {
 		if (stopped)
 			throw new IllegalStateException("client stopped");
-		if (udp != null)
-			return;
+		var existing = udp;
+		if (existing != null)
+			return existing;
 		var address = InetAddress.getByName(ip);
-		udp = new DatagramSocket();
+		var socket = new DatagramSocket();
 		try {
-			udp.connect(address, port);
-			udp.setSoTimeout(eSoTimeoutTick);
-			worker.setDaemon(true);
-			worker.setPriority(Thread.NORM_PRIORITY + 2);
-			worker.setUncaughtExceptionHandler((__, e) -> logger.error("uncaught exception", e));
+			socket.connect(address, port);
+			socket.setSoTimeout(eSoTimeoutTick);
 		} catch (IOException | RuntimeException | Error e) {
-			udp.close();
+			socket.close();
 			throw e;
 		}
+		udp = socket;
+		return socket;
 	}
 
 	public synchronized void start() throws IOException {
-		openSocket();
-		if (!worker.isAlive()) {
-			try {
-				worker.start();
-			} catch (Throwable failure) {
-				udp.close();
-				stopped = true;
-				throw failure;
-			}
+		if (stopped)
+			throw new IllegalStateException("client stopped");
+		if (started)
+			return;
+		var socket = openSocket();
+		worker.setDaemon(true);
+		worker.setPriority(Thread.NORM_PRIORITY + 2);
+		worker.setUncaughtExceptionHandler((__, e) -> logger.error("uncaught exception", e));
+		try {
+			worker.start();
+			started = true;
+		} catch (Throwable failure) {
+			stopped = true;
+			udp = null;
+			socket.close();
+			throw failure;
 		}
 	}
 
@@ -97,8 +105,9 @@ public class Id128UdpClient {
 	}
 
 	public synchronized FutureNode allocateFuture(String globalName, int allocateCount) {
+		final DatagramSocket socket;
 		try {
-			openSocket();
+			socket = openSocket();
 		} catch (IOException | IllegalStateException e) {
 			var failed = new FutureNode(allocateCount);
 			failed.setException(e);
@@ -136,7 +145,7 @@ public class Id128UdpClient {
 				r.encode(bb);
 				// udp 已 connect，无需指定目标地址
 				var udpPacket = new DatagramPacket(bb.Bytes, bb.ReadIndex, bb.size());
-				udp.send(udpPacket);
+				socket.send(udpPacket);
 				} catch (Exception e) {
 					current.setException(e);
 					// 标记已完成，避免超时检查器重复处理。
@@ -156,11 +165,15 @@ public class Id128UdpClient {
 		// 先关入队，再等worker和清理。关闭后allocateFuture不能再发布待处理节点。
 		synchronized (this) {
 			stopped = true;
-			if (udp != null)
-				udp.close();
+			var socket = udp;
+			if (socket != null)
+				socket.close();
 		}
 		worker.interrupt();
 		worker.join();
+		synchronized (this) {
+			udp = null;
+		}
 		// worker 已停止，为所有在途节点补置异常以防调用方永久阻塞。
 		var stopped = new IllegalStateException("client stopped");
 		for (var futureNode : currentFuture.values())
@@ -187,9 +200,9 @@ public class Id128UdpClient {
 		var buf = new byte[1472];
 		var p = new DatagramPacket(buf, buf.length);
 
-		while (!udp.isClosed()) {
+		for (var socket = udp; socket != null && !socket.isClosed(); socket = udp) {
 			try {
-				udp.receive(p);
+				socket.receive(p);
 				var bb = ByteBuffer.Wrap(p.getData(), p.getOffset(), p.getLength());
 				while (!bb.isEmpty()) {
 					var rpc = new AllocateId128();
@@ -242,8 +255,9 @@ public class Id128UdpClient {
 
 	// 单线程
 	private void processTick() {
+		var socket = udp;
 		var now = System.currentTimeMillis();
-		if (now - lastProcessTickTime >= eSoTimeoutTick) {
+		if (socket != null && now - lastProcessTickTime >= eSoTimeoutTick) {
 			lastProcessTickTime = now;
 			var bb = ByteBuffer.Allocate();
 			var futureNodesGuard = new ArrayList<FutureNode>();
@@ -264,7 +278,7 @@ public class Id128UdpClient {
 						r.encode(bb);
 						if (bb.size() > eMaxUdpPacketSize) {
 							var udpPacket = new DatagramPacket(bb.Bytes, bb.ReadIndex, bb.size());
-							udp.send(udpPacket);
+							socket.send(udpPacket);
 							sentCount = futureNodesGuard.size(); // 推进已发送边界
 							bb.ReadIndex = 0;
 							bb.WriteIndex = 0;
@@ -273,7 +287,7 @@ public class Id128UdpClient {
 				}
 				if (!bb.isEmpty()) {
 					var udpPacket = new DatagramPacket(bb.Bytes, bb.ReadIndex, bb.size());
-					udp.send(udpPacket);
+					socket.send(udpPacket);
 					sentCount = futureNodesGuard.size();
 				}
 				futureNodesGuard.clear();

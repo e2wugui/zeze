@@ -359,9 +359,21 @@ public class Service extends ReentrantLock {
 		socketOptions.setNoDelay(defaults == null || !Boolean.FALSE.equals(defaults.getNoDelay()));
 	}
 
-	/** 声明配置。实际端点及有效选项由 Service 持有，运行期通过本实例访问。 */
+	/**
+	 * 声明配置（可能被多个 Service 共享，切勿修改其中的选项或端点）。
+	 * 运行期实际端点及有效选项由 Service 持有，请通过本实例的 {@link #getSocketOptions()}、
+	 * {@link #getHandshakeOptions()}、{@link #getMaxConnections()} 等方法访问。
+	 */
 	public ServiceConf getConfig() {
 		return config;
+	}
+
+	public int getMaxConnections() {
+		return config.getMaxConnections();
+	}
+
+	public @Nullable String getHaProxyKey() {
+		return config.getHaProxyKey();
 	}
 
 	public final LongSupplier getSessionIdGenerator() {

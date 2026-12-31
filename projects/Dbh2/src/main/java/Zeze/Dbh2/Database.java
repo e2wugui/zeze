@@ -47,7 +47,7 @@ import org.jspecify.annotations.Nullable;
 public class Database extends Zeze.Transaction.Database {
 	private final String masterName;
 	private final String databaseName;
-	private MasterAgent masterAgent;
+	private volatile @Nullable MasterAgent masterAgent;
 	private final Dbh2AgentManager dbh2AgentManager;
 	private final ConcurrentHashMap<String, Dbh2Table> tables = new ConcurrentHashMap<>();
 	private volatile @Nullable Dbh2Table fenceTable;
@@ -72,6 +72,13 @@ public class Database extends Zeze.Transaction.Database {
 		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesDbh2());
 	}
 
+	private MasterAgent requireMasterAgent() {
+		var agent = masterAgent;
+		if (agent == null)
+			throw new IllegalStateException("Dbh2 Database not started: " + getDatabaseUrl());
+		return agent;
+	}
+
 	public Dbh2AgentManager getAgentManager() {
 		return dbh2AgentManager;
 	}
@@ -85,7 +92,7 @@ public class Database extends Zeze.Transaction.Database {
 			var r = new SetInUse();
 			r.Argument.setLocalId(localId);
 			r.Argument.setGlobal(global);
-			r.SendForWait(masterAgent.getService().GetSocket()).await();
+			r.SendForWait(requireMasterAgent().getService().GetSocket()).await();
 			switch (IModule.getErrorCode(r.getResultCode())) {
 			case BSetInUse.eSuccess:
 				return;
@@ -111,7 +118,7 @@ public class Database extends Zeze.Transaction.Database {
 			var r = new ClearInUse();
 			r.Argument.setLocalId(localId);
 			r.Argument.setGlobal(global);
-			r.SendForWait(masterAgent.getService().GetSocket()).await();
+			r.SendForWait(requireMasterAgent().getService().GetSocket()).await();
 			return IModule.getErrorCode(r.getResultCode());
 		}
 
@@ -121,7 +128,7 @@ public class Database extends Zeze.Transaction.Database {
 			r.Argument.setKey(new Binary(key));
 			r.Argument.setData(new Binary(data));
 			r.Argument.setVersion(version);
-			r.SendForWait(masterAgent.getService().GetSocket()).await();
+			r.SendForWait(requireMasterAgent().getService().GetSocket()).await();
 			var error = IModule.getErrorCode(r.getResultCode());
 			return switch (error) {
 				case BSaveDataWithSameVersion.eSuccess -> KV.create(r.Result.getVersion(), true);
@@ -134,7 +141,7 @@ public class Database extends Zeze.Transaction.Database {
 		public @Nullable DataWithVersion getDataWithVersion(ByteBuffer key) {
 			var r = new GetDataWithVersion();
 			r.Argument.setKey(new Binary(key));
-			r.SendForWait(masterAgent.getService().GetSocket()).await();
+			r.SendForWait(requireMasterAgent().getService().GetSocket()).await();
 			var error = IModule.getErrorCode(r.getResultCode());
 			if (error == BGetDataWithVersion.eDataNotExists)
 				return null;
@@ -151,7 +158,7 @@ public class Database extends Zeze.Transaction.Database {
 			if (heldLockId.get() != null)
 				return false;
 			var r = new TryLock();
-			r.SendForWait(masterAgent.getService().GetSocket()).await();
+			r.SendForWait(requireMasterAgent().getService().GetSocket()).await();
 			if (r.getResultCode() != 0) {
 				logger.info("TryLock error={}", IModule.getErrorCode(r.getResultCode()));
 				return false;
@@ -171,7 +178,7 @@ public class Database extends Zeze.Transaction.Database {
 			try {
 				var r = new UnLock();
 				r.Argument.setLockId(lockId);
-				r.SendForWait(masterAgent.getService().GetSocket()).await();
+				r.SendForWait(requireMasterAgent().getService().GetSocket()).await();
 				if (r.getResultCode() != 0)
 					logger.warn("UnLock rejected lockId={} error={}", lockId, IModule.getErrorCode(r.getResultCode()));
 			} finally {
@@ -366,7 +373,7 @@ public class Database extends Zeze.Transaction.Database {
 
 	private void reloadFenceRoutesQuietly() {
 		try {
-			dbh2AgentManager.reload(masterAgent, masterName, databaseName, LeaseFence.TABLE_NAME);
+			dbh2AgentManager.reload(requireMasterAgent(), masterName, databaseName, LeaseFence.TABLE_NAME);
 		} catch (Throwable ignored) {
 		}
 	}
@@ -382,6 +389,7 @@ public class Database extends Zeze.Transaction.Database {
 
 	@Override
 	protected void closeDatabase(Cleanup errors) {
+		masterAgent = null;
 		var ft = fenceTable;
 		fenceTable = null;
 		if (ft != null)
@@ -496,53 +504,53 @@ public class Database extends Zeze.Transaction.Database {
 
 		@Override
 		public long walk(TableWalkHandleRaw callback) throws Exception {
-			return dbh2AgentManager.walk(masterAgent, masterName, databaseName,
+			return dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName,
 					table.getName(), callback, false, prefix);
 		}
 
 		@Override
 		public long walkKey(TableWalkKeyRaw callback) throws Exception {
-			return dbh2AgentManager.walkKey(masterAgent, masterName, databaseName,
+			return dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName,
 					table.getName(), callback, false, prefix);
 		}
 
 		@Override
 		public long walkDesc(TableWalkHandleRaw callback) throws Exception {
-			return dbh2AgentManager.walk(masterAgent, masterName, databaseName,
+			return dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName,
 					table.getName(), callback, true, prefix);
 		}
 
 		@Override
 		public long walkKeyDesc(TableWalkKeyRaw callback) throws Exception {
-			return dbh2AgentManager.walkKey(masterAgent, masterName, databaseName,
+			return dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName,
 					table.getName(), callback, true, prefix);
 		}
 
 		@Override
 		public @Nullable ByteBuffer walk(@Nullable ByteBuffer exclusiveStartKey,
 										 int proposeLimit, TableWalkHandleRaw callback) throws Exception {
-			return removePrefix(dbh2AgentManager.walk(masterAgent, masterName, databaseName, table.getName(),
+			return removePrefix(dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName, table.getName(),
 					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, false, prefix));
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkKey(@Nullable ByteBuffer exclusiveStartKey,
 											int proposeLimit, TableWalkKeyRaw callback) throws Exception {
-			return removePrefix(dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, table.getName(),
+			return removePrefix(dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName, table.getName(),
 					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, false, prefix));
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkDesc(@Nullable ByteBuffer exclusiveStartKey,
 											 int proposeLimit, TableWalkHandleRaw callback) throws Exception {
-			return removePrefix(dbh2AgentManager.walk(masterAgent, masterName, databaseName, table.getName(),
+			return removePrefix(dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName, table.getName(),
 					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, true, prefix));
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkKeyDesc(@Nullable ByteBuffer exclusiveStartKey,
 												int proposeLimit, TableWalkKeyRaw callback) throws Exception {
-			return removePrefix(dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, table.getName(),
+			return removePrefix(dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName, table.getName(),
 					exclusiveStartKey != null ? addPrefix(exclusiveStartKey) : null, proposeLimit, callback, true, prefix));
 		}
 	}
@@ -568,14 +576,15 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		private BBucketMeta.Data locateBucketConsistent(String tableName, Binary key) {
-			if (masterAgent == null)
+			var agent = masterAgent;
+			if (agent == null)
 				return dbh2AgentManager.locateBucketMeta(null, masterName, databaseName, tableName, key);
 			var snapshot = tableRouteSnapshots.computeIfAbsent(tableName,
-					t -> dbh2AgentManager.getTableBucketsSnapshot(masterAgent, masterName, databaseName, t));
+					t -> dbh2AgentManager.getTableBucketsSnapshot(agent, masterName, databaseName, t));
 			var bucket = snapshot != null ? snapshot.locate(key) : null;
 			return bucket != null
 					? bucket
-					: dbh2AgentManager.locateBucketMeta(masterAgent, masterName, databaseName, tableName, key);
+					: dbh2AgentManager.locateBucketMeta(agent, masterName, databaseName, tableName, key);
 		}
 
 		/** 暂存写入，事务结束前不得修改或覆盖 {@code key} 和 {@code value} 的有效字节。 */
@@ -735,9 +744,9 @@ public class Database extends Zeze.Transaction.Database {
 				return;
 			}
 			if (remainingMs >= MasterAgent.CREATE_TABLE_TIMEOUT_MS)
-				dbh2AgentManager.createTableAsync(masterAgent, masterName, databaseName, name, callback);
+				dbh2AgentManager.createTableAsync(requireMasterAgent(), masterName, databaseName, name, callback);
 			else
-				dbh2AgentManager.createTableAsync(masterAgent, masterName, databaseName, name, callback, (int)remainingMs);
+				dbh2AgentManager.createTableAsync(requireMasterAgent(), masterName, databaseName, name, callback, (int)remainingMs);
 		}
 
 		@Override
@@ -774,7 +783,7 @@ public class Database extends Zeze.Transaction.Database {
 			final int maxExceptionReloads = 4;
 			while (true) {
 				var bucketMeta = dbh2AgentManager.locateBucketMeta(
-						Database.this.masterAgent, Database.this.masterName,
+						Database.this.requireMasterAgent(), Database.this.masterName,
 						Database.this.databaseName, name, bKey);
 				var agent = dbh2AgentManager.openBucket(bucketMeta.getRaftConfig());
 				Dbh2Agent.GetResult res;
@@ -795,10 +804,10 @@ public class Database extends Zeze.Transaction.Database {
 						throw Task.forceThrow(ex);
 					try {
 						dbh2AgentManager.reload(
-								Database.this.masterAgent, Database.this.masterName,
+								Database.this.requireMasterAgent(), Database.this.masterName,
 								Database.this.databaseName, name);
 						var nextMeta = dbh2AgentManager.locateBucketMeta(
-								Database.this.masterAgent, Database.this.masterName,
+								Database.this.requireMasterAgent(), Database.this.masterName,
 								Database.this.databaseName, name, bKey);
 						if (!sameBucketRoute(bucketMeta, nextMeta)) {
 							exceptionReloads++;
@@ -831,7 +840,7 @@ public class Database extends Zeze.Transaction.Database {
 					}
 				}
 				dbh2AgentManager.reload(
-						Database.this.masterAgent, Database.this.masterName,
+						Database.this.requireMasterAgent(), Database.this.masterName,
 						Database.this.databaseName, name);
 				attempt++;
 			}
@@ -852,45 +861,45 @@ public class Database extends Zeze.Transaction.Database {
 
 		@Override
 		public long walk(TableWalkHandleRaw callback) throws Exception {
-			return dbh2AgentManager.walk(masterAgent, masterName, databaseName, name, callback, false, null);
+			return dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName, name, callback, false, null);
 		}
 
 		@Override
 		public long walkKey(TableWalkKeyRaw callback) throws Exception {
-			return dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, name, callback, false, null);
+			return dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName, name, callback, false, null);
 		}
 
 		@Override
 		public long walkDesc(TableWalkHandleRaw callback) throws Exception {
-			return dbh2AgentManager.walk(masterAgent, masterName, databaseName, name, callback, true, null);
+			return dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName, name, callback, true, null);
 		}
 
 		@Override
 		public long walkKeyDesc(TableWalkKeyRaw callback) throws Exception {
-			return dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, name, callback, true, null);
+			return dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName, name, callback, true, null);
 		}
 
 		@Override
 		public @Nullable ByteBuffer walk(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit, TableWalkHandleRaw callback) throws Exception {
-			return dbh2AgentManager.walk(masterAgent, masterName, databaseName, name,
+			return dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName, name,
 					exclusiveStartKey, proposeLimit, callback, false, null);
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkKey(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit, TableWalkKeyRaw callback) throws Exception {
-			return dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, name,
+			return dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName, name,
 					exclusiveStartKey, proposeLimit, callback, false, null);
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkDesc(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit, TableWalkHandleRaw callback) throws Exception {
-			return dbh2AgentManager.walk(masterAgent, masterName, databaseName, name,
+			return dbh2AgentManager.walk(requireMasterAgent(), masterName, databaseName, name,
 					exclusiveStartKey, proposeLimit, callback, true, null);
 		}
 
 		@Override
 		public @Nullable ByteBuffer walkKeyDesc(@Nullable ByteBuffer exclusiveStartKey, int proposeLimit, TableWalkKeyRaw callback) throws Exception {
-			return dbh2AgentManager.walkKey(masterAgent, masterName, databaseName, name,
+			return dbh2AgentManager.walkKey(requireMasterAgent(), masterName, databaseName, name,
 					exclusiveStartKey, proposeLimit, callback, true, null);
 		}
 

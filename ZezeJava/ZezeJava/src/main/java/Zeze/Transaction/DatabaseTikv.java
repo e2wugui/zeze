@@ -37,10 +37,10 @@ import org.tikv.txn.TwoPhaseCommitter;
  * 提供前缀隔离的 KV 表与 Operates 实现；两种模式的数据不能互通。
  */
 public class DatabaseTikv extends Database {
-	private TiConfiguration config;
-	private TiSession session;
-	private @Nullable RawKVClient client;
-	private @Nullable KVClient txnClient;
+	private volatile @Nullable TiConfiguration config;
+	private volatile @Nullable TiSession session;
+	private volatile @Nullable RawKVClient client;
+	private volatile @Nullable KVClient txnClient;
 	private final boolean distTxn; // 是否启用分布式事务. 注意两种模式的数据不能互通
 	private volatile @Nullable TikvTable fenceTable;
 
@@ -51,16 +51,31 @@ public class DatabaseTikv extends Database {
 
 	@Override
 	protected void startDatabase() {
-		config = distTxn ? TiConfiguration.createDefault(getDatabaseUrl())
+		var cfg = distTxn ? TiConfiguration.createDefault(getDatabaseUrl())
 				: TiConfiguration.createRawDefault(getDatabaseUrl());
 		if (!distTxn)
-			config.setEnableAtomicForCAS(true);
-		session = TiSession.create(config);
+			cfg.setEnableAtomicForCAS(true);
+		config = cfg;
+		var s = session = TiSession.create(cfg);
 		if (distTxn)
-			txnClient = session.createKVClient();
+			txnClient = s.createKVClient();
 		else
-			client = session.createRawClient();
+			client = s.createRawClient();
 		setDirectOperates(getConf().isDisableOperates() ? new NullOperates() : new OperatesTikv());
+	}
+
+	private TiConfiguration requireConfig() {
+		var cfg = config;
+		if (cfg == null)
+			throw new IllegalStateException("DatabaseTikv not started: " + getDatabaseUrl());
+		return cfg;
+	}
+
+	private TiSession requireSession() {
+		var s = session;
+		if (s == null)
+			throw new IllegalStateException("DatabaseTikv not started: " + getDatabaseUrl());
+		return s;
 	}
 
 	@Override
@@ -129,11 +144,12 @@ public class DatabaseTikv extends Database {
 	private void rollbackPrimaryKeyBestEffort(byte[] pKey, long startTs) {
 		try {
 			var keyBs = ByteString.copyFrom(pKey);
-			var pair = session.getRegionManager().getRegionStorePairByKey(keyBs);
+			var s = requireSession();
+			var pair = s.getRegionManager().getRegionStorePairByKey(keyBs);
 			if (pair == null || pair.first == null || pair.second == null)
 				return;
-			var channel = session.getChannelFactory().getChannel(
-					pair.second.getAddress(), session.getPDClient().getHostMapping());
+			var channel = s.getChannelFactory().getChannel(
+					pair.second.getAddress(), s.getPDClient().getHostMapping());
 			var req = Kvrpcpb.BatchRollbackRequest.newBuilder()
 					.setContext(pair.first.getLeaderContext())
 					.setStartVersion(startTs)
@@ -215,7 +231,7 @@ public class DatabaseTikv extends Database {
 		int attempt = 0;
 		while (true) {
 			attempt++;
-			long startTs = session.getTimestamp().getVersion();
+			long startTs = requireSession().getTimestamp().getVersion();
 			var floorRaw = kvClient.get(floorKeyBs, startTs);
 			long curFloor = 0L;
 			if (floorRaw != null && floorRaw.size() >= 9) {
@@ -332,7 +348,7 @@ public class DatabaseTikv extends Database {
 			var floorKeyBs = table.prefixedKey(floorKey);
 			var kvClient = requireTxnClient();
 			for (int attempt = 0; attempt < 16; attempt++) {
-				long startTs = session.getTimestamp().getVersion();
+				long startTs = requireSession().getTimestamp().getVersion();
 				var floorRaw = kvClient.get(floorKeyBs, startTs);
 				long curFloor = floorRaw != null && floorRaw.size() >= 9
 						? LeaseFence.decodeKvFenceSeq(ByteBuffer.Wrap(floorRaw.toByteArray()))
@@ -393,12 +409,19 @@ public class DatabaseTikv extends Database {
 
 	@Override
 	protected void closeDatabase(Cleanup errors) {
-		if (txnClient != null)
-			errors.run(txnClient::close);
-		if (client != null)
-			errors.run(client::close);
-		if (session != null)
-			errors.run(session::close);
+		var tc = txnClient;
+		var c = client;
+		var s = session;
+		txnClient = null;
+		client = null;
+		session = null;
+		config = null;
+		if (tc != null)
+			errors.run(tc::close);
+		if (c != null)
+			errors.run(c::close);
+		if (s != null)
+			errors.run(s::close);
 	}
 
 	private final class OperatesTikv implements Operates {
@@ -452,7 +475,7 @@ public class DatabaseTikv extends Database {
 		private KV<Long, Boolean> saveDataWithSameVersionDistTxn(
 				ByteBuffer key, ByteBuffer data, long version) {
 			var keyBs = table.prefixedKey(key);
-			var startTs = session.getTimestamp().getVersion();
+			var startTs = requireSession().getTimestamp().getVersion();
 			var kvClient = requireTxnClient();
 			var oldRead = kvClient.get(keyBs, startTs);
 			var oldRaw = oldRead == null || oldRead.isEmpty() ? null : oldRead;
@@ -483,7 +506,7 @@ public class DatabaseTikv extends Database {
 				// 其余未进入 commitPrimaryKey 的异常：仅当重读确认版本已被他方推进时按 CAS 输家返回 false，
 				// 绝不凭载荷相等臆断“是自己提交成功”；版本未变则重抛原始异常。
 				try {
-					var current = kvClient.get(keyBs, session.getTimestamp().getVersion());
+					var current = kvClient.get(keyBs, requireSession().getTimestamp().getVersion());
 					if (current != null && !current.isEmpty()) {
 						var curDv = new DataWithVersion();
 						curDv.decode(ByteBuffer.Wrap(current.toByteArray()));
@@ -553,7 +576,7 @@ public class DatabaseTikv extends Database {
 		public @Nullable ByteBuffer find(ByteBuffer key) {
 			if (distTxn) {
 				// 现取 TSO 快照以读取其他进程最新已提交数据；distTxn 空值表示删除标记。
-				ByteString value = requireTxnClient().get(addKeyPrefixBS(key), session.getTimestamp().getVersion());
+				ByteString value = requireTxnClient().get(addKeyPrefixBS(key), requireSession().getTimestamp().getVersion());
 				if (value == null)
 					return null;
 				return value.isEmpty() ? null : ByteBuffer.Wrap(value.toByteArray());
@@ -591,8 +614,8 @@ public class DatabaseTikv extends Database {
 			var endKey = Key.toRawKey(keyPrefix).nextPrefix().toByteString();
 			Iterator<Kvrpcpb.KvPair> it;
 			if (distTxn) // 与 find 相同：现取 TSO 快照，保证看到其他进程已提交的数据
-				it = new ConcreteScanIterator(config, session.getRegionStoreClientBuilder(), startKey, endKey,
-						session.getTimestamp().getVersion());
+				it = new ConcreteScanIterator(requireConfig(), requireSession().getRegionStoreClientBuilder(), startKey, endKey,
+						requireSession().getTimestamp().getVersion());
 			else
 				it = requireClient().scan0(startKey, endKey);
 			while (it.hasNext()) {
@@ -615,8 +638,8 @@ public class DatabaseTikv extends Database {
 			var endKey = Key.toRawKey(keyPrefix).nextPrefix().toByteString();
 			Iterator<Kvrpcpb.KvPair> it;
 			if (distTxn) // 与 find 相同：现取 TSO 快照，保证看到其他进程已提交的数据
-				it = new ConcreteScanIterator(config, session.getRegionStoreClientBuilder(), startKey, endKey,
-						session.getTimestamp().getVersion());
+				it = new ConcreteScanIterator(requireConfig(), requireSession().getRegionStoreClientBuilder(), startKey, endKey,
+						requireSession().getTimestamp().getVersion());
 			else
 				it = requireClient().scan0(startKey, endKey);
 			while (it.hasNext()) {
@@ -752,7 +775,7 @@ public class DatabaseTikv extends Database {
 		private @Nullable Map<ByteBuffer, byte[]> datas;
 
 		TikvDistTrans() {
-			this(session.getTimestamp().getVersion());
+			this(requireSession().getTimestamp().getVersion());
 		}
 
 		TikvDistTrans(long startTs) {
@@ -796,7 +819,7 @@ public class DatabaseTikv extends Database {
 			if (!it.hasNext())
 				return;
 			long ver = startTs;
-			try (var tpc = new TwoPhaseCommitter(session, ver, TIKV_LOCK_TTL_MS)) {
+			try (var tpc = new TwoPhaseCommitter(requireSession(), ver, TIKV_LOCK_TTL_MS)) {
 				var prewriteBo = ConcreteBackOffer.newCustomBackOff(1000);
 				var e = it.next();
 				var pKey = e.getKey().Copy();
@@ -814,7 +837,7 @@ public class DatabaseTikv extends Database {
 							return new BytePairWrapper(e.getKey().Copy(), e.getValue());
 						}
 					}, 1000);
-					ver = session.getTimestamp().getVersion();
+					ver = requireSession().getTimestamp().getVersion();
 				} catch (Exception preEx) {
 					// 次键 prewrite 或取 commitTs 失败时尽力立即回滚主锁，避免泄漏 10s 锁阻塞后续同键/哨兵重试
 					rollbackPrimaryKeyBestEffort(pKey, startTs);

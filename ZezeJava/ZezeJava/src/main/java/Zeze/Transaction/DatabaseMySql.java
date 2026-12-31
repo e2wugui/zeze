@@ -46,7 +46,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	private static final int WALK_NET_WRITE_TIMEOUT_SECONDS = 600;
 
 	private long walkStreamed(String sql, JdbcWalkRow row) throws Exception {
-		try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+		try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 			var connectionId = queryConnectionId(conn); // 须在流式读取开始前获取连接号
 			execSql(conn, "SET SESSION net_write_timeout=" + WALK_NET_WRITE_TIMEOUT_SECONDS);
 			try {
@@ -68,7 +68,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				} finally {
 					if (abandoned && !killQuery(connectionId))
 						// 控制通路失败时废弃物理连接并通知 Druid 回收槽位，避免 rs.close() 同步排空剩余结果集或池死锁。
-						abortAndDiscardConnection(dataSource, conn, null);
+						abortAndDiscardConnection(requireDataSource(), conn, null);
 					try {
 						rs.close();
 					} catch (SQLException e) {
@@ -76,7 +76,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 							//noinspection ThrowFromFinallyBlock
 							throw e;
 						// 中断路径下 rs.close() 抛错时废弃物理连接并通知 Druid 回收槽位，防止残留流式状态污染连接池。
-						abortAndDiscardConnection(dataSource, conn, e);
+						abortAndDiscardConnection(requireDataSource(), conn, e);
 					}
 				}
 				return count;
@@ -182,6 +182,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	protected void closeDatabase(Cleanup errors) {
 		super.closeDatabase(errors);
 		var control = killControlDataSource;
+		killControlDataSource = null;
 		if (control != null)
 			errors.run(control::close);
 	}
@@ -493,7 +494,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	public void renameTable(String tableOldName, String tableNewName) throws Exception {
 		assertGlobalLeaseValid();
 		// 支持幂等重跑：源不存在而目标已存在视为已完成，均不存在则报错。
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			if (!tableExists(conn, tableOldName)) {
 				if (tableExists(conn, tableNewName))
@@ -521,7 +522,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	@Override
 	public void relationalSql(String sql, Action1<ResultSet> handle) throws Exception {
 		assertGlobalLeaseValid();
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(sql)) {
 				try (var rs = ps.executeQuery()) {
@@ -536,7 +537,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 	}
 
 	public void dropOperatesProcedures() {
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(false);
 			dropOperatesProcedures(conn);
 			conn.commit();
@@ -575,14 +576,14 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				st.execute("ROLLBACK");
 			} catch (SQLException rollbackEx) {
 				cause.addSuppressed(rollbackEx);
-				abortAndDiscardConnection(dataSource, conn, cause);
+				abortAndDiscardConnection(requireDataSource(), conn, cause);
 			}
 		}
 
 		@Override
 		public void setInUse(int localId, String global) {
 			for (int i = 0; i < 64; ++i) {
-				try (var conn = dataSource.getConnection()) {
+				try (var conn = requireDataSource().getConnection()) {
 					conn.setAutoCommit(true);
 					try (var ps = conn.prepareCall("{CALL _ZezeSetInUse_(?,?,?)}")) {
 						ps.setInt(1, localId); // in_local_id
@@ -622,7 +623,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		@Override
 		public int clearInUse(int localId, String global) {
 			for (int i = 0; i < 64; ++i) {
-				try (var conn = dataSource.getConnection()) {
+				try (var conn = requireDataSource().getConnection()) {
 					conn.setAutoCommit(true);
 					try (var ps = conn.prepareCall("{CALL _ZezeClearInUse_(?,?,?)}")) {
 						ps.setInt(1, localId); // in_local_id
@@ -644,7 +645,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		@Override
 		public @Nullable DataWithVersion getDataWithVersion(ByteBuffer key) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement("SELECT data,version FROM _ZezeDataWithVersion_ WHERE id=?")) {
 					ps.setBytes(1, key.CopyIf());
@@ -669,7 +670,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			if (key.isEmpty())
 				throw new IllegalArgumentException("key is empty");
 
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareCall("{CALL _ZezeSaveDataWithSameVersion_(?,?,?,?)}")) {
 					ps.setBytes(1, key.CopyIf()); // in_id
@@ -699,7 +700,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		public OperatesMySql() {
 			// MySQL 无 CREATE OR REPLACE PROCEDURE，以三个过程体 SHA-256 版本戳门控，仅变化时重建。
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				var tableDataWithVersionSql = "CREATE TABLE IF NOT EXISTS _ZezeDataWithVersion_(" +
 						"id VARBINARY(" + eMaxKeyLength + ") NOT NULL PRIMARY KEY, " +
@@ -765,7 +766,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var createRecordSql = "INSERT IGNORE INTO _ZezeDataWithVersion_ VALUES(?,?,?)";
 			var lockSql = "UPDATE _ZezeDataWithVersion_ SET version=UNIX_TIMESTAMP()+" + LOCK_LEASE_SECONDS
 					+ " WHERE id=? AND version<=UNIX_TIMESTAMP()";
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(createRecordSql)) {
 					ps.setBytes(1, keyOfLock);
@@ -785,7 +786,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		@Override
 		public void unlock() {
 			var unlockSql = "UPDATE _ZezeDataWithVersion_ SET version=0 WHERE id=?";
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(unlockSql)) {
 					ps.setBytes(1, keyOfLock);
@@ -824,7 +825,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			keyColumns = r.currentKeyColumns;
 			// RelationalSchema 仅为主键中的 string 分量选择 getKeyStringType()，普通 string 值列为 TEXT。
 			var stringKeys = r.current.stream().filter(c -> KEY_STRING_TYPE.equals(c.sqlType)).toList();
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				if (!stringKeys.isEmpty())
 					checkStringKeyVersion(conn.getMetaData().getDatabaseProductVersion());
 				conn.setAutoCommit(true);
@@ -894,13 +895,13 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		@Override
 		public long getSize() {
-			return dropped ? -1 : queryLong1(dataSource, "SELECT count(*) FROM " + name);
+			return dropped ? -1 : queryLong1(requireDataSource(), "SELECT count(*) FROM " + name);
 		}
 
 		@Override
 		public long getSizeApproximation() {
 			return dropped ? -1 :
-					queryLong1(dataSource, "SELECT TABLE_ROWS FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='"
+					queryLong1(requireDataSource(), "SELECT TABLE_ROWS FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='"
 							+ name + "'");
 		}
 
@@ -920,7 +921,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				return;
 
 			var sql = "DROP TABLE IF EXISTS " + name;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					dropped = true; // set flag before real drop.
@@ -935,7 +936,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 		// 实际存在的物理列（幂等重放的判定目录）。
 		private java.util.HashSet<String> getPhysicalColumns() throws SQLException {
 			var columns = new java.util.HashSet<String>();
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				try (var ps = conn.prepareStatement(
 						"SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ?")) {
 					ps.setString(1, name);
@@ -1007,7 +1008,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var sql = sb.toString();
 			logger.info("tryAlter {} {}", table.getName(), sql);
 
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.executeUpdate();
@@ -1102,7 +1103,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			// isNew 仅用来在SchemaSnapshot比较的时候可选的忽略被删除的表，这里没有跟Create原子化。
 			// create table if not exists 在表已存在时返回warning，由此检测isNew（原子性由数据库保证）。
 			var isNew = true;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				var sql = "CREATE TABLE IF NOT EXISTS " + name
 						+ "(id VARBINARY(" + eMaxKeyLength + ") NOT NULL PRIMARY KEY, value LONGBLOB NOT NULL)";
@@ -1138,13 +1139,13 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 
 		@Override
 		public long getSize() {
-			return dropped ? -1 : queryLong1(dataSource, "SELECT count(*) FROM " + name);
+			return dropped ? -1 : queryLong1(requireDataSource(), "SELECT count(*) FROM " + name);
 		}
 
 		@Override
 		public long getSizeApproximation() {
 			return dropped ? -1 :
-					queryLong1(dataSource, "SELECT TABLE_ROWS FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='"
+					queryLong1(requireDataSource(), "SELECT TABLE_ROWS FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='"
 							+ name + "'");
 		}
 
@@ -1164,7 +1165,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				return;
 
 			var sql = "DROP TABLE IF EXISTS " + name;
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					dropped = true; // set flag before real drop.
@@ -1184,7 +1185,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var timeBegin = ZezeCounter.ENABLE ? System.nanoTime() : 0;
 			var k = key.CopyIf();
 			byte[] v = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sqlFind)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sqlFind)) {
 				ps.setBytes(1, k);
 				try (var rs = ps.executeQuery()) {
 					if (rs.next())
@@ -1283,7 +1284,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var sql = "SELECT * FROM " + name + (exclusiveStartKey != null ? " WHERE id>?" : "")
 					+ " ORDER BY id LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1310,7 +1311,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var sql = "SELECT id FROM " + name + (exclusiveStartKey != null ? " WHERE id>?" : "")
 					+ " ORDER BY id LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1337,7 +1338,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var sql = "SELECT * FROM " + name + (exclusiveStartKey != null ? " WHERE id<?" : "")
 					+ " ORDER BY id DESC LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1364,7 +1365,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var sql = "SELECT id FROM " + name + (exclusiveStartKey != null ? " WHERE id<?" : "")
 					+ " ORDER BY id DESC LIMIT ?";
 			byte[] lastKey = null;
-			try (var conn = dataSource.getConnection(); var ps = conn.prepareStatement(sql)) {
+			try (var conn = requireDataSource().getConnection(); var ps = conn.prepareStatement(sql)) {
 				var index = 1;
 				if (exclusiveStartKey != null)
 					ps.setBytes(index++, exclusiveStartKey.CopyIf());
@@ -1404,7 +1405,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				+ "state TINYINT NOT NULL, "
 				+ "seq BIGINT NOT NULL, "
 				+ "PRIMARY KEY (deployment_id, permission_epoch, slot_id)) ENGINE=InnoDB";
-		try (var conn = dataSource.getConnection()) {
+		try (var conn = requireDataSource().getConnection()) {
 			conn.setAutoCommit(true);
 			try (var ps = conn.prepareStatement(ddl)) {
 				ps.executeUpdate();
@@ -1422,7 +1423,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				+ LeaseFence.FLOOR_SENTINEL_EPOCH + ", " + LeaseFence.FLOOR_SENTINEL_SLOT_ID + ", "
 				+ LeaseFence.STATE_FLOOR + ", 0)";
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(true);
 				try (var ps = conn.prepareStatement(sql)) {
 					ps.setString(1, deploymentId);
@@ -1475,7 +1476,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				+ " (deployment_id, permission_epoch, slot_id, state, seq) VALUES (?, ?, ?, "
 				+ LeaseFence.STATE_REVOKED + ", 0) ON DUPLICATE KEY UPDATE state=" + LeaseFence.STATE_REVOKED;
 		for (int attempt = 1; attempt <= 16; attempt++) {
-			try (var conn = dataSource.getConnection()) {
+			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
 				try (var ps = conn.prepareStatement(sql)) {
 					for (int slot = 0; slot < maxSlots; slot++) {

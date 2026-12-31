@@ -21,16 +21,17 @@ public class AcceptorConf {
 	}
 
 	static String resolveIp(String ip) {
+		String resolved;
 		if (ip.equals("@internal"))
-			ip = Helper.selectOneIpAddress(true);
+			resolved = Helper.selectOneIpAddress(true);
 		else if (ip.equals("@external"))
-			ip = Helper.selectOneIpAddress(false);
+			resolved = Helper.selectOneIpAddress(false);
 		else
 			return ip;
 
-		if (ip.isBlank())
+		if (resolved.isBlank())
 			throw new IllegalStateException("Acceptor.Ip invalid: " + ip);
-		return ip;
+		return resolved;
 	}
 
 	public String getIp() {
@@ -38,7 +39,7 @@ public class AcceptorConf {
 	}
 
 	public void setIp(@Nullable String ip) {
-		this.ip = ip != null ? ip : "";
+		this.ip = resolveIp(ip != null ? ip : "");
 	}
 
 	public int getPort() {
