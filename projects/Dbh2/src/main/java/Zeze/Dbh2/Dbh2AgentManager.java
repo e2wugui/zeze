@@ -122,6 +122,27 @@ public class Dbh2AgentManager extends ReentrantLock {
 		return commitServers;
 	}
 
+	// 与 onMasterCommitServers 共用管理器锁，避免在匿名 Service 中误用连接服务自己的锁。
+	boolean bindMasterSocket(MasterAgent agent, AsyncSocket so) {
+		lock();
+		try {
+			if (stopped || so.isClosed())
+				return false;
+			var cur = master;
+			if (cur != null && cur.agent() != agent)
+				return false;
+			var prev = activeMasterSocket;
+			if (prev != null && prev.getSessionId() >= so.getSessionId())
+				return false;
+			activeMasterSocket = so;
+			masterConnectedNanos = System.nanoTime();
+			lastCommitServersVersion = -1L;
+			return true;
+		} finally {
+			unlock();
+		}
+	}
+
 	void onMasterCommitServers(BCommitServerList.Data list) {
 		onMasterCommitServers(null, list);
 	}
@@ -503,23 +524,8 @@ public class Dbh2AgentManager extends ReentrantLock {
 					var a = agentRef[0];
 					if (a == null || stopped)
 						return;
-					lock();
-					try {
-						if (stopped || so.isClosed())
-							return;
-						var cur = master;
-						if (cur != null && cur.agent() != a)
-							return;
-						var prevSo = activeMasterSocket;
-						if (prevSo != null && prevSo.getSessionId() >= so.getSessionId())
-							return;
-						// 绑定当前 Master 会话 socket 并重置版本基线，隔离旧连接滞留高版本推送
-						activeMasterSocket = so;
-						masterConnectedNanos = System.nanoTime();
-						lastCommitServersVersion = -1L;
-					} finally {
-						unlock();
-					}
+					if (!bindMasterSocket(a, so))
+						return;
 					a.subscribeCommitServersAsync(so, Dbh2AgentManager.this::onMasterCommitServers,
 							() -> !stopped && activeMasterSocket == so);
 				}
