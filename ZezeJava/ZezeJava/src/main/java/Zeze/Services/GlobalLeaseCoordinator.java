@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +45,7 @@ import org.jspecify.annotations.Nullable;
 public final class GlobalLeaseCoordinator {
 	private static final Logger logger = LogManager.getLogger(GlobalLeaseCoordinator.class);
 	private static final int MAX_REVOKE_RETRIES = 16;
+	private static final int MAX_REVOKE_FAILURES_PER_PASS = 16;
 	private static final int MAX_LOCAL_REVOKED_CACHE = 8192;
 
 	/** 显式本地单步调试开关（生产默认 false）。 */
@@ -66,6 +68,7 @@ public final class GlobalLeaseCoordinator {
 		volatile boolean reclaimRevokeRequested;
 		volatile boolean keepQuarantine;
 		volatile long safeReleaseBootNanos;
+		volatile long nextRevokeRetryBootNanos;
 		volatile @Nullable Runnable onReleased;
 
 		EpochEntry(long permissionEpoch, @Nullable ActiveLeaseRecord reclaimRecord, EpochStage stage,
@@ -120,6 +123,8 @@ public final class GlobalLeaseCoordinator {
 	private final ConcurrentHashMap<Long, EpochEntry> trackedEpochs = new ConcurrentHashMap<>();
 	private final AtomicBoolean reconcilerRunning = new AtomicBoolean();
 	private final AtomicBoolean reconcilerAgain = new AtomicBoolean();
+	// 仅由单串行 Reconciler 使用，达到单轮故障上限后从下一个 epoch 继续。
+	private @Nullable Iterator<EpochEntry> revokeCursor;
 
 	private volatile long globalTerm;
 	private volatile long localRevokedWatermark;
@@ -651,11 +656,10 @@ public final class GlobalLeaseCoordinator {
 			return true;
 		for (var entry : trackedEpochs.values()) {
 			var st = entry.stage;
-			if (st == EpochStage.REVOKING || st == EpochStage.CLEAN_CLOSING) {
-				if (nowBoot >= nextReconcileRetryBootNanos)
-					return true;
-				continue;
-			}
+			if (st == EpochStage.REVOKING && nowBoot >= entry.nextRevokeRetryBootNanos)
+				return true;
+			if (st == EpochStage.CLEAN_CLOSING && nowBoot >= nextReconcileRetryBootNanos)
+				return true;
 			if (st == EpochStage.QUARANTINED && nowBoot >= entry.safeReleaseBootNanos)
 				return true;
 			if (st == EpochStage.RECLAIM_PENDING && entry.reclaimRevokeRequested)
@@ -772,43 +776,51 @@ public final class GlobalLeaseCoordinator {
 			}
 		}
 
-		// 2. 排空 REVOKING：落库写墓碑，成功后在 computeIfPresent 内原子转 QUARANTINED；失败退避并继续 Step 3 释放已落墓碑项
+		// 2. 每个到期 epoch 仅尝试一次。单条失败只冻结该项，整体故障时限制写库次数并保留遍历位置。
 		long earliestQuarantineNanos = Long.MAX_VALUE;
-		if (nowBoot >= nextReconcileRetryBootNanos) {
-			for (var entry : trackedEpochs.values()) {
-				if (closed.get() || deposed.get())
-					return;
-				if (entry.stage != EpochStage.REVOKING)
-					continue;
-				boolean fencedWithQuarantine = entry.keepQuarantine;
-				try {
-					revokeWithRetry(entry.permissionEpoch, fencedWithQuarantine);
-				} catch (CoordinatorClosedException ignored) {
-					return;
-				} catch (TermPreemptedException preempted) {
-					if (!closed.get())
-						markDeposed(preempted.getMessage());
-					return;
-				} catch (Throwable ex) {
-					nextReconcileRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
-					logger.fatal("D-Direct revokeFenceEpoch FAILED for epoch={}, keep keys frozen and retry next tick",
-							entry.permissionEpoch, ex);
+		int failures = 0;
+		var cursor = revokeCursor != null ? revokeCursor : trackedEpochs.values().iterator();
+		revokeCursor = null;
+		while (cursor.hasNext()) {
+			if (closed.get() || deposed.get())
+				return;
+			var entry = cursor.next();
+			if (entry.stage != EpochStage.REVOKING || nowBoot < entry.nextRevokeRetryBootNanos
+					|| trackedEpochs.get(entry.permissionEpoch) != entry)
+				continue;
+			boolean fencedWithQuarantine = entry.keepQuarantine;
+			try {
+				revokeOnce(entry.permissionEpoch, fencedWithQuarantine);
+			} catch (CoordinatorClosedException ignored) {
+				return;
+			} catch (TermPreemptedException preempted) {
+				if (!closed.get())
+					markDeposed(preempted.getMessage());
+				return;
+			} catch (Throwable ex) {
+				entry.nextRevokeRetryBootNanos = BootClock.bootTimeNanos() + TimeUnit.SECONDS.toNanos(2);
+				logger.error("D-Direct revoke failed for epoch={}, keeping keys frozen until retry",
+						entry.permissionEpoch, ex);
+				if (++failures >= MAX_REVOKE_FAILURES_PER_PASS) {
+					if (cursor.hasNext())
+						revokeCursor = cursor;
 					break;
 				}
-				var needReFence = new boolean[1];
-				trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
-					if (cur.stage == EpochStage.REVOKING) {
-						if (cur.keepQuarantine && !fencedWithQuarantine) {
-							needReFence[0] = true; // 写库期间刚升级 keepQuarantine=true，下轮补写控制面隔离标记
-						} else {
-							cur.stage = EpochStage.QUARANTINED;
-						}
-					}
-					return cur;
-				});
-				if (needReFence[0])
-					reconcilerAgain.set(true);
+				continue;
 			}
+			var needReFence = new boolean[1];
+			trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
+				if (cur.stage == EpochStage.REVOKING) {
+					if (cur.keepQuarantine && !fencedWithQuarantine) {
+						needReFence[0] = true; // 写库期间刚升级 keepQuarantine=true，下轮补写控制面隔离标记
+					} else {
+						cur.stage = EpochStage.QUARANTINED;
+					}
+				}
+				return cur;
+			});
+			if (needReFence[0])
+				reconcilerAgain.set(true);
 		}
 
 		// 3. 排空已到期 QUARANTINED：在 computeIfPresent 内原子校验到期并摘除，杜绝与并发 revokeAndScheduleRelease 合并竞态
@@ -1019,35 +1031,16 @@ public final class GlobalLeaseCoordinator {
 				orphans.size(), deploymentId, shardIndex, orphans);
 	}
 
-	private void revokeWithRetry(long permissionEpoch, boolean keepQuarantine) {
+	private void revokeOnce(long permissionEpoch, boolean keepQuarantine) {
 		var rl = dbOpLock.readLock();
 		rl.lock();
 		try {
-			Throwable last = null;
-			for (int attempt = 1; attempt <= MAX_REVOKE_RETRIES; attempt++) {
-				try {
-					if (closed.get())
-						throw new CoordinatorClosedException("GlobalCoordinator closed during revoke: epoch=" + permissionEpoch);
-					if (deposed.get())
-						throw new TermPreemptedException("GlobalCoordinator deposed during revoke: epoch=" + permissionEpoch);
-					controlPlane.markLeaseRevokedAndFence(deploymentId, shardIndex, globalTerm,
-							permissionEpoch, fenceSlotCount, keepQuarantine);
-					return;
-				} catch (CoordinatorClosedException | TermPreemptedException stop) {
-					throw stop;
-				} catch (Throwable ex) {
-					last = ex;
-					logger.warn("D-Direct revoke attempt {}/{} failed for epoch={}",
-							attempt, MAX_REVOKE_RETRIES, permissionEpoch, ex);
-					try {
-						Thread.sleep(Math.min(1000L, 50L * attempt));
-					} catch (InterruptedException ie) {
-						Thread.currentThread().interrupt();
-						break;
-					}
-				}
-			}
-			throw new IllegalStateException("D-Direct revoke failed after retries for epoch=" + permissionEpoch, last);
+			if (closed.get())
+				throw new CoordinatorClosedException("GlobalCoordinator closed during revoke: epoch=" + permissionEpoch);
+			if (deposed.get())
+				throw new TermPreemptedException("GlobalCoordinator deposed during revoke: epoch=" + permissionEpoch);
+			controlPlane.markLeaseRevokedAndFence(deploymentId, shardIndex, globalTerm,
+					permissionEpoch, fenceSlotCount, keepQuarantine);
 		} finally {
 			rl.unlock();
 		}
@@ -1286,7 +1279,7 @@ public final class GlobalLeaseCoordinator {
 		boolean interrupted = Thread.interrupted();
 		boolean locked = false;
 		try {
-			// 覆盖 revokeWithRetry/revokeSyncForRaft 16 次重试（~6.8s + DB I/O）窗口，避免在途写库未退出即提前关库。
+			// 覆盖 revokeSyncForRaft 16 次重试（~6.8s + DB I/O）窗口，避免在途写库未退出即提前关库。
 			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
 			while (!locked) {
 				long remainNanos = deadline - System.nanoTime();

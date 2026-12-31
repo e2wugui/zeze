@@ -2545,6 +2545,54 @@ public class TestGlobalLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void failedRevokeDoesNotBlockOtherEpochsOrCleanClose() throws Exception {
+		Task.tryInitThreadPool();
+		String dep = "dep-revoke-" + nextUrlSeq.getAndIncrement();
+		var inner = new InMemoryLeaseControlPlane();
+		var blocked = new java.util.concurrent.atomic.AtomicLong();
+		var failed = new java.util.concurrent.CountDownLatch(1);
+		var released = new java.util.concurrent.CountDownLatch(1);
+		var recovered = new java.util.concurrent.CountDownLatch(1);
+		var closed = new java.util.concurrent.CountDownLatch(1);
+		var proxyCp = (LeaseControlPlane)Proxy.newProxyInstance(LeaseControlPlane.class.getClassLoader(),
+				new Class<?>[]{LeaseControlPlane.class}, (proxy, method, args) -> {
+					if (method.getName().equals("markLeaseRevokedAndFence") && (long)args[3] == blocked.get()) {
+						failed.countDown();
+						throw new IllegalStateException("one epoch unavailable");
+					}
+					var result = method.invoke(inner, args);
+					if (method.getName().equals("markLeasesClosedCleanly"))
+						closed.countDown();
+					return result;
+				});
+		var coord = GlobalLeaseCoordinator.open(null, proxyCp, null, dep, 0, 1, "topo", 30_000, 35_000, 16);
+		try {
+			long first = coord.allocateEpochAndRegister(1, 101);
+			long second = coord.allocateEpochAndRegister(2, 102);
+			long third = coord.allocateEpochAndRegister(3, 103);
+			blocked.set(first);
+			coord.revokeAndScheduleRelease(first, true, 0, recovered::countDown);
+			Assertions.assertTrue(failed.await(3, TimeUnit.SECONDS));
+			coord.revokeAndScheduleRelease(second, true, 0, released::countDown);
+			coord.markClosedCleanlyAsync(third);
+			Assertions.assertTrue(released.await(3, TimeUnit.SECONDS));
+			Assertions.assertTrue(closed.await(3, TimeUnit.SECONDS));
+			Assertions.assertEquals(1, recovered.getCount());
+			var remaining = inner.listShardActiveLeases(dep, 0);
+			Assertions.assertEquals(1, remaining.size());
+			Assertions.assertEquals(first, remaining.getFirst().permissionEpoch());
+			blocked.set(0);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (!recovered.await(20, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline)
+				coord.tickReclaimTimeout();
+			Assertions.assertEquals(0, recovered.getCount());
+			Assertions.assertTrue(inner.listShardActiveLeases(dep, 0).isEmpty());
+		} finally {
+			coord.close();
+		}
+	}
+
+	@Test
 	public void testR8AuditRegressions() throws Exception {
 		Task.tryInitThreadPool();
 		int seq = nextUrlSeq.getAndIncrement();
@@ -2588,21 +2636,21 @@ public class TestGlobalLeaseFenceAndFailover {
 				coord1.close();
 			}
 
-			// 3. R8 F6: Reconciler 遇 DB 故障必须单次熔断并退避，不得无休止遍历 N 个待回收条目
-			var revokeAttempts = new AtomicInteger();
+			// 3. DB 整体故障时限制单轮失败次数，下一轮从未处理的 epoch 继续。
+			var revokeAttempts = new java.util.ArrayList<Long>();
 			var depBackoff = "dep-r8-backoff-" + seq;
 			var cpInner = new InMemoryLeaseControlPlane(List.of(db));
 			var coordSeed = GlobalLeaseCoordinator.open(null, cpInner, List.of(db),
 					depBackoff, 0, 1, "topo-b", 30_000, 35_000, 16);
-			coordSeed.allocateEpochAndRegister(501, 5001L);
-			coordSeed.allocateEpochAndRegister(502, 5002L);
+			for (int i = 1; i <= 17; i++)
+				coordSeed.allocateEpochAndRegister(500 + i, 5000L + i);
 			coordSeed.close();
 			var failingCp = (LeaseControlPlane)Proxy.newProxyInstance(
 					LeaseControlPlane.class.getClassLoader(),
 					new Class<?>[]{LeaseControlPlane.class},
 					(proxy, method, args) -> {
 						if (method.getName().equals("markLeaseRevokedAndFence")) {
-							revokeAttempts.incrementAndGet();
+							revokeAttempts.add((Long)args[3]);
 							throw new RuntimeException("simulated DB outage");
 						}
 						return method.invoke(cpInner, args);
@@ -2612,21 +2660,20 @@ public class TestGlobalLeaseFenceAndFailover {
 			try {
 				long beforeTick = BootClock.bootTimeNanos();
 				writeField(coordBackoff, "reclaimDeadlineBootNanos", beforeTick - 1L);
-				coordBackoff.tickReclaimTimeout();
-				var running = (AtomicBoolean)readField(coordBackoff, "reconcilerRunning");
-				long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
-				while ((running.get() || revokeAttempts.get() == 0) && System.nanoTime() < waitUntil)
-					Thread.sleep(20);
-				long nextRetry = (long)readField(coordBackoff, "nextReconcileRetryBootNanos");
-				Assertions.assertTrue(nextRetry > beforeTick,
-						"R8 F6: Reconciler failure must arm backoff timestamp");
-				// revokeWithRetry 单条最多尝试 16 次；因熔断 break，2 条待回收会话绝不会触达第 2 条（未熔断为 32 次）
-				Assertions.assertEquals(16, revokeAttempts.get(),
-						"R8 F6: Reconciler must circuit-break after first failed epoch");
-				// 2s 退避窗内再次 tick 不得重入写库重试
-				coordBackoff.tickReclaimTimeout();
-				Thread.sleep(50);
-				Assertions.assertEquals(16, revokeAttempts.get());
+				var reconcile = GlobalLeaseCoordinator.class.getDeclaredMethod("reconcileOnce");
+				reconcile.setAccessible(true);
+				reconcile.invoke(coordBackoff);
+				Assertions.assertEquals(16, revokeAttempts.size());
+				reconcile.invoke(coordBackoff);
+				Assertions.assertEquals(17, revokeAttempts.size());
+				Assertions.assertEquals(17, new java.util.HashSet<>(revokeAttempts).size());
+				var entries = (java.util.Map<?, ?>)readField(coordBackoff, "trackedEpochs");
+				for (var entry : entries.values()) {
+					Assertions.assertTrue((long)readField(entry, "nextRevokeRetryBootNanos") > beforeTick);
+					writeField(entry, "nextRevokeRetryBootNanos", Long.MAX_VALUE);
+				}
+				reconcile.invoke(coordBackoff);
+				Assertions.assertEquals(17, revokeAttempts.size());
 			} finally {
 				coordBackoff.close();
 			}
@@ -2715,10 +2762,10 @@ public class TestGlobalLeaseFenceAndFailover {
 				cqCoord.tickReclaimTimeout();
 				var running = (AtomicBoolean)readField(cqCoord, "reconcilerRunning");
 				long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
-				while ((running.get() || (long)readField(cqCoord, "nextReconcileRetryBootNanos") == 0L)
-						&& System.nanoTime() < waitUntil) {
+				while (running.get() && System.nanoTime() < waitUntil) {
 					Thread.sleep(20);
 				}
+				Assertions.assertFalse(running.get());
 				Assertions.assertEquals(0, clearQuarantineCalls.get(),
 						"R9 F10: Failed revoke must NOT clear shard quarantine while RECLAIM is still active");
 				Assertions.assertTrue(cqCoord.isReclaiming(),
@@ -2727,6 +2774,7 @@ public class TestGlobalLeaseFenceAndFailover {
 				var tracked = (java.util.Map<Long, ?>)readField(cqCoord, "trackedEpochs");
 				Assertions.assertTrue(tracked.containsKey(epFail),
 						"R9 F10: failed epoch must remain in trackedEpochs for retry");
+				Assertions.assertTrue((long)readField(tracked.get(epFail), "nextRevokeRetryBootNanos") > 0);
 			} finally {
 				cqCoord.close();
 			}
