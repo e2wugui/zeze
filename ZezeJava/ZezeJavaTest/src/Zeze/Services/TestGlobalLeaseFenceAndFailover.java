@@ -2567,6 +2567,45 @@ public class TestGlobalLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void largeReclaimCountsEachEpochOnceAcrossCompletionAndClose() throws Exception {
+		Task.tryInitThreadPool();
+		String dep = "dep-bulk-reclaim-" + nextUrlSeq.getAndIncrement();
+		var cp = new InMemoryLeaseControlPlane();
+		var seed = GlobalLeaseCoordinator.open(null, cp, null, dep, 0, 1, "topo", 30_000, 120_000, 4);
+		var epochs = new long[8192];
+		try {
+			for (int i = 0; i < epochs.length; i++)
+				epochs[i] = seed.allocateEpochAndRegister(i + 1, i + 101L);
+		} finally {
+			seed.close();
+		}
+		var coord = GlobalLeaseCoordinator.open(null, cp, null, dep, 0, 1, "topo", 30_000, 120_000, 4);
+		try {
+			var count = (AtomicInteger)readField(coord, "pendingReclaims");
+			Assertions.assertEquals(epochs.length, count.get());
+			int last = epochs.length - 1;
+			for (int i = 0; i < last - 2; i++)
+				Assertions.assertTrue(coord.tryCompleteReclaim(epochs[i]));
+			Assertions.assertFalse(coord.tryCompleteReclaim(epochs[0]));
+			Assertions.assertEquals(3, count.get());
+			Assertions.assertTrue(coord.markClosedCleanlySync(epochs[last - 2]));
+			coord.markClosedCleanlyAsync(epochs[last - 1]);
+			coord.markClosedCleanlyAsync(epochs[last - 1]);
+			Assertions.assertEquals(1, count.get());
+			Assertions.assertTrue(coord.isReclaiming());
+			try (var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+				var one = workers.submit(() -> coord.tryCompleteReclaim(epochs[last]));
+				var two = workers.submit(() -> coord.tryCompleteReclaim(epochs[last]));
+				Assertions.assertNotEquals(one.get(5, TimeUnit.SECONDS), two.get(5, TimeUnit.SECONDS));
+			}
+			Assertions.assertEquals(0, count.get());
+			Assertions.assertFalse(coord.isReclaiming());
+		} finally {
+			coord.close();
+		}
+	}
+
+	@Test
 	public void failedRevokeDoesNotBlockOtherEpochsOrCleanClose() throws Exception {
 		Task.tryInitThreadPool();
 		String dep = "dep-revoke-" + nextUrlSeq.getAndIncrement();

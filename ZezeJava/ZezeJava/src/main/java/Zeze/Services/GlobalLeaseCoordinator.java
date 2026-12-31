@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -121,6 +122,8 @@ public final class GlobalLeaseCoordinator {
 
 	// 单真源代次表 + 单串行 Reconciler
 	private final ConcurrentHashMap<Long, EpochEntry> trackedEpochs = new ConcurrentHashMap<>();
+	// 仅统计启动时继承且尚未离开 RECLAIM_PENDING 的项。归零后仍须检查吊销及隔离状态。
+	private final AtomicInteger pendingReclaims = new AtomicInteger();
 	private final AtomicBoolean reconcilerRunning = new AtomicBoolean();
 	private final AtomicBoolean reconcilerAgain = new AtomicBoolean();
 	// 仅由单串行 Reconciler 使用，达到单轮故障上限后从下一个 epoch 继续。
@@ -307,6 +310,7 @@ public final class GlobalLeaseCoordinator {
 			trackedEpochs.put(rec.permissionEpoch(),
 					new EpochEntry(rec.permissionEpoch(), rec, EpochStage.RECLAIM_PENDING, false, 0L, null));
 		}
+		pendingReclaims.set(trackedEpochs.size());
 		startupQuarantined = snap.shardQuarantined();
 		if (!trackedEpochs.isEmpty() || startupQuarantined) {
 			reclaiming = true;
@@ -538,7 +542,7 @@ public final class GlobalLeaseCoordinator {
 			}
 			return entry;
 		});
-		if (completed[0])
+		if (completed[0] && pendingReclaims.decrementAndGet() == 0)
 			tryExitReclaimIfDrained(BootClock.bootTimeNanos());
 		return completed[0];
 	}
@@ -571,21 +575,20 @@ public final class GlobalLeaseCoordinator {
 			if (closed.get() || deposed.get())
 				return false;
 			controlPlane.markLeaseClosedCleanly(deploymentId, shardIndex, globalTerm, permissionEpoch);
-			trackedEpochs.computeIfPresent(permissionEpoch, (ep, e) ->
-					(e.stage == EpochStage.RECLAIM_PENDING || e.stage == EpochStage.CLEAN_CLOSING) ? null : e);
+			trackedEpochs.computeIfPresent(permissionEpoch, (ep, e) -> {
+				if (e.stage == EpochStage.RECLAIM_PENDING) {
+					pendingReclaims.decrementAndGet();
+					return null;
+				}
+				return e.stage == EpochStage.CLEAN_CLOSING ? null : e;
+			});
 			tryExitReclaimIfDrained(BootClock.bootTimeNanos());
 			committed = true;
 		} catch (TermPreemptedException preempted) {
 			preemptedToDepose = preempted;
 		} catch (Throwable ex) {
-			if (!closed.get() && !deposed.get()) {
-				trackedEpochs.compute(permissionEpoch, (ep, existing) -> {
-					if (existing != null && (existing.stage == EpochStage.REVOKING || existing.stage == EpochStage.QUARANTINED))
-						return existing;
-					return new EpochEntry(ep, existing != null ? existing.reclaimRecord : null,
-							EpochStage.CLEAN_CLOSING, false, 0L, null);
-				});
-			}
+			if (!closed.get() && !deposed.get())
+				queueCleanClose(permissionEpoch);
 			logger.error("markClosedCleanlySync failed, queued in reconciler: epoch={}", permissionEpoch, ex);
 		} finally {
 			rl.unlock();
@@ -598,13 +601,28 @@ public final class GlobalLeaseCoordinator {
 	public void markClosedCleanlyAsync(long permissionEpoch) {
 		if (permissionEpoch <= 0 || closed.get() || deposed.get())
 			return;
-		trackedEpochs.compute(permissionEpoch, (ep, existing) -> {
-			if (existing != null && (existing.stage == EpochStage.REVOKING || existing.stage == EpochStage.QUARANTINED))
-				return existing;
-			return new EpochEntry(ep, existing != null ? existing.reclaimRecord : null,
-					EpochStage.CLEAN_CLOSING, false, 0L, null);
-		});
+		queueCleanClose(permissionEpoch);
 		kickReconciler();
+	}
+
+	private void queueCleanClose(long permissionEpoch) {
+		trackedEpochs.compute(permissionEpoch, (ep, existing) -> {
+			if (existing == null)
+				return new EpochEntry(ep, null, EpochStage.CLEAN_CLOSING, false, 0L, null);
+			if (existing.stage != EpochStage.RECLAIM_PENDING)
+				return existing;
+			existing.stage = EpochStage.CLEAN_CLOSING;
+			pendingReclaims.decrementAndGet();
+			return existing;
+		});
+	}
+
+	// 由对应 epoch 的 compute 调用，只有从 RECLAIM_PENDING 离开时才扣减一次。
+	private void beginRevoking(EpochEntry entry) {
+		boolean pending = entry.stage == EpochStage.RECLAIM_PENDING;
+		entry.stage = EpochStage.REVOKING;
+		if (pending)
+			pendingReclaims.decrementAndGet();
 	}
 
 	/** 登记异步 D-Direct 吊销与到期放权回调（原子合入唯一 trackedEpochs 并唤醒单串行 Reconciler）。 */
@@ -621,7 +639,7 @@ public final class GlobalLeaseCoordinator {
 						keepQuarantine, targetReleaseNanos, onSafeToRelease);
 			}
 			if (existing.stage == EpochStage.RECLAIM_PENDING || existing.stage == EpochStage.CLEAN_CLOSING) {
-				existing.stage = EpochStage.REVOKING;
+				beginRevoking(existing);
 				existing.keepQuarantine = existing.keepQuarantine || keepQuarantine;
 				existing.safeReleaseBootNanos = Math.max(existing.safeReleaseBootNanos, targetReleaseNanos);
 				existing.appendOnReleased(onSafeToRelease);
@@ -764,7 +782,7 @@ public final class GlobalLeaseCoordinator {
 				var transitioned = new boolean[1];
 				trackedEpochs.computeIfPresent(entry.permissionEpoch, (ep, cur) -> {
 					if (cur.stage == EpochStage.RECLAIM_PENDING || cur.stage == EpochStage.CLEAN_CLOSING) {
-						cur.stage = EpochStage.REVOKING;
+						beginRevoking(cur);
 						cur.safeReleaseBootNanos = 0L; // RECLAIM 超时或已有死亡证明，落墓碑后即可立即放权
 						cur.appendOnReleased(finalCb);
 						transitioned[0] = true;
@@ -982,7 +1000,7 @@ public final class GlobalLeaseCoordinator {
 	}
 
 	private void tryExitReclaimIfDrained(long nowBoot) {
-		if (!reclaiming)
+		if (!reclaiming || pendingReclaims.get() != 0)
 			return;
 		if (startupQuarantined && nowBoot < reclaimDeadlineBootNanos)
 			return;
