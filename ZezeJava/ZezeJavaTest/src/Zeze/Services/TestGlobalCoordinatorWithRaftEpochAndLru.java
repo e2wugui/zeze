@@ -3,6 +3,7 @@ package Zeze.Services;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -20,11 +21,15 @@ import Zeze.Net.Selectors;
 import Zeze.Raft.LeaderIs;
 import Zeze.Raft.RaftConfig;
 import Zeze.Services.HandshakeClient;
+import Zeze.Transaction.Database;
+import Zeze.Transaction.DatabaseMemory;
 import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -87,11 +92,12 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 
 	private static final class Cluster implements AutoCloseable {
 		final int[] ports;
+		final String dbUrl;
 		final ArrayList<GlobalCoordinatorWithRaft> nodes = new ArrayList<>(3);
 
 		Cluster(String tag, Path root, @Nullable Integer cacheCapacityOverride) throws Exception {
 			this.ports = freeLocalPorts(3);
-			String dbUrl = "mem_raft_global_epoch_" + tag + "_" + UUID.randomUUID();
+			dbUrl = "mem_raft_global_epoch_" + tag + "_" + UUID.randomUUID();
 			String depId = "dep_raft_epoch_" + tag + "_" + ports[0];
 			String raftXml = buildRaftXml("raft_global_epoch_" + tag + "_" + ports[0], ports);
 			for (int i = 0; i < 3; i++) {
@@ -294,6 +300,71 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 		GlobalCoordinatorWithRaft.checkStorageFormat(fresh);
 		java.nio.file.Files.writeString(fresh.resolve("global.format"), "unknown");
 		Assertions.assertThrows(java.io.IOException.class, () -> GlobalCoordinatorWithRaft.checkStorageFormat(fresh));
+	}
+
+	@Test
+	@Regression
+	@Timeout(90)
+	public void replacementFinishesPendingFencesBeforeGrant(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("pending_fence", tempDir, null)) {
+			int leader = cluster.waitLeaderIndex();
+			int port = cluster.ports[leader];
+			var coord = cluster.nodes.get(leader).getLeaseCoordinator();
+			var dep = coord.getDeploymentId();
+			var conf = isolatedMemoryDbConfig(cluster.dbUrl).getDatabaseConfMap().get("");
+			var db = new DatabaseMemory(null, conf);
+			var key = new Binary("pending-fence");
+			long oldEpoch;
+			try (var first = new RawRaftClient("Fence.First", port)) {
+				oldEpoch = first.connectAndLogin(14100, 14100001L, 0L);
+				Assertions.assertEquals(0L, first.acquire(key, StateModify).getResultCode());
+			}
+			db.activateFenceSlot(dep, oldEpoch, 0);
+			try (var delayed = db.beginTransaction()) {
+				db.checkAndAdvanceFence(delayed, dep, oldEpoch, 0, 1L);
+				// 同一控制库上中断一次吊销，保留 pending，目标业务库的旧槽位仍为 ACTIVE。
+				var unavailable = new Database(null, conf) {
+					@Override
+					public boolean supportsLeaseFence() {
+						return true;
+					}
+
+					@Override
+					public void revokeFenceEpoch(String id, long epoch, int slots) {
+						throw new IllegalStateException("fence database offline");
+					}
+
+					@Override
+					public Table openTable(String name, int id) {
+						throw new UnsupportedOperationException();
+					}
+
+					@Override
+					public Transaction beginTransaction() {
+						throw new UnsupportedOperationException();
+					}
+				};
+				var interrupted = new DatabaseLeaseControlPlane(db, List.of(unavailable, db));
+				long term = interrupted.getCurrentTerm(dep, 0);
+				var error = Assertions.assertThrows(IllegalStateException.class, () ->
+						interrupted.markLeaseRevokedAndFence(dep, 0, term, oldEpoch, coord.getFenceSlotCount(), false));
+				Assertions.assertEquals("fence database offline", error.getMessage());
+				Assertions.assertTrue(coord.getControlPlane().isEpochRevoked(dep, oldEpoch));
+				try (var next = new RawRaftClient("Fence.Next", port)) {
+					long newEpoch = next.connectAndLogin(14100, 14100003L, 14100002L);
+					Assertions.assertTrue(newEpoch > oldEpoch);
+					Assertions.assertEquals(0L, next.acquire(key, StateModify).getResultCode());
+					db.activateFenceSlot(dep, newEpoch, 0);
+					try (var current = db.beginTransaction()) {
+						db.checkAndAdvanceFence(current, dep, newEpoch, 0, 1L);
+						current.commit();
+					}
+					Assertions.assertThrows(LeaseFence.FenceRejectedException.class, delayed::commit);
+				}
+			} finally {
+				db.close();
+			}
+		}
 	}
 
 	@Test

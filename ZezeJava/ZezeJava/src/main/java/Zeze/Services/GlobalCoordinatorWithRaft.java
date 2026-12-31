@@ -380,7 +380,7 @@ public class GlobalCoordinatorWithRaft
 									retiredEpochCount.incrementAndGet();
 								}
 							}
-							// 预热切主后恢复会话的控制面吊销状态，使 collectExpiredSessionsLocked 的 alreadyFenced 快排立即生效
+							// 预热控制面吊销状态，让守护线程尽快补齐墓碑并释放旧锁。
 							var restoredEpochs = new ArrayList<Long>();
 							sessions.forEach(h -> {
 								if (h.leaderTerm == readyTerm && h.permissionEpoch > 0)
@@ -640,11 +640,11 @@ public class GlobalCoordinatorWithRaft
 		for (var session : expiredList) {
 			if (!isActiveFreshLeader(raft, fireTerm))
 				return;
-			boolean alreadyFenced = session.permissionEpoch > 0
+			boolean revoked = session.permissionEpoch > 0
 					&& leaseCoordinator.isEpochRevokedLocal(session.permissionEpoch);
 			long targetTerm = fireTerm;
 			try {
-				Task.executeInDbIoPool(() -> revokeAndReleaseExpiredSession(session, targetTerm, !alreadyFenced));
+				Task.executeInDbIoPool(() -> revokeAndReleaseExpiredSession(session, targetTerm, !revoked));
 			} catch (Throwable submitEx) {
 				logger.warn("submit achillesHeelDaemon revoke failed for serverId={}", session.serverId, submitEx);
 			}
@@ -675,7 +675,7 @@ public class GlobalCoordinatorWithRaft
 		}
 		var currentLeadership = leadership;
 		// 新任期先给存活客户端一个完整的重连窗口，避免误回收切主前活跃会话；
-		// 但已在控制面落墓碑的会话（alreadyFenced）无需等待重连窗口，立即排空释放锁键。
+		// 已在控制面登记吊销的会话无需等待重连窗口，但仍须完成业务库栅栏。
 		long nowBoot = BootClock.bootTimeNanos();
 		boolean windowElapsed = currentLeadership != null && currentLeadership.reconnectWindowElapsed(fireTerm,
 				nowBoot, leaseCoordinator.getGlobalReclaimTimeoutMs());
@@ -684,12 +684,12 @@ public class GlobalCoordinatorWithRaft
 		sessions.forEach(session -> {
 			session.lock();
 			try {
-				boolean alreadyFenced = session.permissionEpoch > 0
+				boolean revoked = session.permissionEpoch > 0
 						&& leaseCoordinator.isEpochRevokedLocal(session.permissionEpoch);
 				if ((session.leaseState == LeaseState.ACTIVE || session.leaseState == LeaseState.CLOSING
 						|| session.leaseState == LeaseState.REVOKING)
 						&& session.leaderTerm == fireTerm
-						&& (alreadyFenced || session.leaseState == LeaseState.REVOKING
+						&& (revoked || session.leaseState == LeaseState.REVOKING
 						|| (windowElapsed && session.isExpired(BootClock.bootTimeNanos())))
 						&& isActiveFreshLeader(raft, fireTerm)) {
 					expiredList.add(session);
@@ -2411,7 +2411,9 @@ public class GlobalCoordinatorWithRaft
 
 				boolean oldRevoked = (old != null && old.leaseState == LeaseState.REVOKING)
 						|| (oldEpochToRevoke > 0 && leaseCoordinator.isEpochRevokedLocal(oldEpochToRevoke));
-				if (oldEpochToRevoke > 0 && oldHadGrants && !oldRevoked) {
+				// 本地吊销标记只能阻止旧会话继续使用。控制面可能已登记吊销，但部分业务库尚未写完墓碑。
+				// 只要旧代次可能获过权，就在替换前幂等补齐全部栅栏，失败时保留旧锁。
+				if (oldEpochToRevoke > 0 && (oldHadGrants || oldRevoked)) {
 					if (!isActiveFreshLeader(raft, term)) {
 						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 						return 0;
