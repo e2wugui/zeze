@@ -11,6 +11,7 @@ import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.OutObject;
@@ -39,10 +40,11 @@ public class ProxyAgent extends Service {
 		getSocketOptions().setOutputBufferMaxSize(100 * 1024 * 1024);
 		getSocketOptions().setInputBufferMaxProtocolSize(100 * 1024 * 1024);
 
+		// 代理响应与直连一样在 IO 线程回调，内部请求仍由目标 Agent 派发。
 		AddFactoryHandle(ProxyRequest.TypeId_, new Service.ProtocolFactoryHandle<>(
 				ProxyRequest::new,
 				this::ProcessProxyRequest,
-				TransactionLevel.None
+				TransactionLevel.None, DispatchMode.Direct
 		));
 	}
 
@@ -66,7 +68,6 @@ public class ProxyAgent extends Service {
 		var fh = outFactoryHandle.value;
 		if (fh == null)
 			throw new IllegalStateException("Protocol.decode missing factoryHandle");
-		// 重新派发一次，有点浪费线程切换，以后再考虑优化。
 		client.dispatchProtocol(p, fh);
 		return 0;
 	}

@@ -117,7 +117,11 @@ public final class Agent {
 	}
 
 	/**
-	 * 发送Rpc请求。
+	 * 异步发送 Raft RPC 请求。
+	 *
+	 * @param handle 直连和代理模式下，响应回调都可能在网络 IO 线程执行。回调必须快速返回，
+	 *               不得阻塞或同步等待其他 RPC，否则可能阻塞同一线程处理响应。
+	 *               耗时或阻塞操作应提交到其他线程执行。
 	 */
 	public <TArgument extends Serializable, TResult extends Serializable>
 	void send(RaftRpc<TArgument, TResult> rpc, @Nullable ToLongFunction<Protocol<?>> handle) {

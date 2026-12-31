@@ -12,6 +12,7 @@ import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Rpc;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
+import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.Procedure;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.OutObject;
@@ -41,10 +42,11 @@ public class ProxyServer extends Service {
 	}
 
 	private void RegisterProtocols() {
+		// 在 IO 线程解包，内部 Raft 请求仍通过 dispatchRaftRequest 入队。
 		AddFactoryHandle(ProxyRequest.TypeId_, new ProtocolFactoryHandle<>(
 				ProxyRequest::new,
 				this::ProcessProxyRequest,
-				TransactionLevel.None
+				TransactionLevel.None, DispatchMode.Direct
 		));
 	}
 
