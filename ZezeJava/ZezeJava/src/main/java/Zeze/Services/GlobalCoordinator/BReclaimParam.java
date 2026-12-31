@@ -20,7 +20,27 @@ public class BReclaimParam implements Serializable {
 	public int totalKeys;
 
 	// 协议头、RPC 头、会话号、身份字段、两个进度字段及数量的最大编码长度之和小于 96 字节。
-	private static final int RESERVED_BYTES = 96;
+	public static final int RESERVED_BYTES = 96;
+
+	/** 给定单包协议字节上限，返回单条 globalKey 可经 Reclaim 重报的最大字节数（<=0 表示连 1 字节键也无法承载）。 */
+	public static int maxKeyBytesForLimit(int maxPacketBytes) {
+		int budget = maxPacketBytes - RESERVED_BYTES;
+		if (budget <= 1)
+			return 0;
+		int candidate = budget - ByteBuffer.WriteUIntSize(budget);
+		while (candidate < budget && (long)(candidate + 1) + ByteBuffer.WriteUIntSize(candidate + 1) <= budget)
+			candidate++;
+		while (candidate > 0 && (long)candidate + ByteBuffer.WriteUIntSize(candidate) > budget)
+			candidate--;
+		return candidate;
+	}
+
+	/** 返回至少能经 Reclaim 上报单个指定长度 globalKey 所需的最小协议包字节上限。 */
+	public static int minPacketSizeForKey(int keyBytes) {
+		if (keyBytes < 0)
+			throw new IllegalArgumentException("keyBytes must be >= 0: " + keyBytes);
+		return RESERVED_BYTES + ByteBuffer.WriteUIntSize(keyBytes) + keyBytes;
+	}
 
 	public int fillBatch(List<Binary> snapshot, int start, int maxBytes) {
 		if (start < 0 || start > snapshot.size() || maxBytes < RESERVED_BYTES)

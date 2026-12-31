@@ -26,6 +26,7 @@ import Zeze.Raft.RaftConfig;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.GlobalCoordinator.Acquire;
 import Zeze.Services.GlobalCoordinator.BGlobalKeyState;
+import Zeze.Services.GlobalCoordinator.BReclaimParam;
 import Zeze.Services.GlobalCoordinator.Cleanup;
 import Zeze.Services.GlobalCoordinator.KeepAlive;
 import Zeze.Services.GlobalCoordinator.Login;
@@ -134,6 +135,7 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 	private @Nullable String spillRocksDbPathOverride;
 	private final Object spillShutdownKey = new Object();
 	private volatile @Nullable GlobalLeaseCoordinator leaseCoordinator;
+	private volatile int maxReclaimableKeyBytes;
 
 	private ServerService getServer() {
 		var s = server;
@@ -356,6 +358,20 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 
 			try {
 				server = new ServerService(config);
+				int maxProtocolSize = getServer().getSocketOptions().getInputBufferMaxProtocolSize();
+				int maxKeyBytes = BReclaimParam.maxKeyBytesForLimit(maxProtocolSize);
+				if (maxKeyBytes <= 0) {
+					throw new IllegalArgumentException("GlobalCoordinator InputBufferMaxProtocolSize (" + maxProtocolSize
+							+ ") is too small to reclaim even a 1-byte key (minimum="
+							+ BReclaimParam.minPacketSizeForKey(1) + ")");
+				}
+				int recommendedMinSize = BReclaimParam.minPacketSizeForKey(Database.eMaxKeyLength + 4);
+				if (maxProtocolSize < recommendedMinSize) {
+					logger.warn("GlobalCoordinator InputBufferMaxProtocolSize ({}) is smaller than recommended"
+									+ " reclaim budget ({}) for max KV global key ({} bytes); larger keys will be rejected on Acquire",
+							maxProtocolSize, recommendedMinSize, Database.eMaxKeyLength + 4);
+				}
+				maxReclaimableKeyBytes = maxKeyBytes;
 
 				getServer().AddFactoryHandle(Acquire.TypeId_, new Service.ProtocolFactoryHandle<>(
 						Acquire::new, this::processAcquireRequest, TransactionLevel.None, DispatchMode.Direct));
@@ -712,6 +728,18 @@ public final class GlobalCoordinatorServer extends ReentrantLock implements Glob
 					coord.getShardIndex(), coord.getShardCount(), sender.serverId);
 			rpc.Result.state = StateInvalid;
 			rpc.SendResultCode(AcquireWrongShard);
+			if (ENABLE_PERF)
+				getPerf().onAcquireEnd(rpc, acquireState);
+			return 0;
+		}
+		// 统一 Acquire 与 Reclaim 的单键编码预算（放行 StateInvalid 释放）：
+		// 绝不向超过当前协议包上限所能 Reclaim 重报的大键授予权限，避免切主恢复陷入反复失败死循环。
+		int maxKeyBytes = maxReclaimableKeyBytes;
+		if (acquireState != StateInvalid && maxKeyBytes > 0 && rpc.Argument.globalKey.size() > maxKeyBytes) {
+			logger.error("Acquire rejected (key too large for reclaim budget): keyBytes={} maxKeyBytes={} serverId={}",
+					rpc.Argument.globalKey.size(), maxKeyBytes, sender.serverId);
+			rpc.Result.state = StateInvalid;
+			rpc.SendResultCode(AcquireKeyTooLarge);
 			if (ENABLE_PERF)
 				getPerf().onAcquireEnd(rpc, acquireState);
 			return 0;

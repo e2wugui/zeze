@@ -19,6 +19,7 @@ import Zeze.Services.AchillesHeelConfig;
 import Zeze.Services.GlobalLeaseCoordinator;
 import Zeze.Services.GlobalCoordinator.Acquire;
 import Zeze.Services.GlobalCoordinator.BAchillesHeelConfig;
+import Zeze.Services.GlobalCoordinator.BReclaimParam;
 import Zeze.Services.GlobalCoordinator.KeepAlive;
 import Zeze.Services.GlobalCoordinator.Login;
 import Zeze.Services.GlobalCoordinator.NormalClose;
@@ -623,6 +624,14 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 	@Override
 	public @Nullable AcquireResult acquire(Binary gkey, int state, boolean fresh, boolean noWait) {
 		assertAllLeasesValidOrHalt();
+		if (state != GlobalCoordinatorConst.StateInvalid) {
+			int outLimit = (int)Math.min(Integer.MAX_VALUE, client.getSocketOptions().getOutputBufferMaxSize());
+			int maxClientKeyBytes = BReclaimParam.maxKeyBytesForLimit(outLimit);
+			if (gkey.size() > maxClientKeyBytes) {
+				throw new IllegalArgumentException("GlobalAgent.Acquire key too large for Reclaim output limit: keyBytes="
+						+ gkey.size() + ", maxKeyBytes=" + maxClientKeyBytes + ", outputBufferMaxSize=" + outLimit);
+			}
+		}
 		var agent = agents[getGlobalCoordinatorHashIndex(gkey)];
 		if (getZeze().getConfig().getEnableGlobalFastFail())
 			agent.verifyFastFail();
@@ -686,6 +695,7 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 		if (rc == GlobalCoordinatorConst.AcquireModifyFailed
 				|| rc == GlobalCoordinatorConst.AcquireShareFailed
 				|| rc == GlobalCoordinatorConst.AcquireWrongShard
+				|| rc == GlobalCoordinatorConst.AcquireKeyTooLarge
 				|| rc == GlobalCoordinatorConst.ShardMismatch) {
 			var tableId = (int)ByteBuffer.ToLong(gkey.bytesUnsafe(), gkey.getOffset(), Math.min(4, gkey.size()));
 			var msg = "Acquire Failed: code=" + rc + " key=" + gkey + " tableId=" + tableId;

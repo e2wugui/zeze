@@ -11,6 +11,7 @@ import Zeze.Net.ProtocolHandle;
 import Zeze.Net.Service;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.GlobalLeaseCoordinator;
+import Zeze.Services.GlobalCoordinator.BReclaimParam;
 import Zeze.Services.GlobalCoordinator.Login;
 import Zeze.Services.GlobalCoordinator.ReLogin;
 import Zeze.Services.GlobalCoordinator.Reclaim;
@@ -186,7 +187,7 @@ public final class GlobalClient extends Service {
 					// 直到 Reclaim 成功才续期租约并调用 super.OnHandshakeDone(so) 放行新 Acquire！
 					agent.getGlobalAgent().invalidateAllShares();
 					sendReclaim(so, agent, reLogin.Result.globalTerm, agent.snapshotModifyKeys(), 0,
-							(int)Math.min(reLogin.Result.reclaimMaxBytes, getSocketOptions().getOutputBufferMaxSize()));
+							reLogin.Result.reclaimMaxBytes);
 				} else {
 					super.OnHandshakeDone(so);
 				}
@@ -200,13 +201,15 @@ public final class GlobalClient extends Service {
 	}
 
 	private void sendReclaim(AsyncSocket so, GlobalAgent.Agent agent, long globalTerm,
-							 List<Binary> snapshot, int offset, int maxBytes) {
+							 List<Binary> snapshot, int offset, int serverReclaimMaxBytes) {
 		try {
 			agent.assertLeaseValidOrHalt();
 		} catch (Application.LeaseHaltedError ignored) {
 			so.close(reclaimFailedException);
 			return;
 		}
+		int clientOutputMax = (int)Math.min(Integer.MAX_VALUE, getSocketOptions().getOutputBufferMaxSize());
+		int maxBytes = Math.min(serverReclaimMaxBytes, clientOutputMax);
 		boolean debugBypass = GlobalLeaseCoordinator.isUnsafeDebugLeaseDisabled();
 		int reclaimTimeout = zeze.getConfig().getGlobalCoordinatorLoginTimeout();
 		long deadline = agent.getLeaseDeadlineBootNanos();
@@ -241,8 +244,24 @@ public final class GlobalClient extends Service {
 		try {
 			end = reclaim.Argument.fillBatch(snapshot, offset, maxBytes);
 		} catch (IllegalArgumentException e) {
-			logger.error("Cannot send Reclaim batch at offset={}", offset, e);
-			so.close(reclaimFailedException);
+			int keySize = offset < snapshot.size() ? snapshot.get(offset).size() : -1;
+			int maxKeyBytes = BReclaimParam.maxKeyBytesForLimit(maxBytes);
+			logger.error("Cannot send Reclaim batch at offset={}: keyBytes={} maxKeyBytes={}"
+							+ " serverReclaimMaxBytes={} clientOutputMaxBytes={}",
+					offset, keySize, maxKeyBytes, serverReclaimMaxBytes, clientOutputMax, e);
+			// 若单键已超过客户端自身输出上限，本机永远无法重报，直接熔断避免反复空转；
+			// 若仅因切主后服务端上限变小，断开连接允许租期内重连恢复或随租约到期 fail-closed。
+			if (keySize > BReclaimParam.maxKeyBytesForLimit(clientOutputMax)) {
+				agent.markTaintedBeforeClose();
+				so.close(reclaimFailedException);
+				try {
+					agent.markTaintedAndHalt("Reclaim key exceeds client outputBufferMaxSize: keyBytes="
+							+ keySize + ", outputBufferMaxSize=" + clientOutputMax);
+				} catch (Application.LeaseHaltedError ignored) {
+				}
+			} else {
+				so.close(reclaimFailedException);
+			}
 			return;
 		}
 		reclaim.setIgnoreDebugTimeout(true);
@@ -281,7 +300,7 @@ public final class GlobalClient extends Service {
 			}
 			try {
 				if (end < snapshot.size()) {
-					sendReclaim(so, agent, globalTerm, snapshot, end, maxBytes);
+					sendReclaim(so, agent, globalTerm, snapshot, end, serverReclaimMaxBytes);
 					return 0;
 				}
 				if (!agent.onReclaimSuccess(so, sendBoot, globalTerm)) {

@@ -35,6 +35,8 @@ public interface GlobalCoordinatorConst {
 	int AcquireFreshSource = 31;
 	/** Acquire/Reclaim 目标全局键不属于当前分片（hash(gkey) % shardCount != shardIndex）。 */
 	int AcquireWrongShard = 32;
+	/** Acquire 目标全局键长度超过当前协议包上限所能经 Reclaim 重报的单键最大字节数。 */
+	int AcquireKeyTooLarge = 33;
 
 	int ReduceErrorState = 41;
 	int ReduceShareAlreadyIsInvalid = 42;
