@@ -94,6 +94,7 @@ public abstract class AbstractGlobalCoordinatorWithRaft implements Zeze.IModule 
 
     public static void RegisterRocksTables(Zeze.Raft.RocksRaft.Rocks rocks) {
         rocks.registerTableTemplate("Global", Zeze.Net.Binary.class, Zeze.Builtin.GlobalCoordinatorWithRaft.BCacheState.class);
+        rocks.registerTableTemplate("GlobalDeployment", int.class, Zeze.Builtin.GlobalCoordinatorWithRaft.BGlobalDeployment.class);
         rocks.registerTableTemplate("SessionLease", int.class, Zeze.Builtin.GlobalCoordinatorWithRaft.BSessionLease.class);
         Zeze.Raft.RocksRaft.Rocks.registerLog(() -> new Zeze.Raft.RocksRaft.LogMap1<>(Long.class, Long.class));
     }

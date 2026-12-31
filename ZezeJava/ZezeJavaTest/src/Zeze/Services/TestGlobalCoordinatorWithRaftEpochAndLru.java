@@ -97,6 +97,11 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 		final ArrayList<GlobalCoordinatorWithRaft> nodes = new ArrayList<>(3);
 
 		Cluster(String tag, Path root, @Nullable Integer cacheCapacityOverride) throws Exception {
+			this(tag, root, cacheCapacityOverride, false);
+		}
+
+		Cluster(String tag, Path root, @Nullable Integer cacheCapacityOverride, boolean differentDeployments)
+				throws Exception {
 			this.ports = freeLocalPorts(3);
 			dbUrl = "mem_raft_global_epoch_" + tag + "_" + UUID.randomUUID();
 			String depId = "dep_raft_epoch_" + tag + "_" + ports[0];
@@ -106,7 +111,8 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 				rc.setDbHome(root.resolve("node-" + i).toString());
 				String nodeName = "127.0.0.1:" + ports[i];
 				nodes.add(GlobalCoordinatorWithRaft.createWithOverrides(
-						nodeName, rc, isolatedMemoryDbConfig(dbUrl), depId, 0, 1, cacheCapacityOverride));
+						nodeName, rc, isolatedMemoryDbConfig(dbUrl),
+						differentDeployments ? depId + "-" + i : depId, 0, 1, cacheCapacityOverride));
 			}
 		}
 
@@ -298,6 +304,51 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 		@Override
 		public void close() throws Exception {
 			stop();
+		}
+	}
+
+	@Test
+	@Timeout(65)
+	public void failoverCannotChangeDeploymentOrReuseItsEpochs(@TempDir Path root) throws Exception {
+		try (var cluster = new Cluster("identity", root, 0, true)) {
+			int first = cluster.waitLeaderIndex();
+			try (var client = new RawRaftClient("Deployment.A", cluster.ports[first])) {
+				Assertions.assertTrue(client.connectAndLogin(33120) > 0);
+				var replicas = cluster.nodes.stream().map(GlobalCoordinatorWithRaft::getRocks).toList();
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+				while (!RaftClusterWait.converged(replicas, first)) {
+					Assertions.assertTrue(System.nanoTime() < deadline);
+					Thread.sleep(20);
+				}
+			}
+			cluster.nodes.get(first).close();
+			var rejected = GlobalCoordinatorWithRaft.class.getDeclaredField("rejectedDeploymentTerm");
+			rejected.setAccessible(true);
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+			while (true) {
+				for (int i = 0; i < 3; i++) {
+					if (i == first)
+						continue;
+					var other = cluster.nodes.get(i);
+					var coord = other.getLeaseCoordinator();
+					Assertions.assertEquals(0L, coord.getControlPlane().getCurrentTerm(coord.getDeploymentId(), 0));
+					if (rejected.getLong(other) > 0) {
+						var rebuilt = GlobalCoordinatorWithRaft.class.getDeclaredField("sessionsRebuiltTerm");
+						rebuilt.setAccessible(true);
+						Assertions.assertEquals(0L, rebuilt.getLong(other));
+						var config = RaftConfig.loadFromString(buildRaftXml(
+								"raft_global_epoch_identity_" + cluster.ports[0], cluster.ports));
+						config.setDbHome(root.resolve("node-" + first).toString());
+						var ex = Assertions.assertThrows(IllegalStateException.class, () ->
+								GlobalCoordinatorWithRaft.createWithOverrides("127.0.0.1:" + cluster.ports[first],
+										config, isolatedMemoryDbConfig(cluster.dbUrl), coord.getDeploymentId(), 0, 1));
+						Assertions.assertTrue(ex.getMessage().contains("deployment mismatch"));
+						return;
+					}
+				}
+				Assertions.assertTrue(System.nanoTime() < deadline, "new leader did not reject configuration drift");
+				Thread.sleep(20);
+			}
 		}
 	}
 

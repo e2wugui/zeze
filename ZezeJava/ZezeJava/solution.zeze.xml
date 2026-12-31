@@ -42,6 +42,14 @@
 				<variable id="4" name="GrantPending" type="bool"/> 仅新登录的空会话为 true，首次授权时与锁记录一同清除。
 			</bean>
 
+			<!-- 单条集群记录（key=0），在首次授权前由 Raft 共识固定。 -->
+			<bean name="BGlobalDeployment" kind="rocks">
+				<variable id="1" name="DeploymentId" type="string"/>
+				<variable id="2" name="ShardIndex" type="int"/>
+				<variable id="3" name="ShardCount" type="int"/>
+			</bean>
+
+			<table name="GlobalDeployment" key="int" value="BGlobalDeployment" kind="rocks" />
 			<table name="Global" key="binary" value="BCacheState" kind="rocks" />
 			<table name="SessionLease" key="int" value="BSessionLease" kind="rocks" />
 

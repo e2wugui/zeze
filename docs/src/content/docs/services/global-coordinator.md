@@ -62,6 +62,10 @@ Raft 模式将 GlobalCoordinator 的状态（权限分配记录、服务器会�
 
 Raft 模式下 Reduce 操作使用 `reduceWaitLater` 异步发送并等待结果，不阻塞 Raft 事务线程。
 
+同一 Raft 组的所有节点必须共用数据库并配置相同的 `DeploymentId`、`ShardIndex` 和 `ShardCount`。首次启动时，Leader 通过共识写入这三项。重新打开已有目录和切主时会核验绑定，配置不一致的节点不能发放或续签租约。请修正配置后重启该节点。
+
+已有会话或锁记录但缺少部署绑定的旧集群无法自动确认原部署身份。升级前应停服并等旧租约和写入全部结束，保留旧目录备份，用全新 Raft 数据目录和独立的部署标识统一启动新集群。
+
 ```bash
 # 单节点
 java -cp ... Zeze.Services.GlobalCoordinatorServer -raft 127.0.0.1_5556 -raftConf global.raft.xml

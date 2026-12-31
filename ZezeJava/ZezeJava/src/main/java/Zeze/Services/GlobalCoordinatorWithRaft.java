@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.Acquire;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.BCacheState;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.BGlobalDeployment;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.BReduceParam;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.BSessionLease;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.Cleanup;
@@ -98,6 +99,9 @@ public class GlobalCoordinatorWithRaft
 	private final Zeze.Raft.RocksRaft.TableTemplate<Binary, BCacheState> globalTemplate;
 	private final Table<Binary, BCacheState> globalStates;
 	private final Table<Integer, BSessionLease> sessionLeases;
+	private final Table<Integer, BGlobalDeployment> deployments;
+	private final AtomicBoolean preparingLeadership = new AtomicBoolean();
+	private volatile long rejectedDeploymentTerm;
 	// 活跃会话表：仅索引每个 serverId 当前 ACTIVE 的不可复用 CacheHolder
 	private final LongConcurrentHashMap<CacheHolder> sessions = new LongConcurrentHashMap<>();
 	// 按不可复用 permissionEpoch 索引的会话表：保留本任期 ACTIVE 与 REVOKING，仅在 CLOSED/REVOKED 后注销
@@ -353,6 +357,13 @@ public class GlobalCoordinatorWithRaft
 			if (sessionLeaseTemplate == null)
 				throw new IllegalStateException("Table template 'SessionLease' not registered");
 			sessionLeases = sessionLeaseTemplate.openTable(0);
+			var deploymentTemplate = rocks.<Integer, BGlobalDeployment>getTableTemplate("GlobalDeployment");
+			if (deploymentTemplate == null)
+				throw new IllegalStateException("Table template 'GlobalDeployment' not registered");
+			deployments = deploymentTemplate.openTable(0);
+			var local = deployments.selectDirty(0);
+			if (local != null && !matchesDeployment(local))
+				throw new IllegalStateException("Raft GlobalCoordinator deployment mismatch in DbHome: " + local);
 
 			var raft = rocks.requireRaft();
 			// 根据 GlobalCoordinator 读租约上限向 Raft 注入心跳间隔提示，防止低裕度配置下空闲健康 Leader 周期性失鲜返回 RaftRetry
@@ -373,44 +384,7 @@ public class GlobalCoordinatorWithRaft
 			raft.setOnLeaderReady(() -> {
 				long readyTerm = raft.getLogSequence().getTerm();
 				activeLeaderTerm = readyTerm;
-				leadership = new Leadership(readyTerm, BootClock.bootTimeNanos());
-				// 立即异步抢占控制面 Raft 任期围栏并排空待补写墓碑（绝不阻塞 raft.lock()），阻断停顿旧主与 Non-Raft 混部写库
-				leaseCoordinator.onRaftLeaderReady(readyTerm);
-				// 严禁在 raft.lock() 内同步获取 serverSlotLock（防与 NormalClose/Login/revoke 构成 AB-BA 死锁），
-				// 统一卸载到异步池清理上一任期残留 sessions 并重建本任期会话视图。
-				try {
-					Task.executeInDbIoPool(() -> {
-						try {
-							if (closed || activeLeaderTerm != readyTerm)
-								return;
-							reconcileSessionsOnNewLeaderTerm(readyTerm);
-							if (rebuildSessionsFromStorage(readyTerm, false) && !closed && activeLeaderTerm == readyTerm) {
-								if (sessionsRebuiltTerm != readyTerm) {
-									sessionsRebuiltTerm = readyTerm;
-									// 新任期就绪后触发一次低优先级 60s 兜底清扫，清理切主/重启前遗留的死记录
-									retiredEpochCount.incrementAndGet();
-								}
-							}
-							// 预热控制面吊销状态，让守护线程尽快补齐墓碑并释放旧锁。
-							var restoredEpochs = new ArrayList<Long>();
-							sessions.forEach(h -> {
-								if (h.leaderTerm == readyTerm && h.permissionEpoch > 0
-										&& !leaseCoordinator.isEpochRevokedLocal(h.permissionEpoch))
-									restoredEpochs.add(h.permissionEpoch);
-							});
-							try {
-								if (!closed && activeLeaderTerm == readyTerm)
-									leaseCoordinator.warmUpRaftRevocations(readyTerm, restoredEpochs);
-							} catch (Throwable probeEx) {
-								logger.warn("onLeaderReady revocation warmup failed for term={}", readyTerm, probeEx);
-							}
-						} catch (Throwable e) {
-							logger.error("RebuildSessionsFromStorage(onLeaderReady) exception", e);
-						}
-					});
-				} catch (Throwable submitEx) {
-					logger.error("submit onLeaderReady session reconcile failed", submitEx);
-				}
+				prepareLeadership(readyTerm);
 			});
 
 			ZezeCounter.tryInit();
@@ -439,13 +413,100 @@ public class GlobalCoordinatorWithRaft
 		}
 	}
 
+	private boolean matchesDeployment(BGlobalDeployment metadata) {
+		return leaseCoordinator.getDeploymentId().equals(metadata.getDeploymentId())
+				&& leaseCoordinator.getShardIndex() == metadata.getShardIndex()
+				&& leaseCoordinator.getShardCount() == metadata.getShardCount();
+	}
+
+	// 首次引导只允许空集群。任期就绪心跳已应用，旧主所有已提交的绑定均可见。
+	private boolean bindDeployment(long term) throws Exception {
+		var stored = deployments.selectDirty(0);
+		if (stored == null) {
+			if (!sessionLeases.walk((k, v) -> false) || !globalStates.walk((k, v) -> false)) {
+				rejectedDeploymentTerm = term;
+				logger.error("Raft GlobalCoordinator missing deployment metadata in non-empty storage, term={}", term);
+				return false;
+			}
+			var bind = rocks.newProcedure(() -> {
+				if (deployments.get(0) == null)
+					deployments.put(0, new BGlobalDeployment(leaseCoordinator.getDeploymentId(),
+							leaseCoordinator.getShardIndex(), leaseCoordinator.getShardCount()));
+				return 0L;
+			});
+			bind.setExpectedTerm(term);
+			if (bind.call() != 0)
+				return false;
+			stored = deployments.selectDirty(0);
+			if (stored == null)
+				return false;
+		}
+		if (matchesDeployment(stored))
+			return true;
+		rejectedDeploymentTerm = term;
+		logger.error("Raft GlobalCoordinator deployment mismatch term={} replicated={} local={}/{}/{}",
+				term, stored, leaseCoordinator.getDeploymentId(), leaseCoordinator.getShardIndex(),
+				leaseCoordinator.getShardCount());
+		return false;
+	}
+
+	// 回调持有 raft.lock()，提交元数据、抢占控制面和获取槽锁都移到异步任务中。
+	private void prepareLeadership(long term) {
+		if (closed || term <= 0 || term == rejectedDeploymentTerm || !preparingLeadership.compareAndSet(false, true))
+			return;
+		try {
+			Task.executeInDbIoPool(() -> {
+				try {
+					var current = leadership;
+					if (closed || activeLeaderTerm != term || current != null && current.term() == term
+							|| !bindDeployment(term) || closed || activeLeaderTerm != term)
+						return;
+					leaseCoordinator.onRaftLeaderReady(term);
+					reconcileSessionsOnNewLeaderTerm(term);
+					if (closed || activeLeaderTerm != term)
+						return;
+					leadership = new Leadership(term, BootClock.bootTimeNanos());
+					if (rebuildSessionsFromStorage(term, false) && !closed && activeLeaderTerm == term
+							&& sessionsRebuiltTerm != term) {
+						sessionsRebuiltTerm = term;
+						retiredEpochCount.incrementAndGet();
+					}
+					var restoredEpochs = new ArrayList<Long>();
+					sessions.forEach(h -> {
+						if (h.leaderTerm == term && h.permissionEpoch > 0
+								&& !leaseCoordinator.isEpochRevokedLocal(h.permissionEpoch))
+							restoredEpochs.add(h.permissionEpoch);
+					});
+					if (!closed && activeLeaderTerm == term)
+						leaseCoordinator.warmUpRaftRevocations(term, restoredEpochs);
+				} catch (Throwable e) {
+					logger.warn("Raft GlobalCoordinator leader initialization failed term={}", term, e);
+				} finally {
+					preparingLeadership.set(false);
+				}
+			});
+		} catch (Throwable ex) {
+			preparingLeadership.set(false);
+			logger.warn("submit leader initialization failed term={}", term, ex);
+		}
+	}
+
 	private ServerSlotLock serverSlotLock(int serverId) {
 		return serverSlotLocks[serverId & (serverSlotLocks.length - 1)];
 	}
 
+	private void indexEpochLocked(CacheHolder holder) {
+		long ep = holder.permissionEpoch;
+		if (ep <= 0)
+			return;
+		var existing = sessionsByEpoch.putIfAbsent(ep, holder);
+		if (existing != null && existing != holder)
+			throw new IllegalStateException("Raft epoch already bound: epoch=" + ep + " serverId="
+					+ existing.serverId + " requested=" + holder.serverId);
+	}
+
 	private void registerSessionLocked(CacheHolder holder) {
-		if (holder.permissionEpoch > 0)
-			sessionsByEpoch.put(holder.permissionEpoch, holder);
+		indexEpochLocked(holder);
 		sessions.put(holder.serverId, holder);
 	}
 
@@ -481,7 +542,9 @@ public class GlobalCoordinatorWithRaft
 	}
 
 	private boolean isActiveFreshLeader(Zeze.Raft.@Nullable Raft raft, long expectedTerm) {
+		var current = leadership;
 		return !closed && raft != null && expectedTerm > 0 && activeLeaderTerm == expectedTerm
+				&& current != null && current.term() == expectedTerm
 				&& raft.isLeaderQuorumFresh(expectedTerm, raftQuorumLeaseMaxAgeNanos(raft))
 				&& activeLeaderTerm == expectedTerm;
 	}
@@ -629,6 +692,11 @@ public class GlobalCoordinatorWithRaft
 		BootClock.refreshBootOffset();
 		var raft = rocks.getRaft();
 		long curTerm = activeLeaderTerm;
+		var current = leadership;
+		if (current == null || current.term() != curTerm) {
+			prepareLeadership(curTerm);
+			return;
+		}
 		// 必须先确认多数派新鲜度，严防与集群分区但仍能连库的旧 Raft Leader 对健康 GS 误写库吊销或执行 GC！
 		if (!isActiveFreshLeader(raft, curTerm))
 			return;
@@ -1055,14 +1123,14 @@ public class GlobalCoordinatorWithRaft
 						var restored = new CacheHolder(this, serverId, liveLease.getInstanceId(), ep, expectedTerm);
 						// 仅明确记录尚未授权的空会话可重试 Login，缺少标记时保守地视为已授权。
 						restored.everGranted = !liveLease.isGrantPending();
-						sessionsByEpoch.put(ep, restored);
+						indexEpochLocked(restored);
 						if (sessions.putIfAbsent(serverId, restored) == null)
 							++rebuilt;
 						else
 							sessionsByEpoch.remove(ep, restored);
 					}
 				} else if (cur.permissionEpoch > 0) {
-					sessionsByEpoch.putIfAbsent(cur.permissionEpoch, cur);
+					indexEpochLocked(cur);
 				}
 				if (pendingLogin)
 					pendingLoginChecks.remove(serverId);
@@ -2518,6 +2586,12 @@ public class GlobalCoordinatorWithRaft
 					} catch (Throwable ex) {
 						logger.warn("Raft Login allocateEpochForRaft transient failure serverId={} term={}",
 								serverId, term, ex);
+						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
+						return 0;
+					}
+					if (newEpoch <= 0 || sessionsByEpoch.containsKey(newEpoch)) {
+						// 碰撞代次可能属于其他活跃会话，绝不能进入本次 Login 的注销补偿。
+						logger.error("Raft Login duplicate or invalid epoch={} serverId={}", newEpoch, serverId);
 						rpc.SendResultCode(Zeze.Transaction.Procedure.RaftRetry);
 						return 0;
 					}
