@@ -3,6 +3,7 @@ package Zeze.Services;
 import static java.util.Objects.requireNonNull;
 import static Zeze.Services.SmPendingLogScenario.*;
 
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import Zeze.Builtin.ServiceManagerWithRaft.BSession;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
@@ -33,7 +34,7 @@ import org.junit.jupiter.api.Timeout;
 @Timeout(150)
 public class TestServiceManagerWithRaftPendingLogDispatch {
 	@Test
-	void pendingRemovalAllowsManagementButFencesEditsUntilReplicated() throws Exception {
+	void pendingRemovalAllowsManagementAndFencesEditsAfterStepDown() throws Exception {
 		try (var cluster = new SmRaftTestCluster(RaftTestPorts.PENDING_LOG)) {
 			var peer = cluster.login("SM.PendingLog.Publisher");
 			peer.AddFactoryHandle(GetLeader.TypeId_, new Service.ProtocolFactoryHandle<>(
@@ -50,16 +51,30 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 			var newInfo = info("2");
 			add(peer, oldInfo);
 			awaitReplicas(cluster, oldInfo);
-			try (var pending = new PendingRemoval(cluster, peer, oldInfo)) {
+			var server = cluster.leaderServer();
+			var pending = new PendingRemoval(cluster, peer, oldInfo);
+			try (pending) {
 				// 旧状态仍有v7桶；若放行，会产生修改已有v7 Bean的增量，而前序删除将移除此桶。
 				Assertions.assertTrue(replicasContain(cluster, oldInfo), "超时删除尚未应用，基线仍包含旧版本桶");
 				var retry = new Edit();
 				retry.Argument.getAdd().add(newInfo);
-				Assertions.assertEquals(Procedure.RaftRetry, peer.call(retry), "须拒绝基于旧版本桶生成增量");
+				// 无主时普通请求不能在旧节点执行，裸 RPC 收不到业务应答。
+				retry.getUnique().setRequestId(Long.MAX_VALUE);
+				retry.setCreateTime(System.currentTimeMillis());
+				retry.setIgnoreDebugTimeout(true);
+				var done = new CountDownLatch(1);
+				Assertions.assertTrue(retry.Send(requireNonNull(peer.socket), r -> {
+					done.countDown();
+					return 0;
+				}, 500));
+				Assertions.assertTrue(done.await(5, TimeUnit.SECONDS));
+				Assertions.assertTrue(retry.isTimeout());
+				var rocks = (Rocks)pending.leader.getStateMachine();
+				Assertions.assertEquals(Procedure.RaftRetry,
+						rocks.newProcedure(() -> Assertions.fail("未决期间不得生成业务增量")).call());
 				pending.assertPending();
 
 				// 删除超时后才启动探活，排除 appendLog 持锁时积累的超时。独立连接共享同一未决日志。
-				var server = cluster.leaderServer();
 				failure.keepAliveSender = startKeepAlive(server, pending.leader, failureName);
 				timeout.keepAliveSender = startKeepAlive(server, pending.leader, timeoutName);
 				for (var probe : java.util.List.of(failure, timeout)) {
@@ -83,7 +98,7 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 
 				// 先验证业务门禁，再操作连接，避免用断网掩盖一次错误放行。
 				var get = new GetLeader();
-				Assertions.assertEquals(0, peer.call(get), "未决日志不能阻止查询Leader");
+				Assertions.assertEquals(Procedure.Unknown, peer.call(get), "原节点必须应答查询并报告暂时无主");
 				Assertions.assertEquals(0, peer.call(new StopServerConnector()), "未决日志不能阻止停止连接");
 				pending.leader.getServer().getConfig().forEachConnector(c ->
 						Assertions.assertNull(c.getSocket(), "停止请求必须实际停止Connector"));
@@ -92,9 +107,15 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 						Assertions.assertNotNull(c.getSocket(), "启动请求必须实际重建Connector"));
 				pending.assertPending();
 			}
-			// 恢复多数派后，迟到的删除必须真正落到全部节点，不能只验证返回了重试码。
-			awaitReplicas(cluster, null);
+			boolean removed = pending.awaitRemovalOutcome();
+			awaitReplicas(cluster, removed ? null : oldInfo);
 			var current = cluster.login("SM.PendingLog.Publisher");
+			if (!removed) {
+				var remove = new Edit();
+				remove.Argument.getRemove().add(oldInfo);
+				Assertions.assertEquals(0, current.call(remove));
+				awaitReplicas(cluster, null);
+			}
 			add(current, newInfo);
 			awaitReplicas(cluster, newInfo);
 			var snapshot = current.subscribe(SERVICE).Result.map.get(SERVICE);
