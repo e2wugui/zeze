@@ -533,11 +533,9 @@ public class TestDbh2LeaseFenceBucketGuard {
 				// 前台 commitDeliver 失败退出并释放 inFlightTids 后，由 redoTimer 接管重做
 				Assertions.assertThrows(RuntimeException.class, () -> rocks.commitDeliver(pendingDecision));
 				blockCommit.set(true);
-				var redoMethod = CommitRocks.class.getDeclaredMethod("redoTimer");
-				redoMethod.setAccessible(true);
 				var redoThread = new Thread(() -> {
 					try {
-						redoMethod.invoke(rocks);
+						Dbh2AgentStubSupport.awaitRedo(rocks);
 					} catch (Throwable ignored) {
 					}
 				}, "redo-vs-close");

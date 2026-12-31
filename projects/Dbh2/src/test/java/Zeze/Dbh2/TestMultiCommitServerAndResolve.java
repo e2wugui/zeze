@@ -178,9 +178,7 @@ public class TestMultiCommitServerAndResolve {
 				assertEquals(Commit.eResolvePending, rocks.resolve(3L),
 						"存在未确认业务桶的含栅栏已提交事务必须返回 eResolvePending，由协调器有序交付");
 				// inFlight 期间调用 redoTimer 不得并发重复交付该 tid
-				var redoTimer = CommitRocks.class.getDeclaredMethod("redoTimer");
-				redoTimer.setAccessible(true);
-				redoTimer.invoke(rocks);
+				Dbh2AgentStubSupport.awaitRedo(rocks);
 				assertNotNull(rocks.queryForTest(3L), "inFlightTids 中的 eCommitting 事务不得被 redoTimer 抢先移除");
 				rocks.commitDeliver(fencedDecision);
 				assertNull(rocks.queryForTest(3L));
@@ -563,8 +561,6 @@ public class TestMultiCommitServerAndResolve {
 
 			var rocks = newRocks(tempDir.resolve("rocksAbortedExpire"), host, 932);
 			try {
-				var redoTimer = CommitRocks.class.getDeclaredMethod("redoTimer");
-				redoTimer.setAccessible(true);
 
 				var batches = new BPrepareBatches.Data();
 				var pb = new BPrepareBatch.Data("", "db", "t1", 1L, 1L, null);
@@ -577,12 +573,12 @@ public class TestMultiCommitServerAndResolve {
 				assertEquals(1, rocks.countPendingCommits());
 				for (int i = 0; i < 5; ++i) {
 					rocks.triggerFastRedoNow();
-					redoTimer.invoke(rocks);
+					Dbh2AgentStubSupport.awaitRedo(rocks);
 				}
 				assertEquals(1, rocks.countPendingCommits(), "未满最小重做次数时不得提前清理 eAborted");
 				Thread.sleep(25L);
 				rocks.triggerFastRedoNow();
-				redoTimer.invoke(rocks);
+				Dbh2AgentStubSupport.awaitRedo(rocks);
 				assertEquals(0, rocks.countPendingCommits(),
 						"不可达死桶的 eAborted 满重做次数且超 bucketMaxTime 后必须安全清理，避免永久卡死 drain()");
 				assertNull(rocks.queryForTest(1L));
@@ -597,7 +593,7 @@ public class TestMultiCommitServerAndResolve {
 				for (int i = 0; i < 10; ++i) {
 					Thread.sleep(5L);
 					rocks.triggerFastRedoNow();
-					redoTimer.invoke(rocks);
+					Dbh2AgentStubSupport.awaitRedo(rocks);
 				}
 				assertEquals(1, rocks.countPendingCommits(), "eCommitting 绝不得被超时清理，严守 2PC 原子性");
 				assertEquals(Commit.eCommitting, requireNonNull(rocks.queryForTest(d2.tid)).getState());

@@ -133,9 +133,7 @@ public class TestPrepareRollbackRetainsReplay {
 			Assertions.assertEquals(1, countEntries(rocks, "commitPoint"), "undo 未确认时必须保留参与方记录");
 
 			undoFailure.set(0);
-			var redo = CommitRocks.class.getDeclaredMethod("redoTimer");
-			redo.setAccessible(true);
-			redo.invoke(rocks);
+			Dbh2AgentStubSupport.awaitRedo(rocks);
 			Assertions.assertEquals(0, countEntries(rocks, "commitIndex"), "恢复后 redo 应完成 undo 并删除索引");
 			Assertions.assertEquals(0, countEntries(rocks, "commitPoint"), "全部确认后才删除记录");
 		} finally {

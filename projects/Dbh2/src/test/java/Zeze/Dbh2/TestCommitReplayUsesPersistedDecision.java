@@ -57,9 +57,7 @@ public class TestCommitReplayUsesPersistedDecision {
 			oldIndex.WriteUInt(Commit.ePreparing);
 			index.put(key, oldIndex.Copy());
 
-			var redo = CommitRocks.class.getDeclaredMethod("redoTimer");
-			redo.setAccessible(true);
-			redo.invoke(rocks);
+			Dbh2AgentStubSupport.awaitRedo(rocks);
 			verify(bucket).commitBatch(1);
 			verify(bucket, never()).undoBatch(1);
 			assertNull(rocks.queryForTest(1));

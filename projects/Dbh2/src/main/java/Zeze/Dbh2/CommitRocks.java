@@ -6,6 +6,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -93,6 +95,10 @@ public class CommitRocks {
 	private WriteOptions writeOptions;
 	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, () -> scheduleFastRedo(0L));
 	private final ReentrantLock redoLock = new ReentrantLock();
+	// redoLock 只串行化扫描、登记和摘除。每个 tid 至多排队或执行一次，网络等待在锁外。
+	private final HashMap<Long, Future<?>> redoTasks = new HashMap<>();
+	private final ExecutorService redoWorkers = Executors.newFixedThreadPool(8,
+			Thread.ofVirtual().name("CommitRocks.redo-", 0).factory());
 	private final ReentrantLock fastRedoLock = new ReentrantLock();
 	private @Nullable Future<?> fastRedoFuture;
 	private long fastRedoGen;
@@ -226,6 +232,16 @@ public class CommitRocks {
 		if (f != null)
 			f.cancel(false);
 		redoDaemon.stop();
+		redoLock.lock();
+		try {
+			// 不等待网络应答。持久记录留给下次启动，关库仍由 dbCloseLock 排空本地读写。
+			for (var task : redoTasks.values())
+				task.cancel(true);
+			redoTasks.clear();
+			redoWorkers.shutdownNow();
+		} finally {
+			redoLock.unlock();
+		}
 		dbCloseLock.writeLock().lock();
 		try {
 			database.close();
@@ -337,14 +353,14 @@ public class CommitRocks {
 		return state;
 	}
 
-	private void redoTimer() throws RocksDBException {
+	List<Future<?>> redoTimer() throws RocksDBException {
 		redoLock.lock();
 		try {
 			var keys = new ArrayList<byte[]>();
 			dbCloseLock.readLock().lock();
 			try {
 				if (closed)
-					return;
+					return List.of();
 				try (var it = commitIndex.iterator()) {
 					for (it.seekToFirst(); !closed && RocksDatabase.isValidOrThrow(it); it.next())
 						keys.add(it.key());
@@ -354,57 +370,67 @@ public class CommitRocks {
 			}
 			var activeTids = new HashSet<Long>(keys.size() * 2);
 			long earliestDelayNanos = Long.MAX_VALUE;
-			boolean anyDeferred = false;
 			for (var key : keys) {
 				if (closed)
-					return;
+					return List.of();
 				long tid = ByteBuffer.ToLongBE(key, 0);
 				activeTids.add(tid);
 				// 前台线程仍在途（commitDecide / commitDeliver / rollbackPrepare）的 tid 不得由 redo 并发介入
-				if (inFlightTids.contains(tid))
+				if (inFlightTids.contains(tid) || redoTasks.containsKey(tid))
 					continue;
 				long now = System.nanoTime();
 				var backoff = redoBackoffs.get(tid);
 				if (backoff != null && (backoff.nextRetryNanos() - now) > 0) {
 					earliestDelayNanos = Math.min(earliestDelayNanos, backoff.nextRetryNanos() - now);
-					anyDeferred = true;
 					continue;
 				}
-				var outcome = redoWithOutcome(key, tid);
-				if (outcome == RedoOutcome.DONE) {
-					redoBackoffs.remove(tid);
-				} else {
-					long failNow = System.nanoTime();
-					long firstAttempt = backoff != null ? backoff.firstAttemptNanos() : failNow;
-					int nextAttempts = backoff != null ? backoff.attempts() + 1 : 1;
-					long expireMs = Math.max(0L, host.getDbh2Config().getBucketMaxTime());
-					// eCommitting 绝对不可放弃（防破坏 2PC 原子性）；
-					// eAborted 与记录不存在对 resolve(tid) 语义完全等价（均返回 eResolveAbort），
-					// 满重做次数且超 bucketMaxTime 后安全清理，杜绝已回收冷桶产生永久僵尸记录卡死 drain() 与 redoLock
-					if (outcome == RedoOutcome.FAILED_ABORTED
-							&& nextAttempts >= ABORTED_REDO_MIN_ATTEMPTS
-							&& TimeUnit.NANOSECONDS.toMillis(failNow - firstAttempt) >= expireMs
-							&& tryExpireAbortedRecord(key, tid)) {
-						redoBackoffs.remove(tid);
-						logger.warn("expired unreachable eAborted commit record after {} attempts ({}ms): tid={}",
-								nextAttempts, TimeUnit.NANOSECONDS.toMillis(failNow - firstAttempt), tid);
-					} else {
-						long delayMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(nextAttempts - 1, 6));
-						long delayNanos = TimeUnit.MILLISECONDS.toNanos(delayMs);
-						redoBackoffs.put(tid, new RedoBackoff(nextAttempts, firstAttempt, failNow, failNow + delayNanos));
-						earliestDelayNanos = Math.min(earliestDelayNanos, delayNanos);
-						anyDeferred = true;
-					}
-				}
+				redoTasks.put(tid, redoWorkers.submit(() -> runRedo(key, tid, backoff)));
 			}
 			if (!redoBackoffs.isEmpty())
 				redoBackoffs.keySet().retainAll(activeTids);
-			if (!closed && anyDeferred && earliestDelayNanos < Long.MAX_VALUE) {
-				long delayMs = Math.max(200L, TimeUnit.NANOSECONDS.toMillis(earliestDelayNanos));
-				scheduleFastRedo(delayMs);
-			}
+			if (earliestDelayNanos != Long.MAX_VALUE)
+				scheduleFastRedo(Math.max(200L, TimeUnit.NANOSECONDS.toMillis(earliestDelayNanos)));
+			return List.copyOf(redoTasks.values());
 		} finally {
 			redoLock.unlock();
+		}
+	}
+
+	private void runRedo(byte[] key, long tid, @Nullable RedoBackoff backoff) {
+		long retryMs = -1;
+		try {
+			var outcome = redoWithOutcome(key, tid);
+			if (outcome == RedoOutcome.DONE) {
+				redoBackoffs.remove(tid);
+				return;
+			}
+			long now = System.nanoTime();
+			long first = backoff != null ? backoff.firstAttemptNanos() : now;
+			int attempts = backoff != null ? backoff.attempts() + 1 : 1;
+			long ageMs = TimeUnit.NANOSECONDS.toMillis(now - first);
+			// 只有 eAborted 与记录不存在的裁决等价，绝不按时限丢弃 eCommitting。
+			if (outcome == RedoOutcome.FAILED_ABORTED && attempts >= ABORTED_REDO_MIN_ATTEMPTS
+					&& ageMs >= host.getDbh2Config().getBucketMaxTime() && tryExpireAbortedRecord(key, tid)) {
+				redoBackoffs.remove(tid);
+				logger.warn("expired unreachable eAborted commit record after {} attempts ({}ms): tid={}", attempts, ageMs, tid);
+				return;
+			}
+			retryMs = Math.min(REDO_BACKOFF_MAX_MS, REDO_BACKOFF_MIN_MS << Math.min(attempts - 1, 6));
+			redoBackoffs.put(tid, new RedoBackoff(attempts, first, now, now + TimeUnit.MILLISECONDS.toNanos(retryMs)));
+		} catch (Throwable ex) {
+			if (!closed) {
+				logger.warn("redo worker failed tid={}", tid, ex);
+				retryMs = REDO_BACKOFF_MIN_MS;
+			}
+		} finally {
+			redoLock.lock();
+			try {
+				redoTasks.remove(tid);
+			} finally {
+				redoLock.unlock();
+			}
+			if (retryMs >= 0)
+				scheduleFastRedo(retryMs);
 		}
 	}
 

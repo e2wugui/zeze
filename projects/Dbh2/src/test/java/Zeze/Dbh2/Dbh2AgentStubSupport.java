@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Config;
 import Zeze.Dbh2.Master.Master;
@@ -13,6 +14,11 @@ import Zeze.Net.TcpSocket;
 /** Dbh2 测试共用的发号协调器宿主与远程提交配置。 */
 final class Dbh2AgentStubSupport {
 	private Dbh2AgentStubSupport() {
+	}
+
+	static void awaitRedo(CommitRocks rocks) throws Exception {
+		for (var task : rocks.redoTimer())
+			task.get(10, TimeUnit.SECONDS);
 	}
 
 	static class SequencedCoordinatorHost implements CommitRocks.CoordinatorHost, AutoCloseable {

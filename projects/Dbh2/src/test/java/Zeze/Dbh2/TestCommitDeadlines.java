@@ -8,6 +8,7 @@ import harness.Fast;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import Zeze.Builtin.Dbh2.BBatchTid;
@@ -91,6 +92,42 @@ public class TestCommitDeadlines {
 
 	private CommitRocks.CommitDecision decide() {
 		return rocks.commitDecide("127.0.0.1", 1, batches);
+	}
+
+	@Test
+	void replayOfIndependentBucketFinishesWhileFirstAckIsPending() throws Exception {
+		// 同一条带上的两个 tid 也不能跨 RPC 相互阻塞。
+		when(host.nextTransactionId("master")).thenReturn(42L, 298L);
+		decide();
+		batches.getDatas().clear();
+		add("b", "other");
+		decide();
+		rocks.close();
+		rocks = new CommitRocks(host, 0);
+		var pending = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+		var firstSent = new CountDownLatch(1);
+		when(agent.commitBatch(42L)).thenAnswer(call -> {
+			firstSent.countDown();
+			return pending;
+		});
+		when(agent.commitBatch(298L)).thenReturn(ack(new CommitBatch()));
+		rocks.start();
+		try {
+			assertTrue(firstSent.await(5, TimeUnit.SECONDS));
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (rocks.queryForTest(298L) != null) {
+				assertTrue(System.nanoTime() < deadline, "second transaction blocked by first ACK");
+				Thread.sleep(10);
+			}
+			assertNotNull(rocks.queryForTest(42L));
+			assertTrue(rocks.redoTimer().stream().anyMatch(task -> !task.isDone()));
+		} finally {
+			pending.setResult(new CommitBatch());
+		}
+		Dbh2AgentStubSupport.awaitRedo(rocks);
+		verify(agent).commitBatch(42L);
+		verify(agent).commitBatch(298L);
+		assertEquals(0, rocks.countPendingCommits());
 	}
 
 	@Test
