@@ -597,7 +597,7 @@ public void start() throws Exception {
 - `startManaged` 先启动 Application，再执行应用定义的步骤。自定义组件用 `startComponent(component::start, component::stop)`。清理动作在启动前登记，因此 Stop 需要能处理部分初始化。`Application.stop()` 关闭全部数据库后会统一清空表索引，业务 `App` 无需手工反注册表。
 - `ModuleStartOrder` 中的模块先启动，其余按定义顺序启动。启动失败和正常停机均逆序执行清理，保留首个错误，其余错误可通过 `getSuppressed()` 查看。多服环境可在逐台停止前统一调用 `stopBeforeModules()`，每个应用只通知一次。
 - 用 `App.create(config)`、`app.start()`、`app.stop()` 替换旧的构造和 Start、Stop 调用。重复启动已运行实例和重复停止都安全。停止或启动失败后必须创建新实例。多实例业务始终使用模块所属的 App。创建多个应用时，用 `try (var first = App.create(c1); var second = App.create(c2))` 确保第二个应用构造失败时也能关闭第一个。
-- 单例入口使用 `AppBase.Singleton<App>` 实现 `startInstance`、`getInstance` 和 `stopInstance`。启动成功后发布，直接调用实例的 `stop()` 或 `close()` 也会撤销发布。JVM 退出时由 Application 的关闭钩子调用所属应用的 `stop()`。
+- 单例入口使用 `AppBase.Singleton<App>` 实现 `startInstance`、`getInstance` 和 `stopInstance`。启动成功后发布，直接调用实例的 `stop()` 或 `close()` 也会撤销发布。无参 `startInstance()` 幂等复用运行中实例；带参入口使用 `startFresh`，若实例已运行则抛出 `IllegalStateException`，避免静默忽略新参数。并发 `start` 与 `stop` 串行等待停机完成，不会返回正在关闭的实例。JVM 退出时由 Application 的关闭钩子调用所属应用的 `stop()`。
 - 新项目包含 Servlet 时，生成器在 `App` 中生成 `httpServer` 字段并覆写 `getHttpServer()`，提供可编译的处理方法占位实现，使用前应补齐业务逻辑。默认监听回环地址的临时端口，用 `-Dzeze.http.port=8080` 指定固定端口。启动与回滚直接通过 `startComponent(() -> httpServer.start(host, port).sync(), httpServer::close)` 完成，`HttpServer` 自身托管可选的 `Netty` 线程组。
 - Zezex 客户端通过 `ClientGame.App.Transport.TCP` 或 `WEBSOCKET` 选择连接方式，地址由登录队列下发。Linkd 使用 `-WebSocketPort` 设置监听端口，默认由系统分配。滚动升级时先升级 LoginQueue 和客户端，老客户端仍需固定端口为 TCP 端口加 10000。离线生成 Redirect 时可直接传入 App.class 和 moduleClasses()。
 

@@ -61,7 +61,7 @@ namespace Zeze.Gen.java
             sw.WriteLine("        try {");
             sw.WriteLine("            return assemble(factory.build(core));");
             sw.WriteLine("        } catch (Throwable failure) {");
-            sw.WriteLine("            core.Zeze.closeUninitialized(failure);");
+            sw.WriteLine("            rollbackUninitialized(core.Zeze, failure);");
             sw.WriteLine("            throw failure;");
             sw.WriteLine("        }");
             sw.WriteLine("    }");
@@ -253,7 +253,7 @@ namespace Zeze.Gen.java
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    public static App startInstance(Config config) throws Exception {");
-            sw.WriteLine("        return singleton.start(() -> create(config), App::start);");
+            sw.WriteLine("        return singleton.startFresh(() -> create(config), App::start);");
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    public static void stopInstance() throws Exception {");

@@ -56,7 +56,7 @@ public class SimpleApp extends AppBase {
 			rank = Rank.create(this);
 			initializeModules(rank);
 		} catch (Throwable failure) {
-			zeze.closeUninitialized(failure);
+			rollbackUninitialized(failure);
 			throw failure;
 		}
 	}

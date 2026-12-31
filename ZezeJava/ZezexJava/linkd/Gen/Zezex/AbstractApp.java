@@ -14,7 +14,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
         try {
             return assemble(factory.build(core));
         } catch (Throwable failure) {
-            core.Zeze.closeUninitialized(failure);
+            rollbackUninitialized(core.Zeze, failure);
             throw failure;
         }
     }

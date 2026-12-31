@@ -62,7 +62,7 @@ public class App extends AbstractApp {
 	}
 
 	public static App startInstance(Config config) throws Exception {
-		return singleton.start(() -> create(config), App::startSession);
+		return singleton.startFresh(() -> create(config), App::startSession);
 	}
 
 	private void startSession() throws Exception {
@@ -147,11 +147,11 @@ public class App extends AbstractApp {
 		BoolListModule = new BoolList.Module(Zeze);
 		BagModule = new Bag.Module(providerApp, null);
 		RocketMQProducer = new Producer(Zeze, "testRocketMQ", new ClientConfig());
+		onStop(RocketMQProducer::stop);
 	}
 
 	@Override
 	protected void onAssemble() throws Exception {
-		onStop(RocketMQProducer::stop);
 		provider.create(this);
 		DynamicFixtures.collections(Zeze);
 		Zeze.registerExtensions(Schema.module()
@@ -166,7 +166,7 @@ public class App extends AbstractApp {
 		startManaged(() -> {
 			startModules();
 			startComponent(provider::start, provider::stop);
-			startComponent(() -> HttpServer.start(httpPort).sync(), HttpServer::close);
+			startComponent(() -> HttpServer.start(null, httpPort, Integer.getInteger("zeze.http.threads", 2)).sync(), HttpServer::close);
 			Zeze.endStart();
 			startService();
 			providerApp.startLast(ProviderModuleBinds.load(""), modules, this::startLastModules);

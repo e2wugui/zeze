@@ -20,7 +20,7 @@ public final class App extends AbstractApp {
 	}
 
 	public static App startInstance(String[] args) throws Exception {
-		return singleton.start(() -> create(args), App::start);
+		return singleton.startFresh(() -> create(args), App::start);
 	}
 
 	public static void stopInstance() throws Exception {
@@ -110,7 +110,7 @@ public final class App extends AbstractApp {
 			new ReloadClassServer(httpServer, "/reloadClass", "upload", "filename").start();
 			new RunClassServer(httpServer, "/runClass", "clazz", "filename");
 			LinkdService.getConfig().setHttpServer(httpServer);
-			startComponent(() -> httpServer.start(webSocketPort).sync(), httpServer::close);
+			startComponent(() -> httpServer.start(null, webSocketPort, Integer.getInteger("zeze.http.threads", 2)).sync(), httpServer::close);
 			startService();
 			startComponent(() -> LinkdApp.registerService(null, httpServer.getPort()), LinkdApp::stop);
 		});

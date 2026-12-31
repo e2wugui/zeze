@@ -39,7 +39,7 @@ public final class App extends AbstractApp {
 			generateRedirectSources(genFileSrcRoot);
 			return genFileSrcRoot;
 		}
-		singleton.start(() -> create(args), App::start);
+		singleton.startFresh(() -> create(args), App::start);
 		return null;
 	}
 

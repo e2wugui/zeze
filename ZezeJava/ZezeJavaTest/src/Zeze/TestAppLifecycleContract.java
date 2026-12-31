@@ -467,4 +467,119 @@ public class TestAppLifecycleContract {
 		Assertions.assertEquals(2, stops.get());
 		Assertions.assertEquals(1, failure.getSuppressed().length);
 	}
+
+	@Test
+	void httpServerRetryAfterAsyncBindFailureDoesNotDeadlock() throws Exception {
+		try (var occupied = new ServerSocket()) {
+			occupied.bind(new InetSocketAddress("127.0.0.1", 0));
+			var ownedField = Zeze.Netty.HttpServer.class.getDeclaredField("ownedNetty");
+			ownedField.setAccessible(true);
+			try (var server = new Zeze.Netty.HttpServer()) {
+				for (int i = 0; i < 15; i++) {
+					Assertions.assertThrows(java.net.BindException.class,
+							() -> server.start("127.0.0.1", occupied.getLocalPort(), 1).sync());
+					server.start("127.0.0.1", 0, 1).sync();
+					Assertions.assertTrue(server.getPort() > 0);
+					server.close();
+					Assertions.assertNull(ownedField.get(server));
+				}
+			}
+		}
+	}
+
+	@Test
+	void singletonConcurrentStartAndStopSerializeWithoutStaleOrStoppingError() throws Exception {
+		var holder = new AppBase.Singleton<TestApp>();
+		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			// 1. holder.stop() 与并发 holder.start() 串行等待停机完成并启动新实例。
+			var stopEntered = new CountDownLatch(1);
+			var releaseStop = new CountDownLatch(1);
+			var first = holder.start(TestApp::new, app -> app.start(() -> app.onStop(() -> {
+				stopEntered.countDown();
+				try {
+					Assertions.assertTrue(releaseStop.await(10, TimeUnit.SECONDS));
+				} catch (InterruptedException e) {
+					throw new AssertionError(e);
+				}
+			})));
+			Assertions.assertThrows(IllegalStateException.class,
+					() -> holder.startFresh(TestApp::new, app -> app.start(() -> {})));
+			var stopping = executor.submit(() -> { holder.stop(); return true; });
+			Assertions.assertTrue(stopEntered.await(10, TimeUnit.SECONDS));
+			var restarted = executor.submit(() -> holder.start(TestApp::new, app -> app.start(() -> {})));
+			try {
+				Assertions.assertThrows(java.util.concurrent.TimeoutException.class,
+						() -> restarted.get(100, TimeUnit.MILLISECONDS));
+			} finally {
+				releaseStop.countDown();
+			}
+			stopping.get(10, TimeUnit.SECONDS);
+			var second = restarted.get(10, TimeUnit.SECONDS);
+			Assertions.assertNotSame(first, second);
+			Assertions.assertEquals(Application.StartState.eStopped, first.getZeze().getStartState());
+			Assertions.assertSame(second, holder.get());
+
+			// 2. 直接 app.close() 与并发 holder.start() 等待停机完成并启动新实例。
+			var closeEntered = new CountDownLatch(1);
+			var releaseClose = new CountDownLatch(1);
+			holder.stop();
+			var third = holder.startFresh(TestApp::new, app -> app.start(() -> app.onStop(() -> {
+				closeEntered.countDown();
+				try {
+					Assertions.assertTrue(releaseClose.await(10, TimeUnit.SECONDS));
+				} catch (InterruptedException e) {
+					throw new AssertionError(e);
+				}
+			})));
+			var closing = executor.submit(() -> { third.close(); return true; });
+			Assertions.assertTrue(closeEntered.await(10, TimeUnit.SECONDS));
+			var restartedAfterClose = executor.submit(() -> holder.start(TestApp::new, app -> app.start(() -> {})));
+			try {
+				Assertions.assertThrows(java.util.concurrent.TimeoutException.class,
+						() -> restartedAfterClose.get(100, TimeUnit.MILLISECONDS));
+			} finally {
+				releaseClose.countDown();
+			}
+			closing.get(10, TimeUnit.SECONDS);
+			var fourth = restartedAfterClose.get(10, TimeUnit.SECONDS);
+			Assertions.assertNotSame(third, fourth);
+			Assertions.assertEquals(Application.StartState.eStopped, third.getZeze().getStartState());
+			holder.stop();
+
+			// 3. onStop 回调内同线程重入 holder.start() 须抛出 IllegalStateException。
+			var reentrantError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+			holder.start(TestApp::new, app -> app.start(() -> app.onStop(() -> {
+				try {
+					holder.start(TestApp::new, next -> next.start(() -> {}));
+				} catch (Throwable t) {
+					reentrantError.set(t);
+				}
+			})));
+			holder.stop();
+			Assertions.assertInstanceOf(IllegalStateException.class, reentrantError.get());
+			Assertions.assertThrows(IllegalStateException.class, holder::get);
+		} finally {
+			holder.stop();
+		}
+	}
+
+	@Test
+	void constructorOnStopRunsWhenLaterConstructorStepFails() throws Exception {
+		var cleaned = new AtomicInteger();
+		var failure = new IllegalStateException("ctor failed");
+		var app = new TestApp();
+		app.getZeze().initialize(app);
+		app.onStop(cleaned::incrementAndGet);
+		AppBase.rollbackUninitialized(app.getZeze(), failure);
+		Assertions.assertEquals(1, cleaned.get());
+		Assertions.assertEquals(Application.StartState.eStopped, app.getZeze().getStartState());
+
+		var config = new Config();
+		config.setServiceManager("disable");
+		config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
+		config.setNoDatabase(true);
+		var unattached = new Application("UnattachedRollback", config);
+		AppBase.rollbackUninitialized(unattached, failure);
+		Assertions.assertEquals(Application.StartState.eStopped, unattached.getStartState());
+	}
 }

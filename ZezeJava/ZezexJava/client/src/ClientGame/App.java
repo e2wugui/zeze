@@ -17,7 +17,7 @@ public final class App extends AbstractApp {
     }
 
     public static App startInstance(Transport transport) throws Exception {
-        return singleton.start(App::create, app -> app.start(transport));
+        return singleton.startFresh(App::create, app -> app.start(transport));
     }
 
     public static void stopInstance() throws Exception {

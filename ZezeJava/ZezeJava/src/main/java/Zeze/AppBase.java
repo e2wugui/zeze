@@ -30,9 +30,13 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 	// 模块表由框架管理，统一按模块全名登记。
 	protected final ConcurrentHashMap<String, IModule> modules = new ConcurrentHashMap<>();
 
-	/** 只发布已启动的实例。直接 close 与 stopInstance 共享同一条释放路径。 */
+	/**
+	 * 只发布已启动的实例。直接 close 与 stopInstance 共享同一条释放路径。
+	 * 锁序始终为 {@code Singleton.lock -> AppBase.lock}；{@code detach} 仅执行无锁 CAS，避免与 ShutdownHook 死锁。
+	 */
 	public static final class Singleton<T extends AppBase> {
 		private final AtomicReference<@Nullable T> current = new AtomicReference<>();
+		private final ReentrantLock lock = new ReentrantLock();
 		private boolean starting;
 
 		public T get() {
@@ -42,20 +46,48 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 			return app;
 		}
 
-		public synchronized T start(Func0<T> create, Action1<T> start) throws Exception {
-			var existing = current.get();
-			if (existing != null) {
-				if (((AppBase)existing).state != State.STARTED)
-					throw new IllegalStateException("App is stopping");
-				return existing;
-			}
-			if (starting)
-				throw new IllegalStateException("Reentrant singleton startup");
-			starting = true;
+		/** 幂等启动：若实例已运行则直接返回现有实例（适用于无参默认配置入口）。 */
+		public T start(Func0<T> create, Action1<T> start) throws Exception {
+			return start(create, start, true);
+		}
+
+		/** 严格启动：若实例已运行则抛出异常，避免静默忽略带参入口的新配置。 */
+		public T startFresh(Func0<T> create, Action1<T> start) throws Exception {
+			return start(create, start, false);
+		}
+
+		private T start(Func0<T> create, Action1<T> start, boolean reuseRunning) throws Exception {
+			lock.lock();
 			try {
-				return publish(create.call(), start);
+				while (true) {
+					var existing = current.get();
+					if (existing == null)
+						break;
+					AppBase managed = existing;
+					managed.lock();
+					try {
+						if (managed.state == State.STARTED) {
+							if (reuseRunning)
+								return existing;
+							throw new IllegalStateException("App is already started");
+						}
+						if (managed.state == State.STOPPING)
+							throw new IllegalStateException("Reentrant singleton startup during stop");
+						// 跨线程直接 close/ShutdownHook 停机完成后 state 为 STOPPED 且已 detach，继续创建新实例。
+					} finally {
+						managed.unlock();
+					}
+				}
+				if (starting)
+					throw new IllegalStateException("Reentrant singleton startup");
+				starting = true;
+				try {
+					return publish(create.call(), start);
+				} finally {
+					starting = false;
+				}
 			} finally {
-				starting = false;
+				lock.unlock();
 			}
 		}
 
@@ -78,12 +110,14 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 		}
 
 		public void stop() throws Exception {
-			T app;
-			synchronized (this) {
-				app = current.get();
+			lock.lock();
+			try {
+				var app = current.get();
+				if (app != null)
+					app.stop();
+			} finally {
+				lock.unlock();
 			}
-			if (app != null)
-				app.stop();
 		}
 	}
 
@@ -148,6 +182,14 @@ public abstract class AppBase extends ReentrantLock implements AutoCloseable {
 			rollbackUninitialized(failure);
 			throw failure;
 		}
+	}
+
+	protected static void rollbackUninitialized(Application zeze, Throwable failure) {
+		var app = zeze.getAppBase();
+		if (app != null)
+			app.rollbackUninitialized(failure);
+		else
+			zeze.closeUninitialized(failure);
 	}
 
 	protected final void rollbackUninitialized(Throwable failure) {

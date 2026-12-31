@@ -39,6 +39,7 @@ public class TestRocketMQ {
 		// 启用联调时用 zezeTestDatabase/zezeTestDatabaseUrl 配置持久库，再创建 Application。
 		// 默认 Memory 配置不满足 Producer.start() 的 tSent 持久化要求。
 		var config = TestDatabaseConfig.apply(Config.load());
+		App.stopInstance();
 		App.startInstance(config);
 	}
 
