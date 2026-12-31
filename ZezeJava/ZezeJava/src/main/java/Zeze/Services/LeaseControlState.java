@@ -30,6 +30,24 @@ import org.jspecify.annotations.Nullable;
  */
 final class LeaseControlState implements Serializable {
 	static final int MAX_RETAINED_REVOKED_EPOCHS = 4096;
+	/** 标准 Zeze Bean Tag 线格式魔数首字节（旧裸格式首字节恒为 ControlMode.ordinal() ∈ {0, 1, 2}）。 */
+	static final byte FORMAT_BEAN_V1 = (byte)0xFE;
+
+	private static final int TAG_MODE = 1;
+	private static final int TAG_NEXT_EPOCH = 2;
+	private static final int TAG_TOPOLOGY_HASH = 3;
+	private static final int TAG_SHARD_COUNT = 4;
+	private static final int TAG_REVOKED_WATERMARK = 5;
+	private static final int TAG_MAX_FENCE_SLOT_COUNT = 6;
+	private static final int TAG_SHARD_TERMS = 7;
+	private static final int TAG_SHARD_RAFT_TERMS = 8;
+	private static final int TAG_ACTIVE_LEASES = 9;
+	private static final int TAG_ACTIVE_LEASE_NONCES = 10;
+	private static final int TAG_REVOKED_EPOCHS = 11;
+	private static final int TAG_PENDING_FENCE_REVOKE_EPOCHS = 12;
+	private static final int TAG_QUARANTINED_SHARDS = 13;
+	private static final int TAG_LEASE_DURATION_MS = 14;
+	private static final int TAG_RECLAIM_TIMEOUT_MS = 15;
 
 	record ElectOutcome(LeaderSnapshot snapshot, List<Long> pendingToRevoke, int effectiveSlots) {
 	}
@@ -53,6 +71,9 @@ final class LeaseControlState implements Serializable {
 	String topologyHash = "";
 	private int leaseDurationMs;
 	private int reclaimTimeoutMs;
+	// 仅当本次对象从无 leaseDurationMs/reclaimTimeoutMs 字段的历史裸格式解码时为 true，
+	// 防止未排空旧部署在升级瞬间用短于默认值的窗口提前回收未知租期的历史活跃读租约。
+	private transient boolean legacyMissingLeaseTimeouts;
 
 	void bindLeaseTimeouts(int lease, int reclaim) {
 		if (lease <= 0 || reclaim <= 0)
@@ -60,8 +81,27 @@ final class LeaseControlState implements Serializable {
 		if (leaseDurationMs != 0 && (leaseDurationMs != lease || reclaimTimeoutMs != reclaim))
 			throw new IllegalStateException("GlobalCoordinator lease configuration mismatch: deployment lease/reclaim="
 					+ leaseDurationMs + "/" + reclaimTimeoutMs + " ms, requested=" + lease + "/" + reclaim + " ms");
+		if (legacyMissingLeaseTimeouts && (!activeLeases.isEmpty() || !quarantinedShards.isEmpty())) {
+			if (lease < AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS
+					|| reclaim < AchillesHeelConfig.DEFAULT_GLOBAL_LEASE_RECLAIM_MS) {
+				throw new IllegalStateException(
+						"Cannot shrink lease/reclaim timeouts below defaults while upgrading legacy control state"
+								+ " with active leases or quarantined shards: requested=" + lease + "/" + reclaim
+								+ " ms, minimum=" + AchillesHeelConfig.DEFAULT_LEASE_DURATION_MS
+								+ "/" + AchillesHeelConfig.DEFAULT_GLOBAL_LEASE_RECLAIM_MS + " ms");
+			}
+		}
 		leaseDurationMs = lease;
 		reclaimTimeoutMs = reclaim;
+		legacyMissingLeaseTimeouts = false;
+	}
+
+	int getLeaseDurationMs() {
+		return leaseDurationMs;
+	}
+
+	int getReclaimTimeoutMs() {
+		return reclaimTimeoutMs;
 	}
 
 	int shardCount;
@@ -357,8 +397,266 @@ final class LeaseControlState implements Serializable {
 		}
 	}
 
+	private void resetFields() {
+		mode = ControlMode.UNSET;
+		nextEpoch = 0L;
+		topologyHash = "";
+		shardCount = 0;
+		revokedWatermark = 0L;
+		maxFenceSlotCount = 0;
+		shardTerms.clear();
+		shardRaftTerms.clear();
+		activeLeases.clear();
+		activeLeaseNonces.clear();
+		revokedEpochs.clear();
+		pendingFenceRevokeEpochs.clear();
+		quarantinedShards.clear();
+		leaseDurationMs = 0;
+		reclaimTimeoutMs = 0;
+		legacyMissingLeaseTimeouts = false;
+	}
+
 	@Override
 	public void encode(ByteBuffer bb) {
+		bb.WriteByte(FORMAT_BEAN_V1);
+		int lastId = 0;
+		int modeOrdinal = mode.ordinal();
+		if (modeOrdinal != 0) {
+			lastId = bb.WriteTag(lastId, TAG_MODE, ByteBuffer.INTEGER);
+			bb.WriteInt(modeOrdinal);
+		}
+		if (nextEpoch != 0L) {
+			lastId = bb.WriteTag(lastId, TAG_NEXT_EPOCH, ByteBuffer.INTEGER);
+			bb.WriteLong(nextEpoch);
+		}
+		if (!topologyHash.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_TOPOLOGY_HASH, ByteBuffer.BYTES);
+			bb.WriteString(topologyHash);
+		}
+		if (shardCount != 0) {
+			lastId = bb.WriteTag(lastId, TAG_SHARD_COUNT, ByteBuffer.INTEGER);
+			bb.WriteInt(shardCount);
+		}
+		if (revokedWatermark != 0L) {
+			lastId = bb.WriteTag(lastId, TAG_REVOKED_WATERMARK, ByteBuffer.INTEGER);
+			bb.WriteLong(revokedWatermark);
+		}
+		if (maxFenceSlotCount != 0) {
+			lastId = bb.WriteTag(lastId, TAG_MAX_FENCE_SLOT_COUNT, ByteBuffer.INTEGER);
+			bb.WriteInt(maxFenceSlotCount);
+		}
+		if (!shardTerms.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_SHARD_TERMS, ByteBuffer.MAP);
+			bb.WriteMapType(shardTerms.size(), ByteBuffer.INTEGER, ByteBuffer.INTEGER);
+			for (var e : shardTerms.entrySet()) {
+				bb.WriteInt(e.getKey());
+				bb.WriteLong(e.getValue());
+			}
+		}
+		if (!shardRaftTerms.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_SHARD_RAFT_TERMS, ByteBuffer.MAP);
+			bb.WriteMapType(shardRaftTerms.size(), ByteBuffer.INTEGER, ByteBuffer.INTEGER);
+			for (var e : shardRaftTerms.entrySet()) {
+				bb.WriteInt(e.getKey());
+				bb.WriteLong(e.getValue());
+			}
+		}
+		if (!activeLeases.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_ACTIVE_LEASES, ByteBuffer.MAP);
+			bb.WriteMapType(activeLeases.size(), ByteBuffer.INTEGER, ByteBuffer.BEAN);
+			for (var e : activeLeases.entrySet()) {
+				bb.WriteLong(e.getKey());
+				e.getValue().encodeBean(bb);
+			}
+		}
+		if (!activeLeaseNonces.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_ACTIVE_LEASE_NONCES, ByteBuffer.MAP);
+			bb.WriteMapType(activeLeaseNonces.size(), ByteBuffer.INTEGER, ByteBuffer.INTEGER);
+			for (var e : activeLeaseNonces.entrySet()) {
+				bb.WriteLong(e.getKey());
+				bb.WriteLong(e.getValue());
+			}
+		}
+		if (!revokedEpochs.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_REVOKED_EPOCHS, ByteBuffer.LIST);
+			bb.WriteListType(revokedEpochs.size(), ByteBuffer.INTEGER);
+			for (var ep : revokedEpochs)
+				bb.WriteLong(ep);
+		}
+		if (!pendingFenceRevokeEpochs.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_PENDING_FENCE_REVOKE_EPOCHS, ByteBuffer.LIST);
+			bb.WriteListType(pendingFenceRevokeEpochs.size(), ByteBuffer.INTEGER);
+			for (var ep : pendingFenceRevokeEpochs)
+				bb.WriteLong(ep);
+		}
+		if (!quarantinedShards.isEmpty()) {
+			lastId = bb.WriteTag(lastId, TAG_QUARANTINED_SHARDS, ByteBuffer.LIST);
+			bb.WriteListType(quarantinedShards.size(), ByteBuffer.INTEGER);
+			for (var sid : quarantinedShards)
+				bb.WriteInt(sid);
+		}
+		if (leaseDurationMs != 0) {
+			lastId = bb.WriteTag(lastId, TAG_LEASE_DURATION_MS, ByteBuffer.INTEGER);
+			bb.WriteInt(leaseDurationMs);
+		}
+		if (reclaimTimeoutMs != 0) {
+			bb.WriteTag(lastId, TAG_RECLAIM_TIMEOUT_MS, ByteBuffer.INTEGER);
+			bb.WriteInt(reclaimTimeoutMs);
+		}
+		bb.WriteByte(0);
+	}
+
+	@Override
+	public void decode(IByteBuffer bb) {
+		resetFields();
+		if (bb.size() == 0)
+			return;
+		byte first = bb.ReadByte();
+		if (first == FORMAT_BEAN_V1) {
+			decodeBean(bb);
+			return;
+		}
+		int modeOrdinal = first & 0xff;
+		if (modeOrdinal >= ControlMode.values().length) {
+			throw new IllegalStateException(
+					"Unsupported LeaseControlState format header: 0x" + Integer.toHexString(modeOrdinal));
+		}
+		decodeLegacy(bb, modeOrdinal);
+	}
+
+	private void decodeBean(IByteBuffer bb) {
+		int t = bb.ReadByte();
+		int id = bb.ReadTagSize(t);
+		while (t != 0) {
+			switch (id) {
+			case TAG_MODE -> {
+				int modeOrdinal = bb.ReadInt(t);
+				mode = (modeOrdinal >= 0 && modeOrdinal < ControlMode.values().length)
+						? ControlMode.values()[modeOrdinal] : ControlMode.UNSET;
+			}
+			case TAG_NEXT_EPOCH -> nextEpoch = bb.ReadLong(t);
+			case TAG_TOPOLOGY_HASH -> topologyHash = bb.ReadString(t);
+			case TAG_SHARD_COUNT -> shardCount = bb.ReadInt(t);
+			case TAG_REVOKED_WATERMARK -> revokedWatermark = bb.ReadLong(t);
+			case TAG_MAX_FENCE_SLOT_COUNT -> maxFenceSlotCount = Math.max(0, bb.ReadInt(t));
+			case TAG_SHARD_TERMS -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+					int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+					for (int n = bb.ReadUInt(); n > 0; n--)
+						shardTerms.put(bb.ReadInt(s), bb.ReadLong(t));
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Map");
+				}
+			}
+			case TAG_SHARD_RAFT_TERMS -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+					int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+					for (int n = bb.ReadUInt(); n > 0; n--)
+						shardRaftTerms.put(bb.ReadInt(s), bb.ReadLong(t));
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Map");
+				}
+			}
+			case TAG_ACTIVE_LEASES -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+					int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+					for (int n = bb.ReadUInt(); n > 0; n--) {
+						long key = bb.ReadLong(s);
+						if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.BEAN) {
+							var r = ActiveLeaseRecord.decodeBean(bb);
+							activeLeases.put(key != 0L ? key : r.permissionEpoch(), r);
+						} else {
+							bb.SkipUnknownFieldOrThrow(t, "Bean");
+						}
+					}
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Map");
+				}
+			}
+			case TAG_ACTIVE_LEASE_NONCES -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+					int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+					for (int n = bb.ReadUInt(); n > 0; n--)
+						activeLeaseNonces.put(bb.ReadLong(s), bb.ReadLong(t));
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Map");
+				}
+			}
+			case TAG_REVOKED_EPOCHS -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
+					for (int n = bb.ReadTagSize(t = bb.ReadByte()); n > 0; n--)
+						revokedEpochs.add(bb.ReadLong(t));
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Collection");
+				}
+			}
+			case TAG_PENDING_FENCE_REVOKE_EPOCHS -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
+					for (int n = bb.ReadTagSize(t = bb.ReadByte()); n > 0; n--)
+						pendingFenceRevokeEpochs.add(bb.ReadLong(t));
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Collection");
+				}
+			}
+			case TAG_QUARANTINED_SHARDS -> {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.LIST) {
+					for (int n = bb.ReadTagSize(t = bb.ReadByte()); n > 0; n--)
+						quarantinedShards.add(bb.ReadInt(t));
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Collection");
+				}
+			}
+			case TAG_LEASE_DURATION_MS -> leaseDurationMs = bb.ReadInt(t);
+			case TAG_RECLAIM_TIMEOUT_MS -> reclaimTimeoutMs = bb.ReadInt(t);
+			default -> bb.SkipUnknownField(t);
+			}
+			id += bb.ReadTagSize(t = bb.ReadByte());
+		}
+	}
+
+	/** 向后兼容历史裸顺序编码（含无租期字段与带租期字段两个旧子版本）。 */
+	private void decodeLegacy(IByteBuffer bb, int modeOrdinal) {
+		mode = ControlMode.values()[modeOrdinal];
+		nextEpoch = bb.ReadLong();
+		topologyHash = bb.ReadString();
+		shardCount = bb.ReadInt();
+		revokedWatermark = bb.ReadLong();
+		maxFenceSlotCount = Math.max(0, bb.ReadInt());
+		int termCount = bb.ReadUInt();
+		for (int i = 0; i < termCount; i++)
+			shardTerms.put(bb.ReadInt(), bb.ReadLong());
+		int rtCount = bb.ReadUInt();
+		for (int i = 0; i < rtCount; i++)
+			shardRaftTerms.put(bb.ReadInt(), bb.ReadLong());
+		int activeCount = bb.ReadUInt();
+		for (int i = 0; i < activeCount; i++) {
+			var r = ActiveLeaseRecord.decodeRecord(bb);
+			activeLeases.put(r.permissionEpoch(), r);
+		}
+		int nonceCount = bb.ReadUInt();
+		for (int i = 0; i < nonceCount; i++)
+			activeLeaseNonces.put(bb.ReadLong(), bb.ReadLong8());
+		int revokedCount = bb.ReadUInt();
+		for (int i = 0; i < revokedCount; i++)
+			revokedEpochs.add(bb.ReadLong());
+		int pendingCount = bb.ReadUInt();
+		for (int i = 0; i < pendingCount; i++)
+			pendingFenceRevokeEpochs.add(bb.ReadLong());
+		int qCount = bb.ReadUInt();
+		for (int i = 0; i < qCount; i++)
+			quarantinedShards.add(bb.ReadInt());
+		if (bb.size() > 0) {
+			leaseDurationMs = bb.ReadInt();
+			reclaimTimeoutMs = bb.size() > 0 ? bb.ReadInt() : 0;
+		} else {
+			leaseDurationMs = 0;
+			reclaimTimeoutMs = 0;
+			legacyMissingLeaseTimeouts = true;
+		}
+	}
+
+	/** 仅用于测试构造旧裸顺序编码的历史数据库记录。 */
+	void encodeLegacyForTest(ByteBuffer bb, boolean includeLeaseTimeouts) {
 		bb.WriteInt(mode.ordinal());
 		bb.WriteLong(nextEpoch);
 		bb.WriteString(topologyHash);
@@ -392,50 +690,44 @@ final class LeaseControlState implements Serializable {
 		bb.WriteUInt(quarantinedShards.size());
 		for (var sid : quarantinedShards)
 			bb.WriteInt(sid);
-		bb.WriteInt(leaseDurationMs);
-		bb.WriteInt(reclaimTimeoutMs);
-	}
-
-	@Override
-	public void decode(IByteBuffer bb) {
-		int modeOrdinal = bb.ReadInt();
-		mode = (modeOrdinal >= 0 && modeOrdinal < ControlMode.values().length)
-				? ControlMode.values()[modeOrdinal] : ControlMode.UNSET;
-		nextEpoch = bb.ReadLong();
-		topologyHash = bb.ReadString();
-		shardCount = bb.ReadInt();
-		revokedWatermark = bb.ReadLong();
-		maxFenceSlotCount = Math.max(0, bb.ReadInt());
-		int termCount = bb.ReadUInt();
-		for (int i = 0; i < termCount; i++)
-			shardTerms.put(bb.ReadInt(), bb.ReadLong());
-		int rtCount = bb.ReadUInt();
-		for (int i = 0; i < rtCount; i++)
-			shardRaftTerms.put(bb.ReadInt(), bb.ReadLong());
-		int activeCount = bb.ReadUInt();
-		for (int i = 0; i < activeCount; i++) {
-			var r = ActiveLeaseRecord.decodeRecord(bb);
-			activeLeases.put(r.permissionEpoch(), r);
+		if (includeLeaseTimeouts) {
+			bb.WriteInt(leaseDurationMs);
+			bb.WriteInt(reclaimTimeoutMs);
 		}
-		int nonceCount = bb.ReadUInt();
-		for (int i = 0; i < nonceCount; i++)
-			activeLeaseNonces.put(bb.ReadLong(), bb.ReadLong8());
-		int revokedCount = bb.ReadUInt();
-		for (int i = 0; i < revokedCount; i++)
-			revokedEpochs.add(bb.ReadLong());
-		int pendingCount = bb.ReadUInt();
-		for (int i = 0; i < pendingCount; i++)
-			pendingFenceRevokeEpochs.add(bb.ReadLong());
-		int qCount = bb.ReadUInt();
-		for (int i = 0; i < qCount; i++)
-			quarantinedShards.add(bb.ReadInt());
-		leaseDurationMs = bb.ReadInt();
-		reclaimTimeoutMs = bb.ReadInt();
 	}
 
 	/** 局部解码：仅读取头部与 shardTerms 跳过后续全部集合，降低周期性任期检查的分配与 CPU 开销。 */
 	static long decodeShardTerm(IByteBuffer bb, int shardIndex) {
-		bb.ReadInt(); // mode
+		if (bb.size() == 0)
+			return 0L;
+		byte first = bb.ReadByte();
+		if (first == FORMAT_BEAN_V1) {
+			int t = bb.ReadByte();
+			int id = bb.ReadTagSize(t);
+			while (t != 0 && id < TAG_SHARD_TERMS) {
+				bb.SkipUnknownField(t);
+				id += bb.ReadTagSize(t = bb.ReadByte());
+			}
+			if (t != 0 && id == TAG_SHARD_TERMS) {
+				if ((t & ByteBuffer.TAG_MASK) == ByteBuffer.MAP) {
+					int s = (t = bb.ReadByte()) >> ByteBuffer.TAG_SHIFT;
+					for (int n = bb.ReadUInt(); n > 0; n--) {
+						int sid = bb.ReadInt(s);
+						long term = bb.ReadLong(t);
+						if (sid == shardIndex)
+							return term;
+					}
+				} else {
+					bb.SkipUnknownFieldOrThrow(t, "Map");
+				}
+			}
+			return 0L;
+		}
+		int modeOrdinal = first & 0xff;
+		if (modeOrdinal >= ControlMode.values().length) {
+			throw new IllegalStateException(
+					"Unsupported LeaseControlState format header: 0x" + Integer.toHexString(modeOrdinal));
+		}
 		bb.ReadLong(); // nextEpoch
 		bb.SkipBytes(); // topologyHash
 		bb.ReadInt(); // shardCount

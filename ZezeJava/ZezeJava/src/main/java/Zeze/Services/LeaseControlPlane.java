@@ -37,6 +37,12 @@ public interface LeaseControlPlane {
 			long instanceId,
 			int shardIndex,
 			long globalTerm) implements Serializable {
+		private static final int TAG_PERMISSION_EPOCH = 1;
+		private static final int TAG_SERVER_ID = 2;
+		private static final int TAG_INSTANCE_ID = 3;
+		private static final int TAG_SHARD_INDEX = 4;
+		private static final int TAG_GLOBAL_TERM = 5;
+
 		@Override
 		public void encode(ByteBuffer bb) {
 			bb.WriteLong(permissionEpoch);
@@ -44,6 +50,54 @@ public interface LeaseControlPlane {
 			bb.WriteLong8(instanceId);
 			bb.WriteInt(shardIndex);
 			bb.WriteLong(globalTerm);
+		}
+
+		/** 标准 Zeze Bean Tag 编码，供控制面新格式使用，支持未来向后兼容扩展字段。 */
+		void encodeBean(ByteBuffer bb) {
+			int lastId = 0;
+			if (permissionEpoch != 0L) {
+				lastId = bb.WriteTag(lastId, TAG_PERMISSION_EPOCH, ByteBuffer.INTEGER);
+				bb.WriteLong(permissionEpoch);
+			}
+			if (serverId != 0) {
+				lastId = bb.WriteTag(lastId, TAG_SERVER_ID, ByteBuffer.INTEGER);
+				bb.WriteInt(serverId);
+			}
+			if (instanceId != 0L) {
+				lastId = bb.WriteTag(lastId, TAG_INSTANCE_ID, ByteBuffer.INTEGER);
+				bb.WriteLong(instanceId);
+			}
+			if (shardIndex != 0) {
+				lastId = bb.WriteTag(lastId, TAG_SHARD_INDEX, ByteBuffer.INTEGER);
+				bb.WriteInt(shardIndex);
+			}
+			if (globalTerm != 0L) {
+				bb.WriteTag(lastId, TAG_GLOBAL_TERM, ByteBuffer.INTEGER);
+				bb.WriteLong(globalTerm);
+			}
+			bb.WriteByte(0);
+		}
+
+		static ActiveLeaseRecord decodeBean(IByteBuffer bb) {
+			long epoch = 0L;
+			int sid = 0;
+			long inst = 0L;
+			int shard = 0;
+			long term = 0L;
+			int t = bb.ReadByte();
+			int id = bb.ReadTagSize(t);
+			while (t != 0) {
+				switch (id) {
+				case TAG_PERMISSION_EPOCH -> epoch = bb.ReadLong(t);
+				case TAG_SERVER_ID -> sid = bb.ReadInt(t);
+				case TAG_INSTANCE_ID -> inst = bb.ReadLong(t);
+				case TAG_SHARD_INDEX -> shard = bb.ReadInt(t);
+				case TAG_GLOBAL_TERM -> term = bb.ReadLong(t);
+				default -> bb.SkipUnknownField(t);
+				}
+				id += bb.ReadTagSize(t = bb.ReadByte());
+			}
+			return new ActiveLeaseRecord(epoch, sid, inst, shard, term);
 		}
 
 		@Override
