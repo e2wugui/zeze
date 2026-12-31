@@ -768,18 +768,18 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 		}
 
 		private void scheduleLoginRetry(Agent agent, Config config, TaskCompletionSource<Boolean> future, int attempt) {
-			if (activeClose || future != loginFuture)
+			if (activeClose || future != loginFuture || future.isDone())
 				return;
 			long delayMs = attempt <= 1 ? LOGIN_RETRY_MIN_DELAY_MS : LOGIN_RETRY_MAX_DELAY_MS;
 			lock();
 			try {
-				if (activeClose || future != loginFuture)
+				if (activeClose || future != loginFuture || future.isDone())
 					return;
 				cancelLoginRetryTask();
 				loginRetryTask = TaskSpec.ofAction(() -> {
 					lock();
 					try {
-						if (activeClose || future != loginFuture)
+						if (activeClose || future != loginFuture || future.isDone())
 							return;
 						loginRetryTask = null;
 					} finally {
@@ -787,6 +787,9 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 					}
 					sendLogin(agent, config, future, attempt + 1);
 				}).name("GlobalCoordinatorWithRaftAgent.LoginRetry").scheduleNow(delayMs);
+			} catch (RuntimeException e) {
+				// 调度器拒绝任务时也必须唤醒等待者，不能留下没有 RPC、没有定时器的在途登录。
+				future.setException(e);
 			} finally {
 				unlock();
 			}
@@ -809,8 +812,23 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 		}
 
 		private void sendLogin(Agent agent, Config config, TaskCompletionSource<Boolean> future, int attempt) {
-			if (activeClose || future != loginFuture)
+			if (activeClose || future != loginFuture || future.isDone())
 				return;
+			try {
+				sendLoginAttempt(agent, config, future, attempt);
+			} catch (Application.LeaseHaltedError halted) {
+				future.setException(halted);
+				throw halted;
+			} catch (RuntimeException e) {
+				// 例如 Agent.pending 满时 send 同步拒绝，故不会有超时回调来启动重试。
+				if (activeClose || future != loginFuture || future.isDone())
+					return;
+				logger.warn("Raft login send failed, shard={} attempt={}", globalCoordinatorHashIndex, attempt, e);
+				scheduleLoginRetry(agent, config, future, attempt);
+			}
+		}
+
+		private void sendLoginAttempt(Agent agent, Config config, TaskCompletionSource<Boolean> future, int attempt) {
 			if (zeze.isHalted() || zeze.isFatalStopping() || globalCoordinatorWithRaftAgent.isAnyLeaseTainted()
 					|| leaseState == GlobalAgent.LeaseState.TAINTED_HALT
 					|| leaseState == GlobalAgent.LeaseState.RELEASED) {
@@ -833,7 +851,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
 
 				agent.send(login, p -> {
-					if (activeClose || future != loginFuture)
+					if (activeClose || future != loginFuture || future.isDone())
 						return 0;
 					var rpc = (Login)p;
 					var rc = rpc.getResultCode();
@@ -911,7 +929,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				var soBefore = leaderBefore != null ? leaderBefore.getConnector().TryGetReadySocket() : null;
 
 				agent.send(relogin, p -> {
-					if (activeClose || future != loginFuture)
+					if (activeClose || future != loginFuture || future.isDone())
 						return 0;
 					var rpc = (ReLogin)p;
 					var rc = rpc.getResultCode();

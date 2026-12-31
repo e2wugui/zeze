@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import Zeze.Application;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.KeepAlive;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.Login;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.NormalClose;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.ReLogin;
@@ -23,7 +24,9 @@ import Zeze.Net.TcpSocket;
 import Zeze.Raft.Agent;
 import Zeze.Raft.LeaderIs;
 import Zeze.Transaction.DispatchMode;
+import Zeze.Transaction.GlobalAgentBase;
 import Zeze.Transaction.TransactionLevel;
+import Zeze.Util.BootClock;
 import Zeze.Util.Reflect;
 import Zeze.Util.Task;
 import Zeze.Util.TaskCompletionSource;
@@ -261,6 +264,61 @@ public class TestGlobalCoordinatorWithRaftAgentLogin {
 		while (agent.getQueueLength() < count) {
 			Assertions.assertTrue(System.nanoTime() < deadline, "login callback did not reach the lock");
 			Thread.yield();
+		}
+	}
+
+	@Test
+	@Timeout(20)
+	public void synchronousSendRejectionRetriesWithoutLeaderChange(@TempDir Path tempDir) throws Exception {
+		Task.tryInitThreadPool();
+		var raftXml = tempDir.resolve("raft-login-retry.xml");
+		Files.writeString(raftXml, """
+				<raft Name="test_raft_login_retry"><node Host="127.0.0.1" Port="19634"/></raft>
+				""");
+		for (boolean bound : new boolean[]{false, true}) {
+			var app = newTestApp(harness.FastServerIds.takeoverPoolNext(), 15_000);
+			var global = new GlobalCoordinatorWithRaftAgent(app, new String[]{raftXml.toString()});
+			var agent = global.getAgents()[0];
+			try {
+				if (bound) {
+					var init = GlobalAgentBase.class.getDeclaredMethod("initBoundLeaseLocked", long.class,
+							String.class, int.class, int.class, long.class);
+					init.setAccessible(true);
+					agent.lock();
+					try {
+						init.invoke(agent, 1L, "dep-retry", 30_000, 4, BootClock.bootTimeNanos());
+					} finally {
+						agent.unlock();
+					}
+				}
+				var client = agent.getRaftClient();
+				var field = Agent.class.getDeclaredField("pending");
+				field.setAccessible(true);
+				var pending = (Zeze.Util.ConcurrentHashMapOrdered<?, ?>)requireNonNull(field.get(client));
+				// 不启动网络连接，两个未决请求可稳定触发 Agent.send 的同步拒绝。
+				client.send(new KeepAlive(), p -> 0);
+				client.send(new KeepAlive(), p -> 0);
+				client.setPendingLimit(1);
+				var change = agent.getClass().getDeclaredMethod("raftOnSetLeader", Agent.class);
+				change.setAccessible(true);
+				change.invoke(agent, client);
+				Assertions.assertEquals(2, pending.size());
+				client.setPendingLimit(-1);
+				long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+				while (pending.size() < 3 && System.nanoTime() < deadline)
+					Thread.sleep(10);
+				Assertions.assertEquals(3, pending.size());
+				int loginCount = 0;
+				for (var rpc : pending) {
+					if (bound ? rpc instanceof ReLogin : rpc instanceof Login)
+						loginCount++;
+				}
+				Assertions.assertEquals(1, loginCount);
+			} finally {
+				agent.markReleased();
+				global.stop();
+				app.stop();
+			}
 		}
 	}
 
