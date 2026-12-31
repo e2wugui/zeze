@@ -205,14 +205,15 @@ public final class RelationalSchema {
 			ancestors.remove(type);
 			return;
 		}
-		var sql = mapping.getSqlTypeMap().get(type);
-		if (sql == null && !key && BuiltinType.DECIMAL.wireName.equals(type))
+		var builtin = BuiltinType.find(type);
+		var wireType = builtin != null ? builtin.wireName : type;
+		var sql = mapping.getSqlTypeMap().get(wireType);
+		if (sql == null && !key && builtin == BuiltinType.DECIMAL)
 			sql = mapping.getDecimalValueSqlType();
 		if (sql == null)
 			throw new UnsupportedOperationException("unknown sql type=" + type);
-		if (key && BuiltinType.STRING.wireName.equals(type))
+		if (key && builtin == BuiltinType.STRING)
 			sql = mapping.getKeyStringType();
-		var builtin = BuiltinType.find(type);
 		int dimensions = builtin != null ? builtin.vectorDimensions : 0;
 		if (dimensions == 0)
 			columns.add(new Column(name, path, variable, sql));

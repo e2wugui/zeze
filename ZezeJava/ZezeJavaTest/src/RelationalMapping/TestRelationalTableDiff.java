@@ -39,13 +39,13 @@ public class TestRelationalTableDiff {
 		addColumn(table.current, 1, "count", "long");
 		addColumn(table.previous, 2, "payload", "string");
 		addColumn(table.current, 2, "payload", "binary");
-		addColumn(table.previous, 3, "flag", "bool");
-		addColumn(table.current, 3, "flag", "byte");
+		addColumn(table.previous, 3, "flag", "boolean");
+		addColumn(table.current, 3, "flag", "bool");
 		addColumn(table.previous, 4, "entries", "map");
 		addColumn(table.current, 4, "entries", "sortedmap");
 		table.diff();
 		Assertions.assertEquals(2, table.change.size());
-		for (var type : new String[]{"short", "string"}) {
+		for (var type : new String[]{"short", "string", "bool"}) {
 			table.current.clear();
 			addColumn(table.current, 1, "count", type);
 			var ex = Assertions.assertThrows(IllegalStateException.class, table::diff);
@@ -53,6 +53,44 @@ public class TestRelationalTableDiff {
 			Assertions.assertTrue(ex.getMessage().contains("int"));
 			Assertions.assertTrue(ex.getMessage().contains(type));
 		}
+		for (var pair : new String[][]{{"bool", "byte"}, {"byte", "bool"}}) {
+			var invalid = new RelationalSchema.RelationalTable("flags");
+			addColumn(invalid.previous, 1, "flag", pair[0]);
+			addColumn(invalid.current, 1, "flag", pair[1]);
+			var ex = Assertions.assertThrows(IllegalStateException.class, invalid::diff);
+			Assertions.assertTrue(ex.getMessage().contains("flags.flag"));
+			Assertions.assertTrue(ex.getMessage().contains(pair[0]));
+			Assertions.assertTrue(ex.getMessage().contains(pair[1]));
+		}
+	}
+
+	@Test
+	public void legacyBooleanAliasExpandsViaCanonicalBoolSqlType() {
+		var mapping = new Zeze.Transaction.DatabaseRelationalMapping() {
+			@Override
+			public Zeze.Transaction.Database.Table openRelationalTable(String name) {
+				throw new UnsupportedOperationException(name);
+			}
+
+			@Override
+			public java.util.Map<String, String> getSqlTypeMap() {
+				return java.util.Map.of("long", "BIGINT", "bool", "BOOLEAN");
+			}
+		};
+		var previous = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("FlagBean", false, new SchemaSnapshot.Field(1, "active", "boolean")))
+				.addTable(new SchemaSnapshot.Table("t_flags", "long", "FlagBean"))
+				.build();
+		var current = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("FlagBean", false, new SchemaSnapshot.Field(1, "active", "bool")))
+				.addTable(new SchemaSnapshot.Table("t_flags", "long", "FlagBean"))
+				.build();
+		var diff = RelationalSchema.build(current, previous, mapping, "t_flags");
+		Assertions.assertEquals(2, diff.current.size());
+		Assertions.assertEquals("BOOLEAN", diff.current.get(1).sqlType);
+		Assertions.assertTrue(diff.add.isEmpty());
+		Assertions.assertTrue(diff.remove.isEmpty());
+		Assertions.assertTrue(diff.change.isEmpty());
 	}
 
 	@Test

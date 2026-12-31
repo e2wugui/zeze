@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 
 /** 内置字段类型名、兼容性分组、SQL 类型族与向量维度的单一数据源。 */
 enum BuiltinType {
-	BOOL("bool", CompatGroup.NUMBER, SqlFamily.NUMBER, 1, 0),
+	BOOL("bool", CompatGroup.NUMBER, SqlFamily.BOOL, 1, 0),
 	BYTE("byte", CompatGroup.NUMBER, SqlFamily.NUMBER, 1, 0),
 	SHORT("short", CompatGroup.NUMBER, SqlFamily.NUMBER, 2, 0),
 	INT("int", CompatGroup.NUMBER, SqlFamily.NUMBER, 3, 0),
@@ -35,7 +35,7 @@ enum BuiltinType {
 	}
 
 	enum SqlFamily {
-		NUMBER, BYTES, INT_VECTOR, FLOAT_VECTOR, JSON, GRID, DECIMAL
+		BOOL, NUMBER, BYTES, INT_VECTOR, FLOAT_VECTOR, JSON, GRID, DECIMAL
 	}
 
 	final String wireName;
