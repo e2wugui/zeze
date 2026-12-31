@@ -477,8 +477,8 @@ public final class Application extends ReentrantLock {
 		try {
 			var operations = lockDefaultDatabase();
 			try {
-				schemas.openTable(table.getName(), definition, pending -> {
-					database.openDynamicTable(this, table, pending);
+				schemas.openTable(table.getName(), definition, (pending, previous) -> {
+					database.openDynamicTable(this, table, pending, previous);
 					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
 						table.tryAlter();
 				});

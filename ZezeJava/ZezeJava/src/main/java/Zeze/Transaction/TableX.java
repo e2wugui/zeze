@@ -724,10 +724,16 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 
 	@Override
 	public final Storage<?, ?> open(Application app, Database database) {
-		return open(app, database, app.getSchemaSnapshot());
+		return open(app, database, app.getSchemaSnapshot(), app.getStoredSchema());
 	}
 
 	final Storage<?, ?> open(Application app, Database database, Zeze.Metadata.@Nullable SchemaSnapshot schemas) {
+		return open(app, database, schemas, app.getStoredSchema());
+	}
+
+	final Storage<?, ?> open(Application app, Database database,
+							 Zeze.Metadata.@Nullable SchemaSnapshot schemas,
+							 Zeze.Metadata.@Nullable SchemaSnapshot previous) {
 		if (cache != null)
 			throw new IllegalStateException("table has opened: " + getName());
 
@@ -742,7 +748,7 @@ public abstract class TableX<K extends Comparable<K>, V extends Bean> extends Ta
 		if (isRelationalMapping()) {
 			if (schemas == null)
 				throw new IllegalStateException("Application schemas not initialized for relational table: " + getName());
-			relationalTable = RelationalSchema.build(schemas, app.getStoredSchema(), this);
+			relationalTable = RelationalSchema.build(schemas, previous, this);
 		} else {
 			relationalTable = null;
 		}

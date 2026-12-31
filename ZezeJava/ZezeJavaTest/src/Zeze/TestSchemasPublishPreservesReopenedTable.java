@@ -115,14 +115,17 @@ public class TestSchemasPublishPreservesReopenedTable {
 			app.setSchemas(schemas(1));
 			app.assembleAndPrecheckSchema();
 			assertEquals("previous generation rows", db.physicalTables.get(BACKUP));
+			var baseline = requireNonNull(app.getStoredSchema());
+			assertEquals(0, requireNonNull(baseline.tables().get(TABLE)).version());
 
 			// atomicOpenDatabase opens a fresh current table between checking and publishing.
 			db.physicalTables.put(TABLE, "current generation rows");
 			db.conflictNextSave = conflict;
 			app.publishSchema();
 
-			// 再次发布时，即使合并了并发新增的历史表也不应写入相同内容。
+			// 再次发布时，即使合并了并发新增的历史表也不应写入相同内容，且不覆盖开表基线快照。
 			app.publishSchema();
+			assertEquals(baseline, app.getStoredSchema());
 			assertEquals(1, db.renameCalls, "publishing or retrying CAS must not repeat physical migration");
 			assertEquals("previous generation rows", db.physicalTables.get(BACKUP));
 			assertEquals("current generation rows", db.physicalTables.get(TABLE));

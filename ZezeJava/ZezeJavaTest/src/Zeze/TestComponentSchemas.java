@@ -187,6 +187,8 @@ public class TestComponentSchemas {
 		var failure = assertThrows(IllegalStateException.class, () -> restart.openDynamicTable("", nodes));
 		assertTrue(failure.getMessage().contains("Found Incompatible"), failure::getMessage);
 		assertNull(restart.getTable(nodes.getName()));
+		assertNull(restart.getSchemaSnapshot());
+		assertNull(restart.getStoredSchema());
 		restart.addTable("", nodes);
 		try {
 			assertThrows(IllegalStateException.class, restart::assembleAndPrecheckSchema);

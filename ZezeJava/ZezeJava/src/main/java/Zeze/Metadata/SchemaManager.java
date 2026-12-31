@@ -6,7 +6,7 @@ import Zeze.Config;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.Table;
-import Zeze.Util.Action1;
+import Zeze.Util.Action2;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jspecify.annotations.Nullable;
@@ -57,7 +57,10 @@ public final class SchemaManager {
 		if (runtime == null && !explicitlyConfigured && snapshot.tables().isEmpty())
 			return;
 		runtime = next;
-		precheck(snapshot);
+		lastReadSchema = null;
+		var previous = readSchema(operations(), schemasKey()).snapshot();
+		lastReadSchema = previous;
+		checkAndBackup(previous, snapshot);
 	}
 
 	/**
@@ -71,14 +74,17 @@ public final class SchemaManager {
 	}
 
 	/** 增量只在开表、DDL 和发布全部成功后才对 current() 可见。 */
-	public void openTable(String name, Schema.TableDef definition, Action1<SchemaSnapshot> open) throws Exception {
-		if (runtime == null)
-			runtime = assembler.assembleRuntime(List.of(), conf.getAppVersion());
-		runtime.openTable(name, definition, pending -> {
-			precheck(pending);
-			open.run(pending);
+	public void openTable(String name, Schema.TableDef definition,
+						  Action2<SchemaSnapshot, @Nullable SchemaSnapshot> open) throws Exception {
+		var existing = runtime;
+		var target = existing != null ? existing : assembler.assembleRuntime(List.of(), conf.getAppVersion());
+		target.openTable(name, definition, pending -> {
+			var previous = precheck(pending);
+			open.run(pending, previous);
 			publish(pending);
 		});
+		if (existing == null)
+			runtime = target;
 	}
 
 	private Database.Operates operations() {
@@ -114,18 +120,14 @@ public final class SchemaManager {
 	}
 
 	private StoredSchema readSchema(Database.Operates operations, ByteBuffer key) {
-		lastReadSchema = null;
 		var stored = operations.getDataWithVersion(key);
 		if (stored == null || stored.data == null)
 			return new StoredSchema(null, 0);
-		SchemaSnapshot previous;
 		try {
-			previous = SchemaCodecV4.decode(stored.data);
+			return new StoredSchema(SchemaCodecV4.decode(stored.data), stored.version);
 		} catch (Exception ex) {
 			throw new IllegalStateException("Cannot decode V4 schemas for serverId=" + conf.getServerId(), ex);
 		}
-		lastReadSchema = previous;
-		return new StoredSchema(previous, stored.version);
 	}
 
 	private static boolean olderAppVersion(SchemaSnapshot current, @Nullable SchemaSnapshot previous) {
@@ -135,12 +137,16 @@ public final class SchemaManager {
 		return true;
 	}
 
-	private void precheck(SchemaSnapshot schemas) throws Exception {
-		var operations = operations();
-		var previous = readSchema(operations, schemasKey()).snapshot();
+	private void checkAndBackup(@Nullable SchemaSnapshot previous, SchemaSnapshot schemas) throws Exception {
 		if (previous == null || olderAppVersion(schemas, previous))
 			return;
 		backupTables(SchemaCompatibility.precheck(previous, schemas, conf.getAllowSchemasReuseVariableIdWithSameType()));
+	}
+
+	private @Nullable SchemaSnapshot precheck(SchemaSnapshot schemas) throws Exception {
+		var previous = readSchema(operations(), schemasKey()).snapshot();
+		checkAndBackup(previous, schemas);
+		return previous;
 	}
 
 	private void publish(SchemaSnapshot schemas) throws Exception {
