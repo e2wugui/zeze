@@ -179,6 +179,14 @@ public class GlobalCoordinatorWithRaft
 	// 切主门禁：仅当本任期已从 SessionLease 完成 sessions + sessionsByEpoch 重建后才等于 activeLeaderTerm
 	private volatile long sessionsRebuiltTerm;
 	private volatile boolean warnedStorageNull;
+	// 登录日志可能在 UNKNOWN 返回后才应用，不能等到下一轮历史记录巡检才恢复。
+	private final Set<Integer> pendingLoginChecks = ConcurrentHashMap.newKeySet();
+	private static final long SESSION_SCAN_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(60);
+	private static final int SESSION_SCAN_PAGE_SIZE = 256;
+	// 仅守护线程在模块锁内推进。切换任期后丢弃旧游标。
+	private long sessionScanTerm;
+	private long lastSessionScanNanos;
+	private byte @Nullable [] sessionScanCursor;
 
 	public GlobalConfig getGlobalConfig() {
 		return globalConfig;
@@ -664,8 +672,10 @@ public class GlobalCoordinatorWithRaft
 		if (!isActiveFreshLeader(raft, fireTerm))
 			return null;
 		try {
-			// 守护线程采用非阻塞 tryLock 刷新会话视图，杜绝被慢 Login/DB 吊销持 serverSlotLock 队头阻塞
-			if (rebuildSessionsFromStorage(fireTerm, true) && !closed && activeLeaderTerm == fireTerm) {
+			// 切主后仍须完整重建才能开放授权。稳态只对账未决操作，低频分页核对持久化记录。
+			if (isSessionsReadyForTerm(fireTerm)) {
+				reconcileSteadySessions(fireTerm, BootClock.bootTimeNanos());
+			} else if (rebuildSessionsFromStorage(fireTerm, true) && !closed && activeLeaderTerm == fireTerm) {
 				if (sessionsRebuiltTerm != fireTerm) {
 					sessionsRebuiltTerm = fireTerm;
 					retiredEpochCount.incrementAndGet();
@@ -890,6 +900,38 @@ public class GlobalCoordinatorWithRaft
 			return false;
 		}
 
+		return reconcileSessionCandidates(expectedTerm, nonBlocking, leaseCandidates);
+	}
+
+	/** 调用方持有模块锁。每轮最多扫描一页，迭代器关闭后才尝试获取 serverSlotLock。 */
+	void reconcileSteadySessions(long term, long nowNanos) {
+		if (closed || !isSessionsReadyForTerm(term) || rocks.getStorage() == null)
+			return;
+		if (sessionScanTerm != term) {
+			sessionScanTerm = term;
+			sessionScanCursor = null;
+			lastSessionScanNanos = nowNanos;
+		}
+		var candidates = new java.util.HashSet<>(pendingLoginChecks);
+		if (sessionScanCursor != null || nowNanos - lastSessionScanNanos >= SESSION_SCAN_INTERVAL_NANOS) {
+			try (var options = new ReadOptions().setFillCache(false)) {
+				sessionScanCursor = sessionLeases.walkPage(options, sessionScanCursor, SESSION_SCAN_PAGE_SIZE,
+						(serverId, lease) -> {
+							if (lease.getState() == LEASE_STATE_ACTIVE && lease.getPermissionEpoch() > 0)
+								candidates.add(serverId);
+							return true;
+						});
+				if (sessionScanCursor == null)
+					lastSessionScanNanos = nowNanos;
+			} catch (Exception ex) {
+				// 保留游标重试，巡检读盘失败不能阻断未决会话对账。
+				logger.warn("SessionLease page scan failed term={}", term, ex);
+			}
+		}
+		reconcileSessionCandidates(term, true, candidates);
+	}
+
+	private boolean reconcileSessionCandidates(long expectedTerm, boolean nonBlocking, Collection<Integer> leaseCandidates) {
 		int rebuilt = 0;
 		boolean allRepresented = true;
 		// 先对账 sessionsByEpoch 中因 persistSessionLeaseState 超时（RaftRetry）滞留的 REVOKING/CLOSING 僵尸句柄：
@@ -967,9 +1009,18 @@ public class GlobalCoordinatorWithRaft
 			try {
 				if (closed || activeLeaderTerm != expectedTerm)
 					return false;
-				var liveLease = sessionLeases.selectDirty(serverId);
-				if (liveLease == null || liveLease.getState() != LEASE_STATE_ACTIVE || liveLease.getPermissionEpoch() <= 0)
+				// 与 Login 同持 slotLock。在未决日志应用或截断前，不能用旧磁盘值结清待查项。
+				boolean pendingLogin = pendingLoginChecks.contains(serverId);
+				if (pendingLogin && rocks.requireRaft().hasUndeterminedPendingLog()) {
+					allRepresented = false;
 					continue;
+				}
+				var liveLease = sessionLeases.selectDirty(serverId);
+				if (liveLease == null || liveLease.getState() != LEASE_STATE_ACTIVE || liveLease.getPermissionEpoch() <= 0) {
+					if (pendingLogin)
+						pendingLoginChecks.remove(serverId);
+					continue;
+				}
 				long ep = liveLease.getPermissionEpoch();
 				// 绝不因 isEpochRevoked 跳过 SessionLease==ACTIVE：若上次吊销中途崩溃，
 				// 必须恢复进 sessions 以便守护线程继续将 SessionLease 置为 REVOKED；
@@ -1013,6 +1064,8 @@ public class GlobalCoordinatorWithRaft
 				} else if (cur.permissionEpoch > 0) {
 					sessionsByEpoch.putIfAbsent(cur.permissionEpoch, cur);
 				}
+				if (pendingLogin)
+					pendingLoginChecks.remove(serverId);
 			} finally {
 				slotLock.unlock();
 			}
@@ -2521,6 +2574,7 @@ public class GlobalCoordinatorWithRaft
 								sessionsByEpoch.putIfAbsent(allocatedNewEpoch, stranded);
 							}
 						} else if (newEpochOutcome == Procedure.CommitOutcome.UNKNOWN) {
+							pendingLoginChecks.add(serverId);
 							logger.warn("Login abort with UNKNOWN Raft SessionLease outcome: keep control-plane epoch"
 											+ " active for reconciliation serverId={} newEpoch={} term={}",
 									serverId, allocatedNewEpoch, term);

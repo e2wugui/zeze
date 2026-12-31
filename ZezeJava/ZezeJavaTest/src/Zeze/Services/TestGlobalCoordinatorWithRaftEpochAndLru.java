@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.Acquire;
+import Zeze.Builtin.GlobalCoordinatorWithRaft.BSessionLease;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.Login;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.NormalClose;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.ReLogin;
@@ -1080,6 +1081,72 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 				Assertions.assertEquals(SessionRevoked, revokedResent.getResultCode(),
 						"revoked session resending already-applied Acquire must receive SessionRevoked");
 				Assertions.assertEquals(StateInvalid, revokedResent.Result.getState());
+			}
+		}
+	}
+
+	@Test
+	@Regression
+	@Timeout(90)
+	public void steadySessionChecksPageThroughHistoryAndReconcileTerminals(@TempDir Path tempDir) throws Exception {
+		try (var cluster = new Cluster("session_pages", tempDir, null)) {
+			var global = cluster.nodes.get(cluster.waitLeaderIndex());
+			var rocks = global.getRocks();
+			long term = rocks.requireRaft().getLogSequence().getTerm();
+			var tableField = GlobalCoordinatorWithRaft.class.getDeclaredField("sessionLeases");
+			tableField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var table = (Zeze.Raft.RocksRaft.Table<Integer, BSessionLease>)tableField.get(global);
+			var sessionsField = GlobalCoordinatorWithRaft.class.getDeclaredField("sessions");
+			sessionsField.setAccessible(true);
+			var sessions = (LongConcurrentHashMap<?>)sessionsField.get(global);
+			int first = 36000, last = first + 256, pendingId = first + 1;
+			long firstEpoch = global.getLeaseCoordinator().allocateEpochForRaft(term, first, 1);
+			long lastEpoch = global.getLeaseCoordinator().allocateEpochForRaft(term, last, 2);
+			long pendingEpoch = global.getLeaseCoordinator().allocateEpochForRaft(term, pendingId, 3);
+			var pendingField = GlobalCoordinatorWithRaft.class.getDeclaredField("pendingLoginChecks");
+			pendingField.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			var pending = (java.util.Set<Integer>)pendingField.get(global);
+			global.lock();
+			try {
+				// 两个活跃记录分居相邻两页，模拟持久化记录已就位但内存尚未观察到。
+				Assertions.assertEquals(0, rocks.newProcedure(() -> {
+					table.put(first, new BSessionLease(firstEpoch, 1, GlobalCoordinatorWithRaft.LEASE_STATE_ACTIVE, true));
+					table.put(pendingId, new BSessionLease(pendingEpoch, 3, GlobalCoordinatorWithRaft.LEASE_STATE_ACTIVE, true));
+					for (int id = first + 2; id < last; ++id)
+						table.put(id, new BSessionLease(id, id, GlobalCoordinatorWithRaft.LEASE_STATE_CLOSED, false));
+					table.put(last, new BSessionLease(lastEpoch, 2, GlobalCoordinatorWithRaft.LEASE_STATE_ACTIVE, true));
+					return 0L;
+				}).call());
+				long now = Zeze.Util.BootClock.bootTimeNanos();
+				global.reconcileSteadySessions(term, now);
+				global.reconcileSteadySessions(term, now + TimeUnit.MILLISECONDS.toNanos(500));
+				Assertions.assertEquals(0, sessions.size(), "正常巡检不应每轮遍历历史记录");
+				pending.add(pendingId);
+				global.reconcileSteadySessions(term, now + TimeUnit.SECONDS.toNanos(1));
+				Assertions.assertFalse(pending.contains(pendingId));
+				Assertions.assertNotNull(sessions.get(pendingId), "当前任期的未决登录应在日志落盘后立即恢复");
+				Assertions.assertEquals(1, sessions.size());
+				long due = now + TimeUnit.SECONDS.toNanos(61);
+				global.reconcileSteadySessions(term, due);
+				Assertions.assertEquals(2, sessions.size(), "每轮只处理一页");
+				global.reconcileSteadySessions(term, due + 1);
+				Assertions.assertEquals(3, sessions.size());
+				var holder = Objects.requireNonNull(sessions.get(first));
+				var state = holder.getClass().getDeclaredField("leaseState");
+				state.setAccessible(true);
+				state.set(holder, GlobalCoordinatorWithRaft.LeaseState.CLOSING);
+				Assertions.assertEquals(0, rocks.newProcedure(() -> {
+					table.put(first, new BSessionLease(firstEpoch, 1, GlobalCoordinatorWithRaft.LEASE_STATE_CLOSED, false));
+					return 0L;
+				}).call());
+				global.reconcileSteadySessions(term, due + 2);
+				Assertions.assertNull(sessions.get(first), "未决关闭无需等下一轮分页扫描");
+				Assertions.assertEquals(GlobalCoordinatorWithRaft.LeaseState.CLOSED, state.get(holder));
+				Assertions.assertNotNull(sessions.get(last));
+			} finally {
+				global.unlock();
 			}
 		}
 	}
