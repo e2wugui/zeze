@@ -9,6 +9,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import Zeze.Builtin.Dbh2.BBatchTid;
@@ -18,6 +21,7 @@ import Zeze.Builtin.Dbh2.CommitBatch;
 import Zeze.Builtin.Dbh2.PrepareBatch;
 import Zeze.Builtin.Dbh2.UndoBatch;
 import Zeze.Raft.RaftRpc;
+import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.LeaseFence;
 import Zeze.Transaction.Procedure;
@@ -29,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Fast
 @Timeout(20)
@@ -94,9 +100,62 @@ public class TestCommitDeadlines {
 		return rocks.commitDecide("127.0.0.1", 1, batches);
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void closingReplayStopsFurtherDispatchAndRetainsDecision(boolean abort) throws Exception {
+		add("b", "second");
+		decide();
+		if (abort) {
+			var state = requireNonNull(rocks.queryForTest(42L));
+			state.setState(Commit.eAborted);
+			var key = new byte[8];
+			ByteBuffer.longBeHandler.set(key, 0, 42L);
+			rocks.getCommitPoint().put(key, ByteBuffer.encode(state).Copy());
+		}
+		rocks.close();
+		rocks = new CommitRocks(host, 0);
+		var field = CommitRocks.class.getDeclaredField("redoWorkers");
+		field.setAccessible(true);
+		var workers = (ExecutorService)field.get(rocks);
+		var entered = new CountDownLatch(1);
+		var resume = new CountDownLatch(1);
+		var dispatched = new AtomicInteger();
+		org.mockito.stubbing.Answer<TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>> send = call -> {
+			if (dispatched.incrementAndGet() == 1) {
+				entered.countDown();
+				try {
+					resume.await(5, TimeUnit.SECONDS);
+				} catch (InterruptedException ignored) {
+					// 模拟底层调用延迟退出并吞掉中断，必须依赖关闭标记停止下一桶。
+					resume.await(5, TimeUnit.SECONDS);
+				}
+				throw new IllegalStateException("first dispatch failed");
+			}
+			return ack(abort ? new UndoBatch() : new CommitBatch());
+		};
+		if (abort)
+			when(agent.undoBatch(42L)).thenAnswer(send);
+		else
+			when(agent.commitBatch(42L)).thenAnswer(send);
+		rocks.redoTimer();
+		try {
+			assertTrue(entered.await(5, TimeUnit.SECONDS));
+			rocks.close();
+		} finally {
+			resume.countDown();
+		}
+		assertTrue(workers.awaitTermination(5, TimeUnit.SECONDS));
+		assertEquals(1, dispatched.get());
+		rocks = new CommitRocks(host, 0);
+		assertEquals(abort ? Commit.eAborted : Commit.eCommitting, requireNonNull(rocks.queryForTest(42L)).getState());
+		Dbh2AgentStubSupport.awaitRedo(rocks);
+		assertEquals(3, dispatched.get());
+		assertEquals(0, rocks.countPendingCommits());
+	}
+
 	@Test
 	void sameSlowBucketCannotOccupyAllReplayWorkers() throws Exception {
-		var sequence = new java.util.concurrent.atomic.AtomicLong();
+		var sequence = new AtomicLong();
 		when(host.nextTransactionId("master")).thenAnswer(call -> sequence.incrementAndGet());
 		for (int i = 0; i < 8; ++i)
 			decide();
@@ -107,7 +166,7 @@ public class TestCommitDeadlines {
 		rocks = new CommitRocks(host, 0);
 		var slowAck = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
 		var slowStarted = new CountDownLatch(2);
-		var slowCalls = new java.util.concurrent.atomic.AtomicInteger();
+		var slowCalls = new AtomicInteger();
 		var healthy = new CountDownLatch(1);
 		when(agent.commitBatch(anyLong())).thenAnswer(call -> {
 			if ((long)call.getArgument(0) == 9L) {

@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -560,7 +561,7 @@ public class CommitRocks {
 				try {
 					deliverCommitsOrdered(tid, key, state, NO_DEADLINE);
 				} catch (Exception ex) {
-					if (ex instanceof RocksDBException || interrupted(ex) || !pruneRetiredBuckets(tid, key, state))
+					if (closed || ex instanceof RocksDBException || interrupted(ex) || !pruneRetiredBuckets(tid, key, state))
 						throw ex;
 					// 仅在确认有参与桶退役后再交付一次，仍失败则按原策略退避。
 					deliverCommitsOrdered(tid, key, state, NO_DEADLINE);
@@ -570,14 +571,15 @@ public class CommitRocks {
 			}
 			return removeTransactionRecord(key) ? RedoOutcome.DONE : RedoOutcome.FAILED_CLEANUP;
 		} catch (Throwable ex) {
-			logger.error("redo failed, will retry with backoff. tid={} state={}", tid, state.getState(), ex);
+			if (!closed)
+				logger.error("redo failed, will retry with backoff. tid={} state={}", tid, state.getState(), ex);
 			return state.getState() == Commit.eCommitting
 					? RedoOutcome.FAILED_COMMITTING
 					: RedoOutcome.FAILED_ABORTED;
 		}
 	}
 
-	private static boolean interrupted(Exception ex) {
+	private static boolean interrupted(Throwable ex) {
 		if (ex instanceof InterruptedException || Zeze.Util.Task.getRootCause(ex) instanceof InterruptedException)
 			Thread.currentThread().interrupt();
 		return Thread.currentThread().isInterrupted();
@@ -979,6 +981,24 @@ public class CommitRocks {
 		return first;
 	}
 
+	// 关闭时只中断后台重做。前台仍按原有截止时间收集确认和处理回滚。
+	private void checkRedoActive(long deadline) {
+		if (deadline == NO_DEADLINE && (closed || Thread.currentThread().isInterrupted()))
+			throw new CancellationException("CommitRocks redo stopped");
+	}
+
+	private Dbh2Agent openDeliveryBucket(String bucket, long deadline) {
+		checkRedoActive(deadline);
+		var agent = host.openBucket(bucket);
+		checkRedoActive(deadline); // 建连期间可能已关闭。
+		return agent;
+	}
+
+	private void checkRedoFailure(long deadline, Throwable failure) {
+		if (deadline == NO_DEADLINE && (closed || interrupted(failure)))
+			throw new CancellationException("CommitRocks redo stopped");
+	}
+
 	private void deliverCommitsOrdered(long tid, byte[] tidBytes, BTransactionState.Data state, long deadline)
 			throws RocksDBException {
 		if (deadline != NO_DEADLINE && deadline - System.nanoTime() <= 0)
@@ -989,8 +1009,9 @@ public class CommitRocks {
 			Throwable firstError = null;
 			for (var e : state.getBuckets()) {
 				try {
-					futures.add(new BucketCommitFuture(e, host.openBucket(e).commitBatch(tid)));
+					futures.add(new BucketCommitFuture(e, openDeliveryBucket(e, deadline).commitBatch(tid)));
 				} catch (Throwable ex) {
+					checkRedoFailure(deadline, ex);
 					firstError = mergeError(firstError, ex);
 				}
 			}
@@ -1014,8 +1035,9 @@ public class CommitRocks {
 		for (var e : state.getBuckets()) {
 			if (!fenceSet.contains(e)) {
 				try {
-					bizFutures.add(new BucketCommitFuture(e, host.openBucket(e).commitBatch(tid)));
+					bizFutures.add(new BucketCommitFuture(e, openDeliveryBucket(e, deadline).commitBatch(tid)));
 				} catch (Throwable ex) {
+					checkRedoFailure(deadline, ex);
 					bizError = mergeError(bizError, ex);
 				}
 			}
@@ -1041,7 +1063,7 @@ public class CommitRocks {
 			if (deadline != NO_DEADLINE && deadline - System.nanoTime() <= 0)
 				throw new RuntimeException("commit delivery deadline exceeded tid=" + tid);
 			var bucket = remainingFence.get(i);
-			var single = List.of(new BucketCommitFuture(bucket, host.openBucket(bucket).commitBatch(tid)));
+			var single = List.of(new BucketCommitFuture(bucket, openDeliveryBucket(bucket, deadline).commitBatch(tid)));
 			var confirmed = new ArrayList<String>(1);
 			var firstError = awaitCommitFuturesPartial(single, confirmed, "commit", deadline);
 			if (firstError != null)
@@ -1106,6 +1128,7 @@ public class CommitRocks {
 		Throwable firstError = null;
 		long waitDeadline = roundDeadline(deadline);
 		for (var entry : futures) {
+			checkRedoActive(deadline);
 			try {
 				var r = entry.future().getNonNull(remainingWait(waitDeadline), TimeUnit.NANOSECONDS);
 				if (r.getResultCode() == 0 || r.getResultCode() == Procedure.RaftApplied)
@@ -1113,6 +1136,7 @@ public class CommitRocks {
 				else
 					firstError = mergeError(firstError, new RuntimeException(op + " error=" + IModule.getErrorCode(r.getResultCode())));
 			} catch (Throwable ex) {
+				checkRedoFailure(deadline, ex);
 				firstError = mergeError(firstError, ex);
 			}
 		}
@@ -1134,8 +1158,9 @@ public class CommitRocks {
 		Throwable firstError = null;
 		for (var e : state.getBuckets()) {
 			try {
-				futures.add(new BucketCommitFuture(e, host.openBucket(e).undoBatch(tid)));
+				futures.add(new BucketCommitFuture(e, openDeliveryBucket(e, deadline).undoBatch(tid)));
 			} catch (Throwable ex) {
+				checkRedoFailure(deadline, ex);
 				firstError = mergeError(firstError, ex);
 			}
 		}
