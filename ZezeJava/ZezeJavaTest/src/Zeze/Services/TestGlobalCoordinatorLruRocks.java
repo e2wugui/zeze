@@ -1791,8 +1791,12 @@ public class TestGlobalCoordinatorLruRocks {
 				Assertions.assertInstanceOf(Zeze.Net.RpcSocketDisposedException.class, ex.getCause());
 			}
 			Assertions.assertFalse(holder2.isActive(), "conflicted session must be frozen");
-			Assertions.assertTrue(java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull())
-					.isEpochRevokedLocal(epoch2), "conflicted epoch must be locally revoked");
+			// 冻结先关闭连接，再登记本地吊销。客户端收到断连时，服务端可能还在两步之间。
+			var coord = java.util.Objects.requireNonNull(global.getLeaseCoordinatorOrNull());
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+			while (!coord.isEpochRevokedLocal(epoch2) && System.nanoTime() < deadline)
+				Thread.sleep(1);
+			Assertions.assertTrue(coord.isEpochRevokedLocal(epoch2), "conflicted epoch must be locally revoked");
 		} finally {
 			global.stop();
 		}
