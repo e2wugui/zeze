@@ -755,8 +755,8 @@ public class Master extends AbstractMaster {
 			trans.commit();
 			r.setResultCode(errorCode(BSetInUse.eSuccess));
 		} finally {
-			r.SendResult();
 			unlock();
+			r.SendResult();
 		}
 		return 0;
 	}
@@ -787,8 +787,8 @@ public class Master extends AbstractMaster {
 			trans.commit();
 			r.setResultCode(errorCode(BClearInUse.eSuccess));
 		} finally {
-			r.SendResult();
 			unlock();
+			r.SendResult();
 		}
 		return 0;
 	}
@@ -826,8 +826,8 @@ public class Master extends AbstractMaster {
 			r.Result.setVersion(newVersion);
 			return 0;
 		} finally {
-			r.SendResult();
 			unlock();
+			r.SendResult();
 		}
 	}
 

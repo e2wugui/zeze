@@ -29,6 +29,38 @@ import org.junit.jupiter.api.Test;
 @Fast
 @Extra
 public class TestMasterGlobalDataSuccessAfterCommit {
+	private static void failReply(Master master, Zeze.Net.Rpc<?, ?> request,
+			org.junit.jupiter.api.function.Executable invoke) {
+		var socket = mock(Zeze.Net.AsyncSocket.class);
+		request.setSender(socket);
+		var failure = new IllegalStateException("send failure");
+		when(socket.Send(request)).thenAnswer(call -> {
+			Assertions.assertFalse(((java.util.concurrent.locks.ReentrantLock)master.getLock()).isHeldByCurrentThread());
+			throw failure;
+		});
+		Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, invoke));
+	}
+
+	@Test
+	void releasesMasterBeforeSendingWriteReplies(@TempDir Path home) throws Exception {
+		var master = new Master(home.toString(), new Zeze.Config());
+		try {
+			var set = new SetInUse();
+			set.Argument.setLocalId(7);
+			failReply(master, set, () -> master.ProcessSetInUseRequest(set));
+			var clear = new ClearInUse();
+			clear.Argument.setLocalId(7);
+			failReply(master, clear, () -> master.ProcessClearInUseRequest(clear));
+			var save = new SaveDataWithSameVersion();
+			save.Argument.setKey(new Binary(new byte[]{1}));
+			failReply(master, save, () -> master.ProcessSaveDataWithSameVersionRequest(save));
+			var read = new GetDataWithVersion();
+			read.Argument.setKey(save.Argument.getKey());
+			Assertions.assertEquals(0, master.ProcessGetDataWithVersionRequest(read));
+		} finally {
+			master.close();
+		}
+	}
 	private static void assertBeginFailure(Zeze.Net.Rpc<?, ?> request, int expected,
 			org.junit.jupiter.api.function.Executable invoke) {
 		var socket = mock(Zeze.Net.AsyncSocket.class);
