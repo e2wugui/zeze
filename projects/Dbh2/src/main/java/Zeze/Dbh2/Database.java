@@ -22,6 +22,7 @@ import Zeze.Builtin.Dbh2.Master.SetInUse;
 import Zeze.Builtin.Dbh2.Master.TryLock;
 import Zeze.Builtin.Dbh2.Master.UnLock;
 import Zeze.Config;
+import Zeze.Dbh2.Master.Master;
 import Zeze.Dbh2.Master.MasterAgent;
 import Zeze.Dbh2.Master.MasterTable;
 import Zeze.IModule;
@@ -668,6 +669,9 @@ public class Database extends Zeze.Transaction.Database {
 		}
 
 		private Dbh2Table(String tableName, boolean registered, boolean startImmediately) {
+			// 表名前缀已拆分。共享表在 compute 内构造，此处失败不会留下映射、引用或重试任务。
+			if (!Master.isValidTableName(tableName))
+				throw new IllegalArgumentException("Invalid Dbh2 table name: " + tableName);
 			this.name = tableName;
 			this.registered = registered;
 			if (startImmediately)

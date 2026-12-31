@@ -550,7 +550,7 @@ public class Master extends AbstractMaster {
 		return result;
 	}
 
-	static boolean isValidTableName(@Nullable String name) {
+	public static boolean isValidTableName(@Nullable String name) {
 		if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name))
 			return false;
 		for (int i = 0; i < name.length(); ++i) {
