@@ -72,6 +72,7 @@ public class Dbh2Config implements Config.ICustomize {
 	}
 
 	public void setRpcTimeout(int value) {
+		validateCommitTimeout(value, prepareMaxTime);
 		rpcTimeout = value;
 	}
 
@@ -97,7 +98,18 @@ public class Dbh2Config implements Config.ICustomize {
 
 	// 远程 Commit RPC 等待上界：覆盖服务端同步 decide + deliver 全流程及往返余量
 	public long getCommitRpcTimeout() {
-		return prepareMaxTime + 2L * rpcTimeout + Dbh2Agent.SendForWaitGraceMs + 5_000L;
+		return prepareMaxTime + commitOverhead(rpcTimeout);
+	}
+
+	private static long commitOverhead(int rpc) {
+		return 2L * rpc + Dbh2Agent.SendForWaitGraceMs + 5_000L;
+	}
+
+	private static void validateCommitTimeout(int rpc, long prepare) {
+		// 先比较再相加，避免极大 PrepareMaxTime 使 long 本身溢出。
+		if (rpc <= 0 || prepare <= 0 || prepare > Integer.MAX_VALUE - commitOverhead(rpc))
+			throw new IllegalArgumentException("Invalid Commit RPC timeout: RpcTimeout=" + rpc
+					+ " PrepareMaxTime=" + prepare);
 	}
 
 	public long getBucketMaxTime() {
@@ -145,8 +157,9 @@ public class Dbh2Config implements Config.ICustomize {
 		if (!attr.isBlank())
 			prepareMaxTime = Long.parseLong(attr);
 
-		if (prepareMaxTime - rpcTimeout < 1000)
-			prepareMaxTime = rpcTimeout + 1000;
+		if (prepareMaxTime > 0)
+			prepareMaxTime = Math.max(prepareMaxTime, rpcTimeout + 1_000L);
+		validateCommitTimeout(rpcTimeout, prepareMaxTime);
 
 		attr = self.getAttribute("BucketMaxTime");
 		if (!attr.isBlank())

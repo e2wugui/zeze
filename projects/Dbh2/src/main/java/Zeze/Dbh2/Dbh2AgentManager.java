@@ -288,7 +288,7 @@ public class Dbh2AgentManager extends ReentrantLock {
 		if (stopped)
 			throw new IllegalStateException("Dbh2AgentManager stopped.");
 		var candidates = orderedCommitCandidates();
-		int rpcTimeout = (int)dbh2Config.getCommitRpcTimeout();
+		int rpcTimeout = Math.toIntExact(dbh2Config.getCommitRpcTimeout());
 		RuntimeException lastFailoverEx = null;
 		for (int i = 0; i < candidates.size(); ++i) {
 			var endpoint = candidates.get(i);
