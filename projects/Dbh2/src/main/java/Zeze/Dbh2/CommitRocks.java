@@ -1,10 +1,12 @@
 package Zeze.Dbh2;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -96,7 +98,10 @@ public class CommitRocks {
 	private final DaemonTimer redoDaemon = new DaemonTimer("CommitRocks.redoTimer", 60_000, () -> scheduleFastRedo(0L));
 	private final ReentrantLock redoLock = new ReentrantLock();
 	// redoLock 只串行化扫描、登记和摘除。每个 tid 至多排队或执行一次，网络等待在锁外。
-	private final HashMap<Long, Future<?>> redoTasks = new HashMap<>();
+	private final HashMap<Long, CompletableFuture<Void>> redoTasks = new HashMap<>();
+	private static final int MAX_REDO_PER_BUCKET = 2;
+	private final HashMap<String, Integer> redoBucketUsage = new HashMap<>();
+	private final HashMap<String, ArrayDeque<RedoWaiter>> redoWaiters = new HashMap<>();
 	private final ExecutorService redoWorkers = Executors.newFixedThreadPool(8,
 			Thread.ofVirtual().name("CommitRocks.redo-", 0).factory());
 	private final ReentrantLock fastRedoLock = new ReentrantLock();
@@ -238,6 +243,8 @@ public class CommitRocks {
 			for (var task : redoTasks.values())
 				task.cancel(true);
 			redoTasks.clear();
+			redoWaiters.clear();
+			redoBucketUsage.clear();
 			redoWorkers.shutdownNow();
 		} finally {
 			redoLock.unlock();
@@ -384,7 +391,8 @@ public class CommitRocks {
 					earliestDelayNanos = Math.min(earliestDelayNanos, backoff.nextRetryNanos() - now);
 					continue;
 				}
-				redoTasks.put(tid, redoWorkers.submit(() -> runRedo(key, tid, backoff)));
+				redoTasks.put(tid, new CompletableFuture<>());
+				redoWorkers.execute(() -> prepareRedo(key, tid, backoff));
 			}
 			if (!redoBackoffs.isEmpty())
 				redoBackoffs.keySet().retainAll(activeTids);
@@ -396,10 +404,85 @@ public class CommitRocks {
 		}
 	}
 
-	private void runRedo(byte[] key, long tid, @Nullable RedoBackoff backoff) {
+	private record RedoWaiter(Set<String> buckets, Runnable action) {
+	}
+
+	private void prepareRedo(byte[] key, long tid, @Nullable RedoBackoff backoff) {
+		RedoWaiter waiter;
+		try {
+			var state = loadRedoState(key, tid);
+			if (state == null) {
+				redoBackoffs.remove(tid);
+				finishRedo(tid, Set.of());
+				return;
+			}
+			var buckets = Set.copyOf(state.getBuckets());
+			waiter = new RedoWaiter(buckets, () -> runRedo(key, tid, backoff, state, buckets));
+		} catch (Throwable ex) {
+			finishRedo(tid, Set.of());
+			if (!closed) {
+				logger.warn("load redo failed tid={}", tid, ex);
+				scheduleFastRedo(REDO_BACKOFF_MIN_MS);
+			}
+			return;
+		}
+		redoLock.lock();
+		try {
+			if (closed || !reserveRedoBucketsLocked(waiter))
+				return;
+		} finally {
+			redoLock.unlock();
+		}
+		waiter.action().run();
+	}
+
+	// 整笔事务一次性预占所有参与桶。遇到满额桶只在该桶排队，不占线程或其他桶的额度。
+	private boolean reserveRedoBucketsLocked(RedoWaiter waiter) {
+		for (var bucket : waiter.buckets()) {
+			if (redoBucketUsage.getOrDefault(bucket, 0) >= MAX_REDO_PER_BUCKET) {
+				redoWaiters.computeIfAbsent(bucket, __ -> new ArrayDeque<>()).addLast(waiter);
+				return false;
+			}
+		}
+		for (var bucket : waiter.buckets())
+			redoBucketUsage.merge(bucket, 1, Integer::sum);
+		return true;
+	}
+
+	private void finishRedo(long tid, Set<String> reserved) {
+		redoLock.lock();
+		try {
+			for (var bucket : reserved) {
+				redoBucketUsage.computeIfPresent(bucket, (__, n) -> n > 1 ? n - 1 : null);
+				var waiters = redoWaiters.get(bucket);
+				if (waiters != null && !closed) {
+					// 队首可能转去等待另一个桶，继续把本桶空位交给下一个可执行事务。
+					while (!waiters.isEmpty()) {
+						var next = waiters.removeFirst();
+						if (reserveRedoBucketsLocked(next)) {
+							redoWorkers.execute(next.action());
+							break;
+						}
+					}
+					if (waiters.isEmpty())
+						redoWaiters.remove(bucket);
+				}
+			}
+			var done = redoTasks.remove(tid);
+			if (done != null)
+				done.complete(null);
+		} finally {
+			redoLock.unlock();
+		}
+	}
+
+	private void runRedo(byte[] key, long tid, @Nullable RedoBackoff backoff,
+						 BTransactionState.Data state, Set<String> reserved) {
 		long retryMs = -1;
 		try {
-			var outcome = redoWithOutcome(key, tid);
+			if (closed)
+				return;
+			var outcome = deliverRedo(key, tid, state);
 			if (outcome == RedoOutcome.DONE) {
 				redoBackoffs.remove(tid);
 				return;
@@ -423,12 +506,7 @@ public class CommitRocks {
 				retryMs = REDO_BACKOFF_MIN_MS;
 			}
 		} finally {
-			redoLock.lock();
-			try {
-				redoTasks.remove(tid);
-			} finally {
-				redoLock.unlock();
-			}
+			finishRedo(tid, reserved);
 			if (retryMs >= 0)
 				scheduleFastRedo(retryMs);
 		}
@@ -452,27 +530,31 @@ public class CommitRocks {
 	}
 
 	private boolean redo(byte[] key, long tid) throws RocksDBException {
-		return redoWithOutcome(key, tid) == RedoOutcome.DONE;
+		var state = loadRedoState(key, tid);
+		return state == null || deliverRedo(key, tid, state) == RedoOutcome.DONE;
 	}
 
-	private RedoOutcome redoWithOutcome(byte[] key, long tid) throws RocksDBException {
+	private BTransactionState.@Nullable Data loadRedoState(byte[] key, long tid) throws RocksDBException {
 		BTransactionState.Data state;
 		var lock = tidLock(tid);
 		lock.lock();
 		try {
 			if (closed || inFlightTids.contains(tid))
-				return RedoOutcome.DONE;
+				return null;
 			state = readCommitPoint(key);
 			if (state == null)
-				return RedoOutcome.DONE;
+				return null;
 			if (state.getState() == Commit.ePreparing) {
 				// 崩溃恢复遗留的 ePreparing 原子转为 eAborted 再广播 undo
 				saveCommitPoint(key, state, Commit.eAborted);
 			}
+			return state;
 		} finally {
 			lock.unlock();
 		}
+	}
 
+	private RedoOutcome deliverRedo(byte[] key, long tid, BTransactionState.Data state) {
 		try {
 			if (state.getState() == Commit.eCommitting) {
 				try {

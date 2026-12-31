@@ -95,6 +95,46 @@ public class TestCommitDeadlines {
 	}
 
 	@Test
+	void sameSlowBucketCannotOccupyAllReplayWorkers() throws Exception {
+		var sequence = new java.util.concurrent.atomic.AtomicLong();
+		when(host.nextTransactionId("master")).thenAnswer(call -> sequence.incrementAndGet());
+		for (int i = 0; i < 8; ++i)
+			decide();
+		batches.getDatas().clear();
+		add("healthy", "other");
+		decide();
+		rocks.close();
+		rocks = new CommitRocks(host, 0);
+		var slowAck = new TaskCompletionSource<RaftRpc<BBatchTid.Data, EmptyBean.Data>>();
+		var slowStarted = new CountDownLatch(2);
+		var slowCalls = new java.util.concurrent.atomic.AtomicInteger();
+		var healthy = new CountDownLatch(1);
+		when(agent.commitBatch(anyLong())).thenAnswer(call -> {
+			if ((long)call.getArgument(0) == 9L) {
+				healthy.countDown();
+				return ack(new CommitBatch());
+			}
+			slowCalls.incrementAndGet();
+			slowStarted.countDown();
+			return slowAck;
+		});
+		var tasks = rocks.redoTimer();
+		try {
+			assertTrue(slowStarted.await(5, TimeUnit.SECONDS));
+			assertTrue(healthy.await(5, TimeUnit.SECONDS), "healthy bucket waited for slow ACK");
+			rocks.redoTimer();
+			assertEquals(2, slowCalls.get());
+		} finally {
+			slowAck.setResult(new CommitBatch());
+		}
+		for (var task : tasks)
+			task.get(5, TimeUnit.SECONDS);
+		for (long tid = 1; tid <= 9; ++tid)
+			verify(agent).commitBatch(tid);
+		assertEquals(0, rocks.countPendingCommits());
+	}
+
+	@Test
 	void replayOfIndependentBucketFinishesWhileFirstAckIsPending() throws Exception {
 		// 同一条带上的两个 tid 也不能跨 RPC 相互阻塞。
 		when(host.nextTransactionId("master")).thenReturn(42L, 298L);
