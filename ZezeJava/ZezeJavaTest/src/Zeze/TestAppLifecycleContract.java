@@ -129,11 +129,10 @@ public class TestAppLifecycleContract {
 		Assertions.assertTrue(Files.size(file) > 0, "离线生成文件不能为空");
 	}
 
-	private static final class TestApp extends ManagedApp {
+	private static final class TestApp extends AppBase {
 		private final Application application;
 
 		TestApp() throws Exception {
-			super(null);
 			var config = new Config();
 			config.setServiceManager("disable");
 			config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
@@ -281,12 +280,11 @@ public class TestAppLifecycleContract {
 
 	@Test
 	void directCloseUnpublishesSingletonAndNotifiesOnce() throws Exception {
-		var holder = new ManagedApp.Singleton<TestApp>();
+		var holder = new AppBase.Singleton<TestApp>();
 		var calls = new AtomicInteger();
 		var order = new ArrayList<Application.StartState>();
 		var first = holder.start(TestApp::new, app -> {
 			app.onStop(() -> order.add(app.getZeze().getStartState()));
-			app.afterApplicationStop(() -> order.add(app.getZeze().getStartState()));
 			app.start(() -> {});
 		});
 		try (first) {
@@ -295,7 +293,9 @@ public class TestAppLifecycleContract {
 			first.runBeforeStop(calls::incrementAndGet);
 		}
 		Assertions.assertEquals(1, calls.get());
-		Assertions.assertEquals(List.of(Application.StartState.eStarted, Application.StartState.eStopped), order);
+		Assertions.assertEquals(List.of(Application.StartState.eStarted), order);
+		Assertions.assertEquals(Application.StartState.eStopped, first.getZeze().getStartState());
+		Assertions.assertTrue(first.getZeze().getTables().isEmpty());
 		Assertions.assertThrows(IllegalStateException.class, holder::get);
 		try (var second = holder.start(TestApp::new, app -> app.start(() -> {}))) {
 			first.stop();
@@ -303,6 +303,105 @@ public class TestAppLifecycleContract {
 			holder.stop();
 		}
 		Assertions.assertThrows(IllegalStateException.class, holder::get);
+	}
+
+	@Test
+	void onAssembleFailureRunsRegisteredCleanupAndStopsZeze() throws Exception {
+		var cleaned = new AtomicInteger();
+		var failure = new IllegalStateException("assemble failed");
+		var app = new AppBase() {
+			final Application application;
+
+			{
+				var config = new Config();
+				config.setServiceManager("disable");
+				config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
+				config.setNoDatabase(true);
+				application = new Application("AssembleFailure", config);
+			}
+
+			@Override
+			public Application getZeze() {
+				return application;
+			}
+
+			@Override
+			protected void onAssemble() {
+				onStop(cleaned::incrementAndGet);
+				throw failure;
+			}
+		};
+		var thrown = Assertions.assertThrows(IllegalStateException.class, app::initializeModules);
+		Assertions.assertSame(failure, thrown);
+		Assertions.assertEquals(1, cleaned.get());
+		Assertions.assertEquals(Application.StartState.eStopped, app.getZeze().getStartState());
+	}
+
+	@Test
+	void closeStopsDirectlyStartedApplication() throws Exception {
+		var app = new TestApp();
+		app.getZeze().initialize(app);
+		app.getZeze().start();
+		Assertions.assertEquals(Application.StartState.eStarted, app.getZeze().getStartState());
+		app.close();
+		Assertions.assertEquals(Application.StartState.eStopped, app.getZeze().getStartState());
+	}
+
+	@Test
+	void addModuleUsesFullNameKey() throws Exception {
+		try (var app = new TestApp()) {
+			var module = new IModule() {
+				@Override
+				public String getFullName() {
+					return "pkg.Sample";
+				}
+
+				@Override
+				public String getName() {
+					return "Sample";
+				}
+
+				@Override
+				public int getId() {
+					return 9999;
+				}
+			};
+			app.addModule(module);
+			Assertions.assertSame(module, app.getModules().get("pkg.Sample"));
+			Assertions.assertNull(app.getModules().get("Sample"));
+			app.removeModule(module);
+			Assertions.assertNull(app.getModules().get("pkg.Sample"));
+		}
+	}
+
+	@Test
+	void httpServerStartRollbackAndCloseReleaseOwnedNetty() throws Exception {
+		try (var occupied = new ServerSocket()) {
+			occupied.bind(new InetSocketAddress("127.0.0.1", 0));
+			try (var server = new Zeze.Netty.HttpServer()) {
+				Assertions.assertThrows(java.net.BindException.class,
+						() -> server.start("127.0.0.1", occupied.getLocalPort(), 1).sync());
+				var ownedField = Zeze.Netty.HttpServer.class.getDeclaredField("ownedNetty");
+				ownedField.setAccessible(true);
+				var failedNetty = (Zeze.Netty.Netty)ownedField.get(server);
+				server.close();
+				Assertions.assertNull(ownedField.get(server));
+				if (failedNetty != null)
+					Assertions.assertTrue(failedNetty.getEventLoopGroup().isShutdown());
+			}
+			try (var server = new Zeze.Netty.HttpServer()) {
+				server.start("127.0.0.1", 0, 1).sync();
+				Assertions.assertTrue(server.getPort() > 0);
+				var ownedField = Zeze.Netty.HttpServer.class.getDeclaredField("ownedNetty");
+				ownedField.setAccessible(true);
+				var netty = Objects.requireNonNull((Zeze.Netty.Netty)ownedField.get(server));
+				Assertions.assertThrows(IllegalStateException.class, () -> server.start("127.0.0.1", 0, 1));
+				Assertions.assertSame(netty, ownedField.get(server));
+				server.close();
+				Assertions.assertNull(ownedField.get(server));
+				Assertions.assertTrue(netty.getEventLoopGroup().isShutdown());
+			}
+		}
 	}
 
 	@Test

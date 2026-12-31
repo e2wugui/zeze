@@ -108,7 +108,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tTestSchemas = new demo.Module1.tTestSchemas(serverIdSuffix);
         _tWalkPage = new demo.Module1.tWalkPage();
         App = app;
-        Register();
     }
 
     @Override

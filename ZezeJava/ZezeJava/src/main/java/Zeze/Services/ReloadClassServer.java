@@ -11,6 +11,7 @@ import java.util.zip.ZipFile;
 import Zeze.AppBase;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpFileUploadHandle;
+import Zeze.Netty.HttpServer;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.ClassReloader;
@@ -46,7 +47,7 @@ public class ReloadClassServer implements HttpFileUploadHandle {
 							 String urlPath,
 							 String uploadDir,
 							 String fileVarName) {
-		this(app, urlPath, uploadDir, fileVarName, null);
+		this(app.requireHttpServer(), urlPath, uploadDir, fileVarName, null);
 	}
 
 	/**
@@ -60,14 +61,28 @@ public class ReloadClassServer implements HttpFileUploadHandle {
 							 String uploadDir,
 							 String fileVarName,
 							 @Nullable String token) {
+		this(app.requireHttpServer(), urlPath, uploadDir, fileVarName, token);
+	}
+
+	public ReloadClassServer(HttpServer httpServer,
+							 String urlPath,
+							 String uploadDir,
+							 String fileVarName) {
+		this(httpServer, urlPath, uploadDir, fileVarName, null);
+	}
+
+	public ReloadClassServer(HttpServer httpServer,
+							 String urlPath,
+							 String uploadDir,
+							 String fileVarName,
+							 @Nullable String token) {
 		this.uploadDir = uploadDir;
 		this.fileVarName = fileVarName;
 		this.token = token != null && !token.isBlank() ? token : generateToken();
 		logger.warn("ReloadClassServer '{}' enabled: hot-reload endpoint requires token"
 						+ " (pass via '{}' header or '{}' query param). token={}",
 				urlPath, TOKEN_HEADER, TOKEN_QUERY_KEY, this.token);
-		assert app.getHttpServer() != null;
-		app.getHttpServer().addHandler(urlPath, DispatchMode.Normal, this);
+		httpServer.addHandler(urlPath, DispatchMode.Normal, this);
 	}
 
 	static String generateToken() {

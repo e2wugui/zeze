@@ -30,7 +30,7 @@ public class TestGameOnlineSendRpcCleanup {
 	private static final AtomicInteger NEXT_SERVER_ID =
 			new AtomicInteger(FastServerIds.TEST_GAME_ONLINE_SEND_RPC_CLEANUP);
 
-	private static final class Env extends AppBase implements AutoCloseable {
+	private static final class Env extends AppBase {
 		final Application zeze;
 		final ProviderApp providerApp;
 		final Online online;
@@ -61,11 +61,6 @@ public class TestGameOnlineSendRpcCleanup {
 		@Override
 		public Application getZeze() {
 			return zeze;
-		}
-
-		@Override
-		public void close() throws Exception {
-			zeze.stop();
 		}
 	}
 

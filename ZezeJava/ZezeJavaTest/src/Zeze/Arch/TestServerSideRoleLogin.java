@@ -401,7 +401,7 @@ public class TestServerSideRoleLogin {
 		}
 	}
 
-	private static final class Env extends AppBase implements AutoCloseable {
+	private static final class Env extends AppBase {
 		final Application zeze;
 		final ProviderWithOnline provider = new ProviderWithOnline();
 		final ProviderService providerService;
@@ -466,6 +466,12 @@ public class TestServerSideRoleLogin {
 			});
 			zeze.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
 					Zeze.Builtin.Game.Online.OnlineUserData.REGISTRY, Zeze.Builtin.Game.Online.BNotify.SCHEMA)));
+			onStop(() -> {
+				var errors = new Zeze.Util.Cleanup();
+				for (var gateway : gateways)
+					errors.run(gateway::close);
+				errors.throwIfFailed();
+			});
 			zeze.start();
 			zeze.getTimer().start();
 		}
@@ -493,16 +499,6 @@ public class TestServerSideRoleLogin {
 			for (var gateway : gateways) {
 				gateway.deliver(gateway.providerSide, gateway.linkdSide, false);
 				gateway.deliver(gateway.linkdSide, gateway.providerSide, true);
-			}
-		}
-
-		@Override
-		public void close() throws Exception {
-			try {
-				for (var gateway : gateways)
-					gateway.close();
-			} finally {
-				zeze.stop();
 			}
 		}
 	}

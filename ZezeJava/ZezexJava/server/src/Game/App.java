@@ -125,33 +125,32 @@ public final class App extends AbstractApp {
 			final int port = providerDirectPort;
 			config.getServiceConfMap().get("ServerDirect").forEachAcceptor((a) -> a.setPort(port));
 		}
-		var core = new Core(config);
-		try {
+		return createApp(config, core -> {
 			var provider = new ProviderWithOnline();
 			provider.setControlKick(BKick.eControlReportClient);
 			var providerDirect = new ProviderDirectWithTransmit();
 			var providerApp = new ProviderApp(core.Zeze, provider, core.Server,
 					"Game.Server.Module#",
 					providerDirect, core.ServerDirect, "Game.Linkd", LoadConfig());
-			return assemble(new App(core, provider, providerDirect, providerApp));
-		} catch (Throwable e) {
-			core.Zeze.closeUninitialized(e);
-			throw e;
-		}
+			return new App(core, provider, providerDirect, providerApp);
+		});
 	}
 
 	private App(Core core, ProviderWithOnline provider,
 				ProviderDirectWithTransmit providerDirect,
 				ProviderApp providerApp) throws Exception {
-		super(core, null, provider::create);
+		super(core);
 		this.Provider = provider;
 		this.ProviderDirect = providerDirect;
 		this.ProviderApp = providerApp;
 		this.LinkedMapModule = new LinkedMap.Module(Zeze);
 		this.DepartmentTreeModule = new DepartmentTree.Module(Zeze, LinkedMapModule);
+	}
+
+	@Override
+	protected void onAssemble() throws Exception {
+		Provider.create(this);
 		Zeze.getTimer().initializeOnlineTimer(ProviderApp);
-		afterApplicationStop(() -> LinkedMapModule.UnRegisterZezeTables(Zeze));
-		afterApplicationStop(() -> DepartmentTreeModule.UnRegisterZezeTables(Zeze));
 	}
 
 	public void start() throws Exception {

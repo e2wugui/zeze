@@ -663,7 +663,6 @@ namespace Zeze.Gen.java
             sw.WriteLine($"    public AbstractModule({project.Solution.Name}.App app) {{");
             CreateZezeTables(sw);
             sw.WriteLine("        App = app;");
-            sw.WriteLine("        Register();");
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    @Override");

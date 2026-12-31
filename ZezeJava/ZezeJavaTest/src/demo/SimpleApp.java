@@ -2,7 +2,7 @@ package demo;
 
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import Zeze.ManagedApp;
+import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.LoadConfig;
 import Zeze.Arch.ProviderApp;
@@ -15,7 +15,7 @@ import Zeze.Game.ProviderWithOnline;
 import Zeze.Game.Rank;
 
 // 简单的无需读配置文件的App
-public class SimpleApp extends ManagedApp {
+public class SimpleApp extends AppBase {
 	private final Application zeze;
 	private final ProviderWithOnline provider;
 	private final ProviderApp providerApp;
@@ -32,7 +32,6 @@ public class SimpleApp extends ManagedApp {
 	/** redirectExempt：条件豁免的后端集合（keepOriginal(config, onlyWhen)语义），null=不豁免（默认放行重定向）。 */
 	public SimpleApp(int serverId, int directPort, int cacheSize,
 					 Config.DbType @Nullable [] redirectExempt) throws Exception {
-		super(null);
 		var config = Config.load("server.xml");
 		var directConf = config.getServiceConfMap().get("ServerDirect");
 		directConf.forEachAcceptor2((a) -> {
@@ -55,7 +54,6 @@ public class SimpleApp extends ManagedApp {
 			provider.create(this);
 			zeze.initialize(this);
 			rank = Rank.create(this);
-			afterApplicationStop(rank::UnRegister);
 			initializeModules(rank);
 		} catch (Throwable failure) {
 			zeze.closeUninitialized(failure);

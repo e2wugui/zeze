@@ -173,7 +173,7 @@ class DynamicTest(unittest.TestCase):
         module = (root / "A/check/Activity/AbstractModule.java").read_text()
         self.assertIn(".extend(check.Demo.Payload.REGISTRY, check.Activity.TimerData.SCHEMA)", module)
         self.assertNotIn("registerExtensions(", module)
-        app_code = (root / "srcA/check/App.java").read_text()
+        app_code = (root / "A/check/AbstractApp.java").read_text()
         self.assertIn("public static Class<?>[] moduleClasses()", app_code)
         self.assertIn("createModules(moduleClasses())", app_code)
         bean_code = (root / "shared/check/Activity/TimerData.java").read_text()

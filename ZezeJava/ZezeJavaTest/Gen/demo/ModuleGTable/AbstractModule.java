@@ -36,7 +36,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tGTable = new demo.ModuleGTable.tGTable();
         _tGTable2 = new demo.ModuleGTable.tGTable2();
         App = app;
-        Register();
     }
 
     @Override

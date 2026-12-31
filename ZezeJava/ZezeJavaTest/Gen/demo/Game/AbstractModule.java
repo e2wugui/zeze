@@ -86,7 +86,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tRoleSocial = new demo.Game.tRoleSocial();
         _tSession = new demo.Game.tSession();
         App = app;
-        Register();
     }
 
     @Override

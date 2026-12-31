@@ -38,7 +38,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tHelloCount = new demo.web.tHelloCount("__1");
         _tMap2Bean1 = new demo.web.tMap2Bean1();
         App = app;
-        Register();
     }
 
     @Override

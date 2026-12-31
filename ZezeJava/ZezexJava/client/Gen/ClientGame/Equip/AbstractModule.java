@@ -30,7 +30,6 @@ public abstract class AbstractModule implements Zeze.IModule {
 
     public AbstractModule(ClientGame.App app) {
         App = app;
-        Register();
     }
 
     @Override

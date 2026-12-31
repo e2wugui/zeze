@@ -67,7 +67,7 @@ public class TestGameOnlineLoginHandoff {
 		}
 	}
 
-	private static final class Env extends AppBase implements AutoCloseable {
+	private static final class Env extends AppBase {
 		final Application zeze;
 		final Online online;
 		final Online otherSet;
@@ -103,11 +103,6 @@ public class TestGameOnlineLoginHandoff {
 		@Override
 		public Application getZeze() {
 			return zeze;
-		}
-
-		@Override
-		public void close() throws Exception {
-			zeze.stop();
 		}
 
 		void run(String name, FuncLong action) {

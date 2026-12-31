@@ -44,7 +44,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tNodeRoot = new Game.Timer.tNodeRoot();
         _tNodes = new Game.Timer.tNodes();
         App = app;
-        Register();
     }
 
     @Override

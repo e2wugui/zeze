@@ -45,7 +45,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _tequip = new Game.Equip.tequip();
         _tRelationalTest = new Game.Equip.tRelationalTest();
         App = app;
-        Register();
     }
 
     @Override

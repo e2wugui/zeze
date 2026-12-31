@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Real Arch.Online tables and procedures; only the link transport is replaced. */
-final class ArchOnlineTestEnv extends AppBase implements AutoCloseable {
+final class ArchOnlineTestEnv extends AppBase {
 
 	static final String ACCOUNT = "online-account";
 	static final String CLIENT_ID = "online-client";
@@ -52,11 +52,6 @@ final class ArchOnlineTestEnv extends AppBase implements AutoCloseable {
 	@Override
 	public Application getZeze() {
 		return zeze;
-	}
-
-	@Override
-	public void close() throws Exception {
-		zeze.stop();
 	}
 
 	void run(String name, FuncLong action) {

@@ -3,10 +3,20 @@ package demo;
 
 import org.jspecify.annotations.Nullable;
 
-public abstract class AbstractApp extends Zeze.ManagedApp {
+public abstract class AbstractApp extends Zeze.AppBase {
     @FunctionalInterface
-    public interface PreModuleInit {
-        void init(App app) throws Exception;
+    protected interface Factory {
+        App build(Core core) throws Exception;
+    }
+
+    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {
+        var core = new Core(config);
+        try {
+            return assemble(factory.build(core));
+        } catch (Throwable failure) {
+            core.Zeze.closeUninitialized(failure);
+            throw failure;
+        }
     }
 
     public static final class Core {
@@ -42,21 +52,14 @@ public abstract class AbstractApp extends Zeze.ManagedApp {
     public final demo.ModuleGTable.ModuleModuleGTable demo_ModuleGTable;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this(new Core(config), null, null);
+        this(new Core(config));
     }
 
     protected AbstractApp(Core core) throws Exception {
-        this(core, null, null);
-    }
-
-    protected AbstractApp(Core core, Zeze.Netty.@Nullable HttpServer httpServer, @Nullable PreModuleInit beforeCreateModules) throws Exception {
-        super(httpServer);
         this.Zeze = core.Zeze;
         this.TestServer = core.TestServer;
         try {
             this.Zeze.initialize(this);
-            if (beforeCreateModules != null)
-                beforeCreateModules.init((App)this);
             var _modules_ = createModules(moduleClasses());
             this.demo_Game = (demo.Game.ModuleGame)_modules_[0];
             this.demo_web = (demo.web.ModuleWeb)_modules_[1];
@@ -67,7 +70,7 @@ public abstract class AbstractApp extends Zeze.ManagedApp {
             this.TaskTest_TaskExt = (TaskTest.TaskExt.ModuleTaskExt)_modules_[6];
             this.demo_ModuleGTable = (demo.ModuleGTable.ModuleModuleGTable)_modules_[7];
         } catch (Throwable e) {
-            this.Zeze.closeUninitialized(e);
+            rollbackUninitialized(e);
             throw e;
         }
     }

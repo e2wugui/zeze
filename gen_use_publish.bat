@@ -42,4 +42,3 @@ Gen.exe solution.xml
 cd ..
 
 echo -------- Gen done!
-pause

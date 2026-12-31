@@ -85,7 +85,7 @@ public class App extends AbstractApp {
 
 	@Override
 	public HttpServer getHttpServer() {
-		return Objects.requireNonNull(super.getHttpServer());
+		return HttpServer;
 	}
 
 	public static class MyHttpServer extends HttpServer {
@@ -127,26 +127,32 @@ public class App extends AbstractApp {
 		System.setProperty(Daemon.propertyNameClearInUse, "true");
 		// 普通性能测试需要大缓存。显式配置的表保留自己的容量和倍率。
 		adjustTableConf(config.getDefaultTableConf());
-		var core = new Core(harness.TestDatabaseConfig.apply(config));
-		try {
+		return createApp(harness.TestDatabaseConfig.apply(config), core -> {
 			var provider = new ProviderWithOnline();
 			var providerApp = new ProviderApp(core.Zeze, provider,
 					new ProviderService("Server", core.Zeze), "DemoApp#", new ProviderDirectWithTransmit(),
 					new ProviderDirectService("ServerDirect", core.Zeze), "DemoLinkd", new LoadConfig());
 			var httpServer = new MyHttpServer(core.Zeze);
-			return assemble(new App(core, provider, providerApp, httpServer, httpPort));
-		} catch (Throwable e) {
-			core.Zeze.closeUninitialized(e);
-			throw e;
-		}
+			return new App(core, provider, providerApp, httpServer, httpPort);
+		});
 	}
 
 	private App(Core core, ProviderWithOnline provider, ProviderApp providerApp, HttpServer httpServer, int httpPort) throws Exception {
-		super(core, httpServer, provider::create);
+		super(core);
 		this.httpPort = httpPort;
 		this.provider = provider;
 		this.providerApp = providerApp;
 		this.HttpServer = httpServer;
+		LinkedMapModule = new LinkedMap.Module(Zeze);
+		BoolListModule = new BoolList.Module(Zeze);
+		BagModule = new Bag.Module(providerApp, null);
+		RocketMQProducer = new Producer(Zeze, "testRocketMQ", new ClientConfig());
+	}
+
+	@Override
+	protected void onAssemble() throws Exception {
+		onStop(RocketMQProducer::stop);
+		provider.create(this);
 		DynamicFixtures.collections(Zeze);
 		Zeze.registerExtensions(Schema.module()
 				.extend(QueueValue.REGISTRY, Bean1.SCHEMA)
@@ -154,22 +160,13 @@ public class App extends AbstractApp {
 				.extend(OnlineTimerData.REGISTRY, TestBean.SCHEMA)
 				.build().extensions());
 		HttpServer.enableHttpSession(); // 点亮 Netty.HttpSession Cookie 会话（含表注册）；需在 initialize 之后、start 之前
-		LinkedMapModule = new LinkedMap.Module(Zeze);
-		BoolListModule = new BoolList.Module(Zeze);
-		BagModule = new Bag.Module(providerApp, null);
-		RocketMQProducer = new Producer(Zeze, "testRocketMQ", new ClientConfig());
-		afterApplicationStop(() -> RocketMQProducer.UnRegisterZezeTables(Zeze));
-		afterApplicationStop(() -> BagModule.UnRegisterZezeTables(Zeze));
-		afterApplicationStop(() -> LinkedMapModule.UnRegisterZezeTables(Zeze));
-		afterApplicationStop(BoolListModule::UnRegister);
-		onStop(RocketMQProducer::stop);
 	}
 
 	public void start() throws Exception {
 		startManaged(() -> {
-			startComponent(provider::start, provider::stop);
 			startModules();
-			startHttp(null, httpPort);
+			startComponent(provider::start, provider::stop);
+			startComponent(() -> HttpServer.start(httpPort).sync(), HttpServer::close);
 			Zeze.endStart();
 			startService();
 			providerApp.startLast(ProviderModuleBinds.load(""), modules);

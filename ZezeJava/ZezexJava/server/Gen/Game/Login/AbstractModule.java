@@ -47,7 +47,6 @@ public abstract class AbstractModule implements Zeze.IModule {
         _trole = new Game.Login.trole();
         _trolename = new Game.Login.trolename();
         App = app;
-        Register();
     }
 
     @Override

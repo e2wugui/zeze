@@ -8,6 +8,7 @@ import java.util.concurrent.Callable;
 import Zeze.AppBase;
 import Zeze.Netty.HttpExchange;
 import Zeze.Netty.HttpFileUploadHandle;
+import Zeze.Netty.HttpServer;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.TransactionLevel;
 import io.netty.handler.codec.http.HttpResponseStatus;
@@ -40,7 +41,7 @@ public class RunClassServer implements HttpFileUploadHandle {
 						  String urlPath,
 						  String uploadDir,
 						  String fileVarName) {
-		this(app, urlPath, uploadDir, fileVarName, null);
+		this(app.requireHttpServer(), urlPath, uploadDir, fileVarName, null);
 	}
 
 	/**
@@ -54,14 +55,28 @@ public class RunClassServer implements HttpFileUploadHandle {
 						  String uploadDir,
 					  String fileVarName,
 					  @Nullable String token) {
+		this(app.requireHttpServer(), urlPath, uploadDir, fileVarName, token);
+	}
+
+	public RunClassServer(HttpServer httpServer,
+						  String urlPath,
+						  String uploadDir,
+						  String fileVarName) {
+		this(httpServer, urlPath, uploadDir, fileVarName, null);
+	}
+
+	public RunClassServer(HttpServer httpServer,
+						  String urlPath,
+						  String uploadDir,
+						  String fileVarName,
+						  @Nullable String token) {
 		this.uploadDir = uploadDir;
 		this.fileVarName = fileVarName;
 		this.token = token != null && !token.isBlank() ? token : ReloadClassServer.generateToken();
 		logger.warn("RunClassServer '{}' enabled: run-class endpoint requires token"
 						+ " (pass via '{}' header or '{}' query param). token={}",
 				urlPath, ReloadClassServer.TOKEN_HEADER, ReloadClassServer.TOKEN_QUERY_KEY, this.token);
-		assert app.getHttpServer() != null;
-		app.getHttpServer().addHandler(urlPath, DispatchMode.Normal, this);
+		httpServer.addHandler(urlPath, DispatchMode.Normal, this);
 	}
 
 	@Override

@@ -232,7 +232,7 @@ public class TestProviderInitDisableChoice {
 		}
 	}
 
-	private static class Fixture extends AppBase implements AutoCloseable {
+	private static class Fixture extends AppBase {
 		final Application app;
 		final ProviderService providerService;
 		final ProviderDirectService directService;
@@ -269,6 +269,8 @@ public class TestProviderInitDisableChoice {
 			providerService.getLinks().put(linkConnector.getName(), linkConnector);
 
 			app.initialize(this);
+			onStop(directService::stop);
+			onStop(providerService::stop);
 			app.start();
 		}
 
@@ -288,13 +290,6 @@ public class TestProviderInitDisableChoice {
 		@Override
 		public Application getZeze() {
 			return app;
-		}
-
-		@Override
-		public void close() throws Exception {
-			providerService.stop();
-			directService.stop();
-			app.stop();
 		}
 	}
 

@@ -50,10 +50,20 @@ namespace Zeze.Gen.java
             sw.WriteLine();
             sw.WriteLine("import org.jspecify.annotations.Nullable;");
             sw.WriteLine();
-            sw.WriteLine("public abstract class AbstractApp extends Zeze.ManagedApp {");
+            sw.WriteLine("public abstract class AbstractApp extends Zeze.AppBase {");
             sw.WriteLine("    @FunctionalInterface");
-            sw.WriteLine("    public interface PreModuleInit {");
-            sw.WriteLine("        void init(App app) throws Exception;");
+            sw.WriteLine("    protected interface Factory {");
+            sw.WriteLine("        App build(Core core) throws Exception;");
+            sw.WriteLine("    }");
+            sw.WriteLine();
+            sw.WriteLine("    protected static App createApp(Zeze.@Nullable Config config, Factory factory) throws Exception {");
+            sw.WriteLine("        var core = new Core(config);");
+            sw.WriteLine("        try {");
+            sw.WriteLine("            return assemble(factory.build(core));");
+            sw.WriteLine("        } catch (Throwable failure) {");
+            sw.WriteLine("            core.Zeze.closeUninitialized(failure);");
+            sw.WriteLine("            throw failure;");
+            sw.WriteLine("        }");
             sw.WriteLine("    }");
             sw.WriteLine();
 
@@ -105,22 +115,15 @@ namespace Zeze.Gen.java
 
             // Constructors
             sw.WriteLine("    protected AbstractApp(Zeze.@Nullable Config config) throws Exception {");
-            sw.WriteLine("        this(new Core(config), null, null);");
+            sw.WriteLine("        this(new Core(config));");
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    protected AbstractApp(Core core) throws Exception {");
-            sw.WriteLine("        this(core, null, null);");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    protected AbstractApp(Core core, Zeze.Netty.@Nullable HttpServer httpServer, @Nullable PreModuleInit beforeCreateModules) throws Exception {");
-            sw.WriteLine("        super(httpServer);");
             sw.WriteLine("        this.Zeze = core.Zeze;");
             foreach (Service m in project.Services.Values)
                 sw.WriteLine($"        this.{m.Name} = core.{m.Name};");
             sw.WriteLine("        try {");
             sw.WriteLine("            this.Zeze.initialize(this);");
-            sw.WriteLine("            if (beforeCreateModules != null)");
-            sw.WriteLine("                beforeCreateModules.init((App)this);");
             if (project.AllOrderDefineModules.Count > 0)
             {
                 sw.WriteLine("            var _modules_ = createModules(moduleClasses());");
@@ -134,7 +137,7 @@ namespace Zeze.Gen.java
                 }
             }
             sw.WriteLine("        } catch (Throwable e) {");
-            sw.WriteLine("            this.Zeze.closeUninitialized(e);");
+            sw.WriteLine("            rollbackUninitialized(e);");
             sw.WriteLine("            throw e;");
             sw.WriteLine("        }");
             sw.WriteLine("    }");
@@ -250,35 +253,35 @@ namespace Zeze.Gen.java
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    public static App create(Config config) throws Exception {");
+            sw.WriteLine("        return createApp(config, App::new);");
+            sw.WriteLine("    }");
+            sw.WriteLine();
             if (http)
             {
-                sw.WriteLine("        var core = new Core(config);");
-                sw.WriteLine("        try {");
-                sw.WriteLine("            return assemble(new App(core, new Zeze.Netty.HttpServer(core.Zeze)));");
-                sw.WriteLine("        } catch (Throwable failure) {");
-                sw.WriteLine("            core.Zeze.closeUninitialized(failure);");
-                sw.WriteLine("            throw failure;");
-                sw.WriteLine("        }");
-                sw.WriteLine("    }");
+                sw.WriteLine("    private final Zeze.Netty.HttpServer httpServer;");
                 sw.WriteLine();
-                sw.WriteLine("    private App(Core core, Zeze.Netty.HttpServer server) throws Exception {");
-                sw.WriteLine("        super(core, server, null);");
-            }
-            else
-            {
-                sw.WriteLine("        return assemble(new App(new Core(config)));");
+                sw.WriteLine("    @Override");
+                sw.WriteLine("    public Zeze.Netty.HttpServer getHttpServer() {");
+                sw.WriteLine("        return httpServer;");
                 sw.WriteLine("    }");
                 sw.WriteLine();
                 sw.WriteLine("    private App(Core core) throws Exception {");
                 sw.WriteLine("        super(core);");
+                sw.WriteLine("        this.httpServer = new Zeze.Netty.HttpServer(Zeze);");
+                sw.WriteLine("    }");
             }
-            sw.WriteLine("    }");
+            else
+            {
+                sw.WriteLine("    private App(Core core) throws Exception {");
+                sw.WriteLine("        super(core);");
+                sw.WriteLine("    }");
+            }
             sw.WriteLine();
             sw.WriteLine("    public void start() throws Exception {");
             sw.WriteLine("        startManaged(() -> {");
             sw.WriteLine("            startModules();");
             if (http)
-                sw.WriteLine("            startHttp(\"127.0.0.1\", Integer.getInteger(\"zeze.http.port\", 0));");
+                sw.WriteLine("            startComponent(() -> httpServer.start(\"127.0.0.1\", Integer.getInteger(\"zeze.http.port\", 0)).sync(), httpServer::close);");
             sw.WriteLine("            startService();");
             sw.WriteLine("        });");
             sw.WriteLine("    }");

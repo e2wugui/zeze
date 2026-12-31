@@ -114,6 +114,7 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 	protected @Nullable SslContext sslCtx;
 	protected @Nullable Future<?> scheduler;
 	protected volatile @Nullable ChannelFuture channelFuture;
+	private @Nullable Netty ownedNetty;
 	protected final ReentrantLock thisLock = new ReentrantLock();
 	protected @Nullable HttpSession httpSession;
 	protected final boolean noProcedure;
@@ -249,6 +250,37 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		return null;
 	}
 
+	public ChannelFuture start(int port) throws Exception {
+		return start((String)null, port, 0);
+	}
+
+	public ChannelFuture start(@Nullable String host, int port) throws Exception {
+		return start(host, port, 0);
+	}
+
+	public ChannelFuture start(@Nullable String host, int port, int nThreads) throws Exception {
+		lock();
+		try {
+			// Future 的等待者可能先于失败监听器醒来。
+			var previous = channelFuture;
+			if (previous != null && previous.isDone() && !previous.isSuccess())
+				rollbackStart();
+			if (scheduler != null)
+				throw new IllegalStateException("already started");
+			// 清理上一次异步绑定失败残留的 EventLoopGroup。
+			if (ownedNetty != null) {
+				var stale = ownedNetty;
+				ownedNetty = null;
+				stale.closeGracefully();
+			}
+			var netty = new Netty(nThreads);
+			ownedNetty = netty;
+			return start(netty, host, port);
+		} finally {
+			unlock();
+		}
+	}
+
 	public ChannelFuture start(Netty netty, int port) throws Exception {
 		return start(netty, null, port);
 	}
@@ -337,6 +369,16 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 		} finally {
 			if (httpSession != null)
 				httpSession.stop();
+			var netty = ownedNetty;
+			if (netty != null) {
+				if (netty.isInEventLoop()) {
+					// 事件线程不能等待自身退出，保留字段供调用方 close() 时同步等待。
+					netty.shutdownGracefullyAsync();
+				} else {
+					ownedNetty = null;
+					netty.closeGracefully();
+				}
+			}
 		}
 	}
 
@@ -409,8 +451,11 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 
 	@Override
 	public void close() {
+		Netty nettyToClose;
 		lock();
 		try {
+			nettyToClose = ownedNetty;
+			ownedNetty = null;
 			// 先置停机标志并关闭监听，阻止新请求与新连接进入
 			shutdown = true;
 			if (channelFuture != null) {
@@ -436,7 +481,10 @@ public class HttpServer extends ChannelInboundHandlerAdapter implements Closeabl
 				httpSession.stop();
 		} finally {
 			unlock();
+			// 必须在 unlock() 之后同步等待 EventLoop 退出，避免与 future.addListener 回调死锁。
 		}
+		if (nettyToClose != null)
+			nettyToClose.closeGracefully();
 	}
 
 	// 低开销空闲超时检测，实际超时时间可能略长于预设值

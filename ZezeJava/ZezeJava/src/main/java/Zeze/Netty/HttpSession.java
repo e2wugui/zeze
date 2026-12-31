@@ -229,7 +229,7 @@ public class HttpSession extends AbstractHttpSession {
 	public static class ExpiredTimer implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			var module = requireAppBase(context.timer.zeze).getModules().get(ModuleName);
+			var module = requireAppBase(context.timer.zeze).getModules().get(ModuleFullName);
 			// Timer 在事务中触发，walk 需要在提交后的独立任务中执行。
 			if (module instanceof HttpSession session)
 				TaskSpec.ofAction(session::removeExpired).run();
@@ -237,7 +237,7 @@ public class HttpSession extends AbstractHttpSession {
 	}
 
 	private boolean isActive() {
-		return zeze.isStart() && requireAppBase(zeze).getModules().get(ModuleName) == this;
+		return zeze.isStart() && requireAppBase(zeze).getModules().get(ModuleFullName) == this;
 	}
 
 	private void removeExpired() throws Exception {

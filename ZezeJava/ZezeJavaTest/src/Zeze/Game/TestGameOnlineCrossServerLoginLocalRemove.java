@@ -45,7 +45,7 @@ public class TestGameOnlineCrossServerLoginLocalRemove {
 	private static final String LINK = "cross-server-link";
 	private static final long ROLE_ID = 202L;
 
-	private static final class Env extends AppBase implements AutoCloseable {
+	private static final class Env extends AppBase {
 		final Application zeze;
 		final Online online;
 		final SinkSocket socket;
@@ -77,11 +77,6 @@ public class TestGameOnlineCrossServerLoginLocalRemove {
 		@Override
 		public Application getZeze() {
 			return zeze;
-		}
-
-		@Override
-		public void close() throws Exception {
-			zeze.stop();
 		}
 
 		Protocol<?> buildRequest(boolean relogin, long sid) {

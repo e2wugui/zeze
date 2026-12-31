@@ -2,6 +2,7 @@ package Zeze.Netty;
 
 import java.io.Closeable;
 import java.net.InetSocketAddress;
+import java.util.concurrent.TimeUnit;
 import Zeze.Util.Task;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
@@ -44,6 +45,25 @@ public class Netty implements Closeable {
 
 	public Future<?> closeAsync() {
 		return eventLoopGroup.shutdownGracefully();
+	}
+
+	boolean isInEventLoop() {
+		for (var loop : eventLoopGroup) {
+			if (loop.inEventLoop())
+				return true;
+		}
+		return false;
+	}
+
+	void shutdownGracefullyAsync() {
+		eventLoopGroup.shutdownGracefully(0, 5, TimeUnit.SECONDS);
+	}
+
+	public void closeGracefully() {
+		var closed = eventLoopGroup.shutdownGracefully(0, 5, TimeUnit.SECONDS);
+		if (isInEventLoop())
+			return;
+		closed.syncUninterruptibly();
 	}
 
 	@Override

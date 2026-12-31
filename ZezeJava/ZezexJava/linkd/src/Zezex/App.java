@@ -29,11 +29,12 @@ public final class App extends AbstractApp {
 
 	public final LinkdProvider LinkdProvider;
 	public final LinkdApp LinkdApp;
+	public final HttpServer httpServer;
 	private final int webSocketPort;
 
 	@Override
 	public HttpServer getHttpServer() {
-		return java.util.Objects.requireNonNull(super.getHttpServer());
+		return httpServer;
 	}
 
 	private static LoadConfig LoadConfig() {
@@ -87,22 +88,19 @@ public final class App extends AbstractApp {
 		if (providerPort != -1) {
 			config.getServiceConfMap().get("ProviderService").forEachAcceptor((a) -> a.setPort(providerPort));
 		}
-		var core = new Core(config);
-		try {
+		return createApp(config, core -> {
 			var linkdProvider = new LinkdProvider();
 			var linkdApp = new LinkdApp("Game.Linkd", core.Zeze, linkdProvider, core.ProviderService, core.LinkdService, LoadConfig());
 			var httpServer = new HttpServer(core.Zeze);
-			return assemble(new App(core, linkdProvider, linkdApp, httpServer, webSocketPort));
-		} catch (Throwable e) {
-			core.Zeze.closeUninitialized(e);
-			throw e;
-		}
+			return new App(core, linkdProvider, linkdApp, httpServer, webSocketPort);
+		});
 	}
 
 	private App(Core core, LinkdProvider linkdProvider, LinkdApp linkdApp, HttpServer httpServer, int webSocketPort) throws Exception {
-		super(core, httpServer, null);
+		super(core);
 		this.LinkdProvider = linkdProvider;
 		this.LinkdApp = linkdApp;
+		this.httpServer = httpServer;
 		this.webSocketPort = webSocketPort;
 	}
 
@@ -110,11 +108,11 @@ public final class App extends AbstractApp {
 		startManaged(() -> {
 			startModules();
 			// /reloadClass 和 /runClass 能执行上传的代码。生产环境应移除或限制在可信管理网络。
-			new ReloadClassServer(this, "/reloadClass", "upload", "filename").start();
-			new RunClassServer(this, "/runClass", "clazz", "filename");
-			startHttp(null, webSocketPort);
+			new ReloadClassServer(httpServer, "/reloadClass", "upload", "filename").start();
+			new RunClassServer(httpServer, "/runClass", "clazz", "filename");
+			startComponent(() -> httpServer.start(webSocketPort).sync(), httpServer::close);
 			startService();
-			startComponent(() -> LinkdApp.registerService(null, getHttpServer().getPort()), LinkdApp::stop);
+			startComponent(() -> LinkdApp.registerService(null, httpServer.getPort()), LinkdApp::stop);
 		});
 	}
 }

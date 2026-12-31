@@ -788,8 +788,9 @@ public final class Application extends ReentrantLock {
 	}
 
 	void shutdown() throws Exception {
-		if (getAppBase() instanceof ManagedApp managed)
-			managed.stop();
+		var app = getAppBase();
+		if (app != null)
+			app.stop();
 		else
 			stop();
 	}
@@ -841,7 +842,7 @@ public final class Application extends ReentrantLock {
 
 			stopUnderLock();
 
-			unregisterBuiltinTables();
+			clearTablesOnStop();
 			startState = StartState.eStopped;
 		} finally {
 			unlock();
@@ -866,8 +867,8 @@ public final class Application extends ReentrantLock {
 			if (startState != StartState.eUninitialized)
 				return;
 			startState = StartState.eStopped;
-			unregisterBuiltinTables();
 			closeConstructionResources(errors, true);
+			clearTablesOnStop();
 		} finally {
 			unlock();
 		}
@@ -1118,22 +1119,13 @@ public final class Application extends ReentrantLock {
 		databaseProviders.clear();
 	}
 
-	// Database.close 已统一关表，这里只清理内置模块的注册索引。
-	private void unregisterBuiltinTables() {
-		if (queueModule != null) {
-			var qm = queueModule;
-			stopStep("queueModule.UnRegisterZezeTables", () -> qm.UnRegisterZezeTables(this));
-			queueModule = null;
-		}
-		if (autoKey != null) {
-			stopStep("autoKey.UnRegister", autoKey::UnRegister);
-			autoKey = null;
-		}
-		var tk = takeover;
-		if (tk != null) {
-			stopStep("takeover.UnRegisterZezeTables", () -> tk.UnRegisterZezeTables(this));
-			takeover = null;
-		}
+	// 停机时 Database.close 已统一关表，这里只清空应用表索引和内置模块引用。
+	private void clearTablesOnStop() {
+		tables.clear();
+		tableNameMap.clear();
+		queueModule = null;
+		autoKey = null;
+		takeover = null;
 	}
 
 	private void openLocalDatabase(DatabaseRocksDb database) throws IOException, InterruptedException {

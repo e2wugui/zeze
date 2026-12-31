@@ -573,11 +573,11 @@ Rpc 的 result Bean 中，如果包含名为 `resultCode` 且类型为 `long` �
 
 ### Java 应用生命周期与旧工程迁移
 
-Java 生成器在 Gen 目录生成 `AbstractApp.java`。已有的 `App.java` 会保留，升级时需要手动迁移。先重新生成并纳入新的基类，再让手写的 `App` 继承 `AbstractApp`，移除旧生成区和重复的模块、服务字段。框架基类 `ManagedApp` 负责启动和逆序清理。
+Java 生成器在 Gen 目录生成 `AbstractApp.java`。已有的 `App.java` 会保留，升级时需要手动迁移。先重新生成并纳入新的基类，再让手写的 `App` 继承 `AbstractApp`，移除旧生成区和重复的模块、服务字段。框架基类 `AppBase` 负责启动和逆序清理。
 
 ```java
 public static App create(Config config) throws Exception {
-    return assemble(new App(new Core(config)));
+    return createApp(config, App::new);
 }
 
 private App(Core core) throws Exception {
@@ -592,13 +592,13 @@ public void start() throws Exception {
 }
 ```
 
-- `Core` 构造 Application 和服务。若还需要组装 Provider 等依赖，参考 Game.App.create，在工厂的失败路径调用 `core.Zeze.closeUninitialized(failure)` 并重新抛出原异常。
-- 模块构造器和 `PreModuleInit` 运行时，具体 App 尚未构造完成。此时只使用已传入的依赖，避免读取其他模块、访问子类字段或启动异步任务。工厂的 `assemble` 在所有字段赋值后调用各模块的 `Initialize`。
-- `startManaged` 先启动 Application，再执行应用定义的步骤。自定义组件用 `startComponent(component::start, component::stop)`。清理动作在启动前登记，因此 Stop 需要能处理部分初始化。构造期取得的资源立即通过 `onStop` 登记清理，未启动直接关闭也会执行。需要参与最终检查点的附加表用 `afterApplicationStop` 登记反注册。
+- `Core` 构造 Application 和服务。使用 `createApp(config, core -> ...)` 组装 Provider 等额外依赖，工厂会在失败路径自动调用 `core.Zeze.closeUninitialized(failure)` 并重新抛出原异常，成功后自动调用 `assemble`。
+- 模块的 `Register()` 已移至 `assemble` 阶段，在具体 `App` 的全部 `final` 字段赋值后执行。覆写 `onAssemble()` 钩子完成 `provider.create(this)`、动态扩展注册、`enableHttpSession()` 或登记构造期资源的 `onStop(...)`，避免在子类构造未完成时发生 `this` 逃逸。
+- `startManaged` 先启动 Application，再执行应用定义的步骤。自定义组件用 `startComponent(component::start, component::stop)`。清理动作在启动前登记，因此 Stop 需要能处理部分初始化。`Application.stop()` 关闭全部数据库后会统一清空表索引，业务 `App` 无需手工反注册表。
 - `ModuleStartOrder` 中的模块先启动，其余按定义顺序启动。启动失败和正常停机均逆序执行清理，保留首个错误，其余错误可通过 `getSuppressed()` 查看。多服环境可在逐台停止前统一调用 `stopBeforeModules()`，每个应用只通知一次。
 - 用 `App.create(config)`、`app.start()`、`app.stop()` 替换旧的构造和 Start、Stop 调用。重复启动已运行实例和重复停止都安全。停止或启动失败后必须创建新实例。多实例业务始终使用模块所属的 App。创建多个应用时，用 `try (var first = App.create(c1); var second = App.create(c2))` 确保第二个应用构造失败时也能关闭第一个。
-- 单例入口使用 `ManagedApp.Singleton<App>` 实现 `startInstance`、`getInstance` 和 `stopInstance`。启动成功后发布，直接调用实例的 `stop()` 或 `close()` 也会撤销发布。JVM 退出时由 Application 的关闭钩子调用所属应用的 `stop()`。
-- 新项目包含 Servlet 时，生成器提供可编译的处理方法占位实现，使用前应补齐业务逻辑。默认监听回环地址的临时端口，用 `-Dzeze.http.port=8080` 指定固定端口。已有项目在构造时向基类传入 HttpServer，在 `startManaged` 内调用 `startHttp(host, port)`，绑定失败会回滚启动。
+- 单例入口使用 `AppBase.Singleton<App>` 实现 `startInstance`、`getInstance` 和 `stopInstance`。启动成功后发布，直接调用实例的 `stop()` 或 `close()` 也会撤销发布。JVM 退出时由 Application 的关闭钩子调用所属应用的 `stop()`。
+- 新项目包含 Servlet 时，生成器在 `App` 中生成 `httpServer` 字段并覆写 `getHttpServer()`，提供可编译的处理方法占位实现，使用前应补齐业务逻辑。默认监听回环地址的临时端口，用 `-Dzeze.http.port=8080` 指定固定端口。启动与回滚直接通过 `startComponent(() -> httpServer.start(host, port).sync(), httpServer::close)` 完成，`HttpServer` 自身托管可选的 `Netty` 线程组。
 - Zezex 客户端通过 `ClientGame.App.Transport.TCP` 或 `WEBSOCKET` 选择连接方式，地址由登录队列下发。Linkd 使用 `-WebSocketPort` 设置监听端口，默认由系统分配。滚动升级时先升级 LoginQueue 和客户端，老客户端仍需固定端口为 TCP 端口加 10000。离线生成 Redirect 时可直接传入 App.class 和 moduleClasses()。
 
 ## 跨模块引用
