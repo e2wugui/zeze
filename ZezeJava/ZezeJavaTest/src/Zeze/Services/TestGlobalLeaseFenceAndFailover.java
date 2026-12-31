@@ -222,6 +222,28 @@ public class TestGlobalLeaseFenceAndFailover {
 	}
 
 	@Test
+	public void leaseWindowMustFitDaemonKillTimeout() {
+		int maxLease = Integer.MAX_VALUE - 3_000;
+		Assertions.assertEquals(1000, AchillesHeelConfig.leaseKillTimeoutMs(500));
+		Assertions.assertEquals(33_000, AchillesHeelConfig.leaseKillTimeoutMs(30_000));
+		for (boolean raft : new boolean[]{false, true}) {
+			String dep = "long-window-" + java.util.UUID.randomUUID();
+			String url = "mem_" + dep;
+			for (int lease : new int[]{maxLease + 1, 2_147_482_000}) {
+				var failure = Assertions.assertThrows(IllegalArgumentException.class,
+						() -> openWindow(raft, url, dep, lease, Integer.MAX_VALUE));
+				Assertions.assertTrue(failure.getMessage().contains("Daemon kill timeout"));
+			}
+			var coord = openWindow(raft, url, dep, maxLease, Integer.MAX_VALUE);
+			try {
+				Assertions.assertEquals(Integer.MAX_VALUE, AchillesHeelConfig.leaseKillTimeoutMs(coord.getLeaseDurationMs()));
+			} finally {
+				coord.close();
+			}
+		}
+	}
+
+	@Test
 	public void testLeaseWindowBoundBeforeAsyncAndRaftTakeover() {
 		for (boolean raft : new boolean[]{false, true}) {
 			String dep = "window-" + java.util.UUID.randomUUID();

@@ -156,9 +156,10 @@ public final class GlobalAgent extends ReentrantLock implements IGlobalAgent {
 				if (leaseState != LeaseState.UNBOUND) {
 					markTaintedStateLocked();
 					duplicateHalt = true;
-				} else if (!res.leaseEnabled || res.permissionEpoch <= 0) {
-					logger.error("Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
-							globalCoordinatorHashIndex, res.permissionEpoch);
+				} else if (!res.leaseEnabled || res.permissionEpoch <= 0
+						|| res.leaseDurationMs > AchillesHeelConfig.MAX_LEASE_DURATION_MS) {
+					logger.error("Login rejected: invalid lease on shard={} epoch={} durationMs={}",
+							globalCoordinatorHashIndex, res.permissionEpoch, res.leaseDurationMs);
 					return false;
 				} else if (res.shardCount > 0
 						&& (res.shardIndex != globalCoordinatorHashIndex || res.shardCount != owner.getAgentCount())) {

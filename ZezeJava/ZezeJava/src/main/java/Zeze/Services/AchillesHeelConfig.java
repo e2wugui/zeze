@@ -15,6 +15,9 @@ public class AchillesHeelConfig {
 	/** 空闲心跳间隔下限。最短租约给首次心跳、调度及确认留出五个间隔。 */
 	public static final int MIN_LEASE_KEEP_ALIVE_IDLE_MS = 100;
 	public static final int MIN_LEASE_DURATION_MS = 5 * MIN_LEASE_KEEP_ALIVE_IDLE_MS;
+	private static final int MAX_KILL_GRACE_MS = 3_000;
+	/** 外部 Daemon 协议用有符号 int 传输租期加宽限时间。 */
+	public static final int MAX_LEASE_DURATION_MS = Integer.MAX_VALUE - MAX_KILL_GRACE_MS;
 	/** 范式 D 外部 Daemon 强杀兜底阈值（33 秒）。 */
 	public static final int DEFAULT_LEASE_KILL_MS = 33_000;
 	/** 默认 40 秒回收，配合 30 秒读租约为非 Raft GlobalCoordinator 留出 5 秒 Leader 授权窗口。 */
@@ -43,6 +46,11 @@ public class AchillesHeelConfig {
 	public final int globalForbidPeriod;
 
 	public final int loginTimeout;
+
+	public static int leaseKillTimeoutMs(int leaseDurationMs) {
+		int grace = Math.min(MAX_KILL_GRACE_MS, Math.max(500, leaseDurationMs / 10));
+		return Math.addExact(leaseDurationMs, grace);
+	}
 
 	public AchillesHeelConfig(int maxNetPing, int serverProcessTime, int serverReleaseTimeout) {
 		serverKeepAliveIdleTimeout = maxNetPing;

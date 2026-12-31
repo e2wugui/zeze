@@ -105,7 +105,7 @@ public abstract class GlobalAgentBase extends ReentrantLock {
 	}
 
 	public int getLeaseKillTimeoutMs() {
-		return leaseDurationMs + Math.min(3_000, Math.max(500, leaseDurationMs / 10));
+		return AchillesHeelConfig.leaseKillTimeoutMs(leaseDurationMs);
 	}
 
 	public boolean tryMarkSoftProtectTriggered() {

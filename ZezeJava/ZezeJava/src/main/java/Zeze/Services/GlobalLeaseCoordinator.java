@@ -170,6 +170,9 @@ public final class GlobalLeaseCoordinator {
 		if (leaseDurationMs < AchillesHeelConfig.MIN_LEASE_DURATION_MS)
 			throw new IllegalArgumentException("GlobalCoordinator leaseDurationMs (" + leaseDurationMs
 					+ ") must be >= " + AchillesHeelConfig.MIN_LEASE_DURATION_MS + "ms");
+		if (leaseDurationMs > AchillesHeelConfig.MAX_LEASE_DURATION_MS)
+			throw new IllegalArgumentException("GlobalCoordinator leaseDurationMs (" + leaseDurationMs
+					+ ") must be <= " + AchillesHeelConfig.MAX_LEASE_DURATION_MS + "ms for Daemon kill timeout");
 		if (globalReclaimTimeoutMs <= 0)
 			throw new IllegalArgumentException("GlobalCoordinator globalReclaimTimeoutMs (" + globalReclaimTimeoutMs + ") must be > 0");
 		if (!isUnsafeDebugLeaseDisabled() && (long)globalReclaimTimeoutMs - leaseDurationMs < 50L) {

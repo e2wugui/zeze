@@ -386,9 +386,10 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				if (leaseState != GlobalAgent.LeaseState.UNBOUND) {
 					markTaintedStateLocked();
 					duplicateHalt = true;
-				} else if (!res.isLeaseEnabled() || res.getPermissionEpoch() <= 0) {
-					logger.error("Raft Login rejected (fail-closed): invalid Paradigm-D lease response on shard={} epoch={}",
-							globalCoordinatorHashIndex, res.getPermissionEpoch());
+				} else if (!res.isLeaseEnabled() || res.getPermissionEpoch() <= 0
+						|| res.getLeaseDurationMs() > AchillesHeelConfig.MAX_LEASE_DURATION_MS) {
+					logger.error("Raft Login rejected: invalid lease on shard={} epoch={} durationMs={}",
+							globalCoordinatorHashIndex, res.getPermissionEpoch(), res.getLeaseDurationMs());
 					return false;
 				} else if (res.getShardCount() > 0
 						&& (res.getShardIndex() != globalCoordinatorHashIndex
