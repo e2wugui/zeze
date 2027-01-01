@@ -260,6 +260,18 @@ public final class Transaction {
 			// 释放本事务访问记录的在用保护；已转入 pendingFlush 补偿的记录由补偿登记继续持有在用计数。
 			for (var ar : accessedRecords.values())
 				ar.getOrigin().endAccess();
+			sendAutoResponse(procedure);
+		}
+	}
+
+	private static void sendAutoResponse(Procedure procedure) {
+		Protocol<?> autoResponse = procedure.autoResponse;
+		if (autoResponse != null) {
+			try {
+				autoResponse.SendResult();
+			} catch (Throwable ex) {
+				logger.error("send auto response fail", ex);
+			}
 		}
 	}
 
@@ -291,9 +303,11 @@ public final class Transaction {
 				rocks.putPendingFlush(index, holder.getTerm(), pending, false);
 				throw e;
 			}
-			// 释放补偿登记持有的在用保护。
-			for (var r : pending)
+			// 释放补偿登记持有的在用保护；零容量模式下删除落盘的空记录随最后一次 endAccess 回收。
+			for (var r : pending) {
+				r.markEvictIfEmptyAfterFlush();
 				r.endAccess();
+			}
 			return;
 		}
 		// Edit 路径防分歧校验：目标记录必须仍指向本事务读取时的同一非空 Bean，
@@ -330,6 +344,8 @@ public final class Transaction {
 			rocks.putPendingFlush(index, holder.getTerm(), rs);
 			throw e;
 		}
+		for (var r : rs)
+			r.markEvictIfEmptyAfterFlush();
 	}
 
 	public void runWhileCommit(Action0 action) {
@@ -394,16 +410,6 @@ public final class Transaction {
 		}
 
 		_trigger_commit_actions_(procedure, sp);
-
-		Protocol<?> autoResponse = procedure.autoResponse;
-		if (autoResponse != null) {
-			try {
-				autoResponse.SendResult();
-			} catch (Throwable ex) {
-				// appendLog 成功后应答发送失败仅记日志，不可上抛触发 _final_rollback_ 破坏提交/回滚互斥契约。
-				logger.error("send auto response after commit fail", ex);
-			}
-		}
 	}
 
 	private static void _trigger_commit_actions_(Procedure procedure, Savepoint last) {
@@ -437,15 +443,6 @@ public final class Transaction {
 				}
 			}
 			lastRollbackActions = null;
-		}
-		Protocol<?> autoResponse = procedure.autoResponse;
-		if (autoResponse != null) {
-			try {
-				autoResponse.SendResult();
-			} catch (Throwable ex) {
-				// 回滚已完成，应答发送失败不得把错误码返回路径改写成异常上抛。
-				logger.error("send auto response after rollback fail", ex);
-			}
 		}
 	}
 }

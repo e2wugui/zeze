@@ -52,9 +52,13 @@ public final class Record<K> {
 	// 删除落盘后若仍有其他引用，由最后一个访问者尝试回收。同键重建会取消标记。
 	private volatile boolean evictAfterFlush;
 
-	void endFollowerFlush() {
+	void markEvictIfEmptyAfterFlush() {
 		if (value == null && table != null && table.getCacheCapacity() <= 0)
 			evictAfterFlush = true;
+	}
+
+	void endFollowerFlush() {
+		markEvictIfEmptyAfterFlush();
 		endAccess();
 	}
 
