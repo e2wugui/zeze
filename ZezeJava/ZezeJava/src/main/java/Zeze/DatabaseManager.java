@@ -128,7 +128,7 @@ final class DatabaseManager {
 		return operations;
 	}
 
-	void openAll() throws Exception {
+	void openAll() {
 		for (var e : databases.entrySet()) {
 			var timeBegin = System.nanoTime();
 			var db = e.getValue();

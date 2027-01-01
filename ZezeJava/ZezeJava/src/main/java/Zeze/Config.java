@@ -436,39 +436,6 @@ public final class Config {
 		return databaseConfMap;
 	}
 
-	public static Database createDatabase(Application zeze, DatabaseConf conf) throws Exception {
-		return DatabaseManager.createDatabase(zeze, conf);
-	}
-
-	public void createDatabase(Application zeze, HashMap<String, Database> map) throws Exception {
-		DatabaseManager.createDatabases(this, zeze, map);
-	}
-
-	public void clearInUse(HashMap<String, Database> databases) {
-		clearInUse(databases.values());
-	}
-
-	public void clearInUse(Iterable<Database> databases) {
-		DatabaseManager.clearInUse(this, databases);
-	}
-
-	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
-		DatabaseManager.clearInUseAndIAmSureAppStopped(this, zeze);
-	}
-
-	public void dropMysqlOperatesProcedures() {
-		DatabaseManager.dropMysqlOperatesProcedures(this);
-	}
-
-	/** 运维手动清理 SqlServer 存储过程。 */
-	public void dropSqlServerOperatesProcedures() {
-		DatabaseManager.dropSqlServerOperatesProcedures(this);
-	}
-
-	public void clearOpenDatabaseFlag() {
-		DatabaseManager.clearOpenDatabaseFlag(this);
-	}
-
 	public ConcurrentHashMap<String, ServiceConf> getServiceConfMap() {
 		return serviceConfMap;
 	}
@@ -712,6 +679,40 @@ public final class Config {
 			globalCoordinatorHostNameOrAddress = parsed;
 		}
 	}
+
+	public static Database createDatabase(Application zeze, DatabaseConf conf) throws Exception {
+		return DatabaseManager.createDatabase(zeze, conf);
+	}
+
+	public void createDatabase(Application zeze, HashMap<String, Database> map) throws Exception {
+		DatabaseManager.createDatabases(this, zeze, map);
+	}
+
+	public void clearInUse(HashMap<String, Database> databases) {
+		clearInUse(databases.values());
+	}
+
+	public void clearInUse(Iterable<Database> databases) {
+		DatabaseManager.clearInUse(this, databases);
+	}
+
+	public void clearInUseAndIAmSureAppStopped(Application zeze) throws Exception {
+		DatabaseManager.clearInUseAndIAmSureAppStopped(this, zeze);
+	}
+
+	public void dropMysqlOperatesProcedures() {
+		DatabaseManager.dropMysqlOperatesProcedures(this);
+	}
+
+	/** 运维手动清理 SqlServer 存储过程。 */
+	public void dropSqlServerOperatesProcedures() {
+		DatabaseManager.dropSqlServerOperatesProcedures(this);
+	}
+
+	public void clearOpenDatabaseFlag() {
+		DatabaseManager.clearOpenDatabaseFlag(this);
+	}
+
 
 	public static final class ServiceManagerConf {
 		// Raft SM 会话表主键，同一集群内须非空且全局唯一（缺省由 Application 填为 projectName#serverId）。
