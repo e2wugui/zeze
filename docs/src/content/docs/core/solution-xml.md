@@ -166,7 +166,7 @@ Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头
 
 Java 元数据位于 `Zeze.Metadata` 包。生成的 `Schema` 声明描述类型，`SchemaAssembler` 从已注册的持久化表装配结构，`SchemaSnapshot` 保存某一时刻的不可变结构。项目不再生成 `demo.Schemas` 一类的汇总类。升级时请重新生成并编译框架、组件与应用，移除手动构造项目 `Schemas` 的代码。
 
-Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。模块通过 `Schema.module().extend(TimerCustomData.REGISTRY, BTimerPayload.SCHEMA).build()` 构造不可变的 `ModuleDef`。局部声明可用 `include` 组合，声明本身不会改变类型关系。
+Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。模块通过 `Schema.module().extend(TimerCustomData.SCHEMA, BTimerPayload.SCHEMA).build()` 构造不可变的 `ModuleDef`。局部声明可用 `include` 组合，声明本身不会改变类型关系。
 
 由部署入口一次性组合所有应用和组件。以下示例包含两个应用、Provider 使用的 SafeBatch 组件和手写候选。手写候选需提供 `public static final Schema.BeanDef SCHEMA`。
 
@@ -175,15 +175,15 @@ Schema.builder()
     .modules(AppA.moduleClasses())
     .modules(AppB.moduleClasses())
     .include(SafeBatch.SCHEMA)
-    .extend(TimerCustomData.REGISTRY, MyPayload.SCHEMA)
+    .extend(TimerCustomData.SCHEMA, MyPayload.SCHEMA)
     .build();
 ```
 
 旧的应用、装配器和 Registry 注册调用都应移到入口。通常在创建 App 前链接。手工装配可传入 `app.getModules().values()`，此时构造、注册和初始化阶段只能使用静态候选。独立编解码和无 Application 的客户端也遵循同一规则。默认有数据库的应用会安装 Queue，其表包含开放 Dynamic，即使没有扩展也需要在启动前执行 `Schema.builder().build()`。
 
-同一 Builder 内的重复声明会去重。全部校验成功后一次发布，失败可以修正重试。并发、重入或再次构建会报错。应用停止不会注销类型。共享父加载器中定义的 `Zeze.Metadata.Schema` 的应用也共享类型。需要不同版本时使用独立进程，或隔离包括框架在内的类加载器。
+同一 Builder 内的重复声明会去重。全部校验成功后逐个安装候选索引，校验失败可以修正重试。需要跨多个动态类型使用扩展的调用方应等到 `build()` 成功返回。定义名称和 typeId 冲突分别在本次链接和各应用的装配范围内检查。并发、重入或再次构建会报错。应用停止不会注销类型。共享父加载器中定义的 `Zeze.Metadata.Schema` 的应用也共享类型。需要不同版本时使用独立进程，或隔离包括框架在内的类加载器。
 
-`TimerCustomData.REGISTRY` 的运行时查找和 V4 装配使用相同的候选索引。每个应用仅从已注册持久化表遍历可达定义。跨进程共享持久化表时，各入口也应组合一致的候选集合。离线检查可调用 `SchemaCompatibility.checkAndMerge(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
+`TimerCustomData.SCHEMA` 的运行时查找和 V4 装配使用相同的候选索引。每个应用仅从已注册持久化表遍历可达定义。跨进程共享持久化表时，各入口也应组合一致的候选集合。离线检查可调用 `SchemaCompatibility.checkAndMerge(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
 
 删除 XML 的 `preserveUnknown` 属性。原来显式设置为 `false` 的开放类型也会保留未知值。Java 的 Bean 和 Data 在完整二进制读取或整体替换时保留未知编号和原始内容，支持复制、互转和原样编码。用 `isUnknown()` 和 `getTypeId()` 判断状态。访问未知内容会抛出 `UnknownDynamicTypeException`，不能主动写入未知编号或 `RawBean`。无法解释的增量编辑需要重新加载完整值。封闭类型拒绝未知编号。JSON 和 SQL 的 JSON 字段不能透明转发未知二进制内容，遇到未知类型会失败。此二进制保留约定仅适用于 Java 普通事务 Bean 及其 Data。C++、TypeScript、Python 和 confcs 读取未声明的非零编号时会报错，调用方应保留原始消息，升级后再读取。
 
@@ -210,7 +210,7 @@ var table = RelationalSchema.build(current, previous, mapping, tableName);
 
 检查主键兼容性时，框架会追踪表主键、容器键和嵌套字段。历史表暂时缺席时，其仍在使用的键也受保护。仍承担键角色的类型不能删除字段或改变 BeanKey 标记。仅作为普通值使用的 BeanKey 遵循值字段的兼容规则。
 
-动态开表请调用 `zeze.openDynamicTable(...)`。每个 `SchemaRuntime` 保留独立的定义索引和快照缓存，动态开表和首次装配使用相同的全局候选。同一运行时若有开表操作正在进行，并发或重入的 `openTable` 会抛出 `IllegalStateException`。开表回调收到本次增量，回调成功后才安装它。之前取得的快照始终保持原样，需要新表时请重新取得快照。
+动态开表请调用 `zeze.openDynamicTable(...)`。每个 `SchemaAssembler.Assembly` 保留独立的定义索引和快照缓存，动态开表和首次装配使用相同的全局候选。同一运行时若有开表操作正在进行，并发或重入的 `openTable` 会抛出 `IllegalStateException`。开表回调收到本次增量，回调成功后才安装它。之前取得的快照始终保持原样，需要新表时请重新取得快照。
 
 #### 手写结构迁移
 
@@ -232,7 +232,8 @@ var type = value.fields().get(1).typeName();
 
 | 原调用 | 迁移方式 |
 | --- | --- |
-| `SchemaAssembler.Assembly` | `assembleRuntime(...)` 直接返回 `SchemaRuntime`，请更新显式类型并重新编译调用方 |
+| `SchemaRuntime` | `assembleRuntime(...)` 返回 `SchemaAssembler.Assembly`，请更新显式类型并重新编译调用方 |
+| `DynamicRegistry`、`Payload.REGISTRY` | 重新生成 Java 包装类，改用 `Schema.DynamicDef` 和 `Payload.SCHEMA`。手写子类请将 `registry()` 覆写改为 `schema()`，返回类型为 `Schema.DynamicDef` |
 | `SchemaSnapshot.Variable`、`addVariable` | 构造 `SchemaSnapshot.Field`，传入 Bean 构造器 |
 | `snapshot.tables`、`snapshot.beans`、`getAppVersion()` | `snapshot.tables()`、`snapshot.beans()`、`snapshot.appVersion()` |
 | `getVariables()`、`getDeletedVars()` | 读取 `bean.fields()`、`bean.deletedFields()`。动态映射键为 `Long`，例如 `field.dynamicBeans().get(7L)` |
@@ -247,7 +248,7 @@ V4 解码会拒绝重复的表名、Bean 名、字段 ID 和同一字段的动�
 
 缺席表的历史结构及其可达依赖保留在 V4 发布快照内，不参与当前运行时注册。恢复表时仍会检查旧候选。已经丢失的映射无法自动恢复。动态打开有描述的表（包括 HTTP 会话表及通过生成模板创建的 `TableDynamic`）会按实际表名先检查，再开表、执行 DDL 并发布。手写模板未提供静态 `SCHEMA` 时，由调用方保证兼容。
 
-Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.Metadata.DynamicRegistry beanRegistry` / `dataRegistry`，指向具名动态包装类的 `REGISTRY`。
+Redirect 使用抽象 `Bean` 或 `Data` 参数时可分别提供 `protected static final Zeze.Metadata.Schema.DynamicDef beanRegistry` / `dataRegistry`，指向具名动态包装类的 `SCHEMA`。
 
 #### 迁移已有字段
 

@@ -29,15 +29,16 @@ Schema.builder()
     .modules(AppA.moduleClasses())
     .modules(AppB.moduleClasses())
     .include(SafeBatch.SCHEMA)
-    .extend(TimerCustomData.REGISTRY, TestBean.SCHEMA)
+    .extend(TimerCustomData.SCHEMA, TestBean.SCHEMA)
     .build();
 ```
 
 - XML 的 `extend` 生成模块或组件的静态 `SCHEMA`。`Schema.module().include(...).extend(...).build()` 只组合局部声明。使用带数据库的 Provider 时记得包含 `SafeBatch.SCHEMA`。
+- 具名动态包装类统一使用 `SCHEMA`（`Schema.DynamicDef`）声明扩展、查找类型和创建实例。旧代码的 `Payload.REGISTRY` 改为 `Payload.SCHEMA`，重新生成并编译。
 - 旧的 `Application.registerExtensions` 和 `DynamicRegistry.register` 调用移到入口。无 Application 的客户端也遵循相同规则。启动、停止、重新创建 App 都不会改变类型关系。
 - 手工装配可用 `.modules(app.getModules().values())`，前提是构造、Register、Initialize 都不使用待链接的扩展。缺少 SCHEMA 的普通模块会被跳过。
 - 静态候选可提前编解码。持久化表首次触及开放 Dynamic 前必须完成链接，包括预检和动态开表。有数据库的 Application 默认安装 Queue，其持久化表也会触及开放 Dynamic。没有扩展时可用 `Schema.builder().build()` 显式确认空集合。每个应用只持久化从其表可达的定义。
-- 共享边界由定义 `Zeze.Metadata.Schema` 的类加载器决定。共享父加载器中的框架类时，子加载器也共享链接结果。重复、并发或重入 build 会报错。校验失败后可以用修正的声明重试。候选工厂应无副作用，校验期间只能查询静态候选。
+- 共享边界由定义 `Zeze.Metadata.Schema` 的类加载器决定。共享父加载器中的框架类时，子加载器也共享链接结果。重复、并发或重入 build 会报错。校验失败后可以用修正的声明重试。候选工厂应无副作用，校验期间只能查询静态候选。校验完成后逐个安装索引，依赖扩展的代码应等到 build 成功返回。
 
 ## 应用生命周期
 
