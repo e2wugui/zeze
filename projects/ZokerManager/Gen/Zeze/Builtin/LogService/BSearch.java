@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BSearch extends Zeze.Transaction.Bean implements BSearchReadOnly {
     public static final long TYPEID = 7436194280707275049L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BSearch.class, TYPEID, BSearch::new, Data.class, Data::new)
+            .field(1, "Id", "long")
+            .field(2, "Limit", "int")
+            .field(3, "Reset", "bool")
+            .field(4, "Condition", BCondition.class)
+            .build();
+
     private long _Id;
     private int _Limit;
     private boolean _Reset;

@@ -9,6 +9,13 @@ import org.jspecify.annotations.Nullable;
 public final class BAppendFile extends Zeze.Transaction.Bean implements BAppendFileReadOnly {
     public static final long TYPEID = -5838123267142656915L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAppendFile.class, TYPEID, BAppendFile::new, Data.class, Data::new)
+            .field(1, "ServiceName", "string")
+            .field(2, "FileName", "string")
+            .field(3, "Offset", "long")
+            .field(4, "Chunk", "binary")
+            .build();
+
     private String _ServiceName;
     private String _FileName;
     private long _Offset;

@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BBrowse extends Zeze.Transaction.Bean implements BBrowseReadOnly {
     public static final long TYPEID = -5609078144289042953L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BBrowse.class, TYPEID, BBrowse::new, Data.class, Data::new)
+            .field(1, "Id", "long")
+            .field(2, "Limit", "int")
+            .field(3, "OffsetFactor", "float")
+            .field(4, "Reset", "bool")
+            .field(5, "Condition", BCondition.class)
+            .build();
+
     private long _Id;
     private int _Limit;
     private float _OffsetFactor;

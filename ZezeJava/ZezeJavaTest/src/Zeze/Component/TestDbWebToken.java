@@ -10,7 +10,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Component.DbWeb;
 import Zeze.Config;
@@ -57,13 +56,7 @@ public class TestDbWebToken {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		app = new Application("TestDbWebToken", conf);
 		app.start();
-		var dbWeb = new DbWeb(TOKEN); // 显式token（无参构造的自动生成+日志形态由启动日志断言难做，走显式）
-		dbWeb.Initialize(new AppBase() {
-			@Override
-			public Application getZeze() {
-				return java.util.Objects.requireNonNull(app);
-			}
-		});
+		var dbWeb = new DbWeb(app, TOKEN);
 		netty = new FixtureNetty();
 		httpServer = new HttpServer(app);
 		dbWeb.RegisterHttpServlet(httpServer);

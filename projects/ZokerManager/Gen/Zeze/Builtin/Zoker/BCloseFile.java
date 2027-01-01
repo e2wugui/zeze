@@ -9,6 +9,12 @@ import org.jspecify.annotations.Nullable;
 public final class BCloseFile extends Zeze.Transaction.Bean implements BCloseFileReadOnly {
     public static final long TYPEID = 5018222612881627001L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCloseFile.class, TYPEID, BCloseFile::new, Data.class, Data::new)
+            .field(1, "ServiceName", "string")
+            .field(2, "FileName", "string")
+            .field(3, "Md5", "binary")
+            .build();
+
     private String _ServiceName;
     private String _FileName;
     private Zeze.Net.Binary _Md5;

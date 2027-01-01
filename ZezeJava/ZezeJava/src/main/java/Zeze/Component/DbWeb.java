@@ -3,6 +3,7 @@ package Zeze.Component;
 import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -15,7 +16,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Net.Binary;
 import Zeze.Netty.HttpExchange;
@@ -51,15 +51,11 @@ public class DbWeb extends AbstractDbWeb {
 	private static final String TOKEN_QUERY_KEY = "token";
 	private final String token;
 
-	private Application requireZeze() {
-		var app = zeze;
-		if (app == null)
-			throw new IllegalStateException("DbWeb has not been initialized");
-		return app;
-	}
+	private final Application zeze;
+	private @Nullable String indexHtml;
 
-	public DbWeb() {
-		this(null);
+	public DbWeb(Application zeze) throws IOException {
+		this(zeze, null);
 	}
 
 	/**
@@ -67,11 +63,21 @@ public class DbWeb extends AbstractDbWeb {
 	 *
 	 * @param token 鉴权token；null/空白时自动生成随机token并打日志（默认强制鉴权、零配置可用）
 	 */
-	public DbWeb(@Nullable String token) {
+	public DbWeb(Application zeze, @Nullable String token) throws IOException {
+		this.zeze = Objects.requireNonNull(zeze);
 		this.token = token != null && !token.isBlank() ? token : generateToken();
 		logger.warn("DbWeb enabled: db web endpoints require token"
 						+ " (pass via '{}' header or '{}' query param). token={}",
 				TOKEN_HEADER, TOKEN_QUERY_KEY, this.token);
+		try (InputStream inputStream = getClass().getClassLoader().getResourceAsStream("DbWebIndex.html")) {
+			if (inputStream != null) {
+				try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
+					indexHtml = reader.lines().collect(Collectors.joining("\n"));
+				}
+			} else {
+				logger.info("DbWebIndex.html not found");
+			}
+		}
 	}
 
 	static String generateToken() {
@@ -99,9 +105,6 @@ public class DbWeb extends AbstractDbWeb {
 		return false;
 	}
 
-	private @Nullable Application zeze;
-	private @Nullable String indexHtml;
-
 	public static String toJsonForView(@Nullable Object obj) {
 		var jw = JsonWriter.local();
 		try {
@@ -118,23 +121,6 @@ public class DbWeb extends AbstractDbWeb {
 			return jw.clear().setFlagsAndDepthLimit(JsonWriter.FLAG_NO_QUOTE_KEY, 16).write(obj).toString();
 		} finally {
 			jw.clear();
-		}
-	}
-
-	@Override
-	public void Initialize(AppBase app) throws Exception {
-		logger.debug("start db web");
-		super.Initialize(app);
-		zeze = app.getZeze();
-
-		try (InputStream inputStream = getClass().getClassLoader().getResourceAsStream("DbWebIndex.html")) {
-			if (inputStream != null) {
-				try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
-					indexHtml = reader.lines().collect(Collectors.joining("\n"));
-				}
-			} else {
-				logger.info("DbWebIndex.html not found");
-			}
 		}
 	}
 
@@ -156,7 +142,7 @@ public class DbWeb extends AbstractDbWeb {
 		if (!checkAuth(x))
 			return;
 		try {
-			var tables = requireZeze().getTables().values().stream().map(Table::getName).toArray();
+			var tables = zeze.getTables().values().stream().map(Table::getName).toArray();
 			x.sendJson(HttpResponseStatus.OK, toJsonForView(tables));
 		} catch (Exception e) {
 			x.sendPlainText(HttpResponseStatus.OK, Str.stacktrace(e));
@@ -210,7 +196,7 @@ public class DbWeb extends AbstractDbWeb {
 			Objects.requireNonNull(tableName, "tableName");
 			// 下界钳制为 1，防止分页死循环
 			var count = n != null ? Math.max(1, Math.min(Integer.parseInt(n), 1_000_000)) : 100;
-			var table = (TableX<?, ?>)requireZeze().getTable(tableName);
+			var table = (TableX<?, ?>)zeze.getTable(tableName);
 			if (table == null) {
 				x.sendPlainText(HttpResponseStatus.OK, "not found table: \"" + tableName + '"');
 				return;
@@ -255,7 +241,7 @@ public class DbWeb extends AbstractDbWeb {
 			var key = qm.get("k");
 			Objects.requireNonNull(tableName, "tableName");
 			Objects.requireNonNull(key, "key");
-			var table = (TableX<?, ?>)requireZeze().getTable(tableName);
+			var table = (TableX<?, ?>)zeze.getTable(tableName);
 			if (table == null) {
 				x.sendPlainText(HttpResponseStatus.OK, "not found table: \"" + tableName + '"');
 				return;
@@ -284,7 +270,7 @@ public class DbWeb extends AbstractDbWeb {
 			String value = x.contentString();
 			Objects.requireNonNull(tableName, "tableName");
 			Objects.requireNonNull(key, "key");
-			var table = (TableX<?, ?>)requireZeze().getTable(tableName);
+			var table = (TableX<?, ?>)zeze.getTable(tableName);
 			if (table == null) {
 				x.sendPlainText(HttpResponseStatus.OK, "not found table: \"" + tableName + '"');
 				return;
@@ -318,7 +304,7 @@ public class DbWeb extends AbstractDbWeb {
 			var key = qm.get("k");
 			Objects.requireNonNull(tableName, "tableName");
 			Objects.requireNonNull(key, "key");
-			var table = (TableX<?, ?>)requireZeze().getTable(tableName);
+			var table = (TableX<?, ?>)zeze.getTable(tableName);
 			if (table == null) {
 				x.sendPlainText(HttpResponseStatus.BAD_REQUEST, "not found table: \"" + tableName + '"');
 				return;
@@ -340,7 +326,7 @@ public class DbWeb extends AbstractDbWeb {
 				keys.add(k);
 				return keys.size() < DELETE_BATCH_COUNT;
 			});
-			var rc = TaskSpec.ofProcedure(requireZeze().newProcedure(() -> {
+			var rc = TaskSpec.ofProcedure(zeze.newProcedure(() -> {
 				for (var key : keys)
 					table.remove(key);
 				return Procedure.Success;
@@ -363,7 +349,7 @@ public class DbWeb extends AbstractDbWeb {
 			var qm = x.queryMap();
 			var tableName = qm.get("t");
 			Objects.requireNonNull(tableName, "tableName");
-			var table = (TableX<?, ?>)requireZeze().getTable(tableName);
+			var table = (TableX<?, ?>)zeze.getTable(tableName);
 			x.beginStream(HttpResponseStatus.OK, HttpServer.setDate(new DefaultHttpHeaders())
 					.set(HttpHeaderNames.CONNECTION, HttpHeaderValues.KEEP_ALIVE));
 			beginStream = true;

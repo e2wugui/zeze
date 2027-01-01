@@ -29,6 +29,8 @@ import org.jspecify.annotations.Nullable;
  * 分布式线程同步组件服务端：为每个全局线程维护 SimulateThread，仲裁 Mutex/Semaphore/ReadWriteLock。
  */
 public class ThreadingServer extends AbstractThreadingServer {
+	final ReentrantLock ownerLock = new ReentrantLock();
+
 	private static final Logger logger = LogManager.getLogger(ThreadingServer.class);
 
 	// 锁操作 RPC 非法参数或未知操作类型统一返回 -1（正常结果码为非负整数）
@@ -56,12 +58,12 @@ public class ThreadingServer extends AbstractThreadingServer {
 	public void close() {
 		timeoutReleaseTask.cancel(false);
 		SimulateThread[] threads;
-		lock();
+		ownerLock.lock();
 		try {
 			closed = true;
 			threads = simulateThreads.values().toArray(SimulateThread[]::new);
 		} finally {
-			unlock();
+			ownerLock.unlock();
 		}
 		for (var thread : threads)
 			thread.interrupt(); // 中断带超时的等待获取；锁释放由所属模拟线程自身执行
@@ -243,14 +245,14 @@ public class ThreadingServer extends AbstractThreadingServer {
 		}
 
 		public void release() {
-			lock();
+			ownerLock.lock();
 			try {
 				if (closed)
 					return;
 				for (var thread : threads)
 					thread.actions.offer(new SimulateThreadAction(null, SimulateThread::release));
 			} finally {
-				unlock();
+				ownerLock.unlock();
 			}
 		}
 	}
@@ -260,7 +262,7 @@ public class ThreadingServer extends AbstractThreadingServer {
 		@Zeze.Util.DispatchModeAnnotation(mode = Zeze.Transaction.DispatchMode.Direct)
 		protected long ProcessKeepAlive(KeepAlive p) {
 		var threads = simulateThreadsByServerId.computeIfAbsent(p.Argument.getServerId(), SimulateThreads::new);
-		lock();
+		ownerLock.lock();
 		try {
 			var last = threads.lastAppSerial;
 			if (null == last) {
@@ -280,25 +282,25 @@ public class ThreadingServer extends AbstractThreadingServer {
 			threads.activeTime = System.currentTimeMillis();
 			return 0;
 		} finally {
-			unlock();
+			ownerLock.unlock();
 		}
 	}
 
 	private void timeoutRelease() {
 		for (var threads : simulateThreadsByServerId.values()) {
-			lock();
+			ownerLock.lock();
 			try {
 				// 与 KeepAlive 串行化。已经续活或被新实例接管的资源不能按旧时间释放。
 				if (System.currentTimeMillis() - threads.activeTime > conf.threadingReleaseTimeout)
 					threads.release();
 			} finally {
-				unlock();
+				ownerLock.unlock();
 			}
 		}
 	}
 
 	private boolean simulateThreadExit(BGlobalThreadId id, SimulateThread expected) {
-		lock();
+		ownerLock.lock();
 		try {
 			return null == simulateThreads.computeIfPresent(id, (key, This) -> {
 				if (This == expected && This.actions.isEmpty()) {
@@ -311,12 +313,12 @@ public class ThreadingServer extends AbstractThreadingServer {
 				return This;
 			});
 		} finally {
-			unlock();
+			ownerLock.unlock();
 		}
 	}
 
 	private void simulateThreadOffer(Rpc<?, ?> rpc, BGlobalThreadId id, Action1<SimulateThread> action) {
-		lock();
+		ownerLock.lock();
 		try {
 			if (closed) {
 				rpc.trySendResultCode(ResultCodeInvalidArgument);
@@ -335,7 +337,7 @@ public class ThreadingServer extends AbstractThreadingServer {
 					});
 			st.actions.offer(new SimulateThreadAction(rpc, action));
 		} finally {
-			unlock();
+			ownerLock.unlock();
 		}
 	}
 

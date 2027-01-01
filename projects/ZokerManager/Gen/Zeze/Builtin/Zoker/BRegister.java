@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BRegister extends Zeze.Transaction.Bean implements BRegisterReadOnly {
     public static final long TYPEID = -6705392585502947760L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BRegister.class, TYPEID, BRegister::new, Data.class, Data::new)
+            .field(1, "ZokerName", "string")
+            .build();
+
     private String _ZokerName;
 
     private static final java.lang.invoke.VarHandle vh_ZokerName;

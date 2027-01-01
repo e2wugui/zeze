@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BNewSession extends Zeze.Transaction.Bean implements BNewSessionReadOnly {
     public static final long TYPEID = 4447234831022031083L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BNewSession.class, TYPEID, BNewSession::new, Data.class, Data::new)
+            .field(1, "LogName", "string")
+            .build();
+
     private String _LogName;
 
     private static final java.lang.invoke.VarHandle vh_LogName;

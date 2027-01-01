@@ -95,7 +95,9 @@ public class TestMasterGlobalDataSuccessAfterCommit {
 		request.setSender(socket);
 		var failure = new IllegalStateException("send failure");
 		when(socket.Send(request)).thenAnswer(call -> {
-			Assertions.assertFalse(((java.util.concurrent.locks.ReentrantLock)master.getLock()).isHeldByCurrentThread());
+			var lockField = Master.class.getDeclaredField("stateLock");
+			lockField.setAccessible(true);
+			Assertions.assertFalse(((java.util.concurrent.locks.ReentrantLock)lockField.get(master)).isHeldByCurrentThread());
 			throw failure;
 		});
 		Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, invoke));

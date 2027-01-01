@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Application;
 import Zeze.Arch.Beans.BSend;
 import Zeze.Arch.Gen.GenModule;
@@ -81,6 +82,8 @@ import org.jspecify.annotations.Nullable;
  * Game 版角色在线模块：维护角色两级在线状态、本地登录数据、可靠通知、transmit 分发与多 OnlineSet，并按 link 分组向客户端发送协议。
  */
 public class Online extends AbstractOnline {
+	private final ReentrantLock localConfigLock = new ReentrantLock();
+
 	protected static final Zeze.Metadata.DynamicRegistry beanRegistry = Zeze.Builtin.Game.Online.OnlineUserData.REGISTRY;
 	protected static final Logger logger = LogManager.getLogger(Online.class);
 
@@ -107,22 +110,22 @@ public class Online extends AbstractOnline {
 	}
 
 	public void setLocalActiveTimeout(long timeout) {
-		lock();
+		localConfigLock.lock();
 		try {
 			localActiveTimeout = timeout;
 		} finally {
-			unlock();
+			localConfigLock.unlock();
 		}
 	}
 
 	public void setLocalCheckPeriod(long period) {
-		lock();
+		localConfigLock.lock();
 		try {
 			if (period <= 1)
 				throw new IllegalArgumentException();
 			verifyLocalDaemon.setPeriodMs(period); // 下一次续约生效
 		} finally {
-			unlock();
+			localConfigLock.unlock();
 		}
 	}
 

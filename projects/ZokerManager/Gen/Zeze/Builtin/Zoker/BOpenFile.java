@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BOpenFile extends Zeze.Transaction.Bean implements BOpenFileReadOnly {
     public static final long TYPEID = -6128363628027982835L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOpenFile.class, TYPEID, BOpenFile::new, Data.class, Data::new)
+            .field(1, "ServiceName", "string")
+            .field(2, "FileName", "string")
+            .build();
+
     private String _ServiceName;
     private String _FileName;
 

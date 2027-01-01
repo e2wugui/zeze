@@ -157,7 +157,7 @@ public class TestServiceManagerWithRaftEditRollback {
 
 			// 阻止旧 Leader 在停网时抢先清理。普通 Peer 不会自动重登接管会话。
 			var server = cluster.leaderServer();
-			server.lock();
+			server.processLock.lock();
 			try {
 				requireNonNull(old.getRaft()).getServer().stop();
 				try {
@@ -174,7 +174,7 @@ public class TestServiceManagerWithRaftEditRollback {
 				Assertions.assertNotSame(old, nodes.get(next));
 				waitSessionsCleaned(nodes, next);
 			} finally {
-				server.unlock();
+				server.processLock.unlock();
 			}
 		}
 	}

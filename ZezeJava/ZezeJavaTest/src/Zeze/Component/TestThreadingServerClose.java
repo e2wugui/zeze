@@ -56,11 +56,11 @@ public class TestThreadingServerClose {
 			// Observe the actual resource owner; all acquisition and release use request handlers.
 			Field owners = ThreadingServer.class.getDeclaredField("simulateThreads");
 			owners.setAccessible(true);
-			server.lock();
+			server.ownerLock.lock();
 			try {
 				owner = (ThreadingServer.SimulateThread)((Map<?, ?>)owners.get(server)).values().iterator().next();
 			} finally {
-				server.unlock();
+				server.ownerLock.unlock();
 			}
 			var mutex = owner.getMutex(name.getName());
 			var rwLock = owner.getReadWriteLock(name.getName());
@@ -145,11 +145,11 @@ public class TestThreadingServerClose {
 			// 只观测真实 owner 和信号量；请求及关闭均走公开处理路径。
 			Field owners = ThreadingServer.class.getDeclaredField("simulateThreads");
 			owners.setAccessible(true);
-			server.lock();
+			server.ownerLock.lock();
 			try {
 				owner = (ThreadingServer.SimulateThread)((Map<?, ?>)owners.get(server)).values().iterator().next();
 			} finally {
-				server.unlock();
+				server.ownerLock.unlock();
 			}
 			var semaphore = requireNonNull(owner.getSemaphore(name.getName())).semaphore;
 			var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);

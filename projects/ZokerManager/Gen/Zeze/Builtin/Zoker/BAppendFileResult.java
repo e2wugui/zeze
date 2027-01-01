@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 public final class BAppendFileResult extends Zeze.Transaction.Bean implements BAppendFileResultReadOnly {
     public static final long TYPEID = -4546215274445074320L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BAppendFileResult.class, TYPEID, BAppendFileResult::new, Data.class, Data::new).build();
+
     public BAppendFileResult() {
     }
 

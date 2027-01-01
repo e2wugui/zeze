@@ -10,6 +10,12 @@ import org.jspecify.annotations.Nullable;
 public final class BService extends Zeze.Transaction.Bean implements BServiceReadOnly {
     public static final long TYPEID = 8648379280162192984L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BService.class, TYPEID, BService::new, Data.class, Data::new)
+            .field(1, "ServiceName", "string")
+            .field(2, "State", "string")
+            .field(3, "Ps", "string")
+            .build();
+
     private String _ServiceName;
     private String _State; // Running,Stopped
     private String _Ps; // some ps result ...

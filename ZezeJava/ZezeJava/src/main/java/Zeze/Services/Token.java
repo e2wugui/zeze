@@ -64,6 +64,8 @@ import Zeze.Util.RocksDatabase.Table;
  * Token服务：生成/核销一次性令牌（内存SoftReference缓存+RocksDB落库），附带主题订阅广播。
  */
 public final class Token extends AbstractToken {
+	private final ReentrantLock serviceLock = new ReentrantLock();
+
 	// 覆盖停机释放模块锁等待守护退出的阶段，防止上一轮停机在重启后关闭新库。
 	private final ReentrantLock lifecycleLock = new ReentrantLock();
 	// 表级读写锁：运行期读写、迁移落库与分批清理持读锁并发；stop/saveDB/closeDb 持写锁排空原生句柄访问
@@ -571,7 +573,7 @@ public final class Token extends AbstractToken {
 	// 参数host,port优先; 如果传null/<=0则以conf为准; 如果conf也没配置则用默认值null/DEFAULT_PORT
 	public Token start(@Nullable Config conf, @Nullable String host, int port) throws Exception {
 		lifecycleLock.lock();
-		lock();
+		serviceLock.lock();
 		try {
 			if (service != null)
 				return this;
@@ -636,7 +638,7 @@ public final class Token extends AbstractToken {
 				throw ex;
 			}
 		} finally {
-			unlock();
+			serviceLock.unlock();
 			lifecycleLock.unlock();
 		}
 	}
@@ -651,7 +653,7 @@ public final class Token extends AbstractToken {
 	}
 
 	private void stopLocked() throws Exception {
-		lock();
+		serviceLock.lock();
 		try {
 			stopping = true;
 			if (service != null) {
@@ -659,12 +661,12 @@ public final class Token extends AbstractToken {
 				service = null;
 			}
 		} finally {
-			unlock();
+			serviceLock.unlock();
 		}
 		// 锁外有界等待两个清理守护退出，确保关库前不再有并发 RocksDB 访问
 		cleanTokenMapDaemon.stop();
 		cleanTokenMapTableDaemon.stop();
-		lock();
+		serviceLock.lock();
 		var writeLock = tokenStoreLock.writeLock();
 		writeLock.lock();
 		try {
@@ -680,12 +682,12 @@ public final class Token extends AbstractToken {
 				tokenMap.clear();
 		} finally {
 			writeLock.unlock();
-			unlock();
+			serviceLock.unlock();
 		}
 	}
 
 	public void closeDb() {
-		lock();
+		serviceLock.lock();
 		var writeLock = tokenStoreLock.writeLock();
 		writeLock.lock();
 		try {
@@ -697,7 +699,7 @@ public final class Token extends AbstractToken {
 			tokenMapTable = null;
 		} finally {
 			writeLock.unlock();
-			unlock();
+			serviceLock.unlock();
 		}
 	}
 

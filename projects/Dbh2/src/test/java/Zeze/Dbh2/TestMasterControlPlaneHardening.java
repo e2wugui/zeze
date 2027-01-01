@@ -99,11 +99,14 @@ public class TestMasterControlPlaneHardening {
 	private static void expireLease(Master master) throws Exception {
 		var field = Master.class.getDeclaredField("lockExpireNanos");
 		field.setAccessible(true);
-		master.lock();
+		var lockField = Master.class.getDeclaredField("stateLock");
+		lockField.setAccessible(true);
+		var lock = (java.util.concurrent.locks.ReentrantLock)lockField.get(master);
+		lock.lock();
 		try {
 			field.setLong(master, System.nanoTime() - 1L);
 		} finally {
-			master.unlock();
+			lock.unlock();
 		}
 	}
 

@@ -4,6 +4,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Builtin.GlobalCoordinatorWithRaft.Acquire;
@@ -45,6 +46,8 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  */
 public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWithRaftAgent implements IGlobalAgent {
+	private final ReentrantLock lifecycleLock = new ReentrantLock();
+
 	private static final Logger logger = LogManager.getLogger(GlobalCoordinatorWithRaftAgent.class);
 
 	private final Application zz;
@@ -124,7 +127,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 	}
 
 	public final void start() throws Exception {
-		lock();
+		lifecycleLock.lock();
 		try {
 			for (var agent : agents) {
 				var client = agent.getRaftClient().getClient();
@@ -147,13 +150,13 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 			}
 			leaseGuard.markStarted();
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 
 	@Override
 	public final void stop() throws Exception {
-		lock();
+		lifecycleLock.lock();
 		try {
 			leaseGuard.taintAllIfExpiredBeforeStop(agents);
 			for (var agent : agents) {
@@ -165,7 +168,7 @@ public class GlobalCoordinatorWithRaftAgent extends AbstractGlobalCoordinatorWit
 				}
 			}
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 

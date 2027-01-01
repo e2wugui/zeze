@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 public final class BCloseFileResult extends Zeze.Transaction.Bean implements BCloseFileResultReadOnly {
     public static final long TYPEID = -7182461917252786180L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCloseFileResult.class, TYPEID, BCloseFileResult::new, Data.class, Data::new).build();
+
     public BCloseFileResult() {
     }
 

@@ -487,7 +487,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 
 				// 模拟旧任务在 serverId 循环结束后暂停，到新任期已授权才恢复尾扫。
 				long term = global.getRocks().getRaft().getLogSequence().getTerm();
-				global.lock();
+				global.sessionScanLock.lock();
 				try {
 					global.removeOlderEpochs(term - 1);
 					Assertions.assertEquals(0L, global.triggerDeadKeySweepNowForTest());
@@ -498,7 +498,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 					}
 					Assertions.assertEquals(2L, a.reductions.get());
 				} finally {
-					global.unlock();
+					global.sessionScanLock.unlock();
 				}
 			}
 		}
@@ -1159,7 +1159,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 			pendingField.setAccessible(true);
 			@SuppressWarnings("unchecked")
 			var pending = (java.util.Set<Integer>)pendingField.get(global);
-			global.lock();
+			global.sessionScanLock.lock();
 			try {
 				// 两个活跃记录分居相邻两页，模拟持久化记录已就位但内存尚未观察到。
 				Assertions.assertEquals(0, rocks.newProcedure(() -> {
@@ -1197,7 +1197,7 @@ public class TestGlobalCoordinatorWithRaftEpochAndLru {
 				Assertions.assertEquals(GlobalCoordinatorWithRaft.LeaseState.CLOSED, state.get(holder));
 				Assertions.assertNotNull(sessions.get(last));
 			} finally {
-				global.unlock();
+				global.sessionScanLock.unlock();
 			}
 		}
 	}

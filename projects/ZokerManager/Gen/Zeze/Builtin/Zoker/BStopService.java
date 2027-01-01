@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BStopService extends Zeze.Transaction.Bean implements BStopServiceReadOnly {
     public static final long TYPEID = 9090863522815062458L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BStopService.class, TYPEID, BStopService::new, Data.class, Data::new)
+            .field(1, "ServiceName", "string")
+            .field(2, "Force", "bool")
+            .build();
+
     private String _ServiceName;
     private boolean _Force; // like kill -9
 

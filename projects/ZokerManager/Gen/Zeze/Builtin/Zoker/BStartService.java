@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BStartService extends Zeze.Transaction.Bean implements BStartServiceReadOnly {
     public static final long TYPEID = -2222517138754471344L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BStartService.class, TYPEID, BStartService::new, Data.class, Data::new)
+            .field(1, "ServiceName", "string")
+            .build();
+
     private String _ServiceName;
 
     private static final java.lang.invoke.VarHandle vh_ServiceName;

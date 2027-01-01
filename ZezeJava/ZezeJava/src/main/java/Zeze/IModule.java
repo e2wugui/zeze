@@ -1,6 +1,5 @@
 package Zeze;
 
-import java.util.concurrent.locks.Lock;
 import Zeze.Net.Protocol;
 
 /**
@@ -13,51 +12,30 @@ public interface IModule {
 
 	int getId();
 
-	default void lock() {
-		throw new UnsupportedOperationException();
+	/** 所有模块构造完成后注册协议、表等实例内声明。 */
+	default void Register() {
 	}
 
-	default void unlock() {
-		throw new UnsupportedOperationException();
-	}
-
-	default Lock getLock() {
-		throw new UnsupportedOperationException();
-	}
-
-	default String getWebPathBase() {
-		return "";
-	}
-
-	default boolean isBuiltin() {
-		return false;
+	/** 所有模块注册完成后初始化跨模块依赖，不获取运行资源。 */
+	default void Initialize() throws Exception {
 	}
 
 	default void Start() throws Exception {
+	}
+
+	/** 由应用在服务就绪后调用。 */
+	default void StartLast() throws Exception {
+	}
+
+	/** 与 StartLast 配对，允许多应用协调时提前通知。StartLast 部分启动失败时也会调用。 */
+	default void StopBefore() throws Exception {
 	}
 
 	/** Start 中途失败时也会调用。 */
 	default void Stop() throws Exception {
 	}
 
-	/**
-	 * 整个程序完全准备好，然后可以非常安全的在这里执行任意的启动代码，比如Timer。
-	 */
-	default void StartLast() throws Exception {
-	}
-
-	/**
-	 * 与 StartLast 配对，允许多应用协调时提前通知。StartLast 部分启动失败时也会调用。
-	 */
-	default void StopBefore() throws Exception {
-	}
-
-	default void Initialize(AppBase app) throws Exception {
-	}
-
-	default void Register() {
-	}
-
+	/** 显式反注册。已开表须等 Application.stop() 完成后再反注册。 */
 	default void UnRegister() {
 	}
 

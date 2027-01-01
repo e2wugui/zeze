@@ -2,6 +2,7 @@ package Zeze.Dbh2;
 
 import java.net.InetAddress;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Dbh2.Commit.DummyImportBean;
 import Zeze.Builtin.Dbh2.Commit.Resolve;
 import Zeze.Config;
@@ -19,6 +20,8 @@ import org.rocksdb.RocksDBException;
  * Dbh2 事务提交服务：组合本地 {@link CommitRocks} 与 {@link CommitService}，处理 Commit 与原子 Resolve RPC。
  */
 public class Commit extends AbstractCommit {
+	private final ReentrantLock stopLock = new ReentrantLock();
+
 	private static final Logger logger = LogManager.getLogger(Commit.class);
 	private volatile @Nullable CommitRocks rocks;
 	private volatile boolean draining;
@@ -44,7 +47,7 @@ public class Commit extends AbstractCommit {
 		// 先置 draining=true 令在途刚入站的新请求直接返回 eServerDraining 以便客户端无感 failover，
 		// 且待 service.stop() 后再清空 cachedAcceptor 避免停机窗口抛非预期异常
 		draining = true;
-		lock();
+		stopLock.lock();
 		try {
 			service.stop();
 			cachedAcceptor = null;
@@ -53,7 +56,7 @@ public class Commit extends AbstractCommit {
 				rocks = null;
 			}
 		} finally {
-			unlock();
+			stopLock.unlock();
 		}
 	}
 

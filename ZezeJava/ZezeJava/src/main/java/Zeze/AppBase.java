@@ -106,7 +106,7 @@ public abstract class AppBase implements AutoCloseable {
 			for (var module : orderedModules)
 				module.Register();
 			for (var module : orderedModules)
-				module.Initialize(this);
+				module.Initialize();
 			state = State.READY;
 		} catch (Throwable failure) {
 			state = State.FAILED;

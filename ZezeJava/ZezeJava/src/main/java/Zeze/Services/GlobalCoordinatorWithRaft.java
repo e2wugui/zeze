@@ -72,6 +72,8 @@ import org.rocksdb.ReadOptions;
  */
 public class GlobalCoordinatorWithRaft
 		extends AbstractGlobalCoordinatorWithRaft implements Closeable, GlobalCoordinatorConst {
+	final ReentrantLock sessionScanLock = new ReentrantLock();
+
 	static {
 		var level = Level.toLevel(System.getProperty("logLevel"), Level.INFO);
 		((LoggerContext)LogManager.getContext(false)).getConfiguration().getRootLogger().setLevel(level);
@@ -703,14 +705,14 @@ public class GlobalCoordinatorWithRaft
 		leaseCoordinator.tickFenceGcForRaft(curTerm);
 		long fireTerm;
 		ArrayList<CacheHolder> expiredList;
-		lock();
+		sessionScanLock.lock();
 		try {
 			fireTerm = activeLeaderTerm;
 			if (!isActiveFreshLeader(raft, fireTerm))
 				return;
 			expiredList = collectExpiredSessionsLocked(raft, fireTerm);
 		} finally {
-			unlock();
+			sessionScanLock.unlock();
 		}
 		if (expiredList == null)
 			return;
@@ -3120,8 +3122,8 @@ public class GlobalCoordinatorWithRaft
 			leaseCoordinator.close();
 			if (achillesHeelDaemonTimer != null)
 				achillesHeelDaemonTimer.stop();
-			lock();
-			unlock();
+			sessionScanLock.lock();
+			sessionScanLock.unlock();
 			if (perf != null)
 				perf.close();
 			rocks.close();

@@ -2,6 +2,7 @@ package Zeze.Game;
 
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import Zeze.Arch.ProviderApp;
 import Zeze.Arch.ProviderImplement;
@@ -15,6 +16,8 @@ import org.jspecify.annotations.Nullable;
  * Game 版带在线表的 Provider 实现模板：管理默认 Online 与多个 OnlineSet，处理 LinkBroken 下线。
  */
 public class ProviderWithOnline extends ProviderImplement {
+	private final ReentrantLock lifecycleLock = new ReentrantLock();
+
 	protected @Nullable Online online; // 默认的Online. 需要外面调用create方法创建并初始化。App.Start.
 	private @Nullable ProviderLoadWithOnline load;
 
@@ -71,7 +74,7 @@ public class ProviderWithOnline extends ProviderImplement {
 
 	// 创建默认的Online和指定name的若干Online,重复创建会抛异常
 	public void create(ProviderApp provider, String... names) throws Exception {
-		lock();
+		lifecycleLock.lock();
 		try {
 			if (online != null)
 				throw new IllegalStateException("duplicate default");
@@ -87,12 +90,12 @@ public class ProviderWithOnline extends ProviderImplement {
 			// 即，OnlineSet的Load不独立报告，会单独定义但被综合以后，由默认Load统一报告。
 			load = new ProviderLoadWithOnline(online);
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 
 	public void start() {
-		lock();
+		lifecycleLock.lock();
 		try {
 			var l = load;
 			if (l == null)
@@ -103,13 +106,13 @@ public class ProviderWithOnline extends ProviderImplement {
 			l.startProvider();
 			o.start();
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 
 	@Override
 	public void stop() throws Exception {
-		lock();
+		lifecycleLock.lock();
 		try {
 			var errors = new Zeze.Util.Cleanup();
 			if (online != null) {
@@ -121,7 +124,7 @@ public class ProviderWithOnline extends ProviderImplement {
 				errors.run(load::stop);
 			errors.throwIfFailed();
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 }

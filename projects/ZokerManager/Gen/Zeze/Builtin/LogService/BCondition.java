@@ -9,6 +9,14 @@ import org.jspecify.annotations.Nullable;
 public final class BCondition extends Zeze.Transaction.Bean implements BConditionReadOnly {
     public static final long TYPEID = -4711929821698256188L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCondition.class, TYPEID, BCondition::new, Data.class, Data::new)
+            .field(1, "BeginTime", "long")
+            .field(2, "EndTime", "long")
+            .list(3, "Words", "string")
+            .field(4, "ContainsType", "int")
+            .field(5, "Pattern", "string")
+            .build();
+
     public static final int ContainsAll = 0;
     public static final int ContainsAny = 1;
     public static final int ContainsNone = 2;

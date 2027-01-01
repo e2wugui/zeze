@@ -196,7 +196,7 @@ public class TestAppLifecycleContract {
 
 		@Override public String getFullName() { return "test.module" + getId(); }
 		@Override public void Register() { events.add("register" + getId()); }
-		@Override public void Initialize(AppBase app) { events.add("init" + getId()); }
+		@Override public void Initialize() { events.add("init" + getId()); }
 		@Override public void Start() { events.add("start" + getId()); }
 		@Override public void StartLast() { events.add("last" + getId()); }
 		@Override public void StopBefore() { events.add("before" + getId()); }
@@ -345,8 +345,8 @@ public class TestAppLifecycleContract {
 				}
 
 				@Override
-				public void Initialize(AppBase owner) {
-					Assertions.assertSame(app, owner);
+				public void Initialize() {
+					Assertions.assertSame(sibling, app.getModules().get(sibling.getFullName()));
 					throw expected;
 				}
 			};

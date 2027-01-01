@@ -37,7 +37,7 @@ public class TestDbWebDynamicTableWrite {
 
 	private static final class Env implements AutoCloseable {
 		final Application app;
-		final DbWeb web = new DbWeb(TOKEN);
+		final DbWeb web;
 		final tCollectionWorkload generated = new tCollectionWorkload();
 		final tAutoKeyRandom binary = new tAutoKeyRandom();
 		final HttpServer server;
@@ -49,7 +49,7 @@ public class TestDbWebDynamicTableWrite {
 			app.addTable("", generated);
 			app.addTable("", binary);
 			app.start();
-			web.Initialize(new TakeoverTestEnv.TestAppBase(app));
+			web = new DbWeb(app, TOKEN);
 			server = new HttpServer(app);
 		}
 

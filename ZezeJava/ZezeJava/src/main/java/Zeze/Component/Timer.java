@@ -44,6 +44,8 @@ import org.jspecify.annotations.Nullable;
  * 持久化定时器组件：simple/cron 定时器的调度与触发、命名/账号/角色各族入口与接管（Takeover）。
  */
 public class Timer extends AbstractTimer implements TimerScope {
+	private final ReentrantLock lifecycleLock = new ReentrantLock();
+
 	static final Logger logger = LogManager.getLogger(Timer.class);
 	private static int CountPerNode = Reflect.inDebugMode ? 1 : 3; // 调试状态下减少timer之间的影响,以免频繁redo
 
@@ -118,7 +120,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 	 * 非事务环境调用。用于启动Timer服务。
 	 */
 	public void start() throws Exception {
-		lock();
+		lifecycleLock.lock();
 		try {
 			if (started)
 				return;
@@ -135,7 +137,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 				throw e;
 			}
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 
@@ -162,7 +164,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 	 * 停止Timer服务。
 	 */
 	public void stop() throws Exception {
-		lock();
+		lifecycleLock.lock();
 		try {
 			if (!started)
 				return;
@@ -193,7 +195,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 
 			// 不在此 UnRegisterZezeTables：表在构造时注册，stop时注销两者不匹配。
 		} finally {
-			unlock();
+			lifecycleLock.unlock();
 		}
 	}
 

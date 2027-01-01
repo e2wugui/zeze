@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Collections.BoolList;
 import Zeze.Component.DbWeb;
@@ -46,13 +45,7 @@ public class TestClearFailFast {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		app = new Application("TestClearFailFast", conf);
 		boolListModule = new BoolList.Module(app);
-		dbWeb = new DbWeb();
-		dbWeb.Initialize(new AppBase() {
-			@Override
-			public Application getZeze() {
-				return app;
-			}
-		});
+		dbWeb = new DbWeb(app);
 		app.start();
 	}
 

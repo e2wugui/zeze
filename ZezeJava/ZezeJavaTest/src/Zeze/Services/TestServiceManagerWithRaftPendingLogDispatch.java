@@ -146,7 +146,7 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 		var field = ServiceManagerWithRaft.class.getDeclaredField("conf");
 		field.setAccessible(true);
 		var conf = (ServiceManagerServer.Conf)field.get(server);
-		server.lock();
+		server.processLock.lock();
 		int period = conf.keepAlivePeriod;
 		try {
 			conf.keepAlivePeriod = 100;
@@ -156,7 +156,7 @@ public class TestServiceManagerWithRaftPendingLogDispatch {
 			return socket;
 		} finally {
 			conf.keepAlivePeriod = period;
-			server.unlock();
+			server.processLock.unlock();
 		}
 	}
 }

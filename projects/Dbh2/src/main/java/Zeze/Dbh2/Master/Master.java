@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Dbh2.Master.*;
 import Zeze.Config;
 import Zeze.Dbh2.Dbh2Config;
@@ -38,6 +39,8 @@ import org.rocksdb.RocksDBException;
  * Dbh2 Master 服务：单节点权威拓扑控制面，管理库表路由、单槽位桶迁移提交、Manager 调度与全局数据。
  */
 public class Master extends AbstractMaster {
+	private final ReentrantLock stateLock = new ReentrantLock();
+
 	private static final Logger logger = LogManager.getLogger(Master.class);
 	public static final String MasterDbName = "__master__";
 	private static final byte[] BUCKET_ID_SEED_KEY = "__bucket_id__".getBytes(StandardCharsets.UTF_8);
@@ -175,12 +178,12 @@ public class Master extends AbstractMaster {
 
 	public void close() {
 		staleMigrationMonitor.stop();
-		lock();
+		stateLock.lock();
 		try {
 			commitServerSubscribers.clear();
 			pendingNotifications.clear();
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		Throwable first = null;
 		for (var db : databases.values()) {
@@ -209,7 +212,7 @@ public class Master extends AbstractMaster {
 	}
 
 	public int nextBucketPortId(String acceptorName) throws RocksDBException {
-		lock();
+		stateLock.lock();
 		try {
 			var seed = PropertiesHelper.getInt("Dbh2MasterDefaultBucketPortId", 10000);
 			var seedKey = (PORT_SEED_KEY_PREFIX + acceptorName).getBytes(StandardCharsets.UTF_8);
@@ -223,7 +226,7 @@ public class Master extends AbstractMaster {
 					0, seedKey.length, bb.Bytes, 0, bb.WriteIndex);
 			return seed;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
@@ -236,7 +239,7 @@ public class Master extends AbstractMaster {
 	}
 
 	private long nextSyncedLongSeed(byte[] key) throws RocksDBException {
-		lock();
+		stateLock.lock();
 		try {
 			long seed = 0L;
 			var val = seedTable.get(RocksDatabase.getDefaultReadOptions(), key);
@@ -249,12 +252,12 @@ public class Master extends AbstractMaster {
 					0, key.length, bb.Bytes, 0, bb.WriteIndex);
 			return seed;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
 	public void tryRemoveManager(AsyncSocket manager) {
-		lock();
+		stateLock.lock();
 		try {
 			for (int i = 0; i < managers.size(); ++i) {
 				if (managers.get(i).socket == manager) {
@@ -263,7 +266,7 @@ public class Master extends AbstractMaster {
 				}
 			}
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
@@ -273,7 +276,7 @@ public class Master extends AbstractMaster {
 		ArrayList<BCommitServerInfo.Data> activeAfter = null;
 		ArrayList<AsyncSocket> subscribers = null;
 		long broadcastVersion = 0L;
-		lock();
+		stateLock.lock();
 		try {
 			commitServerSubscribers.remove(so);
 			pendingNotifications.remove(so);
@@ -289,7 +292,7 @@ public class Master extends AbstractMaster {
 				}
 			}
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		if (activeAfter != null && subscribers != null)
 			broadcastCommitServers(broadcastVersion, activeAfter, subscribers);
@@ -340,24 +343,24 @@ public class Master extends AbstractMaster {
 
 	// 每条连接最多挂一个补发任务，执行时重新取最新版本，断开或关闭后停止。
 	private void retryCommitNotification(AsyncSocket sub) {
-		lock();
+		stateLock.lock();
 		try {
 			if (!commitServerSubscribers.contains(sub) || !pendingNotifications.add(sub))
 				return;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		Zeze.Util.TaskSpec.ofAction(() -> {
 			long version;
 			List<BCommitServerInfo.Data> active;
-			lock();
+			stateLock.lock();
 			try {
 				if (!pendingNotifications.remove(sub) || !commitServerSubscribers.contains(sub))
 					return;
 				version = commitServersVersion;
 				active = activeCommitServersLocked();
 			} finally {
-				unlock();
+				stateLock.unlock();
 			}
 			broadcastCommitServers(version, active, List.of(sub));
 		}).name("Master.RetryCommitNotification").scheduleNow(1000);
@@ -378,7 +381,7 @@ public class Master extends AbstractMaster {
 		boolean ignoredStaleSocket = false;
 		boolean ignoredRegression = false;
 		var endpointKey = arg.getHost() + ':' + arg.getPort();
-		lock();
+		stateLock.lock();
 		try {
 			if (sender.isClosed()) {
 				ignoredClosed = true;
@@ -409,7 +412,7 @@ public class Master extends AbstractMaster {
 				}
 			}
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		if (ignoredClosed)
 			return 0;
@@ -440,7 +443,7 @@ public class Master extends AbstractMaster {
 		var sender = r.getSender();
 		if (sender == null)
 			return 0;
-		lock();
+		stateLock.lock();
 		try {
 			if (sender.isClosed())
 				return 0;
@@ -448,7 +451,7 @@ public class Master extends AbstractMaster {
 			r.Result.setVersion(commitServersVersion);
 			r.Result.getServers().addAll(activeCommitServersLocked());
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		r.SendResult();
 		return 0;
@@ -462,7 +465,7 @@ public class Master extends AbstractMaster {
 	}
 
 	public Manager[] shadowReadyManager() {
-		lock();
+		stateLock.lock();
 		try {
 			var readies = new ArrayList<Manager>();
 			for (var manager : managers)
@@ -470,24 +473,24 @@ public class Master extends AbstractMaster {
 					readies.add(manager);
 			return readies.toArray(new Manager[0]);
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
 	public ArrayList<Manager> choiceSmallLoadManagers() {
-		lock();
+		stateLock.lock();
 		try {
 			Manager[] shadow = shadowReadyManager();
 			Arrays.sort(shadow, new ManagerLoadComparator());
 			return choiceSmallLoadManagers(shadow);
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
 	/** 在同一把锁内选址并累计预计新增负载。保留的副本已计入实测负载，选不齐副本时不累计。 */
 	ArrayList<Manager> choiceBalanceMoveManagers(@Nullable AsyncSocket sender, Set<String> replicas, double bucketLoad) {
-		lock();
+		stateLock.lock();
 		try {
 			var selected = new ArrayList<Manager>();
 			var source = sender != null ? findManager(sender) : null;
@@ -515,7 +518,7 @@ public class Master extends AbstractMaster {
 			}
 			return selected;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
@@ -527,13 +530,13 @@ public class Master extends AbstractMaster {
 	}
 
 	public ArrayList<Manager> choiceManagers() {
-		lock();
+		stateLock.lock();
 		try {
 			Manager[] shadow = shadowReadyManager();
 			Arrays.sort(shadow, new ManagerBucketCountComparator());
 			return choiceSmallLoadManagers(shadow);
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
@@ -653,7 +656,7 @@ public class Master extends AbstractMaster {
 			return Zeze.Transaction.Procedure.LogicError;
 		var sender = Objects.requireNonNull(r.getSender());
 		var managerHostPort = r.Argument.getDbh2RaftAcceptorName() + "_" + r.Argument.getPort();
-		lock();
+		stateLock.lock();
 		try {
 			if (sender.isClosed())
 				return 0;
@@ -668,7 +671,7 @@ public class Master extends AbstractMaster {
 					|| (e.data.getDbh2RaftAcceptorName() + "_" + e.data.getPort()).equals(managerHostPort));
 			managers.add(new Manager(sender, r.Argument));
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		var seenConfigs = new HashSet<String>();
 		for (var db : databases.values()) {
@@ -697,20 +700,20 @@ public class Master extends AbstractMaster {
 	}
 
 	public @Nullable Manager findManagerByIdentity(String managerHostPort) {
-		lock();
+		stateLock.lock();
 		try {
 			for (var e : managers)
 				if (e.ready && e.identity().equals(managerHostPort))
 					return e;
 			return null;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
 	@Override
 	protected long ProcessReportLoadRequest(ReportLoad r) throws Exception {
-		lock();
+		stateLock.lock();
 		try {
 			var manager = findManager(Objects.requireNonNull(r.getSender()));
 			if (null == manager)
@@ -725,13 +728,13 @@ public class Master extends AbstractMaster {
 			r.SendResult();
 			return 0;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
 	@Override
 	protected long ProcessReportBucketCountRequest(ReportBucketCount r) throws Exception {
-		lock();
+		stateLock.lock();
 		try {
 			var manager = findManager(Objects.requireNonNull(r.getSender()));
 			if (null == manager)
@@ -740,7 +743,7 @@ public class Master extends AbstractMaster {
 			r.SendResult();
 			return 0;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
@@ -777,7 +780,7 @@ public class Master extends AbstractMaster {
 	@Override
 	protected long ProcessSetInUseRequest(SetInUse r) throws Exception {
 		r.setResultCode(errorCode(BSetInUse.eDefaultError));
-		lock();
+		stateLock.lock();
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
 
 			var bbKey = ByteBuffer.Allocate();
@@ -817,7 +820,7 @@ public class Master extends AbstractMaster {
 			trans.commit();
 			r.setResultCode(errorCode(BSetInUse.eSuccess));
 		} finally {
-			unlock();
+			stateLock.unlock();
 			r.SendResult();
 		}
 		return 0;
@@ -826,7 +829,7 @@ public class Master extends AbstractMaster {
 	@Override
 	protected long ProcessClearInUseRequest(ClearInUse r) throws Exception {
 		r.setResultCode(errorCode(BClearInUse.eDefaultError));
-		lock();
+		stateLock.lock();
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
 
 			var bbKey = ByteBuffer.Allocate();
@@ -849,7 +852,7 @@ public class Master extends AbstractMaster {
 			trans.commit();
 			r.setResultCode(errorCode(BClearInUse.eSuccess));
 		} finally {
-			unlock();
+			stateLock.unlock();
 			r.SendResult();
 		}
 		return 0;
@@ -858,7 +861,7 @@ public class Master extends AbstractMaster {
 	@Override
 	protected long ProcessSaveDataWithSameVersionRequest(SaveDataWithSameVersion r) throws Exception {
 		r.setResultCode(errorCode(BSaveDataWithSameVersion.eDefaultError));
-		lock();
+		stateLock.lock();
 		try (var trans = masterDb.beginOptimisticTransaction(RocksDatabase.getSyncWriteOptions())) {
 			var id = r.Argument.getKey();
 			var exist = zezeDataTable.get(id.bytesUnsafe(), id.getOffset(), id.size());
@@ -888,14 +891,14 @@ public class Master extends AbstractMaster {
 			r.Result.setVersion(newVersion);
 			return 0;
 		} finally {
-			unlock();
+			stateLock.unlock();
 			r.SendResult();
 		}
 	}
 
 	@Override
 	protected long ProcessSetDbh2ReadyRequest(SetDbh2Ready r) throws Exception {
-		lock();
+		stateLock.lock();
 		try {
 			var manager = findManager(Objects.requireNonNull(r.getSender()));
 			if (null == manager)
@@ -903,14 +906,14 @@ public class Master extends AbstractMaster {
 			manager.ready = true;
 			r.SendResult();
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 		return 0;
 	}
 
 	@Override
 	protected long ProcessGetDataWithVersionRequest(GetDataWithVersion r) throws Exception {
-		lock();
+		stateLock.lock();
 		try {
 			var id = r.Argument.getKey();
 			var exist = zezeDataTable.get(id.bytesUnsafe(), id.getOffset(), id.size());
@@ -922,7 +925,7 @@ public class Master extends AbstractMaster {
 			r.SendResult();
 			return 0;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
@@ -956,7 +959,7 @@ public class Master extends AbstractMaster {
 
 	@Override
 	protected long ProcessTryLockRequest(TryLock r) throws Exception {
-		lock();
+		stateLock.lock();
 		try {
 			// 运行期使用单调时钟 lockExpireNanos 判定锁租期（彻底免疫 NTP 跳变），
 			// 同时持久化 Unix 到期秒数供 Master 重启恢复（启动首次加载将剩余租期钳制到 [0, LOCK_LEASE_SECONDS]）
@@ -985,13 +988,13 @@ public class Master extends AbstractMaster {
 			r.SendResult();
 			return 0;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 
 	@Override
 	protected long ProcessUnLockRequest(UnLock r) throws Exception {
-		lock();
+		stateLock.lock();
 		try {
 			var exist = zezeDataTable.get(DatabaseMySql.keyOfLock);
 			if (exist == null)
@@ -1007,7 +1010,7 @@ public class Master extends AbstractMaster {
 			r.SendResult();
 			return 0;
 		} finally {
-			unlock();
+			stateLock.unlock();
 		}
 	}
 }

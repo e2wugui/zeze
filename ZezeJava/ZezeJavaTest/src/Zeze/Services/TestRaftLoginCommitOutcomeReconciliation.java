@@ -344,12 +344,12 @@ public class TestRaftLoginCommitOutcomeReconciliation {
 				var pending = (java.util.Set<?>)readField(leader, "pendingLoginChecks");
 				assertTrue(pending.contains(9103));
 				long term = leaderRaft.getLogSequence().getTerm();
-				leader.lock();
+				leader.sessionScanLock.lock();
 				try {
 					leader.reconcileSteadySessions(term, Zeze.Util.BootClock.bootTimeNanos());
 					assertTrue(pending.contains(9103), "未决日志应用前，磁盘查空不能清除待查项");
 				} finally {
-					leader.unlock();
+					leader.sessionScanLock.unlock();
 				}
 
 				// 验证该滞留日志后续若被应用到状态机，Raft SessionLease=ACTIVE(epC) 与控制面 activeLeases 完全一致！
@@ -367,7 +367,7 @@ public class TestRaftLoginCommitOutcomeReconciliation {
 				assertEquals(epC, stored.getPermissionEpoch());
 				assertEquals(1, stored.getState(), "滞留日志应用后 Raft 为 ACTIVE，与控制面 activeLeases 保持一致");
 				assertFalse(savedCp.isEpochRevoked(dep, epC));
-				leader.lock();
+				leader.sessionScanLock.lock();
 				try {
 					leader.reconcileSteadySessions(term, Zeze.Util.BootClock.bootTimeNanos());
 					assertFalse(leaderRaft.isLeader());
@@ -375,7 +375,7 @@ public class TestRaftLoginCommitOutcomeReconciliation {
 					assertNull(((Zeze.Util.LongConcurrentHashMap<?>)readField(leader, "sessions")).get(9103),
 							"日志迟到应用不能让旧主重新发布 ACTIVE 会话");
 				} finally {
-					leader.unlock();
+					leader.sessionScanLock.unlock();
 				}
 			} finally {
 				cpField.set(coord, savedCp);

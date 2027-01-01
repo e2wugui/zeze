@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BOpenFileResult extends Zeze.Transaction.Bean implements BOpenFileResultReadOnly {
     public static final long TYPEID = -1853465675021018096L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BOpenFileResult.class, TYPEID, BOpenFileResult::new, Data.class, Data::new)
+            .field(1, "Offset", "long")
+            .build();
+
     private long _Offset;
 
     private static final java.lang.invoke.VarHandle vh_Offset;

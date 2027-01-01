@@ -10,12 +10,6 @@ public abstract class AbstractThreadingServer implements Zeze.IModule {
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }
     @Override public String getFullName() { return ModuleFullName; }
-    @Override public boolean isBuiltin() { return true; }
-
-    private transient final java.util.concurrent.locks.ReentrantLock __thisLock = new java.util.concurrent.locks.ReentrantLock();
-    @Override public void lock() { __thisLock.lock(); }
-    @Override public void unlock() { __thisLock.unlock(); }
-    @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
 
     public static final int eEnterRead = 0;
     public static final int eEnterWrite = 1;

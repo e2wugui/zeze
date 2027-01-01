@@ -15,11 +15,6 @@ public abstract class AbstractModule implements Zeze.IModule {
     @Override public String getName() { return ModuleName; }
     @Override public String getFullName() { return ModuleFullName; }
 
-    private transient final java.util.concurrent.locks.ReentrantLock __thisLock = new java.util.concurrent.locks.ReentrantLock();
-    @Override public void lock() { __thisLock.lock(); }
-    @Override public void unlock() { __thisLock.unlock(); }
-    @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
-
     protected abstract long ProcessProtocol4(demo.Module1.Protocol4 p) throws Exception;
     protected abstract long ProcessProtocol3(demo.Module1.Protocol3 p) throws Exception;
     protected abstract long ProcessRpc1Request(demo.Module1.Rpc1 r) throws Exception;

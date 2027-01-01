@@ -4,7 +4,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.Threading.BGlobalThreadId;
 import Zeze.Builtin.Threading.BLockName;
 import Zeze.Builtin.Threading.KeepAlive;
@@ -45,7 +44,7 @@ public class TestThreadingTimeoutAfterKeepAlive {
 			var scan = new FutureTask<>(() -> timeoutRelease.invoke(server));
 			var scanThread = Thread.ofPlatform().daemon().unstarted(scan);
 
-			var lock = (ReentrantLock)server.getLock();
+			var lock = server.ownerLock;
 			lock.lock();
 			try {
 				activityField.setLong(owner, 1L);

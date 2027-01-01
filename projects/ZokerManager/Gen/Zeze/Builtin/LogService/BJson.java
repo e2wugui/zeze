@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 public final class BJson extends Zeze.Transaction.Bean implements BJsonReadOnly {
     public static final long TYPEID = 2743837942654367657L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BJson.class, TYPEID, BJson::new, Data.class, Data::new)
+            .field(1, "Json", "string")
+            .build();
+
     private String _Json;
 
     private static final java.lang.invoke.VarHandle vh_Json;

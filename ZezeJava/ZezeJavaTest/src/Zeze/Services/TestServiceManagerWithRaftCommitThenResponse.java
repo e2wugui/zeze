@@ -394,7 +394,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 			key.WriteString("UnitTest.CTR.MalformedObserver");
 			var cleanup = ServiceManagerWithRaft.class.getDeclaredMethod("cleanupSessionRow", String.class, long.class);
 			cleanup.setAccessible(true);
-			manager.lock();
+			manager.processLock.lock();
 			try {
 				raw.put(key.CopyIf(), new byte[]{(byte)0xff}); // 正常walk会抛出解码异常。
 				try {
@@ -413,7 +413,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 				}).call());
 				Assertions.assertNull(readSession("UnitTest.CTR.Cleanup"), "重试成功后删除会话行");
 			} finally {
-				manager.unlock();
+				manager.processLock.unlock();
 			}
 		} finally {
 			peer.stop();
@@ -440,7 +440,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 			timer.setAccessible(true);
 			var oldTimer = requireNonNull((java.util.concurrent.Future<?>)timer.get(oldSession));
 			Assertions.assertFalse(oldTimer.isDone(), "登录后应有活动心跳");
-			manager.lock();
+			manager.processLock.lock();
 			try {
 				var login = new Login();
 				login.Argument.setSessionName("UnitTest.CTR.Rollback");
@@ -453,7 +453,7 @@ public class TestServiceManagerWithRaftCommitThenResponse {
 				Assertions.assertSame(oldSession, socket.getUserState(), "回滚必须保留旧会话");
 				Assertions.assertFalse(oldTimer.isDone(), "回滚不能取消旧会话心跳");
 			} finally {
-				manager.unlock();
+				manager.processLock.unlock();
 			}
 			// 正常网络Login仍应成功，且只在提交后交接。
 			sendLogin(peer, client, "UnitTest.CTR.Rollback", 30_000);

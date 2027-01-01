@@ -10,12 +10,6 @@ public abstract class AbstractTimer implements Zeze.IModule {
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }
     @Override public String getFullName() { return ModuleFullName; }
-    @Override public boolean isBuiltin() { return true; }
-
-    private transient final java.util.concurrent.locks.ReentrantLock __thisLock = new java.util.concurrent.locks.ReentrantLock();
-    @Override public void lock() { __thisLock.lock(); }
-    @Override public void unlock() { __thisLock.unlock(); }
-    @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
 
     public static final int eMissfirePolicyNothing = 0; // 如果错过指定触发时间(装载时,或运行期迟到超过一个整周期), 则忽略并以当前时间+period重设新的触发时间
     public static final int eMissfirePolicyRunOnce = 1; // 如果错过指定触发时间(装载时,或运行期迟到超过一个整周期), 则立即触发一次并以当前时间+period重设新的触发时间

@@ -5,16 +5,11 @@ public abstract class AbstractZokerAgent implements Zeze.IModule {
     public static final int ModuleId = 11037;
     public static final String ModuleName = "ZokerAgent";
     public static final String ModuleFullName = "Zeze.Services.ZokerAgent";
+    public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();
 
     @Override public int getId() { return ModuleId; }
     @Override public String getName() { return ModuleName; }
     @Override public String getFullName() { return ModuleFullName; }
-    @Override public boolean isBuiltin() { return true; }
-
-    private transient final java.util.concurrent.locks.ReentrantLock __thisLock = new java.util.concurrent.locks.ReentrantLock();
-    @Override public void lock() { __thisLock.lock(); }
-    @Override public void unlock() { __thisLock.unlock(); }
-    @Override public java.util.concurrent.locks.Lock getLock() { return __thisLock; }
 
     public static final int eDuplicateZoker = 11; // Zoker名字重复了（1-10被同模块占用：历史误用与eOpenError同值，语义并账）
     public static final int eOpenError = 1; // 打开文件发生了系统错误

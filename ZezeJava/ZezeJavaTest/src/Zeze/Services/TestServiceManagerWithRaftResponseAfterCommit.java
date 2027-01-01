@@ -364,7 +364,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 		var rejected = new Login();
 		rejected.Argument.setSessionName("UnitTest.RAC.Rejected");
 		rejected.setSender(sender);
-		sm.lock();
+		sm.processLock.lock();
 		try {
 			var session = requireNonNull(sender.getUserState());
 			var procedure = rocks.newProcedure(() -> sm.ProcessLoginRequest(rejected));
@@ -374,7 +374,7 @@ public class TestServiceManagerWithRaftResponseAfterCommit {
 			Assertions.assertFalse(rejected.isSendResultDone(), "回滚不得触发成功应答");
 			Assertions.assertSame(session, sender.getUserState(), "回滚不得接管会话");
 		} finally {
-			sm.unlock();
+			sm.processLock.unlock();
 		}
 	}
 

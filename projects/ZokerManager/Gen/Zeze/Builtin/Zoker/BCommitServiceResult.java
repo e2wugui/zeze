@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 public final class BCommitServiceResult extends Zeze.Transaction.Bean implements BCommitServiceResultReadOnly {
     public static final long TYPEID = 7236706023884749986L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BCommitServiceResult.class, TYPEID, BCommitServiceResult::new, Data.class, Data::new).build();
+
     public BCommitServiceResult() {
     }
 

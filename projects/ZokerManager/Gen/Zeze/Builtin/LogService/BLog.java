@@ -9,6 +9,11 @@ import org.jspecify.annotations.Nullable;
 public final class BLog extends Zeze.Transaction.Bean implements BLogReadOnly {
     public static final long TYPEID = 3900400357954919579L;
 
+    public static final Zeze.Metadata.Schema.BeanDef SCHEMA = Zeze.Metadata.Schema.bean(BLog.class, TYPEID, BLog::new, Data.class, Data::new)
+            .field(1, "Time", "long")
+            .field(2, "Log", "string")
+            .build();
+
     private long _Time;
     private String _Log;
 

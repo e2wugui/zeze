@@ -3,6 +3,7 @@ package Zeze.Services;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.ServiceManagerWithRaft.AllocateId;
 import Zeze.Builtin.ServiceManagerWithRaft.Edit;
 import Zeze.Builtin.ServiceManagerWithRaft.Identify;
@@ -44,6 +45,8 @@ import org.jspecify.annotations.Nullable;
  * 自动重放，不支持Id128 UDP发号。
  */
 public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWithRaft {
+	private final ReentrantLock loginLock = new ReentrantLock();
+
 	private static final Logger logger = LogManager.getLogger(ServiceManagerAgentWithRaft.class);
 	private final Agent raftClient;
 	private final Config agentConfig;
@@ -272,7 +275,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 	}
 
 	private @Nullable TaskCompletionSource<Boolean> startNewLogin() {
-		lock();
+		loginLock.lock();
 		try {
 			var old = loginFuture;
 			if (closed) {
@@ -284,7 +287,7 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 			old.cancel(true); // 先发布新future再取消旧future，避免等待者短暂重读已取消的旧future。
 			return next;
 		} finally {
-			unlock();
+			loginLock.unlock();
 		}
 	}
 
@@ -370,11 +373,11 @@ public class ServiceManagerAgentWithRaft extends AbstractServiceManagerAgentWith
 		closed = true;
 		replay.close();
 		try {
-			lock();
+			loginLock.lock();
 			try {
 				loginFuture.cancel(true);
 			} finally {
-				unlock();
+				loginLock.unlock();
 			}
 			raftClient.stop();
 		} catch (Throwable e) {

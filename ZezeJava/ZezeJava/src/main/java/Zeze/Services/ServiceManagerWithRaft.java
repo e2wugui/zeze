@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Builtin.ServiceManagerWithRaft.*;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
@@ -45,6 +46,7 @@ import org.jspecify.annotations.Nullable;
  * 发现/负载转发，状态经rocks-raft复制持久化，所有raft侧过程体经SM锁单写者串行执行。
  */
 public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft implements AutoCloseable {
+	final ReentrantLock processLock = new ReentrantLock();
 
 	private static final Logger logger = LogManager.getLogger(ServiceManagerWithRaft.class);
 	private final Rocks rocks;
@@ -114,8 +116,8 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 		closed = true;
 		reconcileDaemon.stop();
 		// 先置 closed 再过 SM 锁屏障确保无在飞过程体访问 rocks，锁外关闭 rocks 以免与网络停机互等
-		lock();
-		unlock();
+		processLock.lock();
+		processLock.unlock();
 		// 取消 Takeover 升档定时器（rocks.close 前后各清一次，避免关停期间新插入残留）
 		cancelSuspectTiers();
 		rocks.close();
@@ -159,7 +161,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 	}
 
 	private void reconcileSessions(long term) throws Exception {
-		lock();
+		processLock.lock();
 		try {
 			// closed 检查与 rocks 访问同在 SM 锁内，与 close() 锁屏障互斥
 			if (closed)
@@ -190,7 +192,7 @@ public final class ServiceManagerWithRaft extends AbstractServiceManagerWithRaft
 			if (rc != 0)
 				logger.error("reconcileSessions rc={}, dead={}", rc, dead.size());
 		} finally {
-			unlock();
+			processLock.unlock();
 		}
 	}
 
