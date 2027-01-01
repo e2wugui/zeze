@@ -617,6 +617,11 @@ public class TestComponentSchemas {
 			public @org.jspecify.annotations.Nullable Application getZeze() {
 				return null;
 			}
+
+			@Override
+			protected void onStart() throws Exception {
+				startModules();
+			}
 		};
 		var created = appBase.createModules(new Class<?>[]{ConcreteClientExtensionModule.class});
 		assertEquals(1, created.length);

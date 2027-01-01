@@ -19,12 +19,23 @@ import org.jspecify.annotations.Nullable;
  * 清理动作在启动前登记，必须能处理部分启动。失败保留首个异常，后续异常加入 suppressed。
  */
 public abstract class AppBase implements AutoCloseable {
-	private enum State { CREATED, CREATING, PROVIDED, WIRING, READY, FAILED, STARTING, STARTED, STOPPING, STOPPED }
+	private enum State {
+		NEW, ASSEMBLING, MODULES_PROVIDED, READY, ASSEMBLY_FAILED,
+		STARTING, MODULES_STARTING, MODULES_STARTED, MODULES_STARTED_LAST,
+		RUNNING, STOPPING, STOPPED;
+
+		boolean isStarting() {
+			return switch (this) {
+			case STARTING, MODULES_STARTING, MODULES_STARTED, MODULES_STARTED_LAST -> true;
+			default -> false;
+			};
+		}
+	}
 
 	private final ReentrantLock lifecycleLock = new ReentrantLock();
 	private final ArrayDeque<Action0> cleanup = new ArrayDeque<>();
 	private final ArrayList<Schema.Extension> runtimeExtensions = new ArrayList<>();
-	private volatile State state = State.CREATED;
+	private volatile State state = State.NEW;
 	private IModule[] orderedModules = new IModule[0];
 	private volatile Map<String, IModule> modules = Map.of();
 	private int stopBeforeCount;
@@ -43,15 +54,15 @@ public abstract class AppBase implements AutoCloseable {
 
 	/** 批量创建并保存定义顺序。返回模块实例的数组副本。 */
 	protected final IModule[] createModules(Class<?>[] moduleClasses) {
-		if (state != State.CREATED)
+		if (state != State.NEW)
 			throw new IllegalStateException("Cannot create modules in " + state);
-		state = State.CREATING;
+		state = State.ASSEMBLING;
 		try {
 			orderedModules = constructModules(moduleClasses);
-			state = State.PROVIDED;
+			state = State.MODULES_PROVIDED;
 			return orderedModules.clone();
 		} catch (Throwable failure) {
-			state = State.FAILED;
+			state = State.ASSEMBLY_FAILED;
 			throw failure;
 		}
 	}
@@ -81,17 +92,17 @@ public abstract class AppBase implements AutoCloseable {
 
 	/** 手工提供模块，与 createModules 二选一。 */
 	protected final void setModules(IModule... ordered) {
-		if (state != State.CREATED)
+		if (state != State.NEW)
 			throw new IllegalStateException("Cannot set modules in " + state);
 		orderedModules = ordered.clone();
-		state = State.PROVIDED;
+		state = State.MODULES_PROVIDED;
 	}
 
 	/** 构造末尾调用一次。所有兄弟模块均可查找，但未必已完成 Initialize。 */
 	protected final void wireModules() throws Exception {
-		if (state != State.CREATED && state != State.PROVIDED)
+		if (state != State.NEW && state != State.MODULES_PROVIDED)
 			throw new IllegalStateException("Cannot wire modules in " + state);
-		state = State.WIRING;
+		state = State.ASSEMBLING;
 		try {
 			var byName = new LinkedHashMap<String, IModule>();
 			for (var module : orderedModules) {
@@ -109,7 +120,7 @@ public abstract class AppBase implements AutoCloseable {
 				module.Initialize();
 			state = State.READY;
 		} catch (Throwable failure) {
-			state = State.FAILED;
+			state = State.ASSEMBLY_FAILED;
 			throw failure;
 		}
 	}
@@ -122,19 +133,16 @@ public abstract class AppBase implements AutoCloseable {
 	/** 仅允许在构造期间或持有应用锁的启动过程中登记。 */
 	protected final void registerCleanup(Action0 action) {
 		switch (state) {
-		case CREATED, CREATING, PROVIDED, WIRING, READY:
-			break;
-		case STARTING:
-			checkStarting();
+		case NEW, ASSEMBLING, MODULES_PROVIDED, READY:
 			break;
 		default:
-			throw new IllegalStateException("Cannot register cleanup in " + state);
+			checkStarting();
 		}
 		cleanup.push(action);
 	}
 
 	private void checkStarting() {
-		if (state != State.STARTING || !lifecycleLock.isHeldByCurrentThread())
+		if (!state.isStarting() || !lifecycleLock.isHeldByCurrentThread())
 			throw new IllegalStateException("Cannot start component in " + state);
 	}
 
@@ -146,18 +154,24 @@ public abstract class AppBase implements AutoCloseable {
 
 	protected final void startModules() throws Exception {
 		checkStarting();
+		if (state != State.STARTING)
+			throw new IllegalStateException("Cannot start modules in " + state);
+		state = State.MODULES_STARTING;
 		for (var module : orderedModules)
 			startComponent(module::Start, module::Stop);
+		state = State.MODULES_STARTED;
 	}
 
 	protected final void startLastModules() throws Exception {
 		checkStarting();
-		if (stopBeforeCount != 0)
-			throw new IllegalStateException("StartLast already called");
+		if (state != State.MODULES_STARTED)
+			throw new IllegalStateException("Cannot start last modules in " + state);
+		state = State.MODULES_STARTING;
 		for (var module : orderedModules) {
 			++stopBeforeCount; // 部分启动失败的模块也要收到 StopBefore。
 			module.StartLast();
 		}
+		state = State.MODULES_STARTED_LAST;
 	}
 
 	protected void onStart() throws Exception {
@@ -166,9 +180,9 @@ public abstract class AppBase implements AutoCloseable {
 	public final void start() throws Exception {
 		lifecycleLock.lock();
 		try {
-			if (state == State.STARTED)
+			if (state == State.RUNNING)
 				return;
-			if (state != State.CREATED && state != State.READY)
+			if (state != State.NEW && state != State.READY)
 				throw new IllegalStateException(getClass().getName() + " cannot start in " + state);
 			state = State.STARTING;
 			try {
@@ -180,7 +194,9 @@ public abstract class AppBase implements AutoCloseable {
 					runtimeExtensions.clear();
 				}
 				onStart();
-				state = State.STARTED;
+				if (orderedModules.length != 0 && state != State.MODULES_STARTED && state != State.MODULES_STARTED_LAST)
+					throw new IllegalStateException("Incomplete module startup: " + state);
+				state = State.RUNNING;
 			} catch (Throwable failure) {
 				drain(new Cleanup(failure));
 				throw failure;
@@ -196,7 +212,7 @@ public abstract class AppBase implements AutoCloseable {
 	}
 
 	protected final boolean isRunning() {
-		return state == State.STARTED;
+		return state == State.RUNNING;
 	}
 
 	public final void stop() throws Exception {
@@ -205,7 +221,7 @@ public abstract class AppBase implements AutoCloseable {
 		try {
 			if (state == State.STOPPED || state == State.STOPPING)
 				return;
-			if (state == State.STARTING || state == State.CREATING || state == State.WIRING)
+			if (state.isStarting() || state == State.ASSEMBLING)
 				throw new IllegalStateException("Reentrant stop during startup");
 			var errors = new Cleanup();
 			drain(errors);

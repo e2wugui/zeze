@@ -162,7 +162,7 @@ public class TestAppLifecycleContract {
 			return application;
 		}
 
-		private Action0 startup = () -> {};
+		private Action0 startup = this::startModules;
 		final List<String> events = new ArrayList<>();
 
 		void start(Action0 action) throws Exception {
@@ -225,6 +225,110 @@ public class TestAppLifecycleContract {
 			app.stop();
 			Assertions.assertEquals(List.of("register1", "register2", "init1", "init2",
 					"start1", "start2", "last1", "last2", "before2", "before1", "stop2", "stop1"), app.events);
+		}
+	}
+
+	@Test
+	void moduleStartupRejectsOutOfOrderAndReentrantCalls() throws Exception {
+		try (var app = new TestApp()) {
+			app.setModules(new FirstModule(app) {
+				@Override
+				public void Start() {
+					super.Start();
+					Assertions.assertThrows(IllegalStateException.class, app::startModules);
+					Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+					Assertions.assertThrows(IllegalStateException.class, app::stop);
+					app.registerCleanup(() -> app.events.add("cleanup"));
+				}
+
+				@Override
+				public void StartLast() {
+					super.StartLast();
+					Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+				}
+			});
+			app.wireModules();
+			app.start(() -> {
+				Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+				app.startModules();
+				Assertions.assertThrows(IllegalStateException.class, app::startModules);
+				app.startLastModules();
+				Assertions.assertThrows(IllegalStateException.class, app::startModules);
+			});
+			app.stop();
+			Assertions.assertEquals(List.of("register1", "init1", "start1", "last1", "before1", "cleanup", "stop1"),
+					app.events);
+		}
+	}
+
+	@Test
+	void moduleStartupCanSkipLastPhase() throws Exception {
+		try (var app = new TestApp()) {
+			app.setModules(new FirstModule(app));
+			app.wireModules();
+			app.start(app::startModules);
+			Assertions.assertTrue(app.isRunning());
+			app.stop();
+			Assertions.assertEquals(List.of("register1", "init1", "start1", "stop1"), app.events);
+		}
+	}
+
+	@Test
+	void emptyModulePhasesStillRunAtMostOnce() throws Exception {
+		try (var app = new TestApp()) {
+			app.start(() -> {
+				Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+				app.startModules();
+				Assertions.assertThrows(IllegalStateException.class, app::startModules);
+				app.startLastModules();
+				Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+			});
+		}
+	}
+
+	@Test
+	void missingModuleStartupRollsBackComponents() throws Exception {
+		try (var app = new TestApp()) {
+			app.setModules(new FirstModule(app));
+			app.wireModules();
+			Assertions.assertThrows(IllegalStateException.class, () -> app.start(() ->
+					app.startComponent(() -> app.events.add("service"), () -> app.events.add("close"))));
+			Assertions.assertEquals(List.of("register1", "init1", "service", "close"), app.events);
+			Assertions.assertThrows(IllegalStateException.class, app::start);
+		}
+	}
+
+	@Test
+	void caughtModuleFailureStillRollsBackAttemptedPhases() throws Exception {
+		for (boolean failLast : new boolean[]{false, true}) {
+			try (var app = new TestApp()) {
+				var failure = new IllegalArgumentException();
+				app.setModules(new FirstModule(app) {
+					@Override
+					public void Start() {
+						super.Start();
+						if (!failLast)
+							throw failure;
+					}
+
+					@Override
+					public void StartLast() {
+						super.StartLast();
+						throw failure;
+					}
+				}, new SecondModule(app));
+				app.wireModules();
+				app.events.clear();
+				Assertions.assertThrows(IllegalStateException.class, () -> app.start(() -> {
+					Assertions.assertSame(failure, Assertions.assertThrows(IllegalArgumentException.class, () -> {
+						app.startModules();
+						app.startLastModules();
+					}));
+				}));
+				Assertions.assertEquals(failLast
+						? List.of("start1", "start2", "last1", "before1", "stop2", "stop1")
+						: List.of("start1", "stop1"), app.events);
+			}
 		}
 	}
 
