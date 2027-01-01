@@ -136,15 +136,13 @@ public class SafeBatch extends AbstractSafeBatch {
 		@Override
 		public void onTimer(TimerContext context) throws Exception {
 			var custom = (BBatch)context.customData;
-			if (null != custom) {
-				var zeze = Application.getAppInstance(custom.getAppInstanceId());
-				if (null != zeze) {
-					// 已取得的 Application 引用可能与 stop 拆除组件并发。
-					var safeBatch = zeze.getSafeBatchOrNull();
-					if (safeBatch != null)
-						safeBatch.checkBatch(context.timerId, custom);
-				}
-			}
+			var app = context.timer.getZeze();
+			if (custom == null || !app.isStart())
+				return;
+			// 持久化的 AppInstanceId 是旧项目名，无法区分同名实例或接管后的执行者。
+			var safeBatch = app.getSafeBatchOrNull();
+			if (safeBatch != null)
+				safeBatch.checkBatch(context.timerId, custom);
 		}
 	}
 

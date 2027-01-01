@@ -158,7 +158,6 @@ public class App extends AbstractApp {
 		startModules();
 		startComponent(provider::start, provider::stop);
 		startComponent(() -> HttpServer.start(null, httpPort, Integer.getInteger("zeze.http.threads", 2)).sync(), HttpServer::close);
-		Zeze.endStart();
 		startService();
 		providerApp.startLast(ProviderModuleBinds.load(""), getModules(), this::startLastModules);
 	}

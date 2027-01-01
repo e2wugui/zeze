@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.DelayRemove.BJob;
 import Zeze.Builtin.Game.Rank.BValueLong;
@@ -13,6 +14,7 @@ import Zeze.Transaction.EmptyBean;
 import Zeze.Transaction.Procedure;
 import Zeze.Util.Task;
 import harness.Fast;
+import harness.Regression;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -28,6 +30,70 @@ import org.junit.jupiter.api.parallel.Isolated;
 @Fast
 @Isolated
 public class TestDelayRemoveZombieJobOnContinue {
+	@Test
+	@Regression
+	void managedRestartResumesOnlyExistingRegisteredJobsAfterStartup() throws Exception {
+		Task.tryInitThreadPool();
+		var conf = TakeoverTestEnv.newConf("off", 600_000, 600_000);
+		var first = new Application("Jobs", conf);
+		first.start();
+		try {
+			var dr = first.getDelayRemove();
+			Assertions.assertEquals(0, first.newProcedure(() -> {
+				for (var name : new String[]{"old", "unavailable"}) {
+					var job = new BJob();
+					job.setJobHandleName(name);
+					dr._tJobs.getOrAdd(conf.getServerId()).getJobs().put(name, job);
+				}
+				return 0;
+			}, "seedJobs").call());
+		} finally {
+			first.stop();
+		}
+
+		var received = new LinkedBlockingQueue<String>();
+		class Managed extends AppBase {
+			final Application app = new Application("Jobs", conf, this);
+			final boolean fail;
+
+			Managed(boolean fail) throws Exception {
+				this.fail = fail;
+			}
+
+			@Override public Application getZeze() { return app; }
+
+			@Override protected void onStart() {
+				var dr = app.getDelayRemove();
+				dr.register("old", (d, id, state) -> received.add("old"));
+				if (fail)
+					throw new IllegalStateException("fail before recovery");
+				dr.register("new", (d, id, state) -> received.add("new"));
+				Assertions.assertEquals(0, app.newProcedure(() -> {
+					dr.addJob("new", EmptyBean.instance);
+					return 0;
+				}, "addDuringStartup").call());
+			}
+		}
+		try (var failed = new Managed(true)) {
+			Assertions.assertEquals("fail before recovery",
+					Assertions.assertThrows(IllegalStateException.class, failed::start).getMessage());
+			Assertions.assertNull(received.poll(200, TimeUnit.MILLISECONDS));
+		}
+		try (var managed = new Managed(false)) {
+			managed.start();
+			managed.start();
+			var jobs = new java.util.HashSet<String>();
+			jobs.add(received.poll(5, TimeUnit.SECONDS));
+			jobs.add(received.poll(5, TimeUnit.SECONDS));
+			Assertions.assertEquals(java.util.Set.of("new", "old"), jobs);
+			Assertions.assertNull(received.poll(200, TimeUnit.MILLISECONDS));
+			Assertions.assertEquals(0, managed.app.newProcedure(() -> {
+				Assertions.assertEquals(3, managed.app.getDelayRemove().jobCount());
+				return 0;
+			}, "checkRetainedJobs").call());
+		}
+	}
+
 	@Test
 	void resumedJobSeesCommittedProgressAndIsNotDispatchedOnRollback() throws Exception {
 		Task.tryInitThreadPool();
@@ -61,6 +127,16 @@ public class TestDelayRemoveZombieJobOnContinue {
 				dr.setJobState("job", new BValueLong(3));
 				return Procedure.Success;
 			}, "commitResume").call());
+			Assertions.assertEquals(3L, received.poll(5, TimeUnit.SECONDS));
+			Assertions.assertNull(received.poll(200, TimeUnit.MILLISECONDS));
+
+			// 独立应用的启动恢复有独立事务，重复调用不会再次派发。
+			Assertions.assertEquals(Procedure.Success, app.newProcedure(() -> {
+				Assertions.assertThrows(IllegalStateException.class, app::resumePendingJobs);
+				return Procedure.Success;
+			}, "rejectNestedRecovery").call());
+			app.resumePendingJobs();
+			app.resumePendingJobs();
 			Assertions.assertEquals(3L, received.poll(5, TimeUnit.SECONDS));
 			Assertions.assertNull(received.poll(200, TimeUnit.MILLISECONDS));
 		} finally {

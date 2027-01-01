@@ -196,6 +196,8 @@ public abstract class AppBase implements AutoCloseable {
 				onStart();
 				if (orderedModules.length != 0 && state != State.MODULES_STARTED && state != State.MODULES_STARTED_LAST)
 					throw new IllegalStateException("Incomplete module startup: " + state);
+				if (zeze != null)
+					zeze.resumeRuntimeJobs();
 				state = State.RUNNING;
 			} catch (Throwable failure) {
 				drain(new Cleanup(failure));

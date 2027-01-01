@@ -421,22 +421,15 @@ public class Online extends AbstractOnline {
 		return Procedure.Success;
 	}
 
-	/**
-	 * 通过 projectName 查找当前 JVM 内的 Online 实例。
-	 * 用于 Timer 持久化数据（如 BDelayLogoutCustom）在进程重启后恢复 Online 上下文，
-	 * 替代 static Online instance 的方式。
-	 */
-	public static @Nullable Online findOnline(String projectName) {
-		var app = Application.getAppInstance(projectName);
-		if (app == null) {
-			logger.warn("findOnline: Application not found. projectName={}", projectName);
+	/** 使用实际执行定时器的应用，包括接管后在本机恢复的定时器。 */
+	public static @Nullable Online findOnline(Application app) {
+		if (!app.isStart())
 			return null;
-		}
 		var pApp = app.getProviderApp();
 		if (pApp == null)
 			return null;
 		if (!(pApp.providerImplement instanceof ProviderWithOnline pwo)) {
-			logger.warn("findOnline: providerImplement is not ProviderWithOnline. projectName={}", projectName);
+			logger.warn("findOnline: providerImplement is not ProviderWithOnline. projectName={}", app.getProjectName());
 			return null;
 		}
 		return pwo.getOnline();
@@ -446,11 +439,11 @@ public class Online extends AbstractOnline {
 		@Override
 		public void onTimer(TimerContext context) throws Exception {
 			assert context.customData != null;
-			logout((BDelayLogoutCustom)context.customData);
+			logout(context.timer.getZeze(), (BDelayLogoutCustom)context.customData);
 		}
 
-		public static void logout(BDelayLogoutCustom custom) throws Exception {
-			var online = Online.findOnline(custom.getProjectName());
+		public static void logout(Application app, BDelayLogoutCustom custom) throws Exception {
+			var online = Online.findOnline(app);
 			if (online == null)
 				return; // 应用未启动或已停止：等下一次 tick 或忽略
 			var ret = online.tryLogout(custom);

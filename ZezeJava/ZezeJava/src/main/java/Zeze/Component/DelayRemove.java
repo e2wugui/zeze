@@ -1,6 +1,7 @@
 package Zeze.Component;
 
 import java.util.Calendar;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import Zeze.Application;
@@ -39,6 +40,7 @@ public class DelayRemove extends AbstractDelayRemove {
 
 	public DelayRemove(Application zz) {
 		this.zeze = zz;
+		startupJobs = zz.getAppBase() != null ? ConcurrentHashMap.newKeySet() : null;
 
 		var serverId = zz.getConfig().getServerId();
 		queue = zz.getQueueModule().open("__GCTableQueue#" + serverId, BTableKey.class);
@@ -78,6 +80,10 @@ public class DelayRemove extends AbstractDelayRemove {
 
 	private final ConcurrentHashMap<String, JobHandle> jobHandles = new ConcurrentHashMap<>();
 
+	// 托管应用启动期间提交的新任务已有自己的提交回调，恢复时只补发历史任务。
+	private volatile @Nullable Set<String> startupJobs;
+	private boolean resumed;
+
 	public void register(String handleName, JobHandle handle) {
 		if (jobHandles.putIfAbsent(handleName, handle) != null)
 			throw new IllegalStateException("duplicate JobHandle Name = " + handleName);
@@ -90,6 +96,9 @@ public class DelayRemove extends AbstractDelayRemove {
 			throw new IllegalStateException("JobHandle not registered: " + handleName);
 		var bJob = new BJob();
 		var jobId = jobIdAutoKey.nextString();
+		var creating = startupJobs;
+		if (creating != null)
+			creating.add(jobId);
 		bJob.setJobHandleName(handleName);
 		var bb = ByteBuffer.encode(state);
 		bJob.setJobState(new Binary(bb));
@@ -120,25 +129,48 @@ public class DelayRemove extends AbstractDelayRemove {
 		jobs.getJobs().remove(jobId);
 	}
 
-	// 装载尚未完成的 Job，需在所有模块 start 之后调用
+	/** 启动恢复只执行一次。未注册的任务可能属于暂时未加载的模块，保留到下次启动。 */
+	public void resumePendingJobs() {
+		if (Transaction.getCurrent() != null)
+			throw new IllegalStateException("Job recovery requires its own transaction");
+		synchronized (this) {
+			if (resumed)
+				return;
+			continueJobs(startupJobs, false);
+			startupJobs = null;
+			resumed = true;
+		}
+	}
+
+	/** 显式重新派发所有任务并清除未注册的历史任务。不能用于应用启动。 */
 	public void continueJobs() {
-		zeze.newProcedure(() -> {
-			var jobs = _tJobs.getOrAdd(zeze.getConfig().getServerId());
+		continueJobs(null, true);
+	}
+
+	private void continueJobs(@Nullable Set<String> skip, boolean discardUnknown) {
+		var result = zeze.newProcedure(() -> {
+			var jobs = _tJobs.get(zeze.getConfig().getServerId());
+			if (jobs == null)
+				return Procedure.Success;
 			for (var it = jobs.getJobs().entrySet().iterator(); it.hasNext(); ) {
 				var e = it.next();
-				// 清理未注册 handle 的存量僵尸 Job，避免每次重启重复失败
+				var jobId = e.getKey();
+				if (skip != null && skip.contains(jobId))
+					continue;
 				if (!jobHandles.containsKey(e.getValue().getJobHandleName())) {
-					logger.error("DelayRemove.continueJobs: JobHandle not registered, discard zombie job."
-							+ " jobId={}, handleName={}", e.getKey(), e.getValue().getJobHandleName());
-					it.remove();
+					logger.warn("DelayRemove: {} job with unknown handle, jobId={}, handleName={}",
+							discardUnknown ? "discard" : "retain", jobId, e.getValue().getJobHandleName());
+					if (discardUnknown)
+						it.remove();
 					continue;
 				}
-				var jobId = e.getKey();
 				var job = e.getValue();
 				Transaction.whileCommit(() -> startJob(jobId, job.getJobHandleName(), job.getJobState()));
 			}
 			return 0;
 		}, "DelayRemove.continueJobs").call();
+		if (result != Procedure.Success)
+			throw new IllegalStateException("DelayRemove job recovery failed: " + result);
 	}
 
 	private void startJob(String jobId, String handleName, Binary jobState) {

@@ -41,7 +41,7 @@ public class TestConcurrentStartServer {
 					apps[index] = zeze;
 					zeze.addTable("", new demo.Module1.tflush());
 					zeze.start();
-					zeze.endStart();
+					zeze.resumePendingJobs();
 					Assertions.assertEquals(Application.StartState.eStarted, zeze.getStartState());
 					return zeze.getConfig().getServerId();
 				}));

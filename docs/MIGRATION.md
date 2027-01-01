@@ -133,7 +133,8 @@ OnlineSpec.ofRoles(online, List.of(id1, id2)).send(p); // 批量
 
 | 删除项 | 版本 | 替代 |
 |---|---|---|
-| `Game.Online.defaultInstance` / `Arch.Online.instance` | 2.0.0 | `Application.getAppInstance(projectName)` 后从所属 App/Provider 取 Online 实例 |
+| `Game.Online.defaultInstance` / `Arch.Online.instance` | 2.0.0 | 从所属 Application/Provider 取 Online 实例 |
+| `Application.getAppInstance(projectName)`、`Online.findOnline(String)`、`DelayLogout.logout(custom)` | 2.1.6-SNAPSHOT | 持有 Application 引用，改用 `Online.findOnline(app)`、`DelayLogout.logout(app, custom)`。定时器中取 `context.timer.getZeze()`，旧任务无需改写 |
 | `AsyncSocket` 的 Closeable（try-with-resources） | 2.0.0 | 显式 `close(ex, gracefully)` / `closeGracefully()` |
 | `Task.scheduleAtDelay` | 2.0.0 | `delayUntilNextDaily` |
 | 内建模块 AccountOnline（11041）、DAG | 2.0.0 | 移除 solution 引用 |
@@ -272,6 +273,12 @@ gen 脚本路径变化（2.0.5，`cda68600e`、`b7fffd1ff`）：根目录 `Publi
 - LoginQueue 令牌加密密钥/IV 改 SecureRandom（2.0.1）：升级后旧签发的排队令牌失效（一次性，重新排队即可）。
 
 ## 6. 行为与语义变化
+
+### Java 持久任务恢复（2.1.6-SNAPSHOT）
+
+`Application.endStart()` 已弃用。托管 App 删除该调用，在 `onStart()` 返回前注册全部 JobHandle。框架在启动检查通过后自动恢复 DelayRemove 历史任务，跳过本次启动已提交的新任务。独立 Application 在启动并注册全部处理器后、提交新任务前，在事务外调用 `resumePendingJobs()`。重复调用不会重复派发。
+
+启动恢复保留处理器缺失的任务。显式调用 `DelayRemove.continueJobs()` 仍会重新派发并清除未注册的任务，不能和启动恢复混用。
 
 ### Java JSON 字段与嵌套事务
 

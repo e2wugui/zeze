@@ -90,32 +90,47 @@ public class TestApplicationComponentAccess {
 			var batch = new BBatch();
 			batch.setAppInstanceId(app.getProjectName());
 			var context = new TimerContext(timer, "missingSafeBatch", "", batch, 1, 0, 0);
-			Assertions.assertSame(app, Application.getAppInstance(batch.getAppInstanceId()));
 			new SafeBatch.BatchTimerHandle().onTimer(context);
 			Assertions.assertNull(app.getSafeBatchOrNull());
 		} finally {
 			app.stop();
 		}
-		// 正对照：存在组件时，缺表的批任务应停止，不能无条件跳过所有回调。
-		try (var env = new TimerTestEnv("BatchControl")) {
+	}
+
+	@Test
+	public void batchUsesTimerOwnerWithSameProjectName() throws Exception {
+		var conf = TakeoverTestEnv.newConf("off", 600_000, 600_000);
+		var name = "BatchControl" + conf.getServerId();
+		var otherConf = newConf("sameName");
+		otherConf.setNoDatabase(true);
+		var other = new Application(name, otherConf);
+		other.start();
+		try (var owner = new TakeoverTestEnv.TestAppBase(name, conf)) {
+			var app = owner.getZeze();
+			new ProviderApp(app);
+			owner.start();
+			var timer = app.getTimer();
+			timer.start();
 			var batch = new BBatch();
-			batch.setAppInstanceId(env.app.getProjectName());
+			batch.setAppInstanceId(name);
 			batch.setTableName("MissingBatchTable");
 			var id = "missingTable";
-			env.transaction(() -> {
-				Assertions.assertTrue(env.timer.scheduleNamed(id, TimerSpec.ofDelay(60_000),
+			Assertions.assertEquals(0, app.newProcedure(() -> {
+				Assertions.assertTrue(timer.scheduleNamed(id, TimerSpec.ofDelay(60_000),
 						SafeBatch.BatchTimerHandle.class));
 				return 0;
-			});
-			env.transaction(() -> {
-				Assertions.assertNotNull(env.timer.getTimerIndex(id));
-				new SafeBatch.BatchTimerHandle().onTimer(new TimerContext(env.timer, id, "", batch, 1, 0, 0));
+			}, "scheduleBatch").call());
+			Assertions.assertEquals(0, app.newProcedure(() -> {
+				Assertions.assertNotNull(timer.getTimerIndex(id));
+				new SafeBatch.BatchTimerHandle().onTimer(new TimerContext(timer, id, "", batch, 1, 0, 0));
 				return 0;
-			});
-			env.transaction(() -> {
-				Assertions.assertNull(env.timer.getTimerIndex(id));
+			}, "fireBatch").call());
+			Assertions.assertEquals(0, app.newProcedure(() -> {
+				Assertions.assertNull(timer.getTimerIndex(id));
 				return 0;
-			});
+			}, "checkBatch").call());
+		} finally {
+			other.stop();
 		}
 	}
 

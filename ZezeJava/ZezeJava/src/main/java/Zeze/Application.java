@@ -130,7 +130,6 @@ public final class Application extends ReentrantLock {
 	private @Nullable DeadlockBreaker deadlockBreaker;
 	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
 	private volatile @Nullable Checkpoint checkpoint;
-	private @Nullable Future<?> flushWhenReduceTimerTask;
 	private final SchemaManager schemas;
 	private final ProcedureLockWatcher procedureLockWatcher;
 
@@ -159,12 +158,6 @@ public final class Application extends ReentrantLock {
 	// 停机持有 Application 锁等待租约守护线程，守护线程提交检点不能再请求该锁。
 	private final Object checkpointGate = new Object();
 	private @Nullable Future<?> checkpointFuture;
-
-	private static final ConcurrentHashMap<String, Application> instances = new ConcurrentHashMap<>();
-
-	public static @Nullable Application getAppInstance(String projectName) {
-		return instances.get(projectName);
-	}
 
 	public ProcedureLockWatcher getProcedureLockWatcher() {
 		return procedureLockWatcher;
@@ -630,9 +623,24 @@ public final class Application extends ReentrantLock {
 		return new Procedure(this, action, actionName, level);
 	}
 
+	/** 独立 Application 在所有 JobHandle 注册后、开始业务前调用。托管应用由 AppBase 自动恢复。 */
+	public void resumePendingJobs() {
+		if (appBase != null)
+			throw new IllegalStateException("AppBase manages job recovery");
+		resumeRuntimeJobs();
+	}
+
+	void resumeRuntimeJobs() {
+		var dr = delayRemove;
+		if (dr != null)
+			dr.resumePendingJobs();
+	}
+
+	/** @deprecated 托管应用删除此调用，独立应用改用 resumePendingJobs()。 */
+	@Deprecated
 	public void endStart() {
-		if (delayRemove != null)
-			delayRemove.continueJobs();
+		if (appBase == null)
+			resumePendingJobs();
 	}
 
 	// 检查数据库元数据兼容性，暂不发布新元数据。
@@ -822,9 +830,6 @@ public final class Application extends ReentrantLock {
 			}
 
 			startState = StartState.eStarted;
-
-			if (null != instances.putIfAbsent(getProjectName(), this))
-				logger.warn("Project {} already exists", getProjectName());
 		} finally {
 			unlock();
 		}
@@ -984,8 +989,6 @@ public final class Application extends ReentrantLock {
 			running = checkpointFuture;
 			checkpointFuture = null;
 		}
-		// 只移除本实例的注册，避免删除同名实例。
-		instances.remove(getProjectName(), this);
 
 		if (running != null) {
 			// 检查点任务失败不能中断后续停机步骤。
@@ -1054,12 +1057,6 @@ public final class Application extends ReentrantLock {
 				flushDrainedCleanly = false;
 				logger.error("checkpoint left unresolved dirty record sets on stop, refuse NormalClose to keep DB lease fence");
 			}
-		}
-
-		if (flushWhenReduceTimerTask != null) {
-			var task = flushWhenReduceTimerTask;
-			errors.run(() -> task.cancel(false));
-			flushWhenReduceTimerTask = null;
 		}
 
 		if (globalAgent != null) {

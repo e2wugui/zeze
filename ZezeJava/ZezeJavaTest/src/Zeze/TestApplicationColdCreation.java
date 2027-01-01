@@ -45,7 +45,6 @@ public class TestApplicationColdCreation {
 		assertSame(config, first.getConfig());
 		assertSame(connector, service.findConnector("127.0.0.1", 1));
 		assertNull(first.requireServiceManager().getThreading());
-		assertNull(Application.getAppInstance("cold"));
 		assertFalse(Files.exists(Path.of("cold-rocks")));
 		assertFalse(Files.exists(Path.of("zeze_local_" + config.getServerId())));
 		try (var files = Files.list(Path.of("."))) {

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * FND4-81 回归：noDatabase模式的生命周期钩子。
- * delayRemove/checkpoint仅在!isNoDatabase()时创建，而公开钩子endStart()/
+ * delayRemove/checkpoint仅在!isNoDatabase()时创建，而公开钩子resumePendingJobs()/
  * checkpointRun()无守卫——noDatabase应用（或serverId&lt;0测试模式）启动后调用即NPE。
  * 两个方法都是public生命周期钩子，最易被应用模板照抄。修复：按模式分流，
  * noDatabase下no-op（与无数据库语义一致）。
@@ -23,7 +23,7 @@ public class TestNoDatabaseLifecycle {
 		var app = new Application("TestNoDatabaseLifecycle", config);
 		var state = app.getStartState();
 		Assertions.assertTrue(app.isNoDatabase());
-		Assertions.assertDoesNotThrow(app::endStart, "noDatabase模式endStart必须no-op而非NPE（FND4-81）");
+		Assertions.assertDoesNotThrow(app::resumePendingJobs, "noDatabase模式resumePendingJobs必须no-op而非NPE（FND4-81）");
 		Assertions.assertDoesNotThrow(app::checkpointRun, "noDatabase模式checkpointRun必须no-op而非NPE（FND4-81）");
 		Assertions.assertEquals(state, app.getStartState());
 	}

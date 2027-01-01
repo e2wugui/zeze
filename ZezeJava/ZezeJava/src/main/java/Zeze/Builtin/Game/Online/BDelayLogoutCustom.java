@@ -20,7 +20,7 @@ public final class BDelayLogoutCustom extends Zeze.Transaction.Bean implements B
     private long _RoleId;
     private long _LoginVersion;
     private String _OnlineSetName;
-    private String _ProjectName; // 用于重启后通过 Application.getAppInstance 查找 Online 实例
+    private String _ProjectName; // 保留来源项目名，恢复时使用执行定时器的 Application
 
     private static final java.lang.invoke.VarHandle vh_RoleId;
     private static final java.lang.invoke.VarHandle vh_LoginVersion;
