@@ -50,6 +50,13 @@ public record SchemaSnapshot(long appVersion,
 		public Field(int id, String name, String typeName) {
 			this(id, name, typeName, "", "", Map.of());
 		}
+
+		/** 解析 V4 keyName 编码：空串返回空列表，单键直接返回，GTable 复合键按逗号保留空段拆分。 */
+		List<String> keyNames() {
+			if (keyName.isEmpty())
+				return List.of();
+			return keyName.indexOf(',') < 0 ? List.of(keyName) : List.of(keyName.split(",", -1));
+		}
 	}
 
 	public record Bean(String name,

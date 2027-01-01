@@ -87,6 +87,7 @@ public class CollectionCommitBench {
 			throw new IllegalArgumentException("EDIT requires LIST2 and entries must be positive");
 		withEncoding = consumers.equals("ENCODE") || consumers.equals("ENCODE_AND_LISTENER");
 		withListener = consumers.equals("LISTENER") || consumers.equals("ENCODE_AND_LISTENER");
+		harness.TestSchemas.initialize();
 		var conf = new Config();
 		conf.setServerId(Integer.getInteger("collectionCommitBench.serverId", 10995));
 		conf.setServiceManager("disable");

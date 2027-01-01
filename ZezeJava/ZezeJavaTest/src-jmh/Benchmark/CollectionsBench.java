@@ -29,6 +29,7 @@ public class CollectionsBench {
 
 	@Setup(Level.Trial)
 	public void setup() throws Exception {
+		harness.TestSchemas.initialize();
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(10990); // 独立 serverId，避免与测试族的缓存目录互撞

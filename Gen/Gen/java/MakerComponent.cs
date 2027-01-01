@@ -102,8 +102,6 @@ namespace Zeze.Gen.java
 
                 sw.WriteLine();
                 sw.WriteLine("    public void RegisterZezeTables(Zeze.Application zeze) {");
-                if (Project.Extensions.Count != 0)
-                    sw.WriteLine("        zeze.registerExtensions(SCHEMA.extensions());");
                 foreach (var mf in mfs) mf.RegisterZezeTables(sw, "zeze");
                 sw.WriteLine("    }");
 

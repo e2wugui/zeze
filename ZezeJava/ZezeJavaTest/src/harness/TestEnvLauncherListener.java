@@ -58,6 +58,8 @@ public class TestEnvLauncherListener implements LauncherSessionListener {
 
 	@Override
 	public void launcherSessionOpened(LauncherSession session) {
+		if (!ForkedJvmExtension.isChildProcess())
+			TestSchemas.initialize();
 		if ("off".equalsIgnoreCase(System.getProperty(ENV_OFF_PROPERTY)))
 			return;
 		session.getLauncher().registerTestExecutionListeners(new TestExecutionListener() {

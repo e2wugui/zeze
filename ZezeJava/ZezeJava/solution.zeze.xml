@@ -1377,6 +1377,9 @@
 		</module>
 
 		<module name="SafeBatch" id="11044">
+			<extend ref="Zeze.Builtin.Timer.TimerCustomData">
+				<value bean="BBatch"/>
+			</extend>
                     <enum name="eWorkerTable" value="0"/>
                     <enum name="eWorkerSortedMap" value="1"/>
                     <enum name="eWorkerList" value="2"/>

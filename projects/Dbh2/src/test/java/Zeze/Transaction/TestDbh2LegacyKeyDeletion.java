@@ -32,6 +32,7 @@ public class TestDbh2LegacyKeyDeletion {
 
 	@Test
 	void legacyKeyReadFailsFastAndDeletePipelinePasses() throws Exception {
+		Zeze.Dbh2.Dbh2TestSchemas.initialize();
 		var manager = mock(Dbh2AgentManager.class);
 		var master = mock(MasterAgent.class);
 		var bucket = mock(Dbh2Agent.class);

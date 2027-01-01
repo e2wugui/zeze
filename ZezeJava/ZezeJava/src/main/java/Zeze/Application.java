@@ -24,6 +24,7 @@ import Zeze.Component.SafeBatch;
 import Zeze.Component.Takeover;
 import Zeze.Component.Timer;
 import Zeze.Metadata.Schema;
+import Zeze.Metadata.SchemaCompatibility;
 import Zeze.Metadata.SchemaManager;
 import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Netty.HttpSession;
@@ -124,7 +125,7 @@ public final class Application extends ReentrantLock {
 	private final DatabaseManager databaseManager;
 	private final LongConcurrentHashMap<Table> tables = new LongConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Table> tableNameMap = new ConcurrentHashMap<>();
-	private final SchemaManager schemas;
+	private final SchemaManager schemaManager;
 
 	// ==================== 事务、锁与检查点 ====================
 
@@ -179,7 +180,7 @@ public final class Application extends ReentrantLock {
 		this.projectName = projectName;
 		conf = config != null ? config : Config.load();
 		databaseManager = new DatabaseManager(this, conf);
-		schemas = new SchemaManager(databaseManager.schemaStore());
+		schemaManager = new SchemaManager(databaseManager.schemaStore());
 		if (conf.getServerId() > 0x3FFF) // 16383 encoded size = 2 bytes
 			throw new IllegalStateException("serverId too big. > 16383.");
 		long propInstanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
@@ -247,7 +248,7 @@ public final class Application extends ReentrantLock {
 		return providerApp;
 	}
 
-	/** 每个实例只允许在启动前附着一次。构造失败后不可复用部分登记的表和扩展。 */
+	/** 每个实例只允许在启动前附着一次。构造失败后不可复用部分登记的表。 */
 	public void attachProvider(ProviderApp provider) {
 		lock();
 		try {
@@ -355,7 +356,6 @@ public final class Application extends ReentrantLock {
 
 	// 由公开 start/stop 持有 Application 的原有锁后调用。
 	private void startUnderLock() throws Exception {
-		schemas.activateExtensions();
 		// JVM 共享运行环境，由进程管理，单个 Application.stop 不关闭。
 		Task.tryInitThreadPool(conf, null, null);
 		ZezeCounter.tryInit();
@@ -596,23 +596,12 @@ public final class Application extends ReentrantLock {
 
 	/** 当前装配的只读快照，供开表使用。 */
 	public @Nullable SchemaSnapshot getSchemaSnapshot() {
-		return schemas.current();
+		return schemaManager.current();
 	}
 
-	/** 最近一次预检或发布读到的数据库快照，可能包含本次未装配的表。 */
+	/** 最近一次启动预检读到的数据库快照，可能包含本次未装配的表。 */
 	public @Nullable SchemaSnapshot getStoredSchema() {
-		return schemas.stored();
-	}
-
-	public void registerExtensions(java.util.List<Schema.Extension> definitions) {
-		lock();
-		try {
-			if (startState != StartState.eUninitialized)
-				throw new IllegalStateException("Register dynamic extensions before startup");
-			schemas.registerExtensions(definitions);
-		} finally {
-			unlock();
-		}
+		return schemaManager.stored();
 	}
 
 	/** 供框架测试在启动前注入手写结构。 */
@@ -621,7 +610,7 @@ public final class Application extends ReentrantLock {
 		try {
 			if (startState != StartState.eUninitialized)
 				throw new IllegalStateException("Set manual schemas before startup");
-			schemas.setManual(manual);
+			schemaManager.setManual(manual);
 		} finally {
 			unlock();
 		}
@@ -629,11 +618,11 @@ public final class Application extends ReentrantLock {
 
 	// 检查数据库元数据兼容性，暂不发布新元数据。
 	void assembleAndPrecheckSchema() throws Exception {
-		schemas.prepare(tableNameMap.values());
+		schemaManager.prepare(tableNameMap.values());
 	}
 
 	void publishSchema() throws Exception {
-		schemas.publish();
+		schemaManager.publish();
 	}
 
 	private void atomicOpenDatabase() throws Exception {
@@ -641,7 +630,8 @@ public final class Application extends ReentrantLock {
 		try {
 			assembleAndPrecheckSchema();
 			databaseManager.openAll();
-			databaseManager.alterRelationalTables();
+			if (!schemaManager.isUpgradeSkipped())
+				databaseManager.alterRelationalTables();
 			publishSchema();
 		} finally {
 			operations.unlock();
@@ -695,9 +685,10 @@ public final class Application extends ReentrantLock {
 		try {
 			var operations = databaseManager.lockDefaultDatabase();
 			try {
-				schemas.openTable(table.getName(), definition, (pending, previous) -> {
+				schemaManager.openTable(table.getName(), definition, (pending, previous) -> {
 					database.openDynamicTable(this, table, pending, previous);
-					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
+					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping()
+							&& !SchemaCompatibility.isOlderAppVersion(pending, previous))
 						table.tryAlter();
 				});
 			} finally {

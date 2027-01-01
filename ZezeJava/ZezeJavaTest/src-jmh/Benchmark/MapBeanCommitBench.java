@@ -105,6 +105,7 @@ public class MapBeanCommitBench {
 			throw new IllegalArgumentException(consumers);
 		listenerVariableId = mapFamily ? demo.Game.tRoleBag.VAR_Bag : demo.Module1.Table1.VAR_sortedmap2;
 
+		harness.TestSchemas.initialize();
 		var conf = new Config();
 		conf.setServerId(Integer.getInteger("mapBeanBench.serverId", 10992));
 		conf.setServiceManager("disable");

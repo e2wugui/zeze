@@ -21,6 +21,7 @@ public class TestSchemaManager {
 		long version;
 		int saveAttempts;
 		boolean conflictNextSave;
+		boolean alwaysConflictSave;
 		@Nullable SchemaSnapshot concurrentUpdate;
 		final List<String> backups = new ArrayList<>();
 
@@ -42,6 +43,8 @@ public class TestSchemaManager {
 		@Override
 		public boolean compareAndSave(ByteBuffer next, long expectedVersion) {
 			saveAttempts++;
+			if (alwaysConflictSave)
+				return false;
 			if (conflictNextSave) {
 				conflictNextSave = false;
 				if (concurrentUpdate != null) {
@@ -148,5 +151,74 @@ public class TestSchemaManager {
 		manager.setManual(versionedTable("items", 0, 1));
 		var ex = assertThrows(IllegalStateException.class, () -> manager.prepare(List.of()));
 		assertTrue(ex.getMessage().contains("memory-store"), ex::getMessage);
+	}
+
+	@Test
+	public void olderAppVersionAllowsMatchingSchemaAndRejectsDiffs() throws Exception {
+		var store = new MemoryStore();
+		var deleted = new SchemaSnapshot.Field(9, "legacy", "int");
+		var active = new SchemaSnapshot.Field(1, "value", "long");
+		var newer = new SchemaSnapshot.Builder().appVersion(5)
+				.addBean(new SchemaSnapshot.Bean("Val", false, List.of(active), List.of(deleted)))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Val", 1))
+				.addTable(new SchemaSnapshot.Table("newer_only", "long", "Val", 0))
+				.build();
+		store.data = SchemaCodecV4.encode(newer).Copy();
+		store.version = 1;
+		store.appVersion = 3;
+
+		var manager = new SchemaManager(store);
+		// 表版本或字段结构不一致时，旧版必须拒绝启动。
+		manager.setManual(versionedTable("items", 0, 3));
+		assertThrows(IllegalStateException.class, () -> manager.prepare(List.of()));
+		assertFalse(manager.isUpgradeSkipped());
+
+		// 活动结构完全一致（允许忽略库内历史 deletedFields 与缺席表）时，纯代码回滚放行且不降写版本。
+		var matching = new SchemaSnapshot.Builder().appVersion(3)
+				.addBean(new SchemaSnapshot.Bean("Val", false, active))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Val", 1))
+				.build();
+		manager.setManual(matching);
+		manager.prepare(List.of());
+		assertTrue(manager.isUpgradeSkipped());
+		assertTrue(store.backups.isEmpty());
+		assertEquals(newer, manager.stored());
+		manager.publish();
+		assertEquals(0, store.saveAttempts);
+
+		// 再次升级到更高版本后恢复正常预检与备份。
+		store.appVersion = 6;
+		manager.setManual(new SchemaSnapshot.Builder().appVersion(6)
+				.addBean(new SchemaSnapshot.Bean("Val", false, active))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Val", 2))
+				.build());
+		manager.prepare(List.of());
+		assertFalse(manager.isUpgradeSkipped());
+		assertEquals(List.of("items:1"), store.backups);
+	}
+
+	@Test
+	public void openTableUsesLinkedExtensionsWithoutPrepare() throws Exception {
+		var store = new MemoryStore();
+		store.appVersion = 1;
+		var manager = new SchemaManager(store);
+		manager.openTable("nodes", Zeze.Builtin.Timer.tNodes.SCHEMA, (pending, previous) -> {
+			assertNull(previous);
+			assertTrue(pending.beans().containsKey("demo.Game.BTimerPayload"));
+		});
+		assertTrue(store.decoded().beans().containsKey("demo.Game.BTimerPayload"));
+	}
+
+	@Test
+	public void publishFailsAfterExhaustingCasRetries() throws Exception {
+		var store = new MemoryStore();
+		store.appVersion = 1;
+		store.alwaysConflictSave = true;
+		var manager = new SchemaManager(store);
+		manager.setManual(versionedTable("items", 0, 1));
+		manager.prepare(List.of());
+		var ex = assertThrows(IllegalStateException.class, manager::publish);
+		assertTrue(ex.getMessage().contains("memory-store"), ex::getMessage);
+		assertTrue(store.saveAttempts > 1);
 	}
 }

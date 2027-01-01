@@ -2,8 +2,8 @@ package Zeze;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import Zeze.Component.TestBean;
-import Zeze.Metadata.DynamicRegistry;
+import Zeze.Builtin.Timer.TimerCustomData;
+import Zeze.Builtin.SafeBatch.BBatch;
 import Zeze.Metadata.Schema;
 import Zeze.Net.ConnectorConf;
 import Zeze.Net.ServiceConf;
@@ -34,12 +34,12 @@ public class TestApplicationColdCreation {
 
 		// 故意不 stop。相同配置必须还能构造另一个实例，且不会绑定调用方的连接。
 		var first = new Application("cold", config);
-		var registry = new DynamicRegistry(Schema.dynamicBeanOnly("test.cold").extensible().build());
-		first.registerExtensions(Schema.module().extend(registry, TestBean.SCHEMA).build().extensions());
-		assertNull(registry.create(new TestBean().typeId()));
 		new Zeze.Arch.ProviderApp(first);
 		assertNotNull(first.getTimer());
 		assertNotNull(first.getSafeBatch());
+		assertNull(TimerCustomData.REGISTRY.create(BBatch.TYPEID));
+		Schema.builder().include(Zeze.Component.SafeBatch.SCHEMA).build();
+		assertInstanceOf(BBatch.class, TimerCustomData.REGISTRY.require(BBatch.TYPEID));
 		var second = new Application("cold", config);
 		assertNotSame(first.requireServiceManager(), second.requireServiceManager());
 		assertSame(config, first.getConfig());

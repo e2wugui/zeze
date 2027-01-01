@@ -46,7 +46,6 @@ public class TestLinkedMapBrokenData {
 		dbConf.setDatabaseUrl("linkedmap_broken_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestLinkedMapBrokenData" + conf.getServerId(), conf);
-		Zeze.DynamicFixtures.collections(app);
 		// LinkedMap.Module必须在start之前注册（demo.App同序）
 		linkedMapModule = new LinkedMap.Module(app);
 		return app;

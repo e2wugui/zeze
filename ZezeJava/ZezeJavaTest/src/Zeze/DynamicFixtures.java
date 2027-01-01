@@ -13,11 +13,15 @@ public final class DynamicFixtures {
 		return Schema.bean(type, factory.get().typeId(), factory).build();
 	}
 
-	public static void collections(Application app) {
-		app.registerExtensions(Schema.module()
+	public static Schema.Builder demoSchemas() {
+		return Schema.builder()
+				.modules(demo.App.moduleClasses())
+				.include(Zeze.Component.SafeBatch.SCHEMA)
+				.extend(Zeze.Builtin.Collections.Queue.QueueValue.REGISTRY, demo.Bean1.SCHEMA)
+				.extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, Zeze.Component.TestBean.SCHEMA)
+				.extend(Zeze.Builtin.Timer.OnlineTimerData.REGISTRY, Zeze.Component.TestBean.SCHEMA)
 				.extend(Zeze.Builtin.Collections.Queue.QueueValue.REGISTRY, BMyBean.SCHEMA)
 				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY, BMyBean.SCHEMA)
-				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY, BMyBean.SCHEMA)
-				.build().extensions());
+				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY, BMyBean.SCHEMA);
 	}
 }

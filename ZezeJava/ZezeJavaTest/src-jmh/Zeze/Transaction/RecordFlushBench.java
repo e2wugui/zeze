@@ -51,6 +51,7 @@ public class RecordFlushBench {
 
 	@Setup(Level.Trial)
 	public void setup() throws Exception {
+		harness.TestSchemas.initialize();
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(Integer.getInteger("recordFlush.serverId", 10991)); // 默认 JMH forks 串行；诊断可隔离实例。

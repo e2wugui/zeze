@@ -5,7 +5,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.Metadata.Schema.Extension;
 import demo.Module1.BOnlyData;
 import demo.Module1.BSimple;
 import demo.Module1.BValue;
@@ -15,42 +14,98 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 @Fast
+@harness.ForkedJvm(timeoutSeconds = 60)
 public class TestDynamicIndex {
 	@Test
-	public void failedBatchLeavesStaticAndPublishedIndexesIntact() {
-		var schema = Schema.dynamicBeanOnly("batch").extensible().build();
-		var first = new DynamicRegistry(schema);
-		var second = new DynamicRegistry(schema);
-		first.register(BValue.SCHEMA);
+	public void failedBatchLeavesStaticIndexesIntactAndAllowsRetry() {
+		var first = new DynamicRegistry(Schema.dynamicBeanData("batch").extensible().build());
+		var second = new DynamicRegistry(Schema.dynamicBeanOnly("second").extensible().build());
+		var local = Schema.module().extend(first, BValue.SCHEMA).build();
+		var declarations = Schema.module().include(local).build();
+		var builder = Schema.builder().include(declarations).include(local);
+		assertNull(first.create(BValue.TYPEID));
+		assertThrows(IllegalArgumentException.class, () -> Schema.builder().include(local)
+				.extend(demo.Module1.ValuePayload.REGISTRY, BSimple.SCHEMA).build());
 		var other = Schema.bean(BSimple.class, BSimple.TYPEID, BSimple::new).build();
-		// 两个工厂都有效，直到构建同一批索引时才发现 typeId 冲突。
-		assertThrows(IllegalStateException.class, () -> DynamicRegistry.registerExtensions(List.of(
-				new Extension(second, BValue.SCHEMA), new Extension(first, BSimple.SCHEMA), new Extension(first, other))));
+		assertThrows(IllegalStateException.class, () -> Schema.builder().include(local)
+				.extend(second, BSimple.SCHEMA, other).build());
+		assertThrows(IllegalStateException.class, () -> Schema.builder().include(local)
+				.extend(second, Schema.bean(BSimple.class, BValue.TYPEID, BSimple::new).build()).build());
+		assertThrows(IllegalStateException.class, () -> Schema.builder().include(local)
+				.extend(second, Schema.bean(BValue.class, BValue.TYPEID, BValue::new).build()).build());
+		var withStatic = new DynamicRegistry(Schema.dynamicBeanOnly("static").extensible()
+				.candidate(BSimple.TYPEID, BSimple.class).build());
+		assertThrows(IllegalStateException.class, () -> Schema.builder().extend(withStatic, other).build());
+		assertInstanceOf(BSimple.class, withStatic.require(BSimple.TYPEID));
+		assertNull(first.create(BValue.TYPEID));
+		assertNull(second.create(BSimple.TYPEID));
+		builder.build();
 		assertInstanceOf(BValue.class, first.require(BValue.TYPEID));
-		assertNull(first.create(BSimple.TYPEID));
-		assertNull(second.create(BValue.TYPEID));
-		assertNull(schema.staticIndex().find(BValue.TYPEID));
+		assertInstanceOf(BValue.Data.class, first.requireData(BValue.TYPEID));
+		assertNull(first.schema.staticIndex().find(BValue.TYPEID));
+		assertThrows(IllegalStateException.class, builder::build);
+		assertThrows(IllegalStateException.class, () -> Schema.builder().build());
+	}
+
+	public static final class InvalidModule {
+		public static final String SCHEMA = "invalid";
 	}
 
 	@Test
-	public void concurrentExtensionsPreserveStaticIndexAndBothRegistrations() throws Exception {
+	public void moduleLookupDistinguishesMissingAndMalformedDeclarations() {
+		var builder = Schema.builder().modules(Object.class);
+		assertThrows(IllegalStateException.class, () -> builder.modules(InvalidModule.class));
+		builder.modules(demo.Game.AbstractModule.class, demo.Game.AbstractModule.class).build();
+		assertInstanceOf(demo.Game.BTimerPayload.class,
+				Zeze.Builtin.Timer.TimerCustomData.REGISTRY.require(demo.Game.BTimerPayload.TYPEID));
+	}
+
+	@Test
+	public void openPersistenceRequiresExplicitLinks() throws Exception {
+		var assembler = new SchemaAssembler();
+		var nodes = new Zeze.Builtin.Timer.tNodes();
+		assertThrows(IllegalStateException.class, () -> assembler.assemble(List.of(nodes)));
+		var runtime = assembler.assembleRuntime(List.of(), 0);
+		assertThrows(IllegalStateException.class, () -> runtime.openTable("nodes", Zeze.Builtin.Timer.tNodes.SCHEMA, p -> fail()));
+		Schema.builder().build();
+		runtime.openTable("nodes", Zeze.Builtin.Timer.tNodes.SCHEMA, p -> assertTrue(p.tables().containsKey("nodes")));
+		assertFalse(assembler.assemble(List.of(nodes)).beans().containsKey("demo.Game.BTimerPayload"));
+	}
+
+	private static final class DuringLink {
+		static final boolean checked = check();
+
+		private static boolean check() {
+			assertThrows(IllegalStateException.class, () -> Schema.builder().build());
+			return true;
+		}
+	}
+
+	@Test
+	public void concurrentAndReentrantBuildsCannotPublish() throws Exception {
 		var schema = Schema.dynamicBeanOnly("concurrent").extensible().build();
 		var registry = new DynamicRegistry(schema);
 		var original = schema.staticIndex();
 		var started = new CompletableFuture<Void>();
 		var resume = new CompletableFuture<Void>();
 		var candidate = Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
-			started.complete(null);
-			resume.orTimeout(10, TimeUnit.SECONDS).join();
+			if (!started.isDone()) {
+				assertNull(registry.create(BSimple.TYPEID));
+				assertThrows(IllegalStateException.class, () -> Schema.builder().build());
+				started.complete(null);
+				resume.orTimeout(10, TimeUnit.SECONDS).join();
+			}
 			return new BSimple();
 		}).build();
 		try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-			var first = pool.submit(() -> registry.register(candidate));
+			var first = pool.submit(() -> Schema.builder().extend(registry, candidate).build());
 			try {
 				started.get(10, TimeUnit.SECONDS);
-				registry.register(BValue.SCHEMA);
+				// 另一个线程在类初始化中重入 build，不能等待正在校验工厂的线程。
+				assertTrue(pool.submit(() -> DuringLink.checked).get(5, TimeUnit.SECONDS));
+				assertThrows(IllegalStateException.class, () -> Schema.builder().extend(registry, BValue.SCHEMA).build());
 				assertNull(registry.create(BSimple.TYPEID));
-				assertEquals(BValue.TYPEID, registry.id(registry.require(BValue.TYPEID)));
+				assertNull(registry.create(BValue.TYPEID));
 			} finally {
 				resume.complete(null);
 			}
@@ -60,7 +115,7 @@ public class TestDynamicIndex {
 		assertNull(original.find(BSimple.TYPEID));
 		assertNull(original.find(BValue.TYPEID));
 		assertInstanceOf(BSimple.class, registry.require(BSimple.TYPEID));
-		assertInstanceOf(BValue.class, registry.require(BValue.TYPEID));
+		assertNull(registry.create(BValue.TYPEID));
 	}
 
 	@Test
@@ -91,9 +146,12 @@ public class TestDynamicIndex {
 			dataFactoryCalls.incrementAndGet();
 			return new BOnlyData();
 		}).build();
-		assertThrows(IllegalArgumentException.class, () -> beanOnly.register(badDataOnly));
+		assertThrows(IllegalArgumentException.class, () -> Schema.builder().extend(beanOnly, badDataOnly).build());
 		assertEquals(0, dataFactoryCalls.get());
-		assertThrows(IllegalArgumentException.class, () -> beanOnly.register(Schema.key(BValue.class).build()));
+		assertThrows(IllegalArgumentException.class, () ->
+				Schema.builder().extend(beanOnly, Schema.key(BValue.class).build()).build());
+		assertThrows(IllegalArgumentException.class, () ->
+				Schema.builder().extend(beanOnly, Schema.bean(BValue.class, 0, BValue::new).build()).build());
 
 		var beanFactoryCalls = new AtomicInteger();
 		var candidate = Schema.bean(BSimple.class, BSimple.TYPEID, () -> {
@@ -103,10 +161,23 @@ public class TestDynamicIndex {
 			dataFactoryCalls.incrementAndGet();
 			return new BSimple.Data();
 		}).build();
-		DynamicRegistry.registerExtensions(List.of(new Extension(beanOnly, candidate), new Extension(beanOnly, candidate)));
+		Schema.builder().extend(beanOnly, candidate, candidate).build();
 		assertEquals(1, beanFactoryCalls.get());
 		assertEquals(0, dataFactoryCalls.get());
 		assertNull(beanOnly.createData(BSimple.TYPEID));
 		assertThrows(IllegalArgumentException.class, () -> beanOnly.id(new BSimple.Data()));
+	}
+
+	@Test
+	public void requireClassNameResolvesStaticAndExtendedCandidates() {
+		var registry = new DynamicRegistry(Schema.dynamicBeanOnly("byClassName").extensible()
+				.candidate(BValue.TYPEID, BValue.class).build());
+		assertInstanceOf(BValue.class, registry.requireClassName(BValue.class.getName()));
+		assertInstanceOf(BValue.class, registry.requireClassName(BValue.class.getName()));
+		assertThrows(IllegalArgumentException.class, () -> registry.requireClassName(BSimple.class.getName()));
+
+		Schema.builder().extend(registry, BSimple.SCHEMA).build();
+		assertInstanceOf(BSimple.class, registry.requireClassName(BSimple.class.getName()));
+		assertInstanceOf(BValue.class, registry.requireClassName(BValue.class.getName()));
 	}
 }

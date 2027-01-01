@@ -28,7 +28,6 @@ public class TestTakeoverScan {
 	public void testScanTakesOverExpired() throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 200); // 扫描周期200ms
 		var app = new Application("TestTakeoverScan", conf);
-		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			var csq = new CsQueue<>(app.getQueueModule(), "TestTakeoverScanQ", conf.getServerId(), BMyBean.class, 10);

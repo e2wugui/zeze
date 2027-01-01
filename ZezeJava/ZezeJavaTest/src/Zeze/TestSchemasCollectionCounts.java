@@ -182,4 +182,17 @@ public class TestSchemasCollectionCounts {
 		assertFalse(result.changed());
 		assertTrue(SchemaCompatibility.checkAndMerge(stored, missing.toBuilder().appVersion(1).build(), false).changed());
 	}
+
+	@Test
+	void rejectsTrailingBytesAfterAppVersion() {
+		var snapshot = new SchemaSnapshot.Builder().appVersion(7)
+				.addBean(new Bean("B", false, new Field(1, "x", "int")))
+				.addTable(new Table("t", "long", "B"))
+				.build();
+		var bytes = SchemaCodecV4.encode(snapshot);
+		bytes.WriteByte(1);
+		assertAll(
+				() -> assertThrows(IllegalStateException.class, () -> SchemaCodecV4.decode(ByteBuffer.Wrap(bytes.Copy()))),
+				() -> assertThrows(IllegalStateException.class, () -> SchemaCodecV4.decode(NioByteBuffer.Wrap(bytes.Copy()))));
+	}
 }

@@ -24,6 +24,8 @@ public final class SchemaCodecV4 {
 		// 早期 V4 没有 appVersion 尾部。
 		if (bb.getWriteIndex() > bb.getReadIndex())
 			builder.appVersion(bb.ReadLong());
+		if (bb.getReadIndex() != bb.getWriteIndex())
+			throw new IllegalStateException("Unexpected trailing schema bytes: " + (bb.getWriteIndex() - bb.getReadIndex()));
 		return builder.build();
 	}
 

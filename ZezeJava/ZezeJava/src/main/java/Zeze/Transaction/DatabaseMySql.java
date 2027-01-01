@@ -978,13 +978,7 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 			var sb = new StringBuilder();
 			sb.append("ALTER TABLE ").append(name);
 			var first = true;
-			for (var c : plan.add()) {
-				if (first)
-					first = false;
-				else
-					sb.append(", ");
-				sb.append(" ADD COLUMN ").append(c.name).append(' ').append(c.sqlType);
-			}
+			// 先 DROP 再 CHANGE 最后 ADD，允许同次升级中删列或改名后复用旧列名。
 			for (var c : plan.remove()) {
 				if (first)
 					first = false;
@@ -1001,6 +995,13 @@ public final class DatabaseMySql extends DatabaseJdbc implements DatabaseRelatio
 				var c = pair.current();
 				sb.append(" CHANGE COLUMN ").append(prev.name).append(' ')
 						.append(c.name).append(' ').append(c.sqlType);
+			}
+			for (var c : plan.add()) {
+				if (first)
+					first = false;
+				else
+					sb.append(", ");
+				sb.append(" ADD COLUMN ").append(c.name).append(' ').append(c.sqlType);
 			}
 			// 主键列序未变时不重建主键，避免 InnoDB 整表拷贝。
 			if (plan.rebuildPrimaryKey())

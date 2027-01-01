@@ -1,15 +1,14 @@
 package Zeze.Metadata;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.CollectionRef;
 import Zeze.Metadata.Schema.Definition;
 import Zeze.Metadata.Schema.DynamicDef;
-import Zeze.Metadata.Schema.Extension;
 import Zeze.Metadata.Schema.FieldDef;
 import Zeze.Metadata.Schema.GridRef;
 import Zeze.Metadata.Schema.MapRef;
@@ -26,31 +25,17 @@ public final class SchemaAssembler {
 		private final HashMap<String, Definition> byName = new HashMap<>();
 		private final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
 
-		static boolean registerName(Map<String, Definition> names, Definition def) {
-			var old = names.putIfAbsent(def.name(), def);
-			if (old != null && old != def)
-				throw new IllegalStateException("Conflicting schema definition " + def.name());
-			return old == null;
-		}
-
-		boolean register(Definition def, Bindings bindings) {
-			if (bindings.names().getOrDefault(def.name(), def) != def)
-				throw new IllegalStateException("Conflicting schema definition " + def.name());
-			if (!registerName(byName, def))
+		boolean register(Definition def) {
+			Schema.checkLinkedDefinition(def);
+			if (!Schema.registerName(byName, def))
 				return false;
 			if (def instanceof BeanDef bean && hasTypeId(bean))
-				checkTypeId(bean, beansByTypeId.putIfAbsent(bean.typeId, bean));
+				Schema.checkTypeId(bean, beansByTypeId.putIfAbsent(bean.typeId, bean));
 			return true;
 		}
 
 		private static boolean hasTypeId(BeanDef bean) {
 			return !(bean.factories instanceof Schema.Key);
-		}
-
-		private static void checkTypeId(BeanDef bean, @Nullable BeanDef other) {
-			if (other != null)
-				throw new IllegalStateException("Conflicting typeId " + bean.typeId
-						+ " for " + bean.name + " and " + other.name);
 		}
 
 		void checkAgainst(Definitions installed, SchemaSnapshot.Builder current) {
@@ -62,7 +47,7 @@ public final class SchemaAssembler {
 				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
 					throw new IllegalStateException("Conflicting schema definition " + def.name());
 				if (def instanceof BeanDef bean && hasTypeId(bean))
-					checkTypeId(bean, installed.beansByTypeId.get(bean.typeId));
+					Schema.checkTypeId(bean, installed.beansByTypeId.get(bean.typeId));
 			}
 		}
 
@@ -72,13 +57,7 @@ public final class SchemaAssembler {
 		}
 	}
 
-	// 配置按注册批次替换，已经装配的表和后续增量始终使用同一份扩展定义。
-	private record Bindings(Map<DynamicDef, LinkedHashSet<BeanDef>> extensions,
-							Map<String, Definition> names) {
-	}
-
 	private final @Nullable SchemaSnapshot manual;
-	private Bindings bindings = new Bindings(Map.of(), Map.of());
 
 	public SchemaAssembler() {
 		this(null);
@@ -92,36 +71,13 @@ public final class SchemaAssembler {
 		return manual;
 	}
 
-	public synchronized SchemaAssembler withManual(SchemaSnapshot snapshot) {
-		var result = new SchemaAssembler(snapshot);
-		result.bindings = bindings;
-		return result;
-	}
-
-	/** 持久化只采用显式声明，不能受同一进程内其他应用的注册顺序影响。 */
-	public synchronized void registerExtensions(List<Extension> registrations) {
-		if (registrations.isEmpty())
-			return;
-		var names = new HashMap<>(bindings.names());
-		var extensions = new IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>>();
-		bindings.extensions().forEach((type, beans) -> extensions.put(type, new LinkedHashSet<>(beans)));
-		for (var extension : registrations) {
-			Definitions.registerName(names, extension.target().schema);
-			Definitions.registerName(names, extension.candidate());
-			extensions.computeIfAbsent(extension.target().schema, ignored -> new LinkedHashSet<>())
-					.add(extension.candidate());
-		}
-		DynamicRegistry.registerExtensions(registrations);
-		bindings = new Bindings(extensions, names);
-	}
-
 	public SchemaSnapshot assemble(Iterable<? extends Zeze.Transaction.Table> registered) {
 		return assembleRuntime(registered, manual != null ? manual.appVersion() : 0).snapshot();
 	}
 
-	public synchronized SchemaRuntime assembleRuntime(
+	public SchemaRuntime assembleRuntime(
 			Iterable<? extends Zeze.Transaction.Table> registered, long appVersion) {
-		var graph = new Graph(bindings);
+		var graph = new Graph();
 		for (var table : registered) {
 			if (!table.isMemory()) {
 				var def = Schema.tableDefOf(table);
@@ -145,20 +101,16 @@ public final class SchemaAssembler {
 
 	/** Mark each definition before following recursive edges. */
 	static final class Graph {
-		private final Bindings bindings;
 		private final SchemaSnapshot.Builder schemas = new SchemaSnapshot.Builder();
 		private final Definitions definitions = new Definitions();
-
-		private Graph(Bindings bindings) {
-			this.bindings = bindings;
-		}
+		private final IdentityHashMap<DynamicDef, Map<Long, String>> dynamicBeans = new IdentityHashMap<>();
 
 		SchemaSnapshot snapshot() {
 			return schemas.build();
 		}
 
 		Graph prepare(String name, TableDef table) {
-			var delta = new Graph(bindings);
+			var delta = new Graph();
 			delta.add(name, table);
 			delta.checkAgainst(schemas, definitions, name);
 			delta.schemas.appVersion(schemas.appVersion);
@@ -242,30 +194,30 @@ public final class SchemaAssembler {
 		}
 
 		private void visitDynamic(DynamicDef d, FieldBuilder field) {
-			boolean first = definitions.register(d, bindings);
-			field.dynamicBeans = new HashMap<>();
-			d.staticIndex().forEach((wireId, bean) -> {
-				field.dynamicBeans.put(wireId, bean.name);
-				if (first)
-					visitBean(bean);
-			});
-			var candidates = bindings.extensions().get(d);
-			if (candidates != null) {
-				for (var bean : candidates) {
-					var existing = field.dynamicBeans.putIfAbsent(bean.typeId, bean.name);
-					if (existing != null && !existing.equals(bean.name))
-						throw new IllegalStateException("Conflicting candidate " + bean.name + " in " + d.name());
-					if (first)
-						visitBean(bean);
-				}
+			var cached = dynamicBeans.get(d);
+			if (cached != null) {
+				field.dynamicBeans = cached;
+				return;
 			}
+			definitions.register(d);
+			var map = new HashMap<Long, String>();
+			var targets = new ArrayList<BeanDef>();
+			d.persistentIndex().forEach((wireId, bean) -> {
+				map.put(wireId, bean.name);
+				targets.add(bean);
+			});
+			var frozen = Map.copyOf(map);
+			dynamicBeans.put(d, frozen);
+			field.dynamicBeans = frozen;
+			for (var bean : targets)
+				visitBean(bean);
 		}
 
 		private void visitBean(BeanDef b) {
-			if (!definitions.register(b, bindings))
+			if (!definitions.register(b))
 				return;
 			boolean key = b.factories instanceof Schema.Key;
-			var fields = new java.util.ArrayList<SchemaSnapshot.Field>();
+			var fields = new ArrayList<SchemaSnapshot.Field>();
 			for (var f : b.fields)
 				fields.add(buildField(f));
 			schemas.addBean(new SchemaSnapshot.Bean(b.name, key, fields, List.of()));

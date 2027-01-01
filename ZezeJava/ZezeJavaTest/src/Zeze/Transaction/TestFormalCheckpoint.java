@@ -344,6 +344,7 @@ public class TestFormalCheckpoint {
 		System.out.println("CRASH " + point); System.out.flush(); Runtime.getRuntime().halt(73);
 	}
 	public static void main(String[] args) throws Exception {
+		Zeze.Metadata.Schema.builder().build();
 		stage("main-enter");
 		String mode = args[0], point = args[1];
 		var table = new Values(); var app = start(Path.of("primary"), table, mode, 4, true);

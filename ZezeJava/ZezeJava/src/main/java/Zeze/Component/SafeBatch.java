@@ -3,8 +3,6 @@ package Zeze.Component;
 import Zeze.Application;
 import Zeze.Builtin.SafeBatch.BBatch;
 import Zeze.Builtin.SafeBatch.BBatchReadOnly;
-import Zeze.Builtin.Timer.TimerCustomData;
-import Zeze.Metadata.Schema;
 import Zeze.Net.Binary;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Transaction.Bean;
@@ -539,7 +537,6 @@ public class SafeBatch extends AbstractSafeBatch {
 
 	public SafeBatch(Application zeze) {
 		this.zeze = zeze;
-		zeze.registerExtensions(Schema.module().extend(TimerCustomData.REGISTRY, BBatch.SCHEMA).build().extensions());
 		RegisterZezeTables(zeze);
 	}
 

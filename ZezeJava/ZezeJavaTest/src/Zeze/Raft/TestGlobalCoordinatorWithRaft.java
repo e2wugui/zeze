@@ -540,6 +540,7 @@ public class TestGlobalCoordinatorWithRaft {
 	}
 
 	public static void main(String[] args) throws Exception {
+		Zeze.DynamicFixtures.demoSchemas().build();
 		for (int i = 0; i < args.length; i++) {
 			if (args[i].equals("-Config"))
 				ConfigFileName = requireValue(args, ++i, "-Config");

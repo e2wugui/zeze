@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import Zeze.Metadata.SchemaSnapshot.Field;
@@ -21,7 +22,7 @@ public final class RelationalSchema {
 
 	public static final class Column {
 		public final String name;
-		public final int[] varIds;
+		private final int[] varIds;
 		public final String sqlType;
 
 		// 辅助信息
@@ -152,9 +153,9 @@ public final class RelationalSchema {
 			return sql.append("PRIMARY KEY(").append(currentKeyColumns).append("))").toString();
 		}
 
-		/** 按实际物理列集合对账，返回幂等可重放的不可变变更计划。 */
+		/** 按实际物理列集合对账，返回幂等可重放的不可变变更计划（rename 按依赖拓扑排序，支持同次升级复用旧列名）。 */
 		public AlterPlan reconcile(Predicate<String> hasPhysicalColumn) {
-			boolean rebuildPk = !currentKeyColumns.equals(previousKeyColumns);
+			boolean rebuildPk = previousKeyColumns != null && !currentKeyColumns.equals(previousKeyColumns);
 			if (add.isEmpty() && remove.isEmpty() && change.isEmpty()) {
 				var missing = new ArrayList<Column>();
 				for (var c : current) {
@@ -163,20 +164,50 @@ public final class RelationalSchema {
 				}
 				return new AlterPlan(missing, List.of(), List.of(), !missing.isEmpty(), rebuildPk);
 			}
-			var pendingAdd = new ArrayList<Column>();
-			for (var c : add) {
-				if (!hasPhysicalColumn.test(c.name))
-					pendingAdd.add(c);
-			}
+			var vacated = new HashSet<String>();
 			var pendingRemove = new ArrayList<Column>();
 			for (var c : remove) {
-				if (hasPhysicalColumn.test(c.name))
+				if (hasPhysicalColumn.test(c.name)) {
 					pendingRemove.add(c);
+					vacated.add(c.name.toLowerCase(Locale.ROOT));
+				}
 			}
 			var pendingChange = new ArrayList<ColumnChange>();
+			var deferredRenames = new ArrayList<ColumnChange>();
 			for (var pair : change) {
-				if (hasPhysicalColumn.test(pair.previous().name))
-					pendingChange.add(pair);
+				var prevName = pair.previous().name;
+				var curName = pair.current().name;
+				if (prevName.equalsIgnoreCase(curName)) {
+					if (hasPhysicalColumn.test(prevName))
+						pendingChange.add(pair);
+				} else if (hasPhysicalColumn.test(prevName)) {
+					deferredRenames.add(pair);
+				}
+			}
+			// 拓扑展开 rename：仅当目标名尚未存在或将被前面的 DROP/RENAME 腾出时才应用，
+			// 既保证 rename 链顺序正确，也让崩溃重放时已完成的改名不会被重复执行。
+			boolean progress = true;
+			while (progress && !deferredRenames.isEmpty()) {
+				progress = false;
+				var remaining = new ArrayList<ColumnChange>();
+				for (var pair : deferredRenames) {
+					var curName = pair.current().name;
+					var curKey = curName.toLowerCase(Locale.ROOT);
+					if (!hasPhysicalColumn.test(curName) || vacated.contains(curKey)) {
+						pendingChange.add(pair);
+						vacated.remove(curKey);
+						vacated.add(pair.previous().name.toLowerCase(Locale.ROOT));
+						progress = true;
+					} else {
+						remaining.add(pair);
+					}
+				}
+				deferredRenames = remaining;
+			}
+			var pendingAdd = new ArrayList<Column>();
+			for (var c : add) {
+				if (!hasPhysicalColumn.test(c.name) || vacated.contains(c.name.toLowerCase(Locale.ROOT)))
+					pendingAdd.add(c);
 			}
 			return new AlterPlan(pendingAdd, pendingRemove, pendingChange, false, rebuildPk);
 		}
@@ -214,19 +245,22 @@ public final class RelationalSchema {
 			throw new IllegalStateException("schema table not found: " + name);
 		var current = new ArrayList<Column>();
 		var keys = expandColumns(schemas, table, current, mapping);
-		logger.info("current.columns={}", current);
+		logger.debug("current.columns={}", current);
 		ArrayList<Column> previousColumns = null;
 		String previousKeys = null;
-		if (previous != null) {
+		if (previous != null && !SchemaCompatibility.isOlderAppVersion(schemas, previous)) {
 			var old = previous.tables().get(name);
 			if (old != null) {
 				previousColumns = new ArrayList<>();
 				previousKeys = expandColumns(previous, old, previousColumns, mapping);
-				logger.info("previous.columns={}", previousColumns);
+				logger.debug("previous.columns={}", previousColumns);
 			}
 		}
 		var result = new RelationalTable(name, current, keys, previousColumns, previousKeys);
-		logger.info("current={}", result);
+		if (!result.add.isEmpty() || !result.remove.isEmpty() || !result.change.isEmpty())
+			logger.info("current={}", result);
+		else
+			logger.debug("current={}", result);
 		return result;
 	}
 
@@ -289,6 +323,8 @@ public final class RelationalSchema {
 		if (from.sqlFamily != to.sqlFamily || from.sqlRank > to.sqlRank)
 			throw new IllegalStateException("Incompatible column " + table + "." + previous.name
 					+ " (" + previous.variableTypeName + ") -> " + current.name + " (" + current.variableTypeName + ")");
-		return from.sqlRank != to.sqlRank || !previous.name.equals(current.name);
+		boolean typeChanged = (!previous.sqlType.isEmpty() || !current.sqlType.isEmpty())
+				? !previous.sqlType.equals(current.sqlType) : from.sqlRank != to.sqlRank;
+		return typeChanged || !previous.name.equals(current.name);
 	}
 }

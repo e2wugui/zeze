@@ -1,15 +1,10 @@
 package demo;
 
-import Zeze.DynamicFixtures;
-import Zeze.Metadata.Schema;
-import Zeze.Builtin.Collections.Queue.QueueValue;
-import Zeze.Builtin.Timer.OnlineTimerData;
-import Zeze.Builtin.Timer.TimerCustomData;
-
 import java.util.Objects;
 import java.io.File;
 import Benchmark.ABasicSimpleAddOneThread;
 import Zeze.Application;
+import Zeze.DynamicFixtures;
 import Zeze.SharedTestApp;
 import Zeze.Arch.LoadConfig;
 import Zeze.Arch.ProviderApp;
@@ -18,7 +13,6 @@ import Zeze.Arch.ProviderModuleBinds;
 import Zeze.Arch.ProviderService;
 import Zeze.Collections.BoolList;
 import Zeze.Collections.LinkedMap;
-import Zeze.Component.TestBean;
 import Zeze.Config;
 import Zeze.Game.Bag;
 import Zeze.Game.ProviderDirectWithTransmit;
@@ -32,6 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 public class App extends AbstractApp {
 	public static void main(String[] args) throws Exception {
+		DynamicFixtures.demoSchemas().build();
 		System.err.println(System.getProperties().get("user.dir"));
 		var instance = startInstance();
 		int i = 0;
@@ -144,12 +139,6 @@ public class App extends AbstractApp {
 		BoolListModule = new BoolList.Module(Zeze);
 		BagModule = new Bag.Module(providerApp, null);
 		RocketMQProducer = new Producer(Zeze, "testRocketMQ", new ClientConfig());
-		DynamicFixtures.collections(Zeze);
-		Zeze.registerExtensions(Schema.module()
-				.extend(QueueValue.REGISTRY, Bean1.SCHEMA)
-				.extend(TimerCustomData.REGISTRY, TestBean.SCHEMA)
-				.extend(OnlineTimerData.REGISTRY, TestBean.SCHEMA)
-				.build().extensions());
 		wireModules();
 	}
 

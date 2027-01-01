@@ -1,20 +1,17 @@
 package Zeze;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import Zeze.Arch.Gen.GenModule;
-import Zeze.Metadata.DynamicRegistry;
-import Zeze.Metadata.Schema;
 import Zeze.Util.Action0;
 import Zeze.Util.Cleanup;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 一次性应用基类：提供模块表、动态扩展、服务访问与统一启停生命周期。
+ * 一次性应用基类：提供模块表、服务访问与统一启停生命周期。
  * 构造期间只组装依赖，start 串行启动，stop 逆序尝试全部清理。
  * 清理动作在启动前登记，必须能处理部分启动。失败保留首个异常，后续异常加入 suppressed。
  */
@@ -34,7 +31,6 @@ public abstract class AppBase implements AutoCloseable {
 
 	private final ReentrantLock lifecycleLock = new ReentrantLock();
 	private final ArrayDeque<Action0> cleanup = new ArrayDeque<>();
-	private final ArrayList<Schema.Extension> runtimeExtensions = new ArrayList<>();
 	private volatile State state = State.NEW;
 	private IModule[] orderedModules = new IModule[0];
 	private volatile Map<String, IModule> modules = Map.of();
@@ -58,27 +54,13 @@ public abstract class AppBase implements AutoCloseable {
 			throw new IllegalStateException("Cannot create modules in " + state);
 		state = State.ASSEMBLING;
 		try {
-			orderedModules = constructModules(moduleClasses);
+			orderedModules = GenModule.instance.createRedirectModules(this, moduleClasses);
 			state = State.MODULES_PROVIDED;
 			return orderedModules.clone();
 		} catch (Throwable failure) {
 			state = State.ASSEMBLY_FAILED;
 			throw failure;
 		}
-	}
-
-	private IModule[] constructModules(Class<?>[] moduleClasses) {
-		var zeze = getZeze();
-		for (var moduleClass : moduleClasses) {
-			var def = Schema.moduleDefOf(moduleClass);
-			if (def == null || def.extensions().isEmpty())
-				continue;
-			if (zeze != null)
-				zeze.registerExtensions(def.extensions());
-			else
-				runtimeExtensions.addAll(def.extensions());
-		}
-		return GenModule.instance.createRedirectModules(this, moduleClasses);
 	}
 
 	/** 装配时一次发布，仅包含由本应用管理生命周期的模块。 */
@@ -189,10 +171,6 @@ public abstract class AppBase implements AutoCloseable {
 				var zeze = getZeze();
 				if (zeze != null)
 					zeze.startRuntime();
-				if (!runtimeExtensions.isEmpty()) {
-					DynamicRegistry.registerExtensions(runtimeExtensions);
-					runtimeExtensions.clear();
-				}
 				onStart();
 				if (orderedModules.length != 0 && state != State.MODULES_STARTED && state != State.MODULES_STARTED_LAST)
 					throw new IllegalStateException("Incomplete module startup: " + state);

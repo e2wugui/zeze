@@ -80,6 +80,7 @@ public class GTableCommitBench {
 			default -> throw new IllegalArgumentException(consumers);
 		};
 
+		harness.TestSchemas.initialize();
 		var conf = new Config();
 		conf.setServerId(Integer.getInteger("gTableBench.serverId", 10993));
 		conf.setServiceManager("disable");

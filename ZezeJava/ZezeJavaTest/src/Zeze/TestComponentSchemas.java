@@ -23,14 +23,8 @@ public class TestComponentSchemas {
 	private static final String TIMER = "Zeze.Builtin.Timer.BTimer";
 	private static final String PAYLOAD = "demo.Game.BTimerPayload";
 
-	private static SchemaAssembler demoAssembler() {
-		var assembler = new SchemaAssembler();
-		assembler.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
-		return assembler;
-	}
-
 	@Test
-	public void removingLastTimerExtensionFailsBeforePublication() throws Exception {
+	public void restartedApplicationUsesTheSameTimerCandidates() throws Exception {
 		var conf = new Config();
 		conf.setNoDatabase(true);
 		conf.setServiceManager("disable");
@@ -42,7 +36,6 @@ public class TestComponentSchemas {
 		app.getDatabases().put("", new DatabaseMemory(null, dbConf));
 		var nodes = new tNodes();
 		app.addTable("", nodes);
-		app.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 		app.assembleAndPrecheckSchema();
 		app.publishSchema();
 		app.removeTable("", nodes);
@@ -51,8 +44,7 @@ public class TestComponentSchemas {
 		restart.getDatabases().put("", app.getDatabase(""));
 		restart.addTable("", nodes);
 		try {
-			var failure = assertThrows(IllegalStateException.class, restart::assembleAndPrecheckSchema);
-			assertTrue(failure.getMessage().contains("Found Incompatible"), failure::getMessage);
+			restart.assembleAndPrecheckSchema();
 			var current = restart.getSchemaSnapshot();
 			var stored = restart.getStoredSchema();
 			assertNotNull(stored);
@@ -63,11 +55,8 @@ public class TestComponentSchemas {
 				assertEquals(BOfflineRoleCustom.class.getName(), field.dynamicBeans().get(BOfflineRoleCustom.TYPEID));
 			}
 			assertEquals(PAYLOAD, stored.beans().get(TIMER).fields().get(4).dynamicBeans().get(BTimerPayload.TYPEID));
-			assertNull(current.beans().get(TIMER).fields().get(4).dynamicBeans().get(BTimerPayload.TYPEID));
-			assertFalse(current.beans().containsKey(PAYLOAD));
-
-			restart.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
-			restart.assembleAndPrecheckSchema();
+			assertEquals(stored.beans().get(TIMER), current.beans().get(TIMER));
+			assertTrue(current.beans().containsKey(PAYLOAD));
 		} finally {
 			restart.removeTable("", nodes);
 		}
@@ -75,7 +64,7 @@ public class TestComponentSchemas {
 
 	@Test
 	public void onlyRegisteredTablesContributeTheirDependencies() {
-		var builder = demoAssembler();
+		var builder = new SchemaAssembler();
 		assertTrue(builder.assemble(List.of()).beans().isEmpty());
 		var nodes = new tNodes("_shard");
 		var schemas = builder.assemble(List.of(nodes, new tNodes()));
@@ -83,6 +72,9 @@ public class TestComponentSchemas {
 		assertFalse(schemas.tables().containsKey("Zeze_Builtin_Timer_tIndexs"));
 		assertFalse(schemas.tables().containsKey("Zeze_Builtin_Collections_Queue_tQueueNodes"));
 		assertTrue(schemas.beans().containsKey(PAYLOAD));
+		assertFalse(schemas.beans().containsKey(demo.Bean1.class.getName()));
+		assertEquals(Zeze.Builtin.SafeBatch.BBatch.class.getName(),
+				schemas.beans().get(TIMER).fields().get(4).dynamicBeans().get(Zeze.Builtin.SafeBatch.BBatch.TYPEID));
 		assertThrows(IllegalStateException.class, () -> schemas.toBuilder().addBean(new SchemaSnapshot.Bean(TIMER, false)));
 		assertThrows(IllegalStateException.class, () ->
 				schemas.toBuilder().addTable(new SchemaSnapshot.Table(nodes.getName(), "int", TIMER)));
@@ -142,7 +134,7 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void explicitEmptyExtensionsStillPublishAnEmptySchema() throws Exception {
+	public void explicitEmptyManualSchemaStillPublishes() throws Exception {
 		var conf = new Config();
 		conf.setNoDatabase(true);
 		conf.setServiceManager("disable");
@@ -153,7 +145,7 @@ public class TestComponentSchemas {
 		dbConf.setDatabaseUrl("empty_extensions_" + conf.getServerId());
 		var db = new DatabaseMemory(null, dbConf);
 		app.getDatabases().put("", db);
-		app.registerExtensions(List.of());
+		app.setSchemas(new SchemaSnapshot.Builder().build());
 		app.assembleAndPrecheckSchema();
 		app.publishSchema();
 		var key = Zeze.Serialize.ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
@@ -174,11 +166,14 @@ public class TestComponentSchemas {
 		dbConf.setDatabaseUrl("late_schemas_" + conf.getServerId());
 		app.getDatabases().put("", new DatabaseMemory(null, dbConf));
 		var nodes = new tNodes("_late");
-		app.addTable("", nodes);
-		app.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
+		// 模拟旧版本的候选结构。表暂时缺席后，重新开表仍须检查这份历史。
+		var old = new SchemaAssembler().assemble(List.of(nodes));
+		var beans = new java.util.HashMap<>(old.beans());
+		beans.put(PAYLOAD, new SchemaSnapshot.Bean(PAYLOAD, false, new SchemaSnapshot.Field(1, "TargetId", "string")));
+		app.setSchemas(new SchemaSnapshot(old.appVersion(), old.tables(), beans));
 		app.assembleAndPrecheckSchema();
 		app.publishSchema();
-		app.removeTable("", nodes);
+		app.setSchemas(new SchemaSnapshot.Builder().build());
 		app.assembleAndPrecheckSchema();
 		assertFalse(app.getSchemaSnapshot().beans().containsKey(TIMER));
 		app.publishSchema();
@@ -229,26 +224,27 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void sharedStaticCandidatesIsolateRuntimeExtensionsAndFieldMappings() throws Exception {
+	public void registriesAndFieldsShareLinkedCandidates() throws Exception {
 		var first = new DynamicRegistry(SharedPayload.SCHEMA);
 		var second = new DynamicRegistry(SharedPayload.SCHEMA);
-		first.register(demo.Module1.BSimple.SCHEMA);
 		assertNotNull(first.create(demo.Module1.BSimple.TYPEID));
-		assertNull(second.create(demo.Module1.BSimple.TYPEID));
+		assertNotNull(second.create(demo.Module1.BSimple.TYPEID));
 		assertInstanceOf(BTimerPayload.class, second.create(BTimerPayload.TYPEID));
 
 		var assembly = new SchemaAssembler().assembleRuntime(List.of(), 0);
 		assembly.openTable("shared", Schema.table("long", SharedOwner.class), pending -> {});
 		var schemas = assembly.snapshot();
 		assertTrue(schemas.beans().containsKey(PAYLOAD));
-		assertFalse(schemas.beans().containsKey(demo.Module1.BSimple.class.getName()));
+		assertTrue(schemas.beans().containsKey(demo.Module1.BSimple.class.getName()));
 		var fields = schemas.beans().get(SharedOwner.class.getName()).fields();
 		var payload = fields.get(1).dynamicBeans();
 		var items = fields.get(2).dynamicBeans();
-		assertEquals(1, payload.size());
-		assertEquals(payload, items);
+		assertEquals(2, payload.size());
+		assertSame(payload, items);
 		assertEquals(new SchemaSnapshot.Field(3, "grid", "gtable", "long,string", "dynamic", payload),
 				fields.get(3));
+		assertThrows(IllegalStateException.class, () -> Schema.bean(SharedOwner.class, 1, SharedOwner::new)
+				.field(1, "a", "int").field(1, "b", "long").build());
 		assertThrows(UnsupportedOperationException.class, payload::clear);
 		assertEquals(PAYLOAD, items.get(BTimerPayload.TYPEID));
 		assertInstanceOf(BTimerPayload.class, first.create(BTimerPayload.TYPEID));
@@ -284,11 +280,11 @@ public class TestComponentSchemas {
 	@Test
 	public void lateTablesPreserveManualDefinitionsAndAllowIdenticalReopens() throws Exception {
 		var manual = new SchemaSnapshot.Builder();
-		manual.addBean(new SchemaSnapshot.Bean(PAYLOAD, false));
+		manual.addBean(new SchemaSnapshot.Bean(demo.Bean1.class.getName(), false));
 		var builder = new SchemaAssembler(manual.build());
 		var current = builder.assembleRuntime(List.of(), 0);
 		assertThrows(IllegalStateException.class, () -> current.openTable("manual",
-				Schema.table("long", BTimerPayload.class), pending -> fail("manual conflict reached open")));
+				Schema.table("long", demo.Bean1.class), pending -> fail("manual conflict reached open")));
 		current.openTable("shard", tNodes.SCHEMA, pending -> {});
 		current.openTable("shard", tNodes.SCHEMA, pending -> {});
 		assertThrows(IllegalStateException.class, () -> current.openTable("shard",
@@ -342,6 +338,7 @@ public class TestComponentSchemas {
 		var empty = builder.build();
 		var target = new DynamicRegistry(Schema.dynamicBeanOnly("test.moduleBuilder").extensible().build());
 		var module = builder.extend(target, BTimerPayload.SCHEMA, BOfflineRoleCustom.SCHEMA).build();
+		assertNull(target.create(BTimerPayload.TYPEID));
 		assertTrue(empty.extensions().isEmpty());
 		assertEquals(List.of(new Schema.Extension(target, BTimerPayload.SCHEMA),
 				new Schema.Extension(target, BOfflineRoleCustom.SCHEMA)), module.extensions());
@@ -357,22 +354,20 @@ public class TestComponentSchemas {
 		assertSame(demo.Module1.Table1.SCHEMA, Schema.tableDefOf(checked));
 		assertNull(Schema.tableDefOf(ignored));
 		assertNull(Schema.tableDefOf(memory));
-		var schema = demoAssembler().assemble(List.of(checked, ignored, memory));
+		var schema = new SchemaAssembler().assemble(List.of(checked, ignored, memory));
 		assertEquals(java.util.Set.of(checked.getName()), schema.tables().keySet());
 		assertFalse(schema.beans().containsKey(TIMER));
 	}
 
 	@Test
-	public void parallelProjectsShareCodecsButPersistOnlyDeclaredExtensions() throws Exception {
-		demoAssembler();
+	public void parallelProjectsPersistTheSameCandidates() throws Exception {
 		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
 			var jobs = new java.util.ArrayList<java.util.concurrent.Future<?>>();
 			for (int i = 0; i < 40; i++) {
-				boolean demo = (i & 1) == 0;
 				jobs.add(pool.submit(() -> {
-					var builder = demo ? demoAssembler() : new SchemaAssembler();
+					var builder = new SchemaAssembler();
 					var project = builder.assemble(List.of(new tNodes(), new tNodes("_other")));
-					assertEquals(demo, project.beans().containsKey(PAYLOAD));
+					assertTrue(project.beans().containsKey(PAYLOAD));
 					assertTrue(Zeze.Builtin.Timer.TimerCustomData.REGISTRY
 							.create(BTimerPayload.TYPEID) != null);
 					var first = project.beans().get(TIMER);
@@ -522,7 +517,7 @@ public class TestComponentSchemas {
 	@Test
 	public void additionsAreCompatibleButWireRemapsAndNestedChangesAreNot() throws Exception {
 		var base = new SchemaAssembler().assemble(List.of(new tNodes()));
-		var extended = demoAssembler().assemble(List.of(new tNodes()));
+		var extended = new SchemaAssembler().assemble(List.of(new tNodes()));
 		SchemaCompatibility.checkAndMerge(base, extended, false);
 		var snapshot = SchemaCodecV4.encode(extended);
 		var stored = SchemaCodecV4.decode(snapshot);
@@ -606,30 +601,51 @@ public class TestComponentSchemas {
 
 	public static class ConcreteClientExtensionModule extends AbstractClientExtensionModule {
 		public ConcreteClientExtensionModule(AppBase app) {
-			org.junit.jupiter.api.Assertions.assertNull(CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+			assertNotNull(CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+		}
+	}
+
+	private static class ClientApp extends AppBase {
+		@Override
+		public @org.jspecify.annotations.Nullable Application getZeze() {
+			return null;
+		}
+
+		@Override
+		protected void onStart() throws Exception {
+			startModules();
 		}
 	}
 
 	@Test
-	public void appBaseStartRegistersRuntimeExtensionsWithoutZeze() throws Exception {
-		var appBase = new AppBase() {
-			@Override
-			public @org.jspecify.annotations.Nullable Application getZeze() {
-				return null;
+	public void clientUsesLinkedExtensionsWithoutZeze() throws Exception {
+		for (boolean manualFirst : new boolean[]{true, false}) {
+			try (var generated = new ClientApp(); var manual = new ClientApp()) {
+				var created = generated.createModules(new Class<?>[]{ConcreteClientExtensionModule.class});
+				assertEquals(1, created.length);
+				assertInstanceOf(ConcreteClientExtensionModule.class, created[0]);
+				generated.wireModules();
+				manual.setModules(new ManualClientModule());
+				manual.wireModules();
+				var first = manualFirst ? manual : generated;
+				var second = manualFirst ? generated : manual;
+				first.start();
+				second.start();
+				first.stop();
+				assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.require(BTimerPayload.TYPEID));
+				assertInstanceOf(BTimerPayload.class, ManualClientModule.REGISTRY.require(BTimerPayload.TYPEID));
 			}
+		}
+	}
 
-			@Override
-			protected void onStart() throws Exception {
-				startModules();
-			}
-		};
-		var created = appBase.createModules(new Class<?>[]{ConcreteClientExtensionModule.class});
-		assertEquals(1, created.length);
-		assertInstanceOf(ConcreteClientExtensionModule.class, created[0]);
-		try (appBase) {
-			appBase.wireModules();
-			appBase.start();
-			assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
+	public static class ManualClientModule extends AbstractClientExtensionModule {
+		static final DynamicRegistry REGISTRY =
+				new DynamicRegistry(Schema.dynamicBeanOnly("test.manualClient").extensible().build());
+		public static final Schema.ModuleDef SCHEMA = Schema.module().extend(REGISTRY, BTimerPayload.SCHEMA).build();
+
+		@Override
+		public void Start() {
+			assertInstanceOf(BTimerPayload.class, REGISTRY.create(BTimerPayload.TYPEID));
 		}
 	}
 
@@ -648,7 +664,7 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void appBaseCreateModulesRegistersStaticModuleExtensions() throws Exception {
+	public void moduleCreationPreservesLinkedExtensions() throws Exception {
 		var conf = new Config();
 		conf.setNoDatabase(true);
 		conf.setServiceManager("disable");
@@ -680,12 +696,11 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void extensionsBelongToTheAssemblyThatCapturedThem() throws Exception {
+	public void lateAndInitialTablesShareLinkedExtensions() throws Exception {
 		var assembler = new SchemaAssembler();
 		var first = assembler.assembleRuntime(List.of(new tNodes()), 1);
-		assembler.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
-		first.openTable("shard", tNodes.SCHEMA, pending -> assertFalse(pending.beans().containsKey(PAYLOAD)));
-		assertFalse(first.snapshot().beans().containsKey(PAYLOAD));
+		first.openTable("shard", tNodes.SCHEMA, pending -> assertTrue(pending.beans().containsKey(PAYLOAD)));
+		assertTrue(first.snapshot().beans().containsKey(PAYLOAD));
 		assertTrue(assembler.assemble(List.of(new tNodes())).beans().containsKey(PAYLOAD));
 	}
 
@@ -709,7 +724,7 @@ public class TestComponentSchemas {
 	}
 
 	@Test
-	public void manualSchemaAndExtensionRegistrationCommute() throws Exception {
+	public void manualSchemaAndTableRegistrationCommute() throws Exception {
 		for (boolean manualFirst : new boolean[]{true, false}) {
 			var conf = new Config();
 			conf.setNoDatabase(true);
@@ -721,11 +736,10 @@ public class TestComponentSchemas {
 			db.setDatabaseUrl("manual_order_" + conf.getServerId());
 			app.getDatabases().put("", new DatabaseMemory(null, db));
 			var nodes = new tNodes();
+			if (manualFirst)
+				app.setSchemas(playerSchema("int"));
 			app.addTable("", nodes);
 			try {
-				if (manualFirst)
-					app.setSchemas(playerSchema("int"));
-				app.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 				if (!manualFirst)
 					app.setSchemas(playerSchema("int"));
 				app.assembleAndPrecheckSchema();

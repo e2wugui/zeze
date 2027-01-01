@@ -139,11 +139,10 @@ public class TestDynamicListIncrementalApply {
 		private static final Path changesFile = Path.of("changes.bin");
 
 		public static void main(String[] args) throws Exception {
+			Zeze.Metadata.Schema.builder().extend(Zeze.Builtin.Online.AnyValue.REGISTRY, Order.SCHEMA).build();
 			var writing = args[1].equals("write");
 			var app = newApp(args[0]);
 			try {
-				app.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
-						Zeze.Builtin.Online.AnyValue.REGISTRY, Order.SCHEMA)));
 				app.start();
 				var table = new TableDynamic<Long, BAny>(app, "runtime_dynamic_incremental",
 						TableTemplate.longKey("runtime_dynamic_incremental", BAny.class, BAny::new));
@@ -272,6 +271,7 @@ public class TestDynamicListIncrementalApply {
 		}
 
 		public static void main(String[] args) throws Exception {
+			Zeze.Metadata.Schema.builder().build();
 			var app = newApp(args[0]);
 			try {
 				app.start();

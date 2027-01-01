@@ -4,6 +4,10 @@
 
 *.zeze.pal 和 autokeys 保存跨次运行的发号状态，不能随构建清空。首次切换已有环境时先停止相关进程，将原工作目录的水位和发号库一起迁入空的运行目录，避免覆盖已有状态。同一检出内的测试任务共享工作目录和端口，请勿同时启动多个 Gradle 测试进程。
 
+# Dynamic 类型初始化
+
+普通 JUnit 会话由 `TestEnvLauncherListener` 在并行执行前初始化 `harness.TestSchemas`，Fast 关闭服务环境时仍会初始化。新增测试候选统一在这里组合。`@ForkedJvm` 每个方法使用独立进程，需要开放 Dynamic 持久化或扩展的子进程自行显式 build。普通独立 main 也要在入口组合声明。JMH 中启动应用的基准在 Trial 准备阶段调用 `harness.TestSchemas.initialize()`。
+
 # 自包含测试
 
 在 `ZezeJava` 目录下选择一个任务。三个任务使用相同的 Fast 环境、并行度和断言设置。
@@ -119,7 +123,7 @@ Pop-Location
 python -B Gen/tests/schema_upgrade.py
 ```
 
-升级脚本在临时目录生成多个 demo 版本，分别编译项目的 Schemas 和 Game 类型。框架、组件表和应用分开编译。各版通过独立类加载器在同一 JVM 中依次启动，使用相同的 Memory 数据库与 serverId。验证 Timer 表和独立跨模块表的升级结果，包括增加候选、保留候选、移除唯一候选、只删除一个候选以及修改候选内部的嵌套字段。拒绝升级时对比 V4 快照原始字节。可设置 `ZEZE_TEST_CLASSPATH` 指向已构建的框架和依赖，路径中不能包含 demo 业务类。
+升级脚本在临时目录生成多个 demo 版本，分别编译各版本的 Game 模块声明和候选类型。框架、组件表和应用分开编译。各版本在独立 JVM 中链接一次并依次启动，使用相同的 serverId，通过文件传递真实 V4 快照并恢复到 Memory 数据库。验证 Timer 表和独立跨模块表的升级结果，包括增加候选、保留候选、移除唯一候选、只删除一个候选以及修改候选内部的嵌套字段。拒绝升级时对比 V4 快照原始字节。可设置 `ZEZE_TEST_CLASSPATH` 指向已构建的框架和依赖，路径中不能包含 demo 业务类。
 
 ## JDBC 适配器集成测试
 

@@ -50,7 +50,6 @@ public class TestCHashMapCommitSizeSnapshot {
 			dbConf.setDatabaseUrl("chashmap_commit_size_" + conf.getServerId());
 			conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 			var app = new Application("TestCHashMapCommitSizeSnapshot@" + conf.getServerId(), conf);
-			Zeze.DynamicFixtures.collections(app);
 			var module = new LinkedMap.Module(app);
 			app.start();
 			return new Env(app, module);

@@ -36,6 +36,7 @@ public class RankCommitBench {
 
 	@Setup(Level.Trial)
 	public void setup() throws Exception {
+		harness.TestSchemas.initialize();
 		previousListener = System.getProperty("game.listener");
 		System.setProperty("game.listener", String.valueOf("LISTENER".equals(consumers)));
 		OpRecorder.init(1);

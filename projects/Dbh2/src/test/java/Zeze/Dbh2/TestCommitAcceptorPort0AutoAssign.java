@@ -60,6 +60,7 @@ public class TestCommitAcceptorPort0AutoAssign {
 
 	@Test
 	public void failedOpenAllowsImmediateRetry(@TempDir Path dir) throws Exception {
+		Zeze.Dbh2.Dbh2TestSchemas.initialize();
 		Task.tryInitThreadPool();
 		var commitXml = writeCommitServerConfig(dir, "commit.xml");
 		try (var master = new Dbh2AgentStubSupport.LocalMaster(dir.resolve("master"));

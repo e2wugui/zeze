@@ -58,6 +58,7 @@ public class TestListenerCollectionFailureAfterApply {
 
 	public static class Probe {
 		public static void main(String[] args) throws Exception {
+			Zeze.Metadata.Schema.builder().build();
 			var conf = new Config();
 			conf.setServerId(Integer.parseInt(args[0]));
 			conf.setCheckpointMode(CheckpointMode.valueOf(args[1]));

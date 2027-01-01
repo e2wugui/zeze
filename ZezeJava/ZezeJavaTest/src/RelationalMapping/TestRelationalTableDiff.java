@@ -216,4 +216,134 @@ public class TestRelationalTableDiff {
 			Assertions.assertEquals(4, r.change.getFirst().current().variableId);
 		}
 	}
+
+	@Test
+	public void reconcileHandlesNameReuseAcrossRenameDropAndCrashReplay() {
+		var mapping = new DatabaseRelationalMapping() {
+			@Override
+			public Database.Table openRelationalTable(String name) {
+				throw new UnsupportedOperationException(name);
+			}
+
+			@Override
+			public Map<String, String> getSqlTypeMap() {
+				return Map.of("long", "BIGINT", "int", "INT", "string", "TEXT");
+			}
+		};
+		// 1) 同次升级把 foo(id=1) 改名为 bar，同时新增 foo(id=2) 复用旧列名。
+		var prevRename = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false, new SchemaSnapshot.Field(1, "foo", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var curRename = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false,
+						new SchemaSnapshot.Field(1, "bar", "int"),
+						new SchemaSnapshot.Field(2, "foo", "long")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var renameTable = RelationalSchema.build(curRename, prevRename, mapping, "items");
+		var firstRun = renameTable.reconcile(Set.of("__key", "foo")::contains);
+		Assertions.assertEquals(1, firstRun.change().size());
+		Assertions.assertEquals("foo", firstRun.change().getFirst().previous().name);
+		Assertions.assertEquals("bar", firstRun.change().getFirst().current().name);
+		Assertions.assertEquals(List.of("foo"), firstRun.add().stream().map(c -> c.name).toList());
+		// DDL 成功但发布前崩溃重启：物理列已有 bar 与新 foo，幂等重放计划必须为空。
+		var replay = renameTable.reconcile(Set.of("__key", "bar", "foo")::contains);
+		Assertions.assertTrue(replay.isEmpty());
+
+		// 2) 同次升级删列 foo(id=1) 并新增 foo(id=2)。
+		var curReplace = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false, new SchemaSnapshot.Field(2, "foo", "long")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var replacePlan = RelationalSchema.build(curReplace, prevRename, mapping, "items")
+				.reconcile(Set.of("__key", "foo")::contains);
+		Assertions.assertEquals(List.of("foo"), replacePlan.remove().stream().map(c -> c.name).toList());
+		Assertions.assertEquals(List.of("foo"), replacePlan.add().stream().map(c -> c.name).toList());
+
+		// 3) 链式改名 a->b、b->c 同时新增 a：change 必须按拓扑顺序先 b->c 再 a->b，再 add a。
+		var prevChain = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false,
+						new SchemaSnapshot.Field(1, "a", "int"),
+						new SchemaSnapshot.Field(2, "b", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var curChain = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false,
+						new SchemaSnapshot.Field(1, "b", "int"),
+						new SchemaSnapshot.Field(2, "c", "int"),
+						new SchemaSnapshot.Field(3, "a", "long")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var chainPlan = RelationalSchema.build(curChain, prevChain, mapping, "items")
+				.reconcile(Set.of("__key", "a", "b")::contains);
+		Assertions.assertEquals(List.of("b->c", "a->b"),
+				chainPlan.change().stream().map(p -> p.previous().name + "->" + p.current().name).toList());
+		Assertions.assertEquals(List.of("a"), chainPlan.add().stream().map(c -> c.name).toList());
+	}
+
+	@Test
+	public void reconcileWithoutPreviousDoesNotRebuildPrimaryKey() {
+		var mapping = new DatabaseRelationalMapping() {
+			@Override
+			public Database.Table openRelationalTable(String name) {
+				throw new UnsupportedOperationException(name);
+			}
+
+			@Override
+			public Map<String, String> getSqlTypeMap() {
+				return Map.of("long", "BIGINT", "int", "INT");
+			}
+		};
+		var current = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false, new SchemaSnapshot.Field(1, "count", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var plan = RelationalSchema.build(current, null, mapping, "items")
+				.reconcile(Set.of("__key")::contains);
+		Assertions.assertTrue(plan.healed());
+		Assertions.assertFalse(plan.rebuildPrimaryKey());
+		Assertions.assertEquals(List.of("count"), plan.add().stream().map(c -> c.name).toList());
+	}
+
+	@Test
+	public void olderAppVersionSkipsReverseRelationalDiffAndIdenticalSqlTypeSkipsChange() {
+		var pgMapping = new DatabaseRelationalMapping() {
+			@Override
+			public Database.Table openRelationalTable(String name) {
+				throw new UnsupportedOperationException(name);
+			}
+
+			@Override
+			public Map<String, String> getSqlTypeMap() {
+				return Map.of("long", "bigint", "int", "integer", "byte", "smallint", "short", "smallint");
+			}
+		};
+		var newer = new SchemaSnapshot.Builder().appVersion(2)
+				.addBean(new SchemaSnapshot.Bean("Item", false,
+						new SchemaSnapshot.Field(1, "count", "long"),
+						new SchemaSnapshot.Field(2, "extra", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var older = new SchemaSnapshot.Builder().appVersion(1)
+				.addBean(new SchemaSnapshot.Bean("Item", false, new SchemaSnapshot.Field(1, "count", "int")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var table = RelationalSchema.build(older, newer, pgMapping, "items");
+		Assertions.assertTrue(table.add.isEmpty());
+		Assertions.assertTrue(table.remove.isEmpty());
+		Assertions.assertTrue(table.change.isEmpty());
+		Assertions.assertNull(table.getPreviousKeyColumns());
+
+		var byteSchema = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false, new SchemaSnapshot.Field(1, "level", "byte")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var shortSchema = new SchemaSnapshot.Builder()
+				.addBean(new SchemaSnapshot.Bean("Item", false, new SchemaSnapshot.Field(1, "level", "short")))
+				.addTable(new SchemaSnapshot.Table("items", "long", "Item"))
+				.build();
+		var sameSql = RelationalSchema.build(shortSchema, byteSchema, pgMapping, "items");
+		Assertions.assertTrue(sameSql.change.isEmpty());
+	}
 }

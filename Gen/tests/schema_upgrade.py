@@ -119,7 +119,6 @@ public class Upgrade {
         boolean compatible = first || version.equals("expanded");
         boolean hasOriginal = !version.equals("after") && !version.equals("partial");
         boolean hasSecond = !first && !version.equals("after");
-        var moduleSchema = (Schema.ModuleDef)Class.forName("demo.Game.AbstractModule").getField("SCHEMA").get(null);
         var conf = new Config();
         conf.setServiceManager("disable");
         conf.setServerId(timer ? 711 : 712);
@@ -130,8 +129,6 @@ public class Upgrade {
         var app = new Application("Upgrade", conf);
         if (stored != null)
             app.getDatabase("").requireDirectOperates().saveDataWithSameVersion(key(app), ByteBuffer.Wrap(stored), 0);
-        if (!moduleSchema.extensions().isEmpty())
-            app.registerExtensions(moduleSchema.extensions());
         Zeze.Transaction.Table table = timer ? new Zeze.Builtin.Timer.tNodes() : new store.Store.tRows();
         app.addTable("", table);
         try {
@@ -160,6 +157,7 @@ public class Upgrade {
     }
 
     public static void main(String[] args) throws Exception {
+        Schema.builder().modules(Class.forName("demo.Game.AbstractModule")).build();
         run(true, args[0]);
         run(false, args[0]);
         System.out.println("Timer and cross-module upgrade checks passed");

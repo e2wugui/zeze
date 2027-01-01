@@ -94,11 +94,6 @@ public final class ZezexTestEnv {
 				var server = Game.App.create(loadConfig("server.xml", serverCount, agentPort),
 						serverIdBase + i, 20000 + i);
 				servers.add(server);
-				// 角色定时器测试使用自定义数据，独立运行时也必须由本服声明。
-				server.Zeze.registerExtensions(Zeze.Metadata.Schema.module()
-						.extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, Zeze.Component.TestBean.SCHEMA)
-						.extend(Zeze.Builtin.Timer.OnlineTimerData.REGISTRY, Zeze.Component.TestBean.SCHEMA)
-						.build().extensions());
 				server.start();
 			}
 			for (var link : links)

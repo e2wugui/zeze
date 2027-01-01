@@ -99,6 +99,7 @@ public class TestTakeoverLifecycle {
 	}
 
 	public static void main(String[] args) {
+		Zeze.Metadata.Schema.builder().build();
 		try {
 			if (!args[0].equals("zero-epoch-heal"))
 				throw new IllegalArgumentException(args[0]);

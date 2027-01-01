@@ -107,12 +107,6 @@ public class TestDepartmentTreeManagerGuards {
 		dbConf.setDatabaseUrl("dept_tree_manager_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeManagerGuards" + conf.getServerId(), conf);
-		app.registerExtensions(Zeze.Metadata.Schema.module()
-				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
-						Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
-				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
-						Member.SCHEMA, DepartmentMember.SCHEMA)
-				.build().extensions());
 		// 模块必须在start之前注册（demo.App同序）
 		var linkedMapModule = new LinkedMap.Module(app);
 		departmentTreeModule = new DepartmentTree.Module(app, linkedMapModule);
@@ -170,4 +164,11 @@ public class TestDepartmentTreeManagerGuards {
 			app.stop();
 		}
 	}
+
+	public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
+			.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
+					Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
+			.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
+					Member.SCHEMA, DepartmentMember.SCHEMA)
+			.build();
 }

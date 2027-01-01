@@ -103,12 +103,6 @@ public class TestDepartmentTreeDestroy {
 		dbConf.setDatabaseUrl("dept_tree_destroy_test_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		var app = new Application("TestDepartmentTreeDestroy" + conf.getServerId(), conf);
-		app.registerExtensions(Zeze.Metadata.Schema.module()
-				.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
-						Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
-				.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
-						Member.SCHEMA, DepartmentMember.SCHEMA, CustomMember.SCHEMA)
-				.build().extensions());
 		var linkedMapModule = new LinkedMap.Module(app);
 		departmentTreeModule = new DepartmentTree.Module(app, linkedMapModule);
 		return app;
@@ -246,4 +240,11 @@ public class TestDepartmentTreeDestroy {
 			}
 		}
 	}
+
+	public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
+			.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
+					Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
+			.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
+					Member.SCHEMA, DepartmentMember.SCHEMA, CustomMember.SCHEMA)
+			.build();
 }

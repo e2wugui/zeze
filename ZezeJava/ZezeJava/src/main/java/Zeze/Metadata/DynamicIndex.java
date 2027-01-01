@@ -1,6 +1,7 @@
 package Zeze.Metadata;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.DynamicDef;
@@ -13,7 +14,7 @@ import Zeze.Transaction.TypedSerializable;
 import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
-/** 构造完成后只读。每批扩展在原索引的副本上校验，成功后由注册表发布。 */
+/** 构造完成后只读。全局链接在静态索引的副本上校验。 */
 final class DynamicIndex {
 	private record IdEntry(BeanDef bean,
 						   @Nullable Factory<? extends Bean> beanFactory,
@@ -26,6 +27,7 @@ final class DynamicIndex {
 	private final DynamicDef schema;
 	private final LongHashMap<IdEntry> byId;
 	private final IdentityHashMap<Class<?>, ClassEntry> byClass;
+	private volatile @Nullable HashMap<String, IdEntry> byClassName;
 
 	DynamicIndex(DynamicDef schema) {
 		this.schema = schema;
@@ -41,8 +43,11 @@ final class DynamicIndex {
 		byClass = new IdentityHashMap<>(base.byClass);
 		for (var bean : extensions) {
 			var existing = byId.get(bean.typeId);
-			if (existing == null || existing.bean != bean)
-				add(bean.typeId, bean);
+			if (existing != null && existing.bean == bean)
+				continue;
+			add(bean.typeId, bean);
+			create(bean.typeId);
+			createData(bean.typeId);
 		}
 	}
 
@@ -82,12 +87,18 @@ final class DynamicIndex {
 	}
 
 	@Nullable Bean createBeanByClassName(String className) {
-		for (var it = byId.iterator(); it.moveToNext(); ) {
-			var entry = it.value();
-			if (entry.beanFactory != null && entry.beanFactory.type().getName().equals(className))
-				return entry.beanFactory.checked(entry.bean.typeId);
+		var index = byClassName;
+		if (index == null) {
+			index = new HashMap<>();
+			for (var it = byId.iterator(); it.moveToNext(); ) {
+				var entry = it.value();
+				if (entry.beanFactory != null)
+					index.putIfAbsent(entry.beanFactory.type().getName(), entry);
+			}
+			byClassName = index;
 		}
-		return null;
+		var entry = index.get(className);
+		return entry != null && entry.beanFactory != null ? entry.beanFactory.checked(entry.bean.typeId) : null;
 	}
 
 	void forEach(LongHashMap.LongObjectConsumer<BeanDef> visitor) {

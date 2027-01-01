@@ -169,7 +169,6 @@ public final class GameWorld {
 
 		storage = StorageBackend.configure(cfg, config);
 		zeze = new Application("L2GameSim", config);
-		zeze.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 
 		// Local persistent Timer without SM or Online (production assembly path via ProviderApp).
 		new ProviderApp(zeze);

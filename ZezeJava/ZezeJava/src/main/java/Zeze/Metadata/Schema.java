@@ -2,13 +2,22 @@ package Zeze.Metadata;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import Zeze.IModule;
 import Zeze.Transaction.Bean;
 import Zeze.Transaction.Data;
 import Zeze.Transaction.Table;
 import Zeze.Transaction.TableDynamic;
 import Zeze.Transaction.TypedSerializable;
+import Zeze.Util.LongHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** Immutable generated definitions. References are resolved lazily from class literals. */
@@ -64,6 +73,108 @@ public final class Schema {
 		return new TableDef(new Ref(key), value, version);
 	}
 
+	// 发布后不再写入。构建资格与查询分离，类初始化和用户工厂执行期间不持锁。
+	private record Links(Map<DynamicDef, DynamicIndex> indexes, Map<String, Definition> names) {
+	}
+
+	private static final AtomicBoolean building = new AtomicBoolean();
+	private static volatile @Nullable Links links;
+
+	static boolean registerName(Map<String, Definition> names, Definition def) {
+		var old = names.putIfAbsent(def.name(), def);
+		if (old != null && old != def)
+			throw new IllegalStateException("Conflicting schema definition " + def.name());
+		return old == null;
+	}
+
+	static void checkTypeId(BeanDef bean, @Nullable BeanDef other) {
+		if (other != null)
+			throw new IllegalStateException("Conflicting typeId " + bean.typeId
+					+ " for " + bean.name + " and " + other.name);
+	}
+
+	static void checkLinkedDefinition(Definition def) {
+		var linked = links;
+		if (linked != null && linked.names.getOrDefault(def.name(), def) != def)
+			throw new IllegalStateException("Conflicting schema definition " + def.name());
+	}
+
+	/** 同一份框架类共享一次链接。由部署入口组合所有应用和组件的声明。 */
+	public static Builder builder() {
+		return new Builder();
+	}
+
+	public static final class Builder {
+		private final ModuleBuilder declarations = module();
+
+		private Builder() {
+		}
+
+		public Builder modules(Class<?>... moduleClasses) {
+			for (var type : moduleClasses)
+				addModule(type);
+			return this;
+		}
+
+		public Builder modules(Iterable<? extends IModule> modules) {
+			for (var module : modules)
+				addModule(module.getClass());
+			return this;
+		}
+
+		private void addModule(Class<?> type) {
+			var def = moduleDefOf(type);
+			if (def != null)
+				include(def);
+		}
+
+		public Builder include(ModuleDef module) {
+			declarations.include(module);
+			return this;
+		}
+
+		public Builder extend(DynamicRegistry target, BeanDef... candidates) {
+			declarations.extend(target, candidates);
+			return this;
+		}
+
+		public void build() {
+			if (!building.compareAndSet(false, true))
+				throw new IllegalStateException("Schema build already in progress");
+			try {
+				if (links != null)
+					throw new IllegalStateException("Schema already built");
+				links = link(declarations.build());
+			} finally {
+				building.set(false);
+			}
+		}
+
+		private static Links link(ModuleDef module) {
+			var groups = new IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>>();
+			for (var extension : module.extensions) {
+				var target = extension.target.schema;
+				if (!target.extensible)
+					throw new IllegalArgumentException("Closed dynamic " + target.name);
+				groups.computeIfAbsent(target, ignored -> new LinkedHashSet<>()).add(extension.candidate);
+			}
+			var indexes = new IdentityHashMap<DynamicDef, DynamicIndex>();
+			var names = new HashMap<String, Definition>();
+			var byTypeId = new LongHashMap<BeanDef>();
+			groups.forEach((target, candidates) -> {
+				registerName(names, target);
+				var index = new DynamicIndex(target.staticIndex(), candidates);
+				index.forEach((id, bean) -> {
+					if (registerName(names, bean))
+						checkTypeId(bean, byTypeId.putIfAbsent(bean.typeId, bean));
+				});
+				indexes.put(target, index);
+			});
+			return new Links(Collections.unmodifiableMap(indexes), Map.copyOf(names));
+		}
+	}
+
+	/** 只组合局部声明，不发布到全局索引。 */
 	public static ModuleBuilder module() {
 		return new ModuleBuilder();
 	}
@@ -83,6 +194,11 @@ public final class Schema {
 		private final ArrayList<Extension> extensions = new ArrayList<>();
 
 		private ModuleBuilder() {
+		}
+
+		public ModuleBuilder include(ModuleDef module) {
+			extensions.addAll(module.extensions);
+			return this;
 		}
 
 		public ModuleBuilder extend(DynamicRegistry target, BeanDef... candidates) {
@@ -262,7 +378,15 @@ public final class Schema {
 			this.name = name;
 			this.typeId = typeId;
 			this.factories = factories;
-			this.fields = List.copyOf(fields);
+			var copy = List.copyOf(fields);
+			if (copy.size() > 1) {
+				var seen = HashSet.<Integer>newHashSet(copy.size());
+				for (var field : copy) {
+					if (!seen.add(field.id()))
+						throw new IllegalStateException("Duplicate field " + name + "." + field.id());
+				}
+			}
+			this.fields = copy;
 		}
 
 		@Override
@@ -298,7 +422,25 @@ public final class Schema {
 			return candidates;
 		}
 
-		// 仅缓存声明中的候选。类初始化可能重入注册，先在锁外解析，再发布完整索引。
+		DynamicIndex index() {
+			if (extensible) {
+				var linked = links;
+				if (linked != null) {
+					var index = linked.indexes.get(this);
+					if (index != null)
+						return index;
+				}
+			}
+			return staticIndex();
+		}
+
+		DynamicIndex persistentIndex() {
+			if (extensible && links == null)
+				throw new IllegalStateException("Call Schema.builder().build() before persisting open dynamic " + name);
+			return index();
+		}
+
+		// 仅缓存声明中的候选。类初始化可能重入查询，先在锁外解析，再发布完整索引。
 		DynamicIndex staticIndex() {
 			var index = staticIndex;
 			if (index != null)
@@ -390,7 +532,7 @@ public final class Schema {
 	record Factory<T extends TypedSerializable>(Class<T> type, Supplier<T> create) {
 		T checked(long id) {
 			var value = create.get();
-			if (value.getClass() != type || value.typeId() != id)
+			if (value == null || value.getClass() != type || value.typeId() != id)
 				throw new IllegalStateException("Invalid dynamic factory " + type + " typeId=" + id);
 			return value;
 		}
@@ -433,6 +575,16 @@ public final class Schema {
 	}
 
 	public static @Nullable ModuleDef moduleDefOf(Class<?> moduleClass) {
-		return findStatic(moduleClass, "SCHEMA", ModuleDef.class);
+		var def = findStatic(moduleClass, "SCHEMA", ModuleDef.class);
+		if (def == null) {
+			// getField 只查公开字段，避免误把不可见的声明当作无元数据模块。
+			try {
+				moduleClass.getDeclaredField("SCHEMA");
+				throw new IllegalStateException("Expected public static final ModuleDef SCHEMA on " + moduleClass.getName());
+			} catch (NoSuchFieldException ignored) {
+				return null;
+			}
+		}
+		return def;
 	}
 }

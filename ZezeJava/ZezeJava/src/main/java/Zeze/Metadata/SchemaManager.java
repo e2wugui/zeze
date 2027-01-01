@@ -1,6 +1,5 @@
 package Zeze.Metadata;
 
-import java.util.ArrayList;
 import java.util.List;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
@@ -13,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 /** 编排元数据装配、兼容预检、物理表备份与 CAS 发布。调用方负责串行与启动锁。 */
 public final class SchemaManager {
 	private static final Logger logger = LogManager.getLogger(SchemaManager.class);
+	private static final int MAX_PUBLISH_RETRIES = 128;
 
 	public record StoredData(IByteBuffer data, long version) {
 	}
@@ -35,11 +35,10 @@ public final class SchemaManager {
 	}
 
 	private final Store store;
-	private boolean explicitlyConfigured;
-	private final ArrayList<Schema.Extension> pendingExtensions = new ArrayList<>();
 	private volatile SchemaAssembler assembler = new SchemaAssembler();
 	private volatile @Nullable SchemaRuntime runtime;
 	private volatile @Nullable SchemaSnapshot lastReadSchema;
+	private volatile boolean upgradeSkipped;
 
 	public SchemaManager(Store store) {
 		this.store = store;
@@ -55,40 +54,40 @@ public final class SchemaManager {
 		return lastReadSchema;
 	}
 
-	public void registerExtensions(List<Schema.Extension> definitions) {
-		pendingExtensions.addAll(definitions);
-		explicitlyConfigured = true;
-	}
-
-	/** 生成的 Bean/Data 共用进程级类型索引。应用构造成功且开始启动后才整批发布。 */
-	public void activateExtensions() {
-		if (!pendingExtensions.isEmpty()) {
-			assembler.registerExtensions(pendingExtensions);
-			pendingExtensions.clear();
-		}
+	/** 最近一次 prepare 是否因当前应用版本早于库内元数据版本而跳过升级。 */
+	public boolean isUpgradeSkipped() {
+		return upgradeSkipped;
 	}
 
 	public void setManual(SchemaSnapshot manual) {
 		long appVersion = store.appVersion();
 		if (manual.appVersion() != appVersion)
 			manual = manual.toBuilder().appVersion(appVersion).build();
-		assembler = assembler.withManual(manual);
-		explicitlyConfigured = true;
+		assembler = new SchemaAssembler(manual);
 		runtime = null;
 	}
 
 	public void prepare(Iterable<? extends Table> tables) throws Exception {
-		activateExtensions();
 		var next = assembler.assembleRuntime(tables, store.appVersion());
 		var snapshot = next.snapshot();
 		// 仅首次且没有任何声明时跳过。显式空声明和所有表暂时缺席都需要检查历史。
-		if (runtime == null && !explicitlyConfigured && snapshot.tables().isEmpty())
+		if (runtime == null && assembler.manual() == null && snapshot.tables().isEmpty()) {
+			upgradeSkipped = false;
 			return;
+		}
 		runtime = next;
 		lastReadSchema = null;
+		upgradeSkipped = false;
 		var previous = readSchema().snapshot();
 		lastReadSchema = previous;
-		checkAndBackup(previous, snapshot);
+		if (previous != null && SchemaCompatibility.isOlderAppVersion(snapshot, previous)) {
+			SchemaCompatibility.verifyRollback(previous, snapshot);
+			upgradeSkipped = true;
+			logger.info("Skipping schema upgrade for older app version with matching schema");
+			return;
+		}
+		if (previous != null)
+			backupTables(SchemaCompatibility.precheck(previous, snapshot, store.allowReuseVariableIdWithSameType()));
 	}
 
 	/**
@@ -136,16 +135,14 @@ public final class SchemaManager {
 		}
 	}
 
-	private static boolean olderAppVersion(SchemaSnapshot current, @Nullable SchemaSnapshot previous) {
-		if (previous == null || Long.compareUnsigned(current.appVersion(), previous.appVersion()) >= 0)
-			return false;
-		logger.info("Skipping schema upgrade for older app version");
-		return true;
-	}
-
 	private void checkAndBackup(@Nullable SchemaSnapshot previous, SchemaSnapshot schemas) throws Exception {
-		if (previous == null || olderAppVersion(schemas, previous))
+		if (previous == null)
 			return;
+		if (SchemaCompatibility.isOlderAppVersion(schemas, previous)) {
+			SchemaCompatibility.verifyRollback(previous, schemas);
+			logger.info("Skipping schema upgrade for older app version with matching schema");
+			return;
+		}
 		backupTables(SchemaCompatibility.precheck(previous, schemas, store.allowReuseVariableIdWithSameType()));
 	}
 
@@ -156,18 +153,27 @@ public final class SchemaManager {
 	}
 
 	private void publish(SchemaSnapshot schemas) throws Exception {
-		while (true) {
+		for (int attempt = 0; attempt < MAX_PUBLISH_RETRIES; attempt++) {
 			var stored = readSchema();
-			if (olderAppVersion(schemas, stored.snapshot()))
+			var previous = stored.snapshot();
+			if (previous != null && SchemaCompatibility.isOlderAppVersion(schemas, previous)) {
+				SchemaCompatibility.verifyRollback(previous, schemas);
+				logger.info("Skipping schema publish for older app version with matching schema");
 				return;
+			}
 			// CAS 冲突后重新读取并合并历史，不重复备份已打开的表。
-			var result = SchemaCompatibility.checkAndMerge(stored.snapshot(), schemas,
+			var result = SchemaCompatibility.checkAndMerge(previous, schemas,
 					store.allowReuseVariableIdWithSameType());
 			if (!result.changed())
 				return;
 			var newData = SchemaCodecV4.encode(result.snapshot());
 			if (store.compareAndSave(newData, stored.version()))
 				return;
+			Thread.onSpinWait();
 		}
+		var desc = store.description();
+		throw new IllegalStateException(desc.isEmpty()
+				? "Failed to publish schemas after " + MAX_PUBLISH_RETRIES + " CAS retries"
+				: "Failed to publish schemas for " + desc + " after " + MAX_PUBLISH_RETRIES + " CAS retries");
 	}
 }

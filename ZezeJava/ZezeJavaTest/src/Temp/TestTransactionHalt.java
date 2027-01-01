@@ -38,6 +38,7 @@ public class TestTransactionHalt {
 	}
 
 	public static void main(String[] args) throws Exception {
+		Zeze.DynamicFixtures.demoSchemas().build();
 		var cfg = Config.load("zeze.xml");
 		// 不要ServiceManager.Agent。
 		var sm = cfg.getServiceConf("Zeze.Services.ServiceManager.Agent");

@@ -75,6 +75,8 @@ public class TestTakeoverFence {
 	}
 
 	public static void main(String[] args) {
+		Zeze.Metadata.Schema.builder()
+				.extend(Zeze.Builtin.Collections.Queue.QueueValue.REGISTRY, BMyBean.SCHEMA).build();
 		var scenario = args[0];
 		try {
 			if (scenario.equals("tombstone-revival")) {
@@ -92,7 +94,6 @@ public class TestTakeoverFence {
 	private static void fenceAndExit(String scenario) throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 600_000);
 		var app = new Application("TestTakeoverFence", conf);
-		Zeze.DynamicFixtures.collections(app);
 		// Timer必须在app.start()前构造以注册表，由测试手动启动与停止。
 		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		var takeover = app.getTakeover();
@@ -176,7 +177,6 @@ public class TestTakeoverFence {
 	private static void tombstoneRevival() throws Exception {
 		var conf = TakeoverTestEnv.newConf("on", 600_000, 600_000);
 		var app = new Application("TestTakeoverFenceRevival", conf);
-		Zeze.DynamicFixtures.collections(app);
 		// Timer必须先于app.start()构造（表注册要在数据库打开前完成），start后再手动启动。
 		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		var takeover = app.getTakeover();

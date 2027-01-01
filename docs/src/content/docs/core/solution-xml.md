@@ -166,18 +166,24 @@ Java 动态包装类必须使用合法的 Java 类型名，不能以数字开头
 
 Java 元数据位于 `Zeze.Metadata` 包。生成的 `Schema` 声明描述类型，`SchemaAssembler` 从已注册的持久化表装配结构，`SchemaSnapshot` 保存某一时刻的不可变结构。项目不再生成 `demo.Schemas` 一类的汇总类。升级时请重新生成并编译框架、组件与应用，移除手动构造项目 `Schemas` 的代码。
 
-Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。例如，`TimerCustomData.SCHEMA` 保存内置候选声明，`TimerCustomData.REGISTRY` 提供编号查找、构造和按历史类名查找的能力。模块和组件使用 `Schema.module().extend(TimerCustomData.class, BTimerPayload.class).build()` 构建不可变的 `ModuleDef`。一次 `extend` 可传入多个候选类，注册时才解析目标的 `REGISTRY` 和候选的 `SCHEMA`。使用生成的应用启动时，`AbstractApp` 构造器调用 `AppBase.createModules` 在创建模块前收集扩展声明。应用启动或显式执行 Schema 预检时才发布到进程级类型索引。需要这些扩展的编解码操作应放在模块启动之后。手动启动时可调用 `zeze.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions())`，再注册表并启动应用。
+Java 在生成的 Bean、BeanKey、动态包装类、参与检查的持久化表、模块和组件中提供 `public static final SCHEMA`。模块通过 `Schema.module().extend(TimerCustomData.REGISTRY, BTimerPayload.SCHEMA).build()` 构造不可变的 `ModuleDef`。局部声明可用 `include` 组合，声明本身不会改变类型关系。
 
-手写候选类也需要声明 `public static final Schema.BeanDef SCHEMA`。手动注册时使用 `zeze.registerExtensions(Schema.module().extend(TimerCustomData.class, MyPayload.class).build().extensions())`，并在应用启动前完成注册。
-
-每个 Java 动态包装类的静态 `REGISTRY` 共享已注册的扩展。独立编解码可先注册一次模块扩展，之后跨线程、事务内外都可直接编解码。重复注册同一定义是幂等的，冲突定义会被拒绝。应用停止不会注销类型。不同版本若需要同时运行，请隔离包括框架动态包装类在内的类加载器，或使用不同进程。
+由部署入口一次性组合所有应用和组件。以下示例包含两个应用、Provider 使用的 SafeBatch 组件和手写候选。手写候选需提供 `public static final Schema.BeanDef SCHEMA`。
 
 ```java
-DynamicRegistry.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
-timer.decode(bytes);
+Schema.builder()
+    .modules(AppA.moduleClasses())
+    .modules(AppB.moduleClasses())
+    .include(SafeBatch.SCHEMA)
+    .extend(TimerCustomData.REGISTRY, MyPayload.SCHEMA)
+    .build();
 ```
 
-V4 快照只收集本项目和组件显式声明且从持久化表可达的候选。共享同一数据空间的应用应声明完整一致的候选集合，不能依赖其他应用恰好注册的类型写入数据库。离线检查可调用 `SchemaCompatibility.checkAndMerge(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
+旧的应用、装配器和 Registry 注册调用都应移到入口。通常在创建 App 前链接。手工装配可传入 `app.getModules().values()`，此时构造、注册和初始化阶段只能使用静态候选。独立编解码和无 Application 的客户端也遵循同一规则。默认有数据库的应用会安装 Queue，其表包含开放 Dynamic，即使没有扩展也需要在启动前执行 `Schema.builder().build()`。
+
+同一 Builder 内的重复声明会去重。全部校验成功后一次发布，失败可以修正重试。并发、重入或再次构建会报错。应用停止不会注销类型。共享父加载器中定义的 `Zeze.Metadata.Schema` 的应用也共享类型。需要不同版本时使用独立进程，或隔离包括框架在内的类加载器。
+
+`TimerCustomData.REGISTRY` 的运行时查找和 V4 装配使用相同的候选索引。每个应用仅从已注册持久化表遍历可达定义。跨进程共享持久化表时，各入口也应组合一致的候选集合。离线检查可调用 `SchemaCompatibility.checkAndMerge(previous, current, allowReuse)`，返回值的 `snapshot()` 包含已删除字段及缺席表的历史依赖，输入保持不变。
 
 删除 XML 的 `preserveUnknown` 属性。原来显式设置为 `false` 的开放类型也会保留未知值。Java 的 Bean 和 Data 在完整二进制读取或整体替换时保留未知编号和原始内容，支持复制、互转和原样编码。用 `isUnknown()` 和 `getTypeId()` 判断状态。访问未知内容会抛出 `UnknownDynamicTypeException`，不能主动写入未知编号或 `RawBean`。无法解释的增量编辑需要重新加载完整值。封闭类型拒绝未知编号。JSON 和 SQL 的 JSON 字段不能透明转发未知二进制内容，遇到未知类型会失败。此二进制保留约定仅适用于 Java 普通事务 Bean 及其 Data。C++、TypeScript、Python 和 confcs 读取未声明的非零编号时会报错，调用方应保留原始消息，升级后再读取。
 
@@ -187,11 +193,10 @@ Queue 和 LinkedMap 在返回或移除元素前校验载荷。Rank 不允许未�
 
 #### 装配、读取与升级
 
-离线装配时显式注册需要的模块扩展。下面的 `previous` 是从数据库读取的历史快照，首次运行时传入 `null`。
+离线工具也在入口完成一次全局链接。下面的 `previous` 是从数据库读取的历史快照，首次运行时传入 `null`。
 
 ```java
 var assembler = new SchemaAssembler();
-assembler.registerExtensions(demo.Game.AbstractModule.SCHEMA.extensions());
 var current = assembler.assemble(zeze.getTables().values());
 var result = SchemaCompatibility.checkAndMerge(previous, current, allowReuse);
 var bytes = SchemaCodecV4.encode(result.snapshot());
@@ -199,17 +204,17 @@ var restored = SchemaCodecV4.decode(bytes);
 var table = RelationalSchema.build(current, previous, mapping, tableName);
 ```
 
-应用只需在启动前注册表和扩展。`Application` 持有默认数据库锁，`SchemaManager` 在开表前预检并备份。已注册的持久化表在实际注册库中备份，内存表跳过备份。DDL 成功后再合并历史并发布。发布结果可包含当前应用没有打开的表。`result.changed()` 表示合并后的完整内容是否与数据库记录不同。内容相同会跳过写入，CAS 冲突时重新读取、校验和合并。
+应用在启动前注册表。`Application` 持有默认数据库锁，`SchemaManager` 在开表前预检并备份。已注册的持久化表在实际注册库中备份，内存表跳过备份。DDL 成功后再合并历史并发布。发布结果可包含当前应用没有打开的表。`result.changed()` 表示合并后的完整内容是否与数据库记录不同。内容相同会跳过写入，CAS 冲突时重新读取、校验和合并。
 
 框架开表时用 `getSchemaSnapshot()` 读取当前装配，用 `getStoredSchema()` 读取最近一次预检或发布时读到的历史结构。两者都可能为 `null`。已移除旧别名 `getSchemas()`。
 
 检查主键兼容性时，框架会追踪表主键、容器键和嵌套字段。历史表暂时缺席时，其仍在使用的键也受保护。仍承担键角色的类型不能删除字段或改变 BeanKey 标记。仅作为普通值使用的 BeanKey 遵循值字段的兼容规则。
 
-动态开表请调用 `zeze.openDynamicTable(...)`。每个 `SchemaRuntime` 保留独立的定义索引和快照缓存，固定使用创建时的扩展集合。此后向装配器注册的扩展仅影响新装配。同一运行时若有开表操作正在进行，并发或重入的 `openTable` 会抛出 `IllegalStateException`。开表回调收到本次增量，回调成功后才安装它。之前取得的快照始终保持原样，需要新表时请重新取得快照。
+动态开表请调用 `zeze.openDynamicTable(...)`。每个 `SchemaRuntime` 保留独立的定义索引和快照缓存，动态开表和首次装配使用相同的全局候选。同一运行时若有开表操作正在进行，并发或重入的 `openTable` 会抛出 `IllegalStateException`。开表回调收到本次增量，回调成功后才安装它。之前取得的快照始终保持原样，需要新表时请重新取得快照。
 
 #### 手写结构迁移
 
-`Application.setSchemas` 已收为包内测试入口。旧工程升级时请重新生成代码，移除应用中的 `setSchemas` 调用。手写持久化表需声明静态 `SCHEMA`，在启动前注册表和所需扩展。验证移除扩展的升级时，请使用未注册该扩展的新应用读取同一数据库。
+`Application.setSchemas` 已收为包内测试入口。旧工程升级时请重新生成代码，移除应用中的 `setSchemas` 调用。手写持久化表需声明静态 `SCHEMA`，在启动前注册表。验证移除扩展的升级时，请启动独立 JVM，以新声明读取旧库或保存的 V4 快照。
 
 离线装配可用 `SchemaSnapshot.Builder` 构造手写定义，再传给 `new SchemaAssembler(manual)`。字段、Bean、表和所有索引均只读。用 `snapshot.toBuilder()` 追加定义不会改变原快照。
 
@@ -582,7 +587,7 @@ public static App create(Config config) throws Exception {
 
 private App(Config config) throws Exception {
     super(config);
-    // 在此创建 Provider、注册扩展并完成自定义字段赋值。
+    // 在此创建 Provider 并完成自定义字段赋值。
     wireModules();
 }
 

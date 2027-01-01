@@ -26,6 +26,7 @@ public class ConflictBench {
 
 	@Setup(Level.Trial)
 	public void setup() throws Exception {
+		harness.TestSchemas.initialize();
 		var conf = new Config();
 		conf.setServiceManager("disable");
 		conf.setServerId(10991);

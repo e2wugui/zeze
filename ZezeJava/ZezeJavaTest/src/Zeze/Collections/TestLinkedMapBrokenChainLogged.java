@@ -90,7 +90,6 @@ public class TestLinkedMapBrokenChainLogged {
 		dbConf.setDatabaseUrl("linkedmap_broken_" + conf.getServerId());
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		app = new Application("linkedmap_broken_app_" + conf.getServerId(), conf);
-		Zeze.DynamicFixtures.collections(app);
 		linkedMapModule = new LinkedMap.Module(app);
 		app.start();
 

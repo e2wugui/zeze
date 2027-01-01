@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 public class TestMemoryTable {
 	@Test
 	public void test() throws Exception {
+		Zeze.Metadata.Schema.builder().build();
 		var config = new Config();
 		config.setServiceManager("disable");
 		config.setTakeoverMode("off");

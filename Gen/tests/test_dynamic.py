@@ -238,6 +238,12 @@ class DynamicTest(unittest.TestCase):
         component = (old / "src/check/Store/AbstractStore.java").read_text()
         self.assertIn("Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module().build();", component)
         self.assertNotIn(".table(", component)
+        extended = self.generate(payload, projects, extra=extra.replace(
+            '<bean name="Record">', '<extend ref="Zeze.Builtin.Timer.TimerCustomData">'
+            '<value bean="Record"/></extend><bean name="Record">'))
+        component = (extended / "src/check/Store/AbstractStore.java").read_text()
+        self.assertIn(".extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, check.Store.Record.SCHEMA)", component)
+        self.assertNotIn("registerExtensions(", component)
         self.assertFalse((old / "out/check/Schemas.java").exists())
         self.assertFalse((new / "out/check/Schemas.java").exists())
         module_before = (old / "out/check/Demo/AbstractModule.java").read_text()

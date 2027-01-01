@@ -43,8 +43,6 @@ final class ArchOnlineTestEnv extends AppBase {
 		var providerApp = new ProviderApp(zeze);
 		online = new Online(providerApp);
 		socket = new SinkSocket(online.providerApp.providerService);
-		zeze.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
-				Zeze.Builtin.Online.AnyValue.REGISTRY, Zeze.Builtin.Online.BNotify.SCHEMA)));
 		zeze.start();
 	}
 

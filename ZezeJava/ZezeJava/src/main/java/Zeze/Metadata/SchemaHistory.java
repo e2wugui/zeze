@@ -88,8 +88,7 @@ final class SchemaHistory {
 		for (var fields : List.of(bean.fields(), bean.deletedFields())) {
 			for (var field : fields.values()) {
 				pending.add(field.typeName());
-				if (!field.keyName().isEmpty())
-					pending.addAll(List.of(field.keyName().split(",")));
+				pending.addAll(field.keyNames());
 				pending.add(field.valueName());
 				pending.addAll(field.dynamicBeans().values());
 			}

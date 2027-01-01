@@ -19,7 +19,6 @@ public class TestTakeoverLateQueue {
 	@SuppressWarnings("unchecked")
 	public void aLateScopeRecoversAnExistingLeaseTombstoneAndRepeatedTransferIsIdempotent() throws Exception {
 		var app = new Application("TakeoverLateQueue", TakeoverTestEnv.newConf("on", 600_000, 600_000));
-		Zeze.DynamicFixtures.collections(app);
 		try {
 			app.start();
 			app.getQueueModule().open("register-value", BMyBean.class);

@@ -736,56 +736,64 @@ public final class DatabasePostgreSQL extends DatabaseJdbc implements DatabaseRe
 			if (plan.healed())
 				logger.info("tryAlter heal {} : {} column(s) missing physically", name, plan.add().size());
 
-			var sb = new StringBuilder();
-			var renames = new ArrayList<StringBuilder>();
-
-			sb.append("ALTER TABLE ").append(name);
+			// 同一事务内按 DROP/ALTER TYPE -> RENAME -> ADD 顺序执行，允许同次升级复用旧列名。
+			var dropAndAlter = new StringBuilder();
+			var renames = new ArrayList<String>();
 			var first = true;
-			for (var c : plan.add()) {
-				if (first)
-					first = false;
-				else
-					sb.append(", ");
-				sb.append(" ADD COLUMN ").append(c.name).append(' ').append(c.sqlType);
-			}
 			for (var c : plan.remove()) {
-				if (first)
+				if (first) {
+					dropAndAlter.append("ALTER TABLE ").append(name);
 					first = false;
-				else
-					sb.append(", ");
-				sb.append(" DROP COLUMN ").append(c.name);
+				} else
+					dropAndAlter.append(", ");
+				dropAndAlter.append(" DROP COLUMN ").append(c.name);
 			}
 			for (var pair : plan.change()) {
-				if (first)
-					first = false;
-				else
-					sb.append(", ");
-				// 先改类型
 				var prev = pair.previous();
 				var c = pair.current();
-				sb.append(" ALTER COLUMN ").append(prev.name).append(" TYPE ").append(c.sqlType);
-				// 再rename（mysql可以一起修改）
+				if (!prev.sqlType.equals(c.sqlType)) {
+					if (first) {
+						dropAndAlter.append("ALTER TABLE ").append(name);
+						first = false;
+					} else
+						dropAndAlter.append(", ");
+					dropAndAlter.append(" ALTER COLUMN ").append(prev.name).append(" TYPE ").append(c.sqlType);
+				}
 				if (!prev.name.equals(c.name)) {
-					var rename = new StringBuilder();
-					renames.add(rename);
-					rename.append("ALTER TABLE ").append(name)
-							.append(" RENAME COLUMN ").append(prev.name).append(" TO ").append(c.name);
+					renames.add("ALTER TABLE " + name + " RENAME COLUMN " + prev.name + " TO " + c.name);
 				}
 			}
-			// 需要独立语句。
-			var sql = sb.toString();
-			logger.info("tryAlter {}", sql);
+			String addSql = null;
+			if (!plan.add().isEmpty()) {
+				var addSb = new StringBuilder("ALTER TABLE ").append(name);
+				for (int i = 0; i < plan.add().size(); i++) {
+					if (i > 0)
+						addSb.append(", ");
+					var c = plan.add().get(i);
+					addSb.append(" ADD COLUMN ").append(c.name).append(' ').append(c.sqlType);
+				}
+				addSql = addSb.toString();
+			}
 
 			try (var conn = requireDataSource().getConnection()) {
 				conn.setAutoCommit(false);
-				try (var ps = conn.prepareStatement(sql)) {
-					ps.executeUpdate();
+				if (!dropAndAlter.isEmpty()) {
+					var sql = dropAndAlter.toString();
+					logger.info("tryAlter {}", sql);
+					try (var ps = conn.prepareStatement(sql)) {
+						ps.executeUpdate();
+					}
 				}
-				for (var rename : renames) {
-					var renameSql = rename.toString();
+				for (var renameSql : renames) {
 					logger.info("tryAlter {}", renameSql);
 					try (var psRename = conn.prepareStatement(renameSql)) {
 						psRename.executeUpdate();
+					}
+				}
+				if (addSql != null) {
+					logger.info("tryAlter {}", addSql);
+					try (var psAdd = conn.prepareStatement(addSql)) {
+						psAdd.executeUpdate();
 					}
 				}
 				// primary key TODO 优化：确实发生了变化才重建。

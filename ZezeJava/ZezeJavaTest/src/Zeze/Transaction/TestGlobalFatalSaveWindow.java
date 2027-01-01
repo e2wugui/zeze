@@ -118,6 +118,7 @@ public class TestGlobalFatalSaveWindow {
 	}
 
 	public static void main(String[] args) throws Exception {
+		Zeze.Metadata.Schema.builder().build();
 		Task.tryInitThreadPool();
 		var global = new GlobalCoordinatorServer();
 		global.start(InetAddress.getLoopbackAddress(), 0, new Config());

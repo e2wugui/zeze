@@ -54,8 +54,6 @@ public class TestRankMergeSnapshotIndependent {
 		rank = new Rank(zeze);
 		rank.Register();
 		rank.setFuncConcurrentLevel(t -> 2); // 多段归并路径
-		zeze.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
-				Zeze.Builtin.Game.Rank.RankPayload.REGISTRY, CountedValue.SCHEMA)));
 		zeze.start();
 	}
 

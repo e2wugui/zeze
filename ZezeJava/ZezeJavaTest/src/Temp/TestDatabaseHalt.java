@@ -15,6 +15,7 @@ public class TestDatabaseHalt {
 
 	@SuppressWarnings({"InfiniteLoopStatement", "CallToPrintStackTrace"})
 	public static void main(String[] args) throws Exception {
+		Zeze.Metadata.Schema.builder().build();
 		Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
 			//noinspection CallToPrintStackTrace
 			e.printStackTrace();

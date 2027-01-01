@@ -20,6 +20,7 @@ import harness.TableTemplate;
 public final class WriteChanges {
 
     public static void main(String[] args) throws Exception {
+        Zeze.Metadata.Schema.builder().build();
         var config = new Config();
         config.setServiceManager("disable");
         config.setTakeoverMode("off");

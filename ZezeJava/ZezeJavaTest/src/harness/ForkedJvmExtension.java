@@ -34,6 +34,10 @@ public final class ForkedJvmExtension implements InvocationInterceptor {
 	private static boolean childProcess;
 	private static String childTest = "";
 
+	static boolean isChildProcess() {
+		return childProcess;
+	}
+
 	@Override
 	public void interceptBeforeAllMethod(Invocation<Void> invocation, ReflectiveInvocationContext<Method> method,
 			ExtensionContext context) throws Throwable {
