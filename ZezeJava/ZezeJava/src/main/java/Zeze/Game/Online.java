@@ -11,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.Beans.BSend;
 import Zeze.Arch.Gen.GenModule;
@@ -137,8 +136,8 @@ public class Online extends AbstractOnline {
 		long call(long sender, long target, @Nullable Binary parameter) throws Exception;
 	}
 
-	protected static Online create(AppBase app) {
-		return GenModule.createRedirectModule(Online.class, app);
+	protected static Online create(ProviderApp provider) {
+		return GenModule.createRedirectModule(Online.class, provider);
 	}
 
 	public TimerRole getTimerRole() {
@@ -158,31 +157,30 @@ public class Online extends AbstractOnline {
 	}
 
 	// load redirect 使用这个构造函数。
-	protected Online(AppBase app) {
-		super("", app.requireZeze().getConfig());
-		var zeze = app.requireZeze();
+	protected Online(ProviderApp provider) {
+		super("", provider.zeze.getConfig());
 		loginEvents = new EventDispatcher("Online.Login");
 		reloginEvents = new EventDispatcher("Online.Relogin");
 		logoutEvents = new EventDispatcher("Online.Logout");
 		localRemoveEvents = new EventDispatcher("Online.Local.Remove");
 		linkBrokenEvents = new EventDispatcher("Online.LinkBroken");
 
-		providerApp = zeze.requireRedirect().providerApp;
+		providerApp = provider;
 		RegisterProtocols(providerApp.providerService);
 		RegisterZezeTables(providerApp.zeze);
 		timerRole = new TimerRole(this);
 	}
 
 	// 创建新的OnlineSet使用这个构造函数。独立OnlineSet不装载redirect子类。
-	private Online(AppBase app, String name) {
-		super(name, app.requireZeze().getConfig());
+	private Online(ProviderApp provider, String name) {
+		super(name, provider.zeze.getConfig());
 		loginEvents = new EventDispatcher("Online.Login");
 		reloginEvents = new EventDispatcher("Online.Relogin");
 		logoutEvents = new EventDispatcher("Online.Logout");
 		localRemoveEvents = new EventDispatcher("Online.Local.Remove");
 		linkBrokenEvents = new EventDispatcher("Online.LinkBroken");
 
-		providerApp = app.requireZeze().requireRedirect().providerApp;
+		providerApp = provider;
 		RegisterZezeTables(providerApp.zeze);
 		timerRole = new TimerRole(this);
 	}
@@ -194,14 +192,12 @@ public class Online extends AbstractOnline {
 	 * @param name 在线集合名字
 	 * @return 返回新建的在线集合实例。返回值可以保存下来。
 	 */
-	protected Online createOnlineSet(AppBase app, String name) throws Exception {
+	protected Online createOnlineSet(String name) throws Exception {
 		if (name.isEmpty())
 			throw new IllegalArgumentException("empty name");
 		if (this != getProviderWithOnline().getOnline())
 			throw new IllegalStateException("must be called by default online");
-		var online = new Online(app, name);
-		online.Initialize(app);
-		return online;
+		return new Online(providerApp, name);
 	}
 
 	public ProviderWithOnline getProviderWithOnline() {

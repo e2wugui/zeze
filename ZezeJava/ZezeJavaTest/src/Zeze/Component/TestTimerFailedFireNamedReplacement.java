@@ -49,7 +49,7 @@ public class TestTimerFailedFireNamedReplacement {
 		final CountDownLatch releaseCleanup = new CountDownLatch(1);
 
 		CleanupGateTimer(Application app) {
-			super(new TakeoverTestEnv.TestAppBase(app));
+			super(app);
 		}
 
 		@Override

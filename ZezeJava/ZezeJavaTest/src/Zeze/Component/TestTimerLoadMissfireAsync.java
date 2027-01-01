@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.Timer.BIndex;
 import Zeze.Builtin.Timer.BNode;
@@ -65,12 +64,7 @@ public class TestTimerLoadMissfireAsync {
 		conf.setTakeoverMode("off");
 		app = new Application("TestTimerLoadMissfireAsync", conf);
 		// Timer模块必须在start之前注册（demo.App同序）；AccessibleTimer暴露protected表访问。
-		timer = new TakeoverTestEnv.AccessibleTimer(new AppBase() {
-			@Override
-			public Application getZeze() {
-				return app;
-			}
-		});
+		timer = new TakeoverTestEnv.AccessibleTimer(app);
 		app.start();
 		timer.loadCustomClassAnd(); // 初始化nodeId/timerId/timerSerial AutoKey（demo.App同型调用）
 	}

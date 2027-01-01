@@ -40,10 +40,9 @@ final class ArchOnlineTestEnv extends AppBase {
 		database.setDatabaseUrl("arch_online_behavior_" + serverId);
 		conf.getDatabaseConfMap().put("", database);
 		zeze = new Application("ArchOnlineTest" + serverId, conf);
-		new ProviderApp(zeze);
-		online = new Online(this);
+		var providerApp = new ProviderApp(zeze);
+		online = new Online(providerApp);
 		socket = new SinkSocket(online.providerApp.providerService);
-		zeze.initialize(this);
 		zeze.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
 				Zeze.Builtin.Online.AnyValue.REGISTRY, Zeze.Builtin.Online.BNotify.SCHEMA)));
 		zeze.start();

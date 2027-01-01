@@ -5,7 +5,6 @@ import java.lang.reflect.Field;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
-import Zeze.AppBase;
 import Zeze.Arch.ProviderApp;
 import Zeze.Application;
 import Zeze.Builtin.Timer.BAccountClientId;
@@ -53,27 +52,14 @@ public class TestOfflineTimerBookkeeping {
 
 	// Arch/Game Online的protected构造（load redirect入口）以命名子类放开，构造内为纯内存注册。
 	private static final class TestArchOnline extends Zeze.Arch.Online {
-		TestArchOnline(AppBase app) {
-			super(app);
+		TestArchOnline(ProviderApp providerApp) {
+			super(providerApp);
 		}
 	}
 
 	private static final class TestGameOnline extends Zeze.Game.Online {
-		TestGameOnline(AppBase app) {
-			super(app);
-		}
-	}
-
-	private static final class TestAppBase extends AppBase {
-		private final Application zeze;
-
-		TestAppBase(Application zeze) {
-			this.zeze = zeze;
-		}
-
-		@Override
-		public Application getZeze() {
-			return zeze;
+		TestGameOnline(ProviderApp providerApp) {
+			super(providerApp);
 		}
 	}
 
@@ -104,13 +90,11 @@ public class TestOfflineTimerBookkeeping {
 			conf.setTakeoverScanPeriod(600_000);
 
 			zeze = new Application(name, conf);
-			var providerApp = new ProviderApp(zeze); // fake ProviderApp：建立zeze.redirect，initialize创建App自有Timer
-			var appBase = new TestAppBase(zeze);
-			zeze.initialize(appBase);
+			var providerApp = new ProviderApp(zeze);
 
 			// 真实 Arch Online + TimerAccount。
 			// Online必须在zeze.start()之前构造：其表在start时open。
-			archOnline = new TestArchOnline(appBase);
+			archOnline = new TestArchOnline(providerApp);
 			// 先装账号，再装角色。只构造 TimerAccount 不能让真实 OfflineHandle 找到它。
 			timer = zeze.getTimer();
 			var implField = ProviderApp.class.getDeclaredField("providerImplement");
@@ -123,11 +107,11 @@ public class TestOfflineTimerBookkeeping {
 			});
 			timer.initializeOnlineTimer(providerApp);
 			accountTimer = timer.getAccountTimer();
-			gameOnline = new TestGameOnline(appBase);
+			gameOnline = new TestGameOnline(providerApp);
 			roleTimer = gameOnline.getTimerRole();
-			var otherCtor = Zeze.Game.Online.class.getDeclaredConstructor(AppBase.class, String.class);
+			var otherCtor = Zeze.Game.Online.class.getDeclaredConstructor(ProviderApp.class, String.class);
 			otherCtor.setAccessible(true);
-			otherOnline = otherCtor.newInstance(appBase, "other");
+			otherOnline = otherCtor.newInstance(providerApp, "other");
 			// OfflineHandle.onTimerCancel的归属反查：providerImplement按onlineSetName定位Online
 			// （生产由initializeOnlineTimer经完整ProviderApp建立），fake下反射布线。
 			implField.set(providerApp, new Zeze.Game.ProviderWithOnline() {

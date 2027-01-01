@@ -3,7 +3,6 @@ package Zeze.Game;
 import static java.util.Objects.requireNonNull;
 
 import harness.FastServerIds;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Rank.BConcurrentKey;
@@ -42,15 +41,9 @@ public class TestRankCacheRollbackPollution {
 	}
 
 	private static Rank newRank(Application zeze) {
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
 		new ProviderApp(zeze);
-		var rank = new Rank(app);
-		rank.Initialize(app);
+		var rank = new Rank(zeze);
+		rank.Register();
 		return rank;
 	}
 

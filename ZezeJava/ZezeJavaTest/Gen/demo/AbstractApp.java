@@ -18,7 +18,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final demo.ModuleGTable.ModuleModuleGTable demo_ModuleGTable;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this.Zeze = new Zeze.Application("ZezeJavaTest", config);
+        this.Zeze = new Zeze.Application("ZezeJavaTest", config, this);
         this.TestServer = new demo.TestServer(this.Zeze);
         var _modules_ = createModules(moduleClasses());
         this.demo_Game = (demo.Game.ModuleGame)_modules_[0];
@@ -31,9 +31,8 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.demo_ModuleGTable = (demo.ModuleGTable.ModuleModuleGTable)_modules_[7];
     }
 
-    protected final void initializeModules() throws Exception {
-        Zeze.initialize(this);
-        super.initializeModules(demo_Game, demo_web, demo_Module1, demo_Module1_Module11, demo_M6, demo_M6_M7, TaskTest_TaskExt, demo_ModuleGTable);
+    protected final void wireModules() throws Exception {
+        super.wireModules(demo_Game, demo_web, demo_Module1, demo_Module1_Module11, demo_M6, demo_M6_M7, TaskTest_TaskExt, demo_ModuleGTable);
     }
 
     @Override

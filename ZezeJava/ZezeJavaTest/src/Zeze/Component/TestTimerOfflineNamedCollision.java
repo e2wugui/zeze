@@ -1,6 +1,5 @@
 package Zeze.Component;
 
-import Zeze.AppBase;
 import Zeze.Arch.ProviderApp;
 import Zeze.Application;
 import Zeze.Component.TimerAccount;
@@ -46,15 +45,15 @@ public class TestTimerOfflineNamedCollision {
 	// Arch.Online的protected构造（load redirect用）以命名子类放开super访问；
 	// 构造内RegisterProtocols/RegisterZezeTables均为纯内存注册。
 	private static final class TestArchOnline extends Zeze.Arch.Online {
-		TestArchOnline(AppBase app) {
-			super(app);
+		TestArchOnline(ProviderApp providerApp) {
+			super(providerApp);
 		}
 	}
 
 	// Game.Online同上；其构造内即创建真实TimerRole（timerRole = new TimerRole(this)）。
 	private static final class TestGameOnline extends Zeze.Game.Online {
-		TestGameOnline(AppBase app) {
-			super(app);
+		TestGameOnline(ProviderApp providerApp) {
+			super(providerApp);
 		}
 	}
 
@@ -69,21 +68,19 @@ public class TestTimerOfflineNamedCollision {
 		Env(String name) throws Exception {
 			var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
 			zeze = new Application(name, conf);
-			new ProviderApp(zeze); // fake ProviderApp：建立zeze.redirect，供initialize创建Timer
-			var appBase = new TakeoverTestEnv.TestAppBase(zeze);
-			zeze.initialize(appBase); // redirect!=null且非NoDatabase：创建App自有Timer（Timer.create）
+			var providerApp = new ProviderApp(zeze);
 
 			// 真实Arch Online + 真实TimerAccount（仅构造调用反射，见类注释）。
 			// Online构造器自行RegisterZezeTables，但TableX.cache在zeze.start()时open设置——
 			// 必须在start之前构造，start之后构造的Online表未open，访问即NPE(cache==null)。
-			var archOnline = new TestArchOnline(appBase);
+			var archOnline = new TestArchOnline(providerApp);
 			var ctor = TimerAccount.class.getDeclaredConstructor(Zeze.Arch.Online.class);
 			ctor.setAccessible(true);
 			accountTimer = ctor.newInstance(archOnline);
-			roleTimer = new TestGameOnline(appBase).getTimerRole();
-			var onlineSetCtor = Zeze.Game.Online.class.getDeclaredConstructor(AppBase.class, String.class);
+			roleTimer = new TestGameOnline(providerApp).getTimerRole();
+			var onlineSetCtor = Zeze.Game.Online.class.getDeclaredConstructor(ProviderApp.class, String.class);
 			onlineSetCtor.setAccessible(true);
-			otherRoleTimer = onlineSetCtor.newInstance(appBase, "other").getTimerRole();
+			otherRoleTimer = onlineSetCtor.newInstance(providerApp, "other").getTimerRole();
 
 			zeze.start();
 			timer = zeze.getTimer();

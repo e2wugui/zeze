@@ -100,7 +100,8 @@ BConcurrentKey key = Rank.newRankKey(rankType, guildId);
 
 ```java
 // 创建（通过 GenModule 创建支持 Redirect 的实例）
-Rank rank = Rank.create(app);
+Rank rank = Rank.create(zeze); // ProviderApp 已附着，Application 尚未启动
+rank.Register();
 
 // 启动：向 ServiceManager 注册服务
 rank.Start(serviceNamePrefix, providerDirectIp, providerDirectPort);

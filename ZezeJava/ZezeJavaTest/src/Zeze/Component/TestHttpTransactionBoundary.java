@@ -62,8 +62,7 @@ public class TestHttpTransactionBoundary {
 		Env() throws Exception {
 			Task.tryInitThreadPool();
 			var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
-			app = new Application("HttpTransactionBoundary." + conf.getServerId(), conf);
-			app.initialize(new TakeoverTestEnv.TestAppBase(app));
+			app = new TakeoverTestEnv.TestAppBase("HttpTransactionBoundary." + conf.getServerId(), conf).getZeze();
 			session = new HttpSession(app);
 			session.RegisterZezeTables(app);
 			app.start();

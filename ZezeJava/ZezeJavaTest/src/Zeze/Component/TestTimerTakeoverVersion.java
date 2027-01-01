@@ -35,7 +35,7 @@ public class TestTimerTakeoverVersion {
 		Env(Config conf) throws Exception {
 			Task.tryInitThreadPool();
 			app = new Application("TestTimerTakeoverVersion" + conf.getServerId(), conf);
-			timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+			timer = new TakeoverTestEnv.AccessibleTimer(app);
 			app.start();
 			timer.loadCustomClassAnd();
 			timer.start();

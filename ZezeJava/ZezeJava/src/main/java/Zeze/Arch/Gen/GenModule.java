@@ -20,6 +20,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 import Zeze.AppBase;
+import Zeze.Application;
+import Zeze.Arch.ProviderApp;
 import Zeze.Arch.RedirectAll;
 import Zeze.Arch.RedirectAllFuture;
 import Zeze.Arch.RedirectFuture;
@@ -60,7 +62,7 @@ public final class GenModule extends ReentrantLock {
 		return getCtor(cls, app.getClass());
 	}
 
-	public static <T extends IModule> Constructor<T> getCtor(Class<?> cls, Class<? extends AppBase> appClass) throws ReflectiveOperationException {
+	public static <T extends IModule> Constructor<T> getCtor(Class<?> cls, Class<?> appClass) throws ReflectiveOperationException {
 		@SuppressWarnings("unchecked")
 		var ctors = (Constructor<T>[])cls.getDeclaredConstructors();
 		for (var ctor : ctors) {
@@ -76,8 +78,12 @@ public final class GenModule extends ReentrantLock {
 	}
 
 	public static <T extends IModule> T newModule(Class<?> cls, AppBase app) throws ReflectiveOperationException {
+		return constructModule(cls, app);
+	}
+
+	private static <T extends IModule> T constructModule(Class<?> cls, Object app) throws ReflectiveOperationException {
 		@SuppressWarnings("unchecked")
-		var ctor = (Constructor<T>)getCtor(cls, app);
+		var ctor = (Constructor<T>)getCtor(cls, app.getClass());
 		return ctor.getParameterCount() == 1 ? ctor.newInstance(app) : ctor.newInstance();
 	}
 
@@ -90,12 +96,35 @@ public final class GenModule extends ReentrantLock {
 		void bindRedirect(Zeze.Arch.RedirectBase redirect);
 	}
 
-	public static <T extends IModule> T createRedirectModule(Class<T> moduleClass, AppBase app) {
+	/** 单独创建的内置模块在返回前绑定，批量装配的模块由 AppBase 统一绑定。 */
+	public static <T extends IModule> T createRedirectModule(Class<T> type, Application zeze) {
+		return createBoundModule(type, zeze, zeze);
+	}
+
+	public static <T extends IModule> T createRedirectModule(Class<T> type, ProviderApp provider) {
+		return createBoundModule(type, provider, provider.zeze);
+	}
+
+	public static <T extends IModule> T createRedirectModule(Class<T> type, AppBase app) {
+		return createBoundModule(type, app, app.requireZeze());
+	}
+
+	private static <T extends IModule> T createBoundModule(Class<T> type, Object dependency, Application zeze) {
+		var redirect = zeze.requireRedirect();
+		T module = constructRedirectModule(type, dependency);
+		((RedirectModule)module).bindRedirect(redirect);
+		return module;
+	}
+
+	/** 交给 wireModules 统一绑定的内置模块。 */
+	public static <T extends IModule> T newUnboundRedirectModule(Class<T> type, Application zeze) {
+		return constructRedirectModule(type, zeze);
+	}
+
+	private static <T extends IModule> T constructRedirectModule(Class<T> moduleClass, Object dependency) {
 		try {
 			Class<?> genClass = Class.forName(getRedirectClassName(moduleClass));
-			T module = newModule(genClass, app);
-			((RedirectModule)module).bindRedirect(app.requireZeze().requireRedirect());
-			return module;
+			return moduleClass.cast(constructModule(genClass, dependency));
 		} catch (ReflectiveOperationException e) {
 			throw Task.forceThrow(e);
 		}
@@ -149,7 +178,7 @@ public final class GenModule extends ReentrantLock {
 	 *
 	 * @param tryCompile 写盘前逐模块内存javac试编译，不可编译产物不落盘（默认false）
 	 */
-	public void generateRedirectSources(String srcRoot, Class<? extends AppBase> appClass,
+	public void generateRedirectSources(String srcRoot, Class<?> appClass,
 										Class<?>[] moduleClasses, boolean tryCompile) {
 		lock();
 		try {
@@ -281,7 +310,7 @@ public final class GenModule extends ReentrantLock {
 	}
 
 	private static String genModuleCode(String genClassName, Class<?> moduleClass,
-										List<MethodOverride> overrides, Class<? extends AppBase> appClass) throws Exception {
+										List<MethodOverride> overrides, Class<?> appClass) throws Exception {
 		checkRegistry(moduleClass, overrides, Bean.class, "beanRegistry");
 		checkRegistry(moduleClass, overrides, Data.class, "dataRegistry");
 		var sb = new StringBuilderCs();

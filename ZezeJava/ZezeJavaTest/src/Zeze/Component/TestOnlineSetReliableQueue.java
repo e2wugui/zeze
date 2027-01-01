@@ -2,7 +2,6 @@ package Zeze.Component;
 
 import static java.util.Objects.requireNonNull;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Online.BNotify;
@@ -18,13 +17,11 @@ public class TestOnlineSetReliableQueue {
 	@SuppressWarnings("unchecked")
 	public void clearingAnotherSetDoesNotDeletePendingNotificationsAndMigrationRequiresDraining() throws Exception {
 		var app = new Application("OnlineSetReliableQueue", TakeoverTestEnv.newConf("off", 600_000, 600_000));
-		new ProviderApp(app);
-		var appBase = new TakeoverTestEnv.TestAppBase(app);
-		app.initialize(appBase);
-		var defaultSet = new TimerTestEnv.TestOnline(appBase);
-		var constructor = Online.class.getDeclaredConstructor(AppBase.class, String.class);
+		var providerApp = new ProviderApp(app);
+		var defaultSet = new TimerTestEnv.TestOnline(providerApp);
+		var constructor = Online.class.getDeclaredConstructor(ProviderApp.class, String.class);
 		constructor.setAccessible(true);
-		var other = constructor.newInstance(appBase, "other:set");
+		var other = constructor.newInstance(providerApp, "other:set");
 		var queueMethod = Online.class.getDeclaredMethod("openQueue", long.class);
 		queueMethod.setAccessible(true);
 		try {

@@ -14,7 +14,7 @@ public class TestTimerLoadFailure {
 	void failedMiddleNodeStopsStartupAndCanBeReloaded() throws Exception {
 		Task.tryInitThreadPool();
 		var app = new Application("TimerLoadFailure", TakeoverTestEnv.newConf("off", 60_000, 60_000));
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		try {
 			app.start();
 			timer.loadCustomClassAnd();

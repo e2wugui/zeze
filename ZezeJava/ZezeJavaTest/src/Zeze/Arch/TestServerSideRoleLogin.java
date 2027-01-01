@@ -432,10 +432,9 @@ public class TestServerSideRoleLogin {
 					return new WireSocket(this, connector);
 				}
 			};
-			new ProviderApp(zeze, provider, providerService, "TestRoleLogin.Provider", new ProviderDirectWithTransmit(),
+			var providerApp = new ProviderApp(zeze, provider, providerService, "TestRoleLogin.Provider", new ProviderDirectWithTransmit(),
 					new ProviderDirectService("TestRoleLogin.Direct", zeze), "TestRoleLogin.Linkd", new LoadConfig());
-			zeze.initialize(this);
-			provider.create(this, ONLINE_SET);
+			provider.create(providerApp, ONLINE_SET);
 			var defaultSet = provider.getOnline();
 			var alternate = provider.getOnline(ONLINE_SET);
 			assertNotNull(defaultSet);

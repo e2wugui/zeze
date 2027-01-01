@@ -47,14 +47,13 @@ public class TestGameOnlineSendRpcCleanup {
 			conf.getDatabaseConfMap().put("", dbConf);
 			zeze = new Application("GameOnlineSendRpcCleanup@" + conf.getServerId(), conf);
 			providerApp = new ProviderApp(zeze);
-			online = new Online(this);
+			online = new Online(providerApp);
 			var provider = new ProviderWithOnline();
 			provider.online = online;
 			provider.onlineSetMap.put("", online);
 			var implementation = ProviderApp.class.getDeclaredField("providerImplement");
 			implementation.setAccessible(true);
 			implementation.set(providerApp, provider);
-			zeze.initialize(this);
 			zeze.start();
 		}
 

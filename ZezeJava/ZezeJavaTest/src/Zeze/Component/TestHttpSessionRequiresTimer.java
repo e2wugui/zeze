@@ -23,9 +23,8 @@ public class TestHttpSessionRequiresTimer {
 	public void testEnableHttpSessionWithoutProviderAppThrowsWithGuidance() throws Exception {
 		Task.tryInitThreadPool();
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
-		var zeze = new Application("HttpSessionTimerNoProvider", conf);
+		var zeze = new TakeoverTestEnv.TestAppBase("HttpSessionTimerNoProvider", conf).getZeze();
 		try {
-			zeze.initialize(new TakeoverTestEnv.TestAppBase(zeze)); // redirect==null：不创建timer
 			Assertions.assertNull(zeze.getTimerOrNull(), "前提：无ProviderApp的带库应用timer为null");
 
 			var httpServer = new HttpServer(zeze);
@@ -44,10 +43,9 @@ public class TestHttpSessionRequiresTimer {
 	public void testEnableHttpSessionWithProviderAppSucceeds() throws Exception {
 		Task.tryInitThreadPool();
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
-		var zeze = new Application("HttpSessionTimerWithProvider", conf);
+		var zeze = new TakeoverTestEnv.TestAppBase("HttpSessionTimerWithProvider", conf).getZeze();
 		try {
-			new ProviderApp(zeze); // fake ProviderApp：建立zeze.redirect，供initialize创建Timer
-			zeze.initialize(new TakeoverTestEnv.TestAppBase(zeze));
+			new ProviderApp(zeze);
 			Assertions.assertNotNull(zeze.getTimer(), "前提：ProviderApp形态timer已创建");
 
 			var httpServer = new HttpServer(zeze);

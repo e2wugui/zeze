@@ -80,7 +80,6 @@ public class TestProviderDirectAllRedoLeak extends AppBase {
 		// dispatchProtocol 需要协议工厂与结果处理器（ProcessModuleRedirectAllResult 消费
 		// manual context），真实装配由 ProviderApp 完成，这里直接注册到本地 directService。
 		direct.RegisterProtocols(directService);
-		zeze.initialize(this);
 		zeze.start();
 		table1 = (Table1)requireNonNull(zeze.getTable("demo_Module1_Table1"));
 		assertNotNull(table1);
@@ -112,7 +111,7 @@ public class TestProviderDirectAllRedoLeak extends AppBase {
 		// 用户handle：第一轮读0，等外部事务提交冲突修改后，返回async future并立即由
 		// "非事务副作用"完成；redo最终轮读到1抛异常，过程返回Procedure.Exception。
 		var methodFullName = "TestPDRAllRedoLeak#Test";
-		requireNonNull(zeze.redirect).handles.put(methodFullName, new RedirectHandle(
+		zeze.requireRedirect().handles.put(methodFullName, new RedirectHandle(
 				TransactionLevel.Serializable,
 				(h, params) -> {
 					var v = table1.getOrAdd(key).getInt_1();

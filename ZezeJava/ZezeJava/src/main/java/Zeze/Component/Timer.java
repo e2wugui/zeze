@@ -7,7 +7,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.Gen.GenModule;
 import Zeze.Arch.ProviderApp;
@@ -52,7 +51,7 @@ public class Timer extends AbstractTimer implements TimerScope {
 		CountPerNode = Math.max(countPerNode, 1);
 	}
 
-	public final @Nullable Application zeze;
+	public final Application zeze;
 	private @Nullable AutoKey nodeIdAutoKey;
 	@Nullable AutoKey timerIdAutoKey;
 	@Nullable AutoKey timerSerialId;
@@ -95,23 +94,18 @@ public class Timer extends AbstractTimer implements TimerScope {
 	private @Nullable Online defaultOnline;
 
 	public Application getZeze() {
-		var app = zeze;
-		if (app == null)
-			throw new IllegalStateException("timer application is not initialized");
-		return app;
+		return zeze;
 	}
 
-	public static Timer create(AppBase app) {
-		return GenModule.createRedirectModule(Timer.class, app);
+	public static Timer create(Application zeze) {
+		return GenModule.createRedirectModule(Timer.class, zeze);
 	}
 
-	protected Timer(AppBase app) {
-		zeze = app.getZeze();
-		if (zeze != null) { // 只生成Redirect代码时zeze可能为null
-			RegisterZezeTables(zeze);
-			// 必须在构造期（Takeover.claim 前）注册作用域，否则 startModules 阶段写定时器会因未 stamp 被 fence 拦截
-			getZeze().getTakeover().addScope(timerTakeoverScope);
-		}
+	protected Timer(Application zeze) {
+		this.zeze = zeze;
+		RegisterZezeTables(zeze);
+		// Takeover.claim 前必须登记作用域。
+		zeze.getTakeover().addScope(timerTakeoverScope);
 	}
 
 	public void loadCustomClassAnd() {

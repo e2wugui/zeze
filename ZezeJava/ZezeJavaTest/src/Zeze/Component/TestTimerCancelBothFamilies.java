@@ -1,6 +1,5 @@
 package Zeze.Component;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Timer.BAccountClientId;
@@ -11,8 +10,8 @@ import org.junit.jupiter.api.Test;
 @Fast
 public class TestTimerCancelBothFamilies {
 	private static final class ArchOnline extends Zeze.Arch.Online {
-		ArchOnline(AppBase app) {
-			super(app);
+		ArchOnline(ProviderApp providerApp) {
+			super(providerApp);
 		}
 	}
 
@@ -55,10 +54,9 @@ public class TestTimerCancelBothFamilies {
 		var config = TakeoverTestEnv.newConf("off", 600_000, 600_000);
 		var app = new Application("CancelBothFamilies" + config.getServerId(), config);
 		try {
-			new ProviderApp(app);
-			var base = new TakeoverTestEnv.TestAppBase(app);
-			var role = new RemoteRoleTimers(new TimerTestEnv.TestOnline(base));
-			var account = new RemoteAccountTimers(new ArchOnline(base));
+			var providerApp = new ProviderApp(app);
+			var role = new RemoteRoleTimers(new TimerTestEnv.TestOnline(providerApp));
+			var account = new RemoteAccountTimers(new ArchOnline(providerApp));
 			Assertions.assertTrue(role.cancel("offline-role", 7));
 			Assertions.assertTrue(role.forwarded);
 			Assertions.assertTrue(role.offlineCanceled, "forwarding is not proof that an offline timer was canceled");

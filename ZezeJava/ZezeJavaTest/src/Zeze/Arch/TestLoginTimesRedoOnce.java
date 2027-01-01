@@ -59,10 +59,9 @@ public class TestLoginTimesRedoOnce extends AppBase {
 		dbConf.setDatabaseUrl("login_times_test_" + conf.getServerId()); // Memory库，独立url=独立存储
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		zeze = new Application("TestLoginTimesRedoOnce" + conf.getServerId(), conf);
-		// 哑构造ProviderApp（设置zeze.redirect/providerApp/fake providerService），供Online装配
-		new ProviderApp(zeze);
-		onlineModule = new Online(this); // RegisterProtocols+RegisterZezeTables，须在start前
-		zeze.initialize(this);
+		// 轻量 ProviderApp 为 Online 提供协议注册所需的服务。
+		var providerApp = new ProviderApp(zeze);
+		onlineModule = new Online(providerApp); // RegisterProtocols+RegisterZezeTables，须在start前
 		zeze.start();
 	}
 

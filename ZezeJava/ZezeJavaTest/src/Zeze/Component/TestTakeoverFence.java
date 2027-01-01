@@ -94,7 +94,7 @@ public class TestTakeoverFence {
 		var app = new Application("TestTakeoverFence", conf);
 		Zeze.DynamicFixtures.collections(app);
 		// Timer必须在app.start()前构造以注册表，由测试手动启动与停止。
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		var takeover = app.getTakeover();
 		try {
 			app.start();
@@ -178,7 +178,7 @@ public class TestTakeoverFence {
 		var app = new Application("TestTakeoverFenceRevival", conf);
 		Zeze.DynamicFixtures.collections(app);
 		// Timer必须先于app.start()构造（表注册要在数据库打开前完成），start后再手动启动。
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		var takeover = app.getTakeover();
 		try {
 			app.start();

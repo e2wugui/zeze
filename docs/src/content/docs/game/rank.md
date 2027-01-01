@@ -57,7 +57,8 @@ BConcurrentKey key = Rank.newRankKey(rankType, customId);
 ### 创建和初始化
 
 ```java
-Rank rank = Rank.create(app);
+Rank rank = Rank.create(zeze); // ProviderApp 已附着，Application 尚未启动
+rank.Register();
 rank.setFuncRankSize(rankType -> 200);
 rank.setFuncConcurrentLevel(rankType -> 256);
 rank.setFuncRankCacheTimeout(rankType -> 10 * 60 * 1000); // 10分钟缓存

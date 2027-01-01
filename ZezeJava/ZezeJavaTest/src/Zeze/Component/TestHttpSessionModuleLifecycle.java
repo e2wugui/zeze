@@ -62,9 +62,8 @@ public class TestHttpSessionModuleLifecycle {
 
 	private static Application newApp() throws Exception {
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
-		var zeze = new Application("TestHttpSessionModuleLifecycle", conf);
-		new ProviderApp(zeze); // fake ProviderApp：建立redirect，initialize创建Timer
-		zeze.initialize(new TakeoverTestEnv.TestAppBase(zeze));
+		var zeze = new TakeoverTestEnv.TestAppBase("TestHttpSessionModuleLifecycle", conf).getZeze();
+		new ProviderApp(zeze);
 		return zeze;
 	}
 

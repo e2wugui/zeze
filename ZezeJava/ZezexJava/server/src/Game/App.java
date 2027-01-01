@@ -115,11 +115,7 @@ public final class App extends AbstractApp {
 			config.setServerId(serverId); // replace from args
 		}
 		// CommitServer 独立部署，游戏服不改写它的监听配置。
-		var app = new App(config, providerDirectPort);
-		app.Provider.create(app);
-		app.initializeModules();
-		app.Zeze.getTimer().initializeOnlineTimer(app.ProviderApp);
-		return app;
+		return new App(config, providerDirectPort);
 	}
 
 	private App(Config config, int providerDirectPort) throws Exception {
@@ -131,8 +127,11 @@ public final class App extends AbstractApp {
 		ProviderDirect = new ProviderDirectWithTransmit();
 		ProviderApp = new ProviderApp(Zeze, Provider, Server, "Game.Server.Module#",
 				ProviderDirect, ServerDirect, "Game.Linkd", LoadConfig());
+		Provider.create(ProviderApp);
+		Zeze.getTimer().initializeOnlineTimer(ProviderApp);
 		LinkedMapModule = new LinkedMap.Module(Zeze);
 		DepartmentTreeModule = new DepartmentTree.Module(Zeze, LinkedMapModule);
+		wireModules();
 	}
 
 	@Override

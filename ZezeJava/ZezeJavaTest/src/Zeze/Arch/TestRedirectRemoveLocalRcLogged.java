@@ -93,9 +93,8 @@ public class TestRedirectRemoveLocalRcLogged extends AppBase {
 		dbConf.setDatabaseUrl("redirect_rmrc_test_" + conf.getServerId()); // Memory库，独立url=独立存储
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		zeze = new Application("TestRedirectRemoveLocalRcLogged" + conf.getServerId(), conf);
-		new ProviderApp(zeze); // 哑构造，供Online装配
-		onlineModule = new Online(this);
-		zeze.initialize(this);
+		var providerApp = new ProviderApp(zeze);
+		onlineModule = new Online(providerApp);
 		zeze.start();
 
 		onlineLogger = (Logger)LogManager.getLogger(Online.class);

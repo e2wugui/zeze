@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Online.BLink;
@@ -29,15 +28,8 @@ public class TestOnlineLocalTransmit {
 		db.setDatabaseUrl("online_local_transmit_" + conf.getServerId());
 		conf.getDatabaseConfMap().put("", db);
 		var zeze = new Application("OnlineLocalTransmit" + conf.getServerId(), conf);
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		var online = new Online(app);
-		zeze.initialize(app);
+		var provider = new ProviderApp(zeze);
+		var online = new Online(provider);
 		zeze.start();
 		return online;
 	}

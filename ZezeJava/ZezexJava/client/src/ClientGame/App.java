@@ -45,9 +45,7 @@ public final class App extends AbstractApp {
         // 客户端纯RPC零表：不建库。client.xml的默认Memory空桶无谓；MySQL重定向下250客户端
         // 各起一物理池瞬时需求>151连接上限（BenchRoleTimer风暴根源，2026-10-24终案）。
         config.setNoDatabase(true);
-        var app = new App(config, loginQueuePort, transport);
-        app.initializeModules();
-        return app;
+        return new App(config, loginQueuePort, transport);
     }
 
     private App(Config config, int loginQueuePort, Transport transport) throws Exception {
@@ -55,6 +53,7 @@ public final class App extends AbstractApp {
         this.loginQueuePort = loginQueuePort;
         this.transport = java.util.Objects.requireNonNull(transport);
         onStop(() -> onLinkConnectedFuture.cancel(false));
+        wireModules();
     }
 
     @Override

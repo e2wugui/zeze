@@ -1,7 +1,5 @@
 package Zeze.Game;
 
-import Zeze.AppBase;
-import Zeze.Arch.ProviderApp;
 import Zeze.Application;
 
 /**
@@ -14,15 +12,8 @@ public final class GameRankFactory {
 	}
 
 	public static Rank createLocal(Application zeze) {
-		new ProviderApp(zeze); // Initialize→RegisterProtocols 需要 redirect.providerApp 附着
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		var rank = new Rank(app); // protected 构造：本工厂与被测同包
-		rank.Initialize(app);
+		var rank = new Rank(zeze); // protected 构造：本工厂与被测同包
+		rank.Register();
 		return rank;
 	}
 }

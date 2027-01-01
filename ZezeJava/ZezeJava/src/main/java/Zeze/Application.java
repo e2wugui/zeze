@@ -142,7 +142,7 @@ public final class Application extends ReentrantLock {
 	}
 
 	private volatile StartState startState = StartState.eUninitialized;
-	public @Nullable RedirectBase redirect;
+	private @Nullable RedirectBase redirect;
 
 	public RedirectBase requireRedirect() {
 		var r = redirect;
@@ -151,7 +151,7 @@ public final class Application extends ReentrantLock {
 		return r;
 	}
 
-	private @Nullable AppBase appBase;
+	private final @Nullable AppBase appBase;
 	private @Nullable ProviderApp providerApp;
 
 	// 停机持有 Application 锁等待租约守护线程，守护线程提交检点不能再请求该锁。
@@ -191,6 +191,12 @@ public final class Application extends ReentrantLock {
 	}
 
 	public Application(String projectName, @Nullable Config config) throws Exception {
+		this(projectName, config, null);
+	}
+
+	/** 构造期间只保存归属，不回调尚未完成构造的 App。 */
+	public Application(String projectName, @Nullable Config config, @Nullable AppBase appBase) throws Exception {
+		this.appBase = appBase;
 		this.projectName = projectName;
 		conf = config != null ? config : Config.load();
 		schemas = new SchemaManager(new ApplicationSchemaStore());
@@ -226,18 +232,25 @@ public final class Application extends ReentrantLock {
 		return providerApp;
 	}
 
-	public void setProviderApp(ProviderApp providerApp) {
-		this.providerApp = providerApp;
-	}
-
-	public void initialize(AppBase app) {
+	/** 每个实例只允许在启动前附着一次。构造失败后不可复用部分登记的表和扩展。 */
+	public void attachProvider(ProviderApp provider) {
 		lock();
 		try {
-			appBase = app;
-			if (timer == null && !isNoDatabase() && redirect != null)
-				timer = Timer.create(app);
-			if (timer != null && safeBatch == null)
-				safeBatch = new SafeBatch(this);
+			if (provider.zeze != this)
+				throw new IllegalArgumentException("Provider belongs to a different Application");
+			if (startState != StartState.eUninitialized || providerApp != null)
+				throw new IllegalStateException("Provider must be attached once before startup");
+			providerApp = provider;
+			redirect = new RedirectBase(provider);
+			if (!isNoDatabase()) {
+				try {
+					timer = Timer.create(this);
+					safeBatch = new SafeBatch(this);
+				} catch (Throwable failure) {
+					startState = StartState.eStopped;
+					throw failure;
+				}
+			}
 		} finally {
 			unlock();
 		}
@@ -755,11 +768,7 @@ public final class Application extends ReentrantLock {
 	}
 
 	void shutdown() throws Exception {
-		var app = getAppBase();
-		if (app != null)
-			app.stop();
-		else
-			stop();
+		stop();
 	}
 
 	private void addShutdownHook() {
@@ -771,6 +780,13 @@ public final class Application extends ReentrantLock {
 	}
 
 	public void start() throws Exception {
+		if (appBase != null)
+			appBase.start();
+		else
+			startRuntime();
+	}
+
+	void startRuntime() throws Exception {
 		lock();
 		try {
 			if (startState == StartState.eStarted)
@@ -784,7 +800,7 @@ public final class Application extends ReentrantLock {
 				startUnderLock();
 			} catch (Throwable failure) {
 				// 启动失败也按正常停机顺序释放已取得的资源。
-				new Cleanup(failure).run(this::stop);
+				new Cleanup(failure).run(this::stopRuntime);
 				throw failure;
 			}
 
@@ -799,9 +815,20 @@ public final class Application extends ReentrantLock {
 
 	/** 停机须在事务及其回调之外执行。 */
 	public void stop() throws Exception {
+		if (appBase != null)
+			appBase.stop();
+		else
+			stopRuntime();
+	}
+
+	static void checkStopAllowed() {
 		// 必须在加锁前拒绝，另一停机线程可能正持锁等待当前提交结束。
 		if (Transaction.getCurrent() != null)
 			throw new IllegalStateException("Application.stop() must run outside a transaction and its callbacks");
+	}
+
+	void stopRuntime() throws Exception {
+		checkStopAllowed();
 		lock();
 		try {
 			if (startState == StartState.eStopped || startState == StartState.eStopping)

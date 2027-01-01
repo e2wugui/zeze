@@ -45,7 +45,7 @@ public class TestTimerNamedIdUnique {
 		var timerId = "UnitTest.TimerNamedIdUnique.AccountOnlineOccupied";
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
 		var app = new Application("TestTimerNamedIdUnique", conf);
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		try {
 			app.start();
 			timer.loadCustomClassAnd(); // Application.start只对自己的timer调用（SM=disable时为null）
@@ -76,7 +76,7 @@ public class TestTimerNamedIdUnique {
 		var timerId = "UnitTest.TimerNamedIdUnique.SameFamilyReschedule";
 		var conf = TakeoverTestEnv.newConf("dryrun", 600_000, 600_000);
 		var app = new Application("TestTimerNamedIdUnique2", conf);
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		try {
 			app.start();
 			timer.loadCustomClassAnd(); // Application.start只对自己的timer调用（SM=disable时为null）

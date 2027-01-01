@@ -62,7 +62,7 @@ public class TestGameOnlineCrossServerLoginLocalRemove {
 			conf.getDatabaseConfMap().put("", dbConf);
 			zeze = new Application("GameOnlineCrossServerLocal@" + conf.getServerId(), conf);
 			var providerApp = new ProviderApp(zeze);
-			online = new Online(this);
+			online = new Online(providerApp);
 			var provider = new ProviderWithOnline();
 			provider.online = online;
 			provider.onlineSetMap.put("", online);
@@ -70,7 +70,6 @@ public class TestGameOnlineCrossServerLoginLocalRemove {
 			implementation.setAccessible(true);
 			implementation.set(providerApp, provider);
 			socket = new SinkSocket(providerApp.providerService);
-			zeze.initialize(this);
 			zeze.start();
 		}
 

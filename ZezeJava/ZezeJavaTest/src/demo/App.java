@@ -125,17 +125,7 @@ public class App extends AbstractApp {
 	public static App create(Config config, int httpPort) throws Exception {
 		// 普通性能测试需要大缓存。显式配置的表保留自己的容量和倍率。
 		adjustTableConf(config.getDefaultTableConf());
-		var app = new App(harness.TestDatabaseConfig.apply(config), httpPort);
-		app.provider.create(app);
-		DynamicFixtures.collections(app.Zeze);
-		app.Zeze.registerExtensions(Schema.module()
-				.extend(QueueValue.REGISTRY, Bean1.SCHEMA)
-				.extend(TimerCustomData.REGISTRY, TestBean.SCHEMA)
-				.extend(OnlineTimerData.REGISTRY, TestBean.SCHEMA)
-				.build().extensions());
-		app.initializeModules();
-		app.HttpServer.enableHttpSession();
-		return app;
+		return new App(harness.TestDatabaseConfig.apply(config), httpPort);
 	}
 
 	private App(Config config, int httpPort) throws Exception {
@@ -145,11 +135,20 @@ public class App extends AbstractApp {
 		providerApp = new ProviderApp(Zeze, provider,
 				new ProviderService("Server", Zeze), "DemoApp#", new ProviderDirectWithTransmit(),
 				new ProviderDirectService("ServerDirect", Zeze), "DemoLinkd", new LoadConfig());
+		provider.create(providerApp);
 		HttpServer = new MyHttpServer(Zeze);
+		HttpServer.enableHttpSession();
 		LinkedMapModule = new LinkedMap.Module(Zeze);
 		BoolListModule = new BoolList.Module(Zeze);
 		BagModule = new Bag.Module(providerApp, null);
 		RocketMQProducer = new Producer(Zeze, "testRocketMQ", new ClientConfig());
+		DynamicFixtures.collections(Zeze);
+		Zeze.registerExtensions(Schema.module()
+				.extend(QueueValue.REGISTRY, Bean1.SCHEMA)
+				.extend(TimerCustomData.REGISTRY, TestBean.SCHEMA)
+				.extend(OnlineTimerData.REGISTRY, TestBean.SCHEMA)
+				.build().extensions());
+		wireModules();
 	}
 
 	@Override

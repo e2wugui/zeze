@@ -5,7 +5,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.Timer.BArchOnlineTimer;
 import Zeze.Builtin.Timer.BOnlineTimers;
@@ -169,19 +168,6 @@ public class TestCrossFamilyCancel {
 	// Application并发需要不同serverId与独立Memory桶（同TakeoverTestEnv口径，本类包内自持一份）。
 	private static final AtomicInteger NextServerId = new AtomicInteger(FastServerIds.TEST_CROSS_FAMILY_CANCEL);
 
-	static final class TestAppBase extends AppBase {
-		private final Application zeze;
-
-		TestAppBase(Application zeze) {
-			this.zeze = zeze;
-		}
-
-		@Override
-		public Application getZeze() {
-			return zeze;
-		}
-	}
-
 	/** 包内共享测试环境：编程式Application（SM=disable、独立Memory桶）+已start的Timer。 */
 	static final class TestEnv implements AutoCloseable {
 		final Application app;
@@ -198,7 +184,7 @@ public class TestCrossFamilyCancel {
 			dbConf.setDatabaseUrl("cross_family_cancel_test_" + serverId);
 			conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 			app = new Application(appName, conf);
-			timer = new Timer(new TestAppBase(app));
+			timer = new Timer(app);
 			app.start();
 			timer.loadCustomClassAnd();
 			timer.start();

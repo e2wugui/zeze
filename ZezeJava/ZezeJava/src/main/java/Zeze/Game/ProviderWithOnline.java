@@ -3,7 +3,7 @@ package Zeze.Game;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
-import Zeze.AppBase;
+import Zeze.Arch.ProviderApp;
 import Zeze.Arch.ProviderImplement;
 import Zeze.Arch.ProviderService;
 import Zeze.Builtin.Provider.LinkBroken;
@@ -70,18 +70,17 @@ public class ProviderWithOnline extends ProviderImplement {
 	}
 
 	// 创建默认的Online和指定name的若干Online,重复创建会抛异常
-	public void create(AppBase app, String... names) throws Exception {
+	public void create(ProviderApp provider, String... names) throws Exception {
 		lock();
 		try {
 			if (online != null)
 				throw new IllegalStateException("duplicate default");
-			online = Online.create(app);
-			online.Initialize(app);
+			online = Online.create(provider);
 			onlineSetMap.put("", online);
 			for (var name : names) {
 				if (onlineSetMap.containsKey(name))
 					throw new IllegalStateException("duplicate name='" + name + '\'');
-				onlineSetMap.put(name, online.createOnlineSet(app, name));
+				onlineSetMap.put(name, online.createOnlineSet(name));
 			}
 			// load报告仅定义在默认online实例中，OnlineSet不报告load，
 			// 【以后考虑改造定义方式】

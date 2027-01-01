@@ -2,7 +2,6 @@ package Zeze.Game;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Online.BLink;
@@ -28,12 +27,8 @@ public class TestStaleLocalOfflineOwnership {
 		database.setDatabaseUrl("stale_local_offline_" + config.getServerId());
 		config.getDatabaseConfMap().put("", database);
 		var zeze = new Application("StaleLocalOfflineOwnership", config);
-		var app = new AppBase() {
-			@Override public Application getZeze() { return zeze; }
-		};
 		var providerApp = new ProviderApp(zeze);
-		zeze.initialize(app);
-		var online = new Online(app);
+		var online = new Online(providerApp);
 		var provider = new ProviderWithOnline();
 		provider.online = online;
 		provider.onlineSetMap.put("", online);

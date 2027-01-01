@@ -169,7 +169,7 @@ public class TestTakeoverTransfer {
 		Zeze.DynamicFixtures.collections(app);
 		// Timer必须先于app.start()构造（表注册要在数据库打开前完成），start后再手动启动
 		// （生产由ProviderApp.startLast负责，这里没有ProviderApp）。
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		try {
 			app.start();
 			var myId = conf.getServerId();
@@ -344,7 +344,7 @@ public class TestTakeoverTransfer {
 		var app = new Application("TestTakeoverTransferScaleDown", conf);
 		Zeze.DynamicFixtures.collections(app);
 		// Timer必须先于app.start()构造（表注册要在数据库打开前完成），start后再手动启动。
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		try {
 			app.start();
 			var myId = conf.getServerId();

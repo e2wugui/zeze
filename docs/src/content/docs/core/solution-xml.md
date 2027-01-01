@@ -577,13 +577,13 @@ Java 生成器在 Gen 目录生成 `AbstractApp.java`。已有的 `App.java` 会
 
 ```java
 public static App create(Config config) throws Exception {
-    var app = new App(config);
-    app.initializeModules();
-    return app;
+    return new App(config);
 }
 
 private App(Config config) throws Exception {
     super(config);
+    // 在此创建 Provider、注册扩展并完成自定义字段赋值。
+    wireModules();
 }
 
 @Override
@@ -593,7 +593,8 @@ protected void onStart() throws Exception {
 }
 ```
 
-- 生成的构造函数创建 Zeze、服务和强类型模块字段。模块构造时可保存 App，跨模块访问放在初始化阶段。把原来工厂和装配钩子中的 Provider 创建、扩展注册移到普通构造函数或 `create`，再调用一次 `initializeModules()`。它初始化 Zeze 内置组件，绑定 Redirect，依次执行所有模块的 `Register()` 和 `Initialize(app)`。
+- 生成的构造函数创建 Zeze、服务和强类型模块字段。模块构造时可保存 App，跨模块访问放在初始化阶段。在手写构造函数末尾调用一次 `wireModules()`。它先登记全部模块并绑定 Redirect，再全量调用 `Register()`，最后全量调用 `Initialize(app)`。此时可以查找兄弟模块，但它们未必已初始化。装配失败后应丢弃实例。
+- 生成的 `new Application(projectName, config, this)` 在构造时确定归属。直接调用其 `start()` 或 `stop()` 会转交所属 App。独立使用时保留两参数构造。删除旧的 `Application.initialize(app)` 调用。每个 Application 最多在启动前附着一次 ProviderApp，有数据库时同时创建 Timer 和 SafeBatch。
 - 构造、注册、初始化均不持有需要释放的资源。把启动逻辑移入 `onStart()`，框架会先启动 Application。自定义组件用 `startComponent(component::start, component::stop)`，停止动作先登记，须支持部分启动。构造期间的 `onStop` 只用于取消 Future 等逻辑通知。
 - 直接使用数据库时，在构造后调用 `db.start()`，成功后用 `try (db) { ... }` 管理 DirectOperates、事务或开表操作。启动失败时数据库会自行释放已取得的资源。应用管理的数据库由 Application 统一启动和关闭。
 - `ModuleStartOrder` 中的模块先启动，其余按定义顺序启动。启动失败和正常停机均逆序执行清理，保留首个错误，其余错误可通过 `getSuppressed()` 查看。多服环境可在逐台停止前统一调用 `stopBeforeModules()`，每个应用只通知一次。

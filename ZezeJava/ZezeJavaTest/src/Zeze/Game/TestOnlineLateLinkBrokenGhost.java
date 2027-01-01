@@ -2,7 +2,6 @@ package Zeze.Game;
 
 import static java.util.Objects.requireNonNull;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Online.BLink;
@@ -37,15 +36,8 @@ public class TestOnlineLateLinkBrokenGhost {
 	}
 
 	private static Online newOnline(Application zeze) {
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		zeze.initialize(app);
-		return new Online(app);
+		var provider = new ProviderApp(zeze);
+		return new Online(provider);
 	}
 
 	@Test

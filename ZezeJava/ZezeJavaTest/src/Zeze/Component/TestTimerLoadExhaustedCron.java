@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.Timer.BCronTimer;
 import Zeze.Builtin.Timer.BIndex;
@@ -71,12 +70,7 @@ public class TestTimerLoadExhaustedCron {
 		conf.getDatabaseConfMap().putIfAbsent("", dbConf);
 		conf.setTakeoverMode("off");
 		app = new Application("TestTimerLoadExhaustedCron", conf);
-		timer = new TakeoverTestEnv.AccessibleTimer(new AppBase() {
-			@Override
-			public Application getZeze() {
-				return app;
-			}
-		});
+		timer = new TakeoverTestEnv.AccessibleTimer(app);
 		app.start();
 		timer.loadCustomClassAnd(); // 初始化nodeId/timerId/timerSerial AutoKey（demo.App同型调用）
 	}

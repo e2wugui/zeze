@@ -9,7 +9,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Builtin.Online.BLink;
 import Zeze.Builtin.Online.BOnline;
@@ -85,8 +84,8 @@ public class TestArchTransmitWhileCommit {
 	}
 
 	private static final class TestArchOnline extends Zeze.Arch.Online {
-		TestArchOnline(AppBase app) {
-			super(app);
+		TestArchOnline(ProviderApp provider) {
+			super(provider);
 		}
 	}
 
@@ -144,12 +143,6 @@ public class TestArchTransmitWhileCommit {
 	@Test
 	public void testTransmitDeferredToCommit() throws Exception {
 		var zeze = newApp("ArchTransmitWhileCommit");
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
 		var providerApp = new ProviderApp(zeze);
 		// 简版ProviderApp的providerDirectService为null：注入真实实例（transmitInProcedure读取它）
 		var pds = new ProviderDirectService("archTransmitDirect", zeze);
@@ -165,8 +158,7 @@ public class TestArchTransmitWhileCommit {
 		socketMap.put(fake.getSessionId(), fake);
 		pds.providerByServerId.put(REMOTE_SERVER_ID, pds.newSession(fake));
 
-		zeze.initialize(app);
-		var archOnline = new TestArchOnline(app); // 表注册纯内存，须在start前构造
+		var archOnline = new TestArchOnline(providerApp); // 表注册纯内存，须在start前构造
 		zeze.start();
 		try {
 			// 目标账号在REMOTE_SERVER_ID登录（eLogined）→ 路由到远端直发分支

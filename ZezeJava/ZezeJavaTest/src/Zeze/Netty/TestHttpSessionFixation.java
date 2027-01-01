@@ -36,8 +36,8 @@ public class TestHttpSessionFixation {
 	private static final class TestAppBase extends AppBase {
 		private final Application zeze;
 
-		TestAppBase(Application zeze) {
-			this.zeze = zeze;
+		TestAppBase(String name, Config config) throws Exception {
+			zeze = new Application(name, config, this);
 		}
 
 		@Override
@@ -61,8 +61,7 @@ public class TestHttpSessionFixation {
 			var dbConf = new Config.DatabaseConf();
 			dbConf.setDatabaseUrl("session_fixation_" + serverId);
 			conf.getDatabaseConfMap().putIfAbsent("", dbConf);
-			app = new Application("sessionFixation." + serverId, conf);
-			app.initialize(new TestAppBase(app));
+			app = new TestAppBase("sessionFixation." + serverId, conf).getZeze();
 			httpSession = new HttpSession(app);
 			httpSession.RegisterZezeTables(app);
 			app.start();

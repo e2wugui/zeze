@@ -39,7 +39,7 @@ public class TestRedirectAllLocalResultSnapshot {
 			var early = RedirectAllFuture.<SizedResult>async();
 			var late = RedirectAllFuture.<SizedResult>async();
 			early.asyncResult(new SizedResult(-1));
-			requireNonNull(app.redirect).handles.put(method, new RedirectHandle(TransactionLevel.None,
+			app.requireRedirect().handles.put(method, new RedirectHandle(TransactionLevel.None,
 					(hash, params) -> switch (hash) {
 						case 0 -> RedirectAllFuture.result(new SizedResult(-1));
 						case 1 -> early;
@@ -89,7 +89,7 @@ public class TestRedirectAllLocalResultSnapshot {
 		long sessionId = service.addManualContextWithTimeout(context, 30_000);
 		try {
 			String method = "LocalSnapshot:collect";
-			requireNonNull(app.redirect).handles.put(method, new RedirectHandle(TransactionLevel.None,
+			app.requireRedirect().handles.put(method, new RedirectHandle(TransactionLevel.None,
 					(hash, params) -> RedirectAllFuture.result(new SizedResult(hash == 0 ? 0x10_0001 : 3)),
 					result -> new Binary(new byte[((SizedResult)result).size])));
 			var request = new ModuleRedirectAllRequest();

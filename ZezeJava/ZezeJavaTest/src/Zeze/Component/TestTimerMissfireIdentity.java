@@ -38,7 +38,7 @@ public class TestTimerMissfireIdentity {
 		Task.tryInitThreadPool();
 		fired.set(0);
 		var app = new Application("TimerMissfireIdentity", TakeoverTestEnv.newConf("off", 60_000, 60_000));
-		var timer = new TakeoverTestEnv.AccessibleTimer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new TakeoverTestEnv.AccessibleTimer(app);
 		var key = "TimerMissfireIdentity-" + app.getConfig().getServerId();
 		var entered = new CountDownLatch(1);
 		var release = new CountDownLatch(1);

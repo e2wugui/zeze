@@ -6,7 +6,6 @@ import java.net.SocketAddress;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.Beans.BSend;
 import Zeze.Builtin.Online.BLink;
@@ -300,16 +299,9 @@ public class TestNestedProtocolEncode {
 		conf.getDatabaseConfMap().put("", db);
 
 		var zeze = new Application("NestedEncodeTest" + serverId, conf);
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		var online = new Online(app);
+		var provider = new ProviderApp(zeze);
+		var online = new Online(provider);
 		var providerService = online.providerApp.providerService;
-		zeze.initialize(app);
 		zeze.start();
 		try {
 			// 注册两个模拟活跃 Link：linkA (127.0.0.1_10001) 与 linkB (127.0.0.1_10002)
@@ -435,16 +427,9 @@ public class TestNestedProtocolEncode {
 		conf.getDatabaseConfMap().put("", db);
 
 		var zeze = new Application("GameNestedEncodeTest" + serverId, conf);
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		var online = new TestGameOnline(app);
+		var provider = new ProviderApp(zeze);
+		var online = new TestGameOnline(provider);
 		var providerService = online.providerApp.providerService;
-		zeze.initialize(app);
 		zeze.start();
 		try {
 			var sockA = attachStubLink(providerService, "127.0.0.1", 10101);
@@ -556,8 +541,8 @@ public class TestNestedProtocolEncode {
 	}
 
 	private static final class TestGameOnline extends Zeze.Game.Online {
-		TestGameOnline(AppBase app) {
-			super(app);
+		TestGameOnline(ProviderApp provider) {
+			super(provider);
 		}
 
 		void seedRole(long roleId, String linkName, long linkSid, int serverId) {

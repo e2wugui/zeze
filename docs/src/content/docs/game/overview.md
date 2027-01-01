@@ -11,20 +11,17 @@ Zeze Game 模块为游戏服务器开发提供了开箱即用的基础设施。�
 **ProviderWithOnline** 是游戏服务器的核心启动入口，继承自 `ProviderImplement`。它将 **Online** 在线管理模块和 **ProviderLoadWithOnline** 负载报告模块整合在一起，形成完整的游戏 Provider 生命周期。
 
 ```java
-// 在 App.Start 流程中创建并初始化
-public class MyApp extends AppBase {
-    @Override
-    public void Start() throws Exception {
-        var provider = (ProviderWithOnline)zeze.redirect.providerApp.providerImplement;
-        provider.create(this, "chat", "friend"); // 创建默认 Online 及命名 OnlineSet
-        provider.start();
-    }
-}
+// 手写 App 构造函数中，先将 provider 传给 ProviderApp 构造函数。
+provider.create(providerApp, "chat", "friend");
+Zeze.getTimer().initializeOnlineTimer(providerApp);
+// 完成其余字段赋值后调用 wireModules()。
 ```
+
+在 `onStart()` 中通过 `startComponent(provider::start, provider::stop)` 启动 Provider。
 
 `create` 方法完成以下工作：
 
-1. 创建默认 **Online** 实例（key 为空字符串），并调用 `Initialize` 注册协议和数据表。
+1. 创建默认 **Online** 实例（key 为空字符串），在构造时注册协议和数据表。
 2. 根据传入的 `names` 参数创建额外的 **OnlineSet**（如 `"chat"`、`"friend"`），每个 OnlineSet 拥有独立的在线数据和本地存储。
 3. 创建 **ProviderLoadWithOnline** 负载报告实例，注册到线程池进行过载检测。
 

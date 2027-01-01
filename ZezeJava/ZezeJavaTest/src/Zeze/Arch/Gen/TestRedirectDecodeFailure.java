@@ -60,7 +60,7 @@ public class TestRedirectDecodeFailure implements IModule {
 
 	private static java.lang.reflect.@Nullable Constructor<? extends TestRedirectDecodeFailure> constructor;
 
-	private static synchronized TestRedirectDecodeFailure newModule(AppBase appBase, Path directory) throws Exception {
+	private static synchronized TestRedirectDecodeFailure newModule(AppBase appBase, Path directory, RedirectBase redirect) throws Exception {
 		if (constructor == null) {
 			GeneratedCodecSupport.newGenerator().generateRedirectSources(directory.toString(), appBase.getClass(),
 					new Class<?>[]{TestRedirectDecodeFailure.class}, false);
@@ -72,7 +72,7 @@ public class TestRedirectDecodeFailure implements IModule {
 					.getConstructor(AppBase.class);
 		}
 		var module = constructor.newInstance(appBase);
-		((GenModule.RedirectModule)module).bindRedirect(appBase.requireZeze().requireRedirect());
+		((GenModule.RedirectModule)module).bindRedirect(redirect);
 		return module;
 	}
 
@@ -111,7 +111,7 @@ public class TestRedirectDecodeFailure implements IModule {
 			var prefix = ProviderApp.class.getDeclaredField("serverServiceNamePrefix");
 			prefix.setAccessible(true);
 			prefix.set(provider, "test");
-			app.redirect = new RedirectBase(provider) {
+			var redirect = new RedirectBase(provider) {
 				@Override
 				public AsyncSocket choiceServer(IModule module, int serverId, boolean orOtherServer) {
 					return socket;
@@ -120,7 +120,7 @@ public class TestRedirectDecodeFailure implements IModule {
 			var appBase = new AppBase() {
 				@Override public Application getZeze() { return app; }
 			};
-			var module = newModule(appBase, directory);
+			var module = newModule(appBase, directory, redirect);
 			var future = module.readNumber(1);
 			assertFalse(future.isDone());
 			// 应答层成功并消费上下文，内部Long载荷截断；超时已无法再次完成此future。
@@ -169,7 +169,7 @@ public class TestRedirectDecodeFailure implements IModule {
 			prefix.set(provider, "test");
 			var serverMissing = new RedirectException(RedirectException.SERVER_NOT_FOUND, "missing target server");
 			var hashMissing = new RedirectException(RedirectException.SERVER_NOT_FOUND, "missing hash target");
-			app.redirect = new RedirectBase(provider) {
+			var redirect = new RedirectBase(provider) {
 				@Override
 				public AsyncSocket choiceServer(IModule module, int serverId, boolean orOtherServer) {
 					if (serverId == 404)
@@ -185,7 +185,7 @@ public class TestRedirectDecodeFailure implements IModule {
 			var appBase = new AppBase() {
 				@Override public Application getZeze() { return app; }
 			};
-			var module = newModule(appBase, directory);
+			var module = newModule(appBase, directory, redirect);
 
 			var onFailError = new AtomicReference<@Nullable Throwable>();
 			var serverFuture = module.readNumber(404).onFail(onFailError::set);

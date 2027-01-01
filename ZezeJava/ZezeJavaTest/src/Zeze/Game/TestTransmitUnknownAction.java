@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.ProviderDirect.BLoginKey;
@@ -49,8 +48,8 @@ public class TestTransmitUnknownAction {
 	}
 
 	private static final class TestArchOnline extends Zeze.Arch.Online {
-		TestArchOnline(AppBase app) {
-			super(app);
+		TestArchOnline(ProviderApp provider) {
+			super(provider);
 		}
 	}
 
@@ -87,15 +86,8 @@ public class TestTransmitUnknownAction {
 	@Test
 	public void testGameUnknownActionLogged() throws Exception {
 		var zeze = newApp("TransmitGame");
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		zeze.initialize(app);
-		var online = new Online(app);
+		var provider = new ProviderApp(zeze);
+		var online = new Online(provider);
 		zeze.start();
 		try {
 			var errs = captureErrors(Zeze.Game.Online.class, () ->
@@ -113,15 +105,8 @@ public class TestTransmitUnknownAction {
 	@Test
 	public void testGameKnownActionStillWorks() throws Exception {
 		var zeze = newApp("TransmitGameKnown");
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		zeze.initialize(app);
-		var online = new Online(app);
+		var provider = new ProviderApp(zeze);
+		var online = new Online(provider);
 		zeze.start();
 		try {
 			var deliveries = new CopyOnWriteArrayList<List<Long>>();
@@ -143,15 +128,8 @@ public class TestTransmitUnknownAction {
 	@Test
 	public void testArchUnknownActionLogged() throws Exception {
 		var zeze = newApp("TransmitArch");
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		zeze.initialize(app);
-		var archOnline = new TestArchOnline(app); // 表注册纯内存，须在start前构造
+		var provider = new ProviderApp(zeze);
+		var archOnline = new TestArchOnline(provider); // 表注册纯内存，须在start前构造
 		zeze.start();
 		try {
 			var method = Zeze.Arch.Online.class.getDeclaredMethod("processTransmit",

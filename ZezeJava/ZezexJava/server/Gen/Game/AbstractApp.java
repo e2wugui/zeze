@@ -21,7 +21,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final Game.LongSet.ModuleLongSet Game_LongSet;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this.Zeze = new Zeze.Application("server", config);
+        this.Zeze = new Zeze.Application("server", config, this);
         this.Server = new Game.Server(this.Zeze);
         this.ServerDirect = new Game.ServerDirect(this.Zeze);
         var _modules_ = createModules(moduleClasses());
@@ -37,9 +37,8 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.Game_LongSet = (Game.LongSet.ModuleLongSet)_modules_[9];
     }
 
-    protected final void initializeModules() throws Exception {
-        Zeze.initialize(this);
-        super.initializeModules(Game_Login, Game_Item, Game_Fight, Game_Skill, Game_Buf, Game_Equip, Game_Map, Game_Rank, Game_Timer, Game_LongSet);
+    protected final void wireModules() throws Exception {
+        super.wireModules(Game_Login, Game_Item, Game_Fight, Game_Skill, Game_Buf, Game_Equip, Game_Map, Game_Rank, Game_Timer, Game_LongSet);
     }
 
     @Override

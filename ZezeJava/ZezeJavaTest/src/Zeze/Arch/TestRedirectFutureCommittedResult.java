@@ -97,7 +97,7 @@ public class TestRedirectFutureCommittedResult {
 		}, "redirect-conflicting-update");
 		updater.start();
 		try {
-			var future = requireNonNull(requireNonNull(app).redirect).runFuture(TransactionLevel.Serializable, () -> {
+			var future = requireNonNull(app).requireRedirect().runFuture(TransactionLevel.Serializable, () -> {
 				int attempt = attempts.incrementAndGet();
 				// runNow异步执行；只join冲突写者不能证明redirect事务已完成重做。
 				// 重做不会执行这些终局回调，最终提交或回滚才发出完成信号。

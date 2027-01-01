@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Assertions;
 final class TimerTestEnv implements AutoCloseable {
 	final Application app;
 	final Timer timer;
-	final TakeoverTestEnv.TestAppBase appBase;
 	final @Nullable TestOnline online;
 
 	TimerTestEnv(String name) throws Exception {
@@ -27,11 +26,9 @@ final class TimerTestEnv implements AutoCloseable {
 	TimerTestEnv(String name, boolean withOnline) throws Exception {
 		Task.tryInitThreadPool();
 		var conf = TakeoverTestEnv.newConf("off", 600_000, 600_000);
-		app = new Application(name + conf.getServerId(), conf);
-		new ProviderApp(app);
-		appBase = new TakeoverTestEnv.TestAppBase(app);
-		app.initialize(appBase);
-		online = withOnline ? new TestOnline(appBase) : null;
+		app = new TakeoverTestEnv.TestAppBase(name + conf.getServerId(), conf).getZeze();
+		var providerApp = new ProviderApp(app);
+		online = withOnline ? new TestOnline(providerApp) : null;
 		app.start();
 		timer = app.getTimer();
 		timer.start();
@@ -47,8 +44,8 @@ final class TimerTestEnv implements AutoCloseable {
 	}
 
 	static final class TestOnline extends Zeze.Game.Online {
-		TestOnline(TakeoverTestEnv.TestAppBase appBase) {
-			super(appBase);
+		TestOnline(ProviderApp providerApp) {
+			super(providerApp);
 		}
 	}
 

@@ -28,22 +28,23 @@ Zeze Game 模块为游戏服务器开发提供**开箱即用**的基础设施，
 ### 获取实例
 
 ```java
-ProviderWithOnline provider = (ProviderWithOnline)zeze.redirect.providerApp.providerImplement;
+var providerApp = zeze.requireRedirect().providerApp;
+ProviderWithOnline provider = (ProviderWithOnline)providerApp.providerImplement;
 ```
 
 ### 创建默认 Online 及命名 OnlineSet
 
 ```java
-// 在 App.Start 中调用：创建默认 Online 及命名 OnlineSet
-provider.create(this, "chat", "friend");
-provider.start();
+// 在 App 构造函数中创建默认 Online 及命名 OnlineSet
+provider.create(providerApp, "chat", "friend");
+zeze.getTimer().initializeOnlineTimer(providerApp);
 ```
 
-`create(app, "chat", "friend")` 完成以下工作：
+`create(providerApp, "chat", "friend")` 完成以下工作：
 
 | 步骤 | 说明 |
 |------|------|
-| 1. 创建默认 Online | key 为空串 `""`，调用 `Initialize` 注册协议数据表 |
+| 1. 创建默认 Online | key 为空串 `""`，构造时注册协议和数据表 |
 | 2. 按 names 创建额外 OnlineSet | 每个 OnlineSet 拥有**独立的在线数据和本地存储** |
 | 3. 创建负载报告实例 | `ProviderLoadWithOnline`，注册线程池过载检测 |
 

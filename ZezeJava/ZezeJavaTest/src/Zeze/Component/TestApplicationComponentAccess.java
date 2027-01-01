@@ -61,17 +61,12 @@ public class TestApplicationComponentAccess {
 	}
 
 	@Test
-	public void testTimerAndSafeBatchRequireInitializationWithRedirect() throws Exception {
+	public void testTimerAndSafeBatchCreatedOnProviderAttachment() throws Exception {
 		var app = new Application("ComponentAccessTimer", newConf("timer"));
 		try {
 			assertTimerComponentsUnavailable(app);
 
-			var appBase = new TakeoverTestEnv.TestAppBase(app);
-			app.initialize(appBase);
-			assertTimerComponentsUnavailable(app);
-
 			new ProviderApp(app);
-			app.initialize(appBase);
 			var timer = app.getTimer();
 			var safeBatch = app.getSafeBatch();
 			Assertions.assertSame(timer, app.getTimerOrNull());
@@ -88,7 +83,7 @@ public class TestApplicationComponentAccess {
 	@Test
 	public void testBatchTimerSkipsApplicationWithoutSafeBatch() throws Exception {
 		var app = new Application("ComponentAccessBatchTimer", newConf("batchTimer"));
-		var timer = new Timer(new TakeoverTestEnv.TestAppBase(app));
+		var timer = new Timer(app);
 		try {
 			app.start();
 			Assertions.assertNull(app.getSafeBatchOrNull());
@@ -131,7 +126,6 @@ public class TestApplicationComponentAccess {
 		var app = new Application("ComponentAccessNoDatabase", conf);
 		try {
 			new ProviderApp(app);
-			app.initialize(new TakeoverTestEnv.TestAppBase(app));
 			assertAllUnavailable(app);
 			app.start();
 			assertAllUnavailable(app);

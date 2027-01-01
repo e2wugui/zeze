@@ -23,7 +23,7 @@ Zeze 是限定应用框架：沿既定入口填写业务逻辑，不把所有公
 ## 应用生命周期
 
 - 使用 `try (var app = App.create(config)) { app.start(); ... }`。客户端在创建时传入 `Transport`，启动统一无参。停止或启动失败后重新创建实例。
-- 构造函数只建立对象关系。模块可以保存 `App`，此时其他字段可能尚未赋值。完整构造后在 `create` 中完成 Provider 等依赖装配，调用一次生成的 `initializeModules()`。所有模块先 `Register` 再 `Initialize`，仅操作实例内的表、协议和元数据。动态扩展在启动或显式 Schema 预检时发布，模块构造和初始化不得依赖本次声明已在全局索引中可用。
+- 构造函数只建立对象关系。模块可以保存 `App`，此时其他字段可能尚未赋值。在手写 App 构造函数中完成 Provider 等依赖装配，最后调用一次生成的 `wireModules()`。所有模块先登记并绑定 Redirect，再全量 `Register` 和全量 `Initialize`。兄弟模块可查找，但未必已初始化。装配期间仅操作实例内的表、协议和元数据。动态扩展在启动或显式 Schema 预检时发布，模块构造和初始化不得依赖本次声明已在全局索引中可用。
 - 应用重写 `onStart()`，框架已启动 Zeze。按依赖顺序调用 `startModules()`、`startComponent(start, stop)`、`startService()`，需要时在服务就绪后调用 `startLastModules()`。组件的 Stop 必须能处理 Start 中途失败。多服停机可显式调用 `stopBeforeModules()`，一次性通知与实际关闭分开。
 - 构造期间的 `onStop` 仅用于取消 Future 等逻辑通知。连接、线程池、定时器、外部注册均在启动时取得。停机在事务及回调之外执行，所有清理都尝试后报告首个异常，其余见 `getSuppressed()`。
 - 创建服务前用 `AcceptorConf`、`ConnectorConf`、`WebsocketConf` 声明端点。允许多个服务复用同一份配置，使用期间不要修改定义。动态增删连接和查询实际端口直接调用 `Service` 的方法。启动前用 `service.forEachWebsocket(ws -> ws.setHttpServer(httpServer))` 绑定 HTTP 服务。有效选项用 `service.getSocketOptions()` 和 `service.getHandshakeOptions()`。自定义连接可重写 `ConnectorConf.create()`，每次返回新实例。

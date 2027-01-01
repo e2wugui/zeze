@@ -73,7 +73,7 @@ namespace Zeze.Gen.java
 
             // Constructors
             sw.WriteLine("    protected AbstractApp(Zeze.@Nullable Config config) throws Exception {");
-            sw.WriteLine($"        this.Zeze = new Zeze.Application(\"{project.Name}\", config);");
+            sw.WriteLine($"        this.Zeze = new Zeze.Application(\"{project.Name}\", config, this);");
             foreach (Service m in project.Services.Values)
                 sw.WriteLine($"        this.{m.Name} = new {m.FullName}(this.Zeze);");
             if (project.AllOrderDefineModules.Count > 0)
@@ -90,12 +90,11 @@ namespace Zeze.Gen.java
             }
             sw.WriteLine("    }");
             sw.WriteLine();
-            sw.WriteLine("    protected final void initializeModules() throws Exception {");
-            sw.WriteLine("        Zeze.initialize(this);");
+            sw.WriteLine("    protected final void wireModules() throws Exception {");
             var names = new List<string>();
             foreach (Module m in project.AllOrderDefineModules)
                 names.Add(m.Path("_"));
-            sw.WriteLine($"        super.initializeModules({string.Join(", ", names)});");
+            sw.WriteLine($"        super.wireModules({string.Join(", ", names)});");
             sw.WriteLine("    }");
             sw.WriteLine();
 
@@ -207,9 +206,7 @@ namespace Zeze.Gen.java
             sw.WriteLine("    }");
             sw.WriteLine();
             sw.WriteLine("    public static App create(Config config) throws Exception {");
-            sw.WriteLine("        var app = new App(config);");
-            sw.WriteLine("        app.initializeModules();");
-            sw.WriteLine("        return app;");
+            sw.WriteLine("        return new App(config);");
             sw.WriteLine("    }");
             sw.WriteLine();
             if (http)
@@ -224,12 +221,14 @@ namespace Zeze.Gen.java
                 sw.WriteLine("    private App(Config config) throws Exception {");
                 sw.WriteLine("        super(config);");
                 sw.WriteLine("        this.httpServer = new Zeze.Netty.HttpServer(Zeze);");
+                sw.WriteLine("        wireModules();");
                 sw.WriteLine("    }");
             }
             else
             {
                 sw.WriteLine("    private App(Config config) throws Exception {");
                 sw.WriteLine("        super(config);");
+                sw.WriteLine("        wireModules();");
                 sw.WriteLine("    }");
             }
             sw.WriteLine();

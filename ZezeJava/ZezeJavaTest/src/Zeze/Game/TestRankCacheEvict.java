@@ -3,7 +3,6 @@ package Zeze.Game;
 import harness.FastServerIds;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Rank.BConcurrentKey;
@@ -40,18 +39,12 @@ public class TestRankCacheEvict {
 		return new Application(name, conf);
 	}
 
-	// fake ProviderApp 仅建立 zeze.redirect（Rank.Initialize 读 redirect.providerApp），
+	// fake ProviderApp 仅建立 zeze.requireRedirect()（Rank.Register 读 redirect.providerApp），
 	// RegisterProtocols 为生成空实现。
 	private static Rank newRank(Application zeze) {
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
 		new ProviderApp(zeze);
-		var rank = new Rank(app); // protected 构造：测试与被测同包 Zeze.Game
-		rank.Initialize(app);     // RegisterZezeTables（RegisterProtocols 为空）
+		var rank = new Rank(zeze); // protected 构造：测试与被测同包 Zeze.Game
+		rank.Register();     // RegisterZezeTables（RegisterProtocols 为空）
 		return rank;
 	}
 

@@ -17,7 +17,7 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final ClientGame.Equip.ModuleEquip ClientGame_Equip;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this.Zeze = new Zeze.Application("client", config);
+        this.Zeze = new Zeze.Application("client", config, this);
         this.ClientService = new ClientGame.ClientService(this.Zeze);
         var _modules_ = createModules(moduleClasses());
         this.Zeze_Builtin_Game_Online = (Zeze.Builtin.Game.Online.ModuleOnline)_modules_[0];
@@ -29,9 +29,8 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.ClientGame_Equip = (ClientGame.Equip.ModuleEquip)_modules_[6];
     }
 
-    protected final void initializeModules() throws Exception {
-        Zeze.initialize(this);
-        super.initializeModules(Zeze_Builtin_Game_Online, Zeze_Builtin_Game_Bag, Zeze_Builtin_LinkdBase, ClientZezex_Linkd, ClientGame_Login, ClientGame_Fight, ClientGame_Equip);
+    protected final void wireModules() throws Exception {
+        super.wireModules(Zeze_Builtin_Game_Online, Zeze_Builtin_Game_Bag, Zeze_Builtin_LinkdBase, ClientZezex_Linkd, ClientGame_Login, ClientGame_Fight, ClientGame_Equip);
     }
 
     @Override

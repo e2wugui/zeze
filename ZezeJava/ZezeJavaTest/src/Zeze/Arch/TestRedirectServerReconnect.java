@@ -83,7 +83,7 @@ public class TestRedirectServerReconnect {
 		var routingFailure = new AtomicReference<@Nullable Throwable>();
 		var chooser = new Thread(() -> {
 			try {
-				chosenSocket.set(requireNonNull(app.redirect).choiceServer(new ProviderDirect(), REMOTE_SERVER_ID));
+				chosenSocket.set(app.requireRedirect().choiceServer(new ProviderDirect(), REMOTE_SERVER_ID));
 			} catch (Throwable e) {
 				routingFailure.set(e);
 			}

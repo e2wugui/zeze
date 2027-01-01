@@ -85,7 +85,7 @@ public class TestGameOnlineLoginHandoff {
 			conf.getDatabaseConfMap().put("", database);
 			zeze = new Application("GameOnlineHandoff" + conf.getServerId(), conf);
 			var providerApp = new ProviderApp(zeze);
-			online = new Online(this);
+			online = new Online(providerApp);
 			var provider = new ProviderWithOnline();
 			provider.online = online;
 			provider.onlineSetMap.put("", online);
@@ -93,10 +93,9 @@ public class TestGameOnlineLoginHandoff {
 			var implementation = ProviderApp.class.getDeclaredField("providerImplement");
 			implementation.setAccessible(true);
 			implementation.set(providerApp, provider);
-			otherSet = online.createOnlineSet(this, "other");
+			otherSet = online.createOnlineSet("other");
 			provider.onlineSetMap.put("other", otherSet);
 			socket = new SinkSocket(providerApp.providerService);
-			zeze.initialize(this);
 			zeze.start();
 		}
 

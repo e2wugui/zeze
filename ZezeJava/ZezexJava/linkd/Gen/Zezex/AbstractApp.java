@@ -12,16 +12,15 @@ public abstract class AbstractApp extends Zeze.AppBase {
     public final Zezex.Linkd.ModuleLinkd Zezex_Linkd;
 
     protected AbstractApp(Zeze.@Nullable Config config) throws Exception {
-        this.Zeze = new Zeze.Application("linkd", config);
+        this.Zeze = new Zeze.Application("linkd", config, this);
         this.LinkdService = new Zezex.LinkdService(this.Zeze);
         this.ProviderService = new Zezex.ProviderService(this.Zeze);
         var _modules_ = createModules(moduleClasses());
         this.Zezex_Linkd = (Zezex.Linkd.ModuleLinkd)_modules_[0];
     }
 
-    protected final void initializeModules() throws Exception {
-        Zeze.initialize(this);
-        super.initializeModules(Zezex_Linkd);
+    protected final void wireModules() throws Exception {
+        super.wireModules(Zezex_Linkd);
     }
 
     @Override

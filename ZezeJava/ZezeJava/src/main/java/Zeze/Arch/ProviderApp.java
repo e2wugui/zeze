@@ -91,19 +91,13 @@ public class ProviderApp extends ReentrantLock {
 					   String linkdNameOnServiceManager,
 					   LoadConfig loadConfig) {
 		this.zeze = zeze;
-		this.zeze.setProviderApp(this);
-		this.zeze.redirect = new RedirectBase(this);
 
 		this.providerImplement = server;
-		this.providerImplement.providerApp = this;
 		this.providerService = toLinkdService;
-		this.providerService.providerApp = this;
 		this.serverServiceNamePrefix = providerModulePrefixNameOnServiceManager;
 
 		this.providerDirect = direct;
-		this.providerDirect.providerApp = this;
 		this.providerDirectService = toOtherProviderService;
-		this.providerDirectService.providerApp = this;
 
 		var kv = providerDirectService.getOnePassiveAddress();
 		this.directIp = kv.getKey();
@@ -111,6 +105,13 @@ public class ProviderApp extends ReentrantLock {
 
 		this.linkdServiceName = linkdNameOnServiceManager;
 
+		this.distribute = new ProviderDistribute(zeze, loadConfig, toOtherProviderService,
+				zeze.getConfig().getAppVersion());
+		zeze.attachProvider(this);
+		this.providerImplement.providerApp = this;
+		this.providerService.providerApp = this;
+		this.providerDirect.providerApp = this;
+		this.providerDirectService.providerApp = this;
 		this.providerImplement.RegisterProtocols(providerService);
 
 		this.zeze.requireServiceManager().setOnSetServerLoad((serverLoad) -> {
@@ -122,8 +123,6 @@ public class ProviderApp extends ReentrantLock {
 			}
 		});
 
-		this.distribute = new ProviderDistribute(zeze, loadConfig, toOtherProviderService,
-				zeze.getConfig().getAppVersion());
 		this.zeze.requireServiceManager().setOnChanged(this::applyOnChanged);
 		this.providerDirect.RegisterProtocols(providerDirectService);
 	}
@@ -155,8 +154,6 @@ public class ProviderApp extends ReentrantLock {
 	 */
 	public ProviderApp(Application zeze) {
 		this.zeze = zeze;
-		this.zeze.setProviderApp(this);
-		this.zeze.redirect = new RedirectBase(this);
 		this.providerImplement = null;
 		this.providerService = new ProviderService("fakeProviderService", this.zeze);
 		this.serverServiceNamePrefix = "";
@@ -165,6 +162,7 @@ public class ProviderApp extends ReentrantLock {
 		this.linkdServiceName = "";
 		this.directIp = "";
 		this.distribute = null;
+		zeze.attachProvider(this);
 	}
 
 	public void buildProviderModuleBinds(ProviderModuleBinds binds,

@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.Beans.BSend;
 import Zeze.Arch.Gen.GenModule;
@@ -92,8 +91,8 @@ public class Online extends AbstractOnline {
 
 	private final ConcurrentHashMap<String, TransmitAction> transmitActions = new ConcurrentHashMap<>();
 
-	public static Online create(AppBase app) {
-		return GenModule.createRedirectModule(Online.class, app);
+	public static Online create(ProviderApp provider) {
+		return GenModule.createRedirectModule(Online.class, provider);
 	}
 
 
@@ -101,15 +100,14 @@ public class Online extends AbstractOnline {
 	private static final long LOCAL_CHECK_PERIOD = 600 * 1000; // 检查间隔
 	private final DaemonTimer verifyLocalDaemon = new DaemonTimer("Arch.Online.verifyLocal", LOCAL_CHECK_PERIOD, this::verifyLocal);
 
-	protected Online(AppBase app) {
-		var zeze = app.requireZeze();
+	protected Online(ProviderApp provider) {
 
 		loginEvents = new EventDispatcher("Online.Login");
 		reloginEvents = new EventDispatcher("Online.Relogin");
 		logoutEvents = new EventDispatcher("Online.Logout");
 		localRemoveEvents = new EventDispatcher("Online.Local.Remove");
 
-		providerApp = zeze.requireRedirect().providerApp;
+		providerApp = provider;
 		RegisterProtocols(providerApp.providerService);
 		RegisterZezeTables(providerApp.zeze);
 	}

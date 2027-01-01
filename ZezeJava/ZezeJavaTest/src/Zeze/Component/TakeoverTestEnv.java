@@ -46,9 +46,13 @@ final class TakeoverTestEnv {
 	/** 双App共享同一Memory桶不可行：内存表活读写走各App自己的cache+本地RocksCache（每次启动
 	 * 清空），同url只共享checkpoint层静态Map，跨App互不可见（2026-09-09缩容验收实验证伪）。 */
 
-	/** Application不是AppBase，Timer需要AppBase——做个只带zeze的适配。 */
+	/** HTTP 会话等需要模块表的测试使用带归属的 Application。 */
 	static final class TestAppBase extends AppBase {
 		private final Application zeze;
+
+		TestAppBase(String name, Config config) throws Exception {
+			zeze = new Application(name, config, this);
+		}
 
 		TestAppBase(Application zeze) {
 			this.zeze = zeze;
@@ -62,7 +66,7 @@ final class TakeoverTestEnv {
 
 	/** 暴露AbstractTimer的protected表给测试伪造死者链（construct即RegisterZezeTables）。 */
 	static final class AccessibleTimer extends Zeze.Component.Timer {
-		AccessibleTimer(AppBase app) {
+		AccessibleTimer(Application app) {
 			super(app);
 		}
 	}

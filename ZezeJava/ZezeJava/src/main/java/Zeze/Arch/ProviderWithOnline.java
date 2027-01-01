@@ -1,6 +1,5 @@
 package Zeze.Arch;
 
-import Zeze.AppBase;
 import Zeze.Builtin.Provider.LinkBroken;
 import Zeze.Transaction.Procedure;
 import org.jspecify.annotations.Nullable;
@@ -34,9 +33,8 @@ public class ProviderWithOnline extends ProviderImplement {
 		return Procedure.Success;
 	}
 
-	public void create(AppBase app) throws Exception {
-		online = Online.create(app);
-		online.Initialize(app);
+	public void create(ProviderApp provider) throws Exception {
+		online = Online.create(provider);
 		load = new ProviderLoadWithOnline(online);
 	}
 

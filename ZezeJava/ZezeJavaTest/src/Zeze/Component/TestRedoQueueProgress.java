@@ -22,7 +22,6 @@ public class TestRedoQueueProgress {
 
 	private static void checkProgress(boolean established) throws Exception {
 		var app = new Application("TestRedoQueueProgress", TakeoverTestEnv.newConf("off", 60_000, 60_000));
-		app.initialize(new TakeoverTestEnv.TestAppBase(app));
 		var server = new RedoQueueServer(app);
 		var applied = new AtomicInteger();
 		server.register("progress", 1, ignored -> {

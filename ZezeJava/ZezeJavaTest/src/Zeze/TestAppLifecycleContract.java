@@ -136,11 +136,22 @@ public class TestAppLifecycleContract {
 		private final Application application;
 
 		TestApp() throws Exception {
+			this(false);
+		}
+
+		TestApp(boolean database) throws Exception {
 			var config = new Config();
 			config.setServiceManager("disable");
 			config.setServerId(harness.FastServerIds.APP_LIFECYCLE_CONTRACT_ID);
-			config.setNoDatabase(true);
-			application = new Application("ManagedLifecycle", config);
+			config.setNoDatabase(!database);
+			if (database) {
+				config.setTakeoverMode("off");
+				var db = new Config.DatabaseConf();
+				db.setDatabaseType(Config.DbType.Memory);
+				db.setDatabaseUrl("managed_stop_guard_" + config.getServerId());
+				config.getDatabaseConfMap().put("", db);
+			}
+			application = new Application("ManagedLifecycle", config, this);
 		}
 
 		@Override
@@ -163,6 +174,82 @@ public class TestAppLifecycleContract {
 		@Override
 		protected void onStart() throws Exception {
 			startup.run();
+		}
+	}
+
+	public static final class AssemblyModule implements IModule {
+		@Override public String getFullName() { return "test.first"; }
+		@Override public String getName() { return "first"; }
+		@Override public int getId() { return 1; }
+	}
+
+	@Test
+	void managedRuntimeCannotBypassAssembly() throws Exception {
+		try (var app = new TestApp()) {
+			var zeze = app.getZeze();
+			Assertions.assertSame(app, zeze.getAppBase());
+			var created = app.createModules(new Class<?>[]{AssemblyModule.class});
+			Assertions.assertThrows(IllegalStateException.class, app::start);
+			Assertions.assertThrows(IllegalStateException.class, zeze::start);
+			Assertions.assertEquals(Application.StartState.eUninitialized, zeze.getStartState());
+			app.wireModules(created);
+			Assertions.assertThrows(IllegalStateException.class, () -> app.wireModules(created));
+			var stopped = new AtomicInteger();
+			app.onStop(stopped::incrementAndGet);
+			zeze.start();
+			zeze.stop();
+			Assertions.assertEquals(1, stopped.get());
+			Assertions.assertThrows(IllegalStateException.class, app::start);
+		}
+	}
+
+	@Test
+	void transactionCannotPartiallyStopManagedComponents() throws Exception {
+		Task.tryInitThreadPool();
+		try (var app = new TestApp(true)) {
+			var stopped = new AtomicInteger();
+			app.onStop(stopped::incrementAndGet);
+			app.start();
+			var zeze = app.getZeze();
+			Assertions.assertEquals(0, zeze.newProcedure(() -> {
+				Assertions.assertThrows(IllegalStateException.class, app::stop);
+				Assertions.assertThrows(IllegalStateException.class, zeze::stop);
+				return 0;
+			}, "managedStopGuard").call());
+			Assertions.assertEquals(0, stopped.get());
+			Assertions.assertTrue(zeze.isStart());
+			app.stop();
+			Assertions.assertEquals(1, stopped.get());
+		}
+	}
+
+	@Test
+	void allModulesAreVisibleBeforeRegistrationAndFailureIsTerminal() throws Exception {
+		try (var app = new TestApp()) {
+			var sibling = new AssemblyModule();
+			var expected = new IllegalStateException("initialize");
+			var probe = new IModule() {
+				@Override public String getFullName() { return "test.probe"; }
+				@Override public String getName() { return "probe"; }
+				@Override public int getId() { return 2; }
+
+				@Override
+				public void Register() {
+					Assertions.assertSame(sibling, app.getModules().get(sibling.getFullName()));
+					Assertions.assertThrows(IllegalStateException.class, app::start);
+					Assertions.assertThrows(IllegalStateException.class, () -> app.wireModules());
+				}
+
+				@Override
+				public void Initialize(AppBase owner) {
+					Assertions.assertSame(app, owner);
+					throw expected;
+				}
+			};
+			Assertions.assertSame(expected, Assertions.assertThrows(IllegalStateException.class,
+					() -> app.wireModules(probe, sibling)));
+			Assertions.assertThrows(IllegalStateException.class, app::start);
+			Assertions.assertThrows(IllegalStateException.class, () -> app.wireModules());
 		}
 	}
 
@@ -294,7 +381,6 @@ public class TestAppLifecycleContract {
 	@Test
 	void applicationShutdownStopsManagedComponents() throws Exception {
 		try (var app = new TestApp()) {
-			app.getZeze().initialize(app);
 			var calls = new AtomicInteger();
 			app.start(() -> app.onStop(calls::incrementAndGet));
 			app.getZeze().shutdown();
@@ -344,7 +430,6 @@ public class TestAppLifecycleContract {
 	@Test
 	void closeStopsDirectlyStartedApplication() throws Exception {
 		var app = new TestApp();
-		app.getZeze().initialize(app);
 		app.getZeze().start();
 		Assertions.assertEquals(Application.StartState.eStarted, app.getZeze().getStartState());
 		app.close();
@@ -628,8 +713,7 @@ public class TestAppLifecycleContract {
 			}
 		};
 		try {
-			var modules = app.createModules(new Class<?>[]{Zeze.Component.Timer.class});
-			var timer = (Zeze.Component.Timer)modules[0];
+			var timer = Zeze.Arch.Gen.GenModule.newUnboundRedirectModule(Zeze.Component.Timer.class, zeze);
 			var redirectModule = (Zeze.Arch.Gen.GenModule.RedirectModule)timer;
 			// 未绑定前调用 redirect 方法抛明确 IllegalStateException（而非 NPE）。
 			var method = timer.getClass().getDeclaredMethod("redirectCancel", int.class, String.class);

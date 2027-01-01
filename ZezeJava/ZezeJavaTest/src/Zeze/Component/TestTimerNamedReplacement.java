@@ -44,7 +44,7 @@ public class TestTimerNamedReplacement {
 	}
 
 	private static void deliverCancel(TimerTestEnv env, String id) throws Exception {
-		var handle = requireNonNull(requireNonNull(env.app.redirect).handles.get("Zeze.Component.Timer:redirectCancel"));
+		var handle = requireNonNull(env.app.requireRedirect().handles.get("Zeze.Component.Timer:redirectCancel"));
 		Assertions.assertEquals(TransactionLevel.None, handle.requestTransactionLevel);
 		var params = ByteBuffer.Allocate();
 		params.WriteULong(0);

@@ -45,15 +45,14 @@ public class SimpleApp extends AppBase {
 		config.setServerId(serverId); // 设置Provider服务器ID
 		if (redirectExempt != null)
 			harness.TestDatabaseConfig.keepOriginal(config, redirectExempt);
-		zeze = new Application("SimpleApp", harness.TestDatabaseConfig.apply(config));
+		zeze = new Application("SimpleApp", harness.TestDatabaseConfig.apply(config), this);
 		provider = new ProviderWithOnline();
 		providerApp = new ProviderApp(zeze, provider, new ProviderService("Server", zeze),
 				"SimpleApp#", new ProviderDirectWithTransmit(),
 				new ProviderDirectService("ServerDirect", zeze), "SimpleLinkd", new LoadConfig());
-		provider.create(this);
-		zeze.initialize(this);
-		rank = Rank.create(this);
-		initializeModules(rank);
+		provider.create(providerApp);
+		rank = Zeze.Arch.Gen.GenModule.newUnboundRedirectModule(Rank.class, zeze);
+		wireModules(rank);
 	}
 
 	@Override

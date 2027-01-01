@@ -1,6 +1,5 @@
 package Zeze.Arch;
 
-import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.concurrent.CountDownLatch;
@@ -34,7 +33,7 @@ public class TestProviderDirectResultEncodeFailure {
 
 			var future = new RedirectFuture<Object>();
 			var method = "TestProviderDirectResultEncodeFailure:asyncEncode";
-			requireNonNull(app.redirect).handles.put(method, new RedirectHandle(
+			app.requireRedirect().handles.put(method, new RedirectHandle(
 					TransactionLevel.None,
 					(hash, params) -> future,
 					r -> {
@@ -92,7 +91,7 @@ public class TestProviderDirectResultEncodeFailure {
 			direct.providerApp = providerApp;
 
 			var method = "TestProviderDirectResultEncodeFailure:syncEncode";
-			requireNonNull(app.redirect).handles.put(method, new RedirectHandle(
+			app.requireRedirect().handles.put(method, new RedirectHandle(
 					TransactionLevel.None,
 					(hash, params) -> RedirectFuture.finish(new Object()),
 					r -> {

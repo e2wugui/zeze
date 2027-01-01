@@ -1,7 +1,6 @@
 package Zeze.Component;
 
 import java.lang.reflect.InvocationTargetException;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.Online;
 import Zeze.Arch.ProviderApp;
@@ -50,12 +49,10 @@ public class TestArchReliableQueueIdentity {
 	@Test
 	public void legacyPendingMessagesBlockMigrationAndNewIdentitiesDoNotClearEachOther() throws Exception {
 		var app = new Application("ArchReliableQueueIdentity", TakeoverTestEnv.newConf("off", 600_000, 600_000));
-		new ProviderApp(app);
-		var appBase = new TakeoverTestEnv.TestAppBase(app);
-		app.initialize(appBase);
-		var constructor = Online.class.getDeclaredConstructor(AppBase.class);
+		var providerApp = new ProviderApp(app);
+		var constructor = Online.class.getDeclaredConstructor(ProviderApp.class);
 		constructor.setAccessible(true);
-		var online = constructor.newInstance(appBase);
+		var online = constructor.newInstance(providerApp);
 		try {
 			app.start();
 			var legacy = app.getQueueModule().open("Zeze.Arch.Online.ReliableNotifyQueue:a:b:c", BNotify.class);

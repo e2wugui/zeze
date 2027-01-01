@@ -9,7 +9,6 @@ import java.net.Socket;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Config;
 import Zeze.Net.AsyncSocket;
@@ -32,19 +31,6 @@ import org.junit.jupiter.api.Test;
  */
 @Fast
 public class TestTransactionDecodeFailCloses {
-
-	private static final class TestAppBase extends AppBase {
-		private final Application zeze;
-
-		TestAppBase(Application zeze) {
-			this.zeze = zeze;
-		}
-
-		@Override
-		public Application getZeze() {
-			return zeze;
-		}
-	}
 
 	// Memory库App（SM=disable，独立url避免与其他App共享存储桶）
 	private static Application newMemoryApp() throws Exception {
@@ -108,7 +94,6 @@ public class TestTransactionDecodeFailCloses {
 	public void testDecodeFailInTransactionClosesSocket() throws Exception {
 		Task.tryInitThreadPool();
 		var app = newMemoryApp();
-		app.initialize(new TestAppBase(app));
 		var service = new CountingService("test.txdecodefail", app);
 		try {
 			app.start();

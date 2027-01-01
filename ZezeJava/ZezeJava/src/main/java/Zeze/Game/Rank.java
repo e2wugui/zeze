@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntUnaryOperator;
 import java.util.function.LongUnaryOperator;
-import Zeze.AppBase;
+import Zeze.Application;
 import Zeze.Arch.Gen.GenModule;
 import Zeze.Arch.ProviderDistribute;
 import Zeze.Arch.RedirectFuture;
@@ -30,7 +30,7 @@ import Zeze.Util.OutObject;
  */
 public class Rank extends AbstractRank {
 	protected static final Zeze.Metadata.DynamicRegistry beanRegistry = Zeze.Builtin.Game.Rank.RankPayload.REGISTRY;
-	private final AppBase app;
+	private final Application zeze;
 
 	private volatile @Nullable IntUnaryOperator funcRankSize;
 	private volatile @Nullable IntUnaryOperator funcConcurrentLevel;
@@ -98,35 +98,28 @@ public class Rank extends AbstractRank {
 		return compactor;
 	}
 
-	public static Rank create(AppBase app) {
-		return GenModule.createRedirectModule(Rank.class, app);
+	public static Rank create(Application zeze) {
+		return GenModule.createRedirectModule(Rank.class, zeze);
 	}
 
-	protected Rank(@Nullable AppBase app) {
-		if (app == null)
-			throw new NullPointerException();
-		this.app = app;
+	protected Rank(Application zeze) {
+		this.zeze = zeze;
 	}
 
 	@Override
-	public void Initialize(AppBase app) {
-		if (app != this.app)
-			throw new IllegalArgumentException();
-		var zeze = app.requireZeze();
+	public void Register() {
 		RegisterZezeTables(zeze);
 		RegisterProtocols(zeze.requireRedirect().providerApp.providerService);
 	}
 
 	@Override
 	public void UnRegister() {
-		var zeze = app.requireZeze();
 		UnRegisterProtocols(zeze.requireRedirect().providerApp.providerService);
 		UnRegisterZezeTables(zeze);
 	}
 
 	public void Start(String serviceNamePrefix, String providerDirectIp, int providerDirectPort) {
 		var name = ProviderDistribute.makeServiceName(serviceNamePrefix, getId());
-		var zeze = app.requireZeze();
 		var identity = String.valueOf(zeze.getConfig().getServerId());
 		zeze.requireServiceManager().registerService(new BServiceInfo(
 				name, identity, zeze.getConfig().getAppMainVersion(), providerDirectIp, providerDirectPort));

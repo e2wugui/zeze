@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Rank.BConcurrentKey;
@@ -174,13 +173,6 @@ public final class GameWorld {
 
 		// Local persistent Timer without SM or Online (production assembly path via ProviderApp).
 		new ProviderApp(zeze);
-		var appBase = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		zeze.initialize(appBase);
 		timer = zeze.getTimer();
 		timer.setCountPerNode(1);
 

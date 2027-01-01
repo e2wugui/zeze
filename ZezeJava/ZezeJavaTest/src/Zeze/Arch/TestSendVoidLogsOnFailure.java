@@ -1,6 +1,5 @@
 package Zeze.Arch;
 
-import static java.util.Objects.requireNonNull;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -70,15 +69,15 @@ public class TestSendVoidLogsOnFailure {
 		config.setServiceManager("disable");
 		config.setNoDatabase(true);
 		var app = new Application("sendvoidlogs", config);
-		new ProviderApp(app); // 哑构造：设置app.redirect（RedirectBase）
-		var redirect = app.redirect;
+		new ProviderApp(app);
+		var redirect = app.requireRedirect();
 
 		var logger = (Logger)LogManager.getLogger(RedirectBase.class);
 		var appender = new CaptureAppender();
 		appender.start();
 		logger.addAppender(appender);
 		try {
-			requireNonNull(redirect).sendVoid(null, new ModuleRedirect(), "sendvoidlogs:cancel");
+			redirect.sendVoid(null, new ModuleRedirect(), "sendvoidlogs:cancel");
 		} finally {
 			logger.removeAppender(appender);
 			appender.stop();

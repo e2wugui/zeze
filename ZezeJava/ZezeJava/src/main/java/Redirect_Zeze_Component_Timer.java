@@ -42,7 +42,7 @@ public class Redirect_Zeze_Component_Timer extends Zeze.Component.Timer implemen
     }
 
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
-    public Redirect_Zeze_Component_Timer(Zeze.AppBase _app_) {
+    public Redirect_Zeze_Component_Timer(Zeze.Application _app_) {
         super(_app_);
     }
 

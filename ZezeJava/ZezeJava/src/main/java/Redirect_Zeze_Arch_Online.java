@@ -42,7 +42,7 @@ public class Redirect_Zeze_Arch_Online extends Zeze.Arch.Online implements Zeze.
     }
 
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
-    public Redirect_Zeze_Arch_Online(Zeze.AppBase _app_) {
+    public Redirect_Zeze_Arch_Online(Zeze.Arch.ProviderApp _app_) {
         super(_app_);
     }
 

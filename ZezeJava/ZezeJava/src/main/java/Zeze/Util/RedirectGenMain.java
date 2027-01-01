@@ -1,6 +1,7 @@
 package Zeze.Util;
 
-import Zeze.AppBase;
+import Zeze.Application;
+import Zeze.Arch.ProviderApp;
 import Zeze.Arch.Gen.GenModule;
 import Zeze.Component.Timer;
 import Zeze.Game.Rank;
@@ -22,12 +23,11 @@ public final class RedirectGenMain {
 			return;
 		}
 
-		GenModule.instance.generateRedirectSources(srcRoot, AppBase.class, new Class[]{
-				Zeze.Arch.Online.class,
-				Zeze.Game.Online.class,
-				Rank.class,
-				Timer.class,
-		}, Boolean.getBoolean("GenFileTryCompile"));
+		var check = Boolean.getBoolean("GenFileTryCompile");
+		GenModule.instance.generateRedirectSources(srcRoot, ProviderApp.class,
+				new Class<?>[]{Zeze.Arch.Online.class, Zeze.Game.Online.class}, check);
+		GenModule.instance.generateRedirectSources(srcRoot, Application.class,
+				new Class<?>[]{Rank.class, Timer.class}, check);
 
 		System.out.println("==================");
 		System.out.println("Gen Redirect Done!");

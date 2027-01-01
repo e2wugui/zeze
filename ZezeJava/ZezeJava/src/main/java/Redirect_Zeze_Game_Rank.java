@@ -127,7 +127,7 @@ public class Redirect_Zeze_Game_Rank extends Zeze.Game.Rank implements Zeze.Arch
     }
 
     @SuppressWarnings({"unchecked", "RedundantSuppression"})
-    public Redirect_Zeze_Game_Rank(Zeze.AppBase _app_) {
+    public Redirect_Zeze_Game_Rank(Zeze.Application _app_) {
         super(_app_);
     }
 

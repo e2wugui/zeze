@@ -2,7 +2,6 @@ package Zeze.Component;
 
 import harness.FastServerIds;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Component.TimerContext;
 import Zeze.Component.TimerHandle;
@@ -49,16 +48,7 @@ public class TestTimerStopStartRestart {
 	@Test
 	public void testTimerFireAfterRestart() throws Exception {
 		var zeze = newApp();
-		// 走生产装配路径：fake ProviderApp 建立 zeze.redirect，initialize 创建 Application
-		// 拥有的 Timer，start() 内完成 AutoKey 初始化（loadCustomClassAnd）。
 		new Zeze.Arch.ProviderApp(zeze);
-		var appBase = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		zeze.initialize(appBase);
 		try {
 			zeze.start();
 			var timer = zeze.getTimer();

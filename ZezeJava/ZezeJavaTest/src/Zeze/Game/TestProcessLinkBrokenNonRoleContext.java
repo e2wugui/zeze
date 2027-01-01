@@ -3,7 +3,6 @@ package Zeze.Game;
 import harness.FastServerIds;
 import java.net.SocketAddress;
 import java.util.concurrent.atomic.AtomicInteger;
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Provider.LinkBroken;
@@ -43,18 +42,12 @@ public class TestProcessLinkBrokenNonRoleContext {
 		return new Application(name, conf);
 	}
 
-	// 本测试不访问表数据，不走 start()：fake ProviderApp 仅建立 zeze.redirect，
+	// 本测试不访问表数据，不走 start()：fake ProviderApp 仅建立 zeze.requireRedirect()，
 	// Online 构造里的 RegisterProtocols/RegisterZezeTables 都是纯内存注册。
 	// providerImplement 保持null：非角色会话用例在linkBroken之前即跳过，不会触达。
 	private static Online newOnline(Application zeze) {
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		return new Online(app);
+		var provider = new ProviderApp(zeze);
+		return new Online(provider);
 	}
 
 	// 最小哑socket：仅为handler日志分支（ENABLE_PROTOCOL_LOG=false时）提供getSessionId()。

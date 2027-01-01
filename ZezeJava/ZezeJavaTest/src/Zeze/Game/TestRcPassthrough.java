@@ -4,7 +4,6 @@ import harness.FastServerIds;
 import java.net.SocketAddress;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Arch.ProviderUserSession;
@@ -54,15 +53,8 @@ public class TestRcPassthrough {
 	// ProcessLinkBroken按onlineSetName经providerImplement定位Online（fake ProviderApp下
 	// providerImplement为null），以反射布线（对齐TestOfflineTimerBookkeeping手法）。
 	private static Online newOnline(Application zeze) throws ReflectiveOperationException {
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
 		var providerApp = new ProviderApp(zeze);
-		zeze.initialize(app);
-		var online = new Online(app);
+		var online = new Online(providerApp);
 		var pwo = new ProviderWithOnline() {
 		};
 		var onlineField = ProviderWithOnline.class.getDeclaredField("online");
@@ -75,8 +67,8 @@ public class TestRcPassthrough {
 	}
 
 	private static final class TestArchOnline extends Zeze.Arch.Online {
-		TestArchOnline(AppBase app) {
-			super(app);
+		TestArchOnline(ProviderApp provider) {
+			super(provider);
 		}
 
 		Zeze.Builtin.Online.tlocal tlocal() {
@@ -351,15 +343,8 @@ public class TestRcPassthrough {
 	@Test
 	public void testArchLinkBrokenRcPassedThrough() throws Exception {
 		var zeze = newApp("RcPassthroughArchLb");
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		zeze.initialize(app);
-		var archOnline = new TestArchOnline(app); // 表注册纯内存，须在start前构造
+		var providerApp = new ProviderApp(zeze);
+		var archOnline = new TestArchOnline(providerApp); // 表注册纯内存，须在start前构造
 		zeze.start();
 		try {
 			final var errRc = -234563;

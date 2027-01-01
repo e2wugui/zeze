@@ -3,7 +3,6 @@ package Zeze.Game;
 import harness.FastServerIds;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import Zeze.AppBase;
 import Zeze.Application;
 import Zeze.Arch.ProviderApp;
 import Zeze.Builtin.Game.Online.BLink;
@@ -47,15 +46,8 @@ public class TestGameLinkBrokenTriggerRc {
 	// 不走start()：initialize创建timer（linkBroken的DelayLogout调度路径需要，
 	// 修复前路径会走到schedule），RegisterProtocols/RegisterZezeTables为纯内存注册。
 	private static Online newOnline(Application zeze) {
-		var app = new AppBase() {
-			@Override
-			public Application getZeze() {
-				return zeze;
-			}
-		};
-		new ProviderApp(zeze);
-		zeze.initialize(app);
-		return new Online(app);
+		var provider = new ProviderApp(zeze);
+		return new Online(provider);
 	}
 
 	@Test

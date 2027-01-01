@@ -56,7 +56,7 @@ public class TestRedirectAllMissingSubscription {
 		request.Argument.setSessionId(sessionId);
 		request.Argument.setMethodFullName("MissingSubscription.redirectAll");
 		try {
-			assertDoesNotThrow(() -> requireNonNull(app.redirect).redirectAll(direct, request, context),
+			assertDoesNotThrow(() -> app.requireRedirect().redirectAll(direct, request, context),
 					"退订后的缺失服务必须按hash返回失败，不能解引用null订阅态");
 			assertTrue(completed.await(5, TimeUnit.SECONDS), "所有hash必须立即收尾，无需等待上下文超时");
 			assertEquals(3, context.getAllResults().size());

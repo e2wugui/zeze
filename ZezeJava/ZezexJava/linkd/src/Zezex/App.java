@@ -81,9 +81,7 @@ public final class App extends AbstractApp {
 			throw new IllegalArgumentException("Invalid listener port");
 		if (serverId != -1)
 			config.setServerId(serverId);
-		var app = new App(config, linkPort, providerPort, webSocketPort);
-		app.initializeModules();
-		return app;
+		return new App(config, linkPort, providerPort, webSocketPort);
 	}
 
 	private App(Config config, int linkPort, int providerPort, int webSocketPort) throws Exception {
@@ -96,6 +94,7 @@ public final class App extends AbstractApp {
 		LinkdApp = new LinkdApp("Game.Linkd", Zeze, LinkdProvider, ProviderService, LinkdService, LoadConfig());
 		httpServer = new HttpServer(Zeze);
 		this.webSocketPort = webSocketPort;
+		wireModules();
 	}
 
 	@Override

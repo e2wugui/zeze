@@ -32,13 +32,11 @@ Zeze.Component.Timer
 ### 1. 创建和启动 Timer
 
 ```java
-// Timer 通过 Zeze.Application 创建
-Zeze.Application zeze = new Zeze.Application(config);
-Timer timer = Timer.create(app);
-
-// 启动 Timer 服务（非事务环境调用）
-timer.start();
+// 已装配 ProviderApp 的应用通过 Application 获取已有的 Timer。
+Timer timer = zeze.getTimer();
 ```
+
+常规游戏服由 `ProviderApp.startLast()` 启动 Timer。独立测试可在 `Application.start()` 成功后显式调用 `timer.start()`。
 
 ### 2. 定义 TimerHandle
 

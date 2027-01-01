@@ -37,6 +37,9 @@ public class TestApplicationColdCreation {
 		var registry = new DynamicRegistry(Schema.dynamicBeanOnly("test.cold").extensible().build());
 		first.registerExtensions(Schema.module().extend(registry, TestBean.SCHEMA).build().extensions());
 		assertNull(registry.create(new TestBean().typeId()));
+		new Zeze.Arch.ProviderApp(first);
+		assertNotNull(first.getTimer());
+		assertNotNull(first.getSafeBatch());
 		var second = new Application("cold", config);
 		assertNotSame(first.requireServiceManager(), second.requireServiceManager());
 		assertSame(config, first.getConfig());
