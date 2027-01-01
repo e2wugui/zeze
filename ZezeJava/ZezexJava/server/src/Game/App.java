@@ -24,27 +24,12 @@ import static Zeze.Util.Args.requireInt;
 import static Zeze.Util.Args.requireValue;
 
 public final class App extends AbstractApp {
-	private static final Singleton<App> singleton = new Singleton<>();
-
-	public static App getInstance() {
-		return singleton.get();
-	}
-
-	/**
-	 * @return 生成模式的源码根（已生成Redirect源码，不进入正常启动）；null=正常启动。
-	 */
-	public static @Nullable String startInstance(String[] args) throws Exception {
-		var genFileSrcRoot = parseGenFileSrcRoot(args);
-		if (genFileSrcRoot != null) {
-			generateRedirectSources(genFileSrcRoot);
-			return genFileSrcRoot;
-		}
-		singleton.startFresh(() -> create(args), App::start);
-		return null;
-	}
-
-	public static void stopInstance() throws Exception {
-		singleton.stop();
+	public static boolean generateRedirectSourcesIfRequested(String[] args) {
+		var root = parseGenFileSrcRoot(args);
+		if (root == null)
+			return false;
+		generateRedirectSources(root);
+		return true;
 	}
 
 	/** 解析生成模式参数；不构造 Application，不读取 server.xml。 */
@@ -139,10 +124,10 @@ public final class App extends AbstractApp {
 		startModules();
 		startComponent(Provider::start, Provider::stop);
 		startService();
-		ProviderApp.startLast(ProviderModuleBinds.load(), modules, this::startLastModules);
+		ProviderApp.startLast(ProviderModuleBinds.load(), getModules(), this::startLastModules);
 
 		counterColdTimer = 0;
-		onStop(this::cancelColdTimer);
+		registerCleanup(this::cancelColdTimer);
 		var result = TaskSpec.ofProcedure(Zeze.newProcedure(() -> {
 			var id = Zeze.getTimer().schedule(TimerSpec.ofDelay(2000).period(2000), ColdTimer.class, new BKick());
 			Transaction.whileCommit(() -> coldTimerId = id);
@@ -150,6 +135,11 @@ public final class App extends AbstractApp {
 		}, "coldTimer")).call();
 		if (result != 0)
 			throw new IllegalStateException("coldTimer failed: " + result);
+	}
+
+	/** 多服协调停机时，在关闭任一服务器前通知各服模块。 */
+	public void prepareStop() {
+		stopBeforeModules();
 	}
 
 	private void cancelColdTimer() {

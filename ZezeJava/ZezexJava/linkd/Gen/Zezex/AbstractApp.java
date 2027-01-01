@@ -19,10 +19,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.Zezex_Linkd = (Zezex.Linkd.ModuleLinkd)_modules_[0];
     }
 
-    protected final void wireModules() throws Exception {
-        super.wireModules(Zezex_Linkd);
-    }
-
     @Override
     public final Zeze.Application getZeze() {
         return Zeze;
@@ -32,25 +28,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
         return new Class<?>[] {
             Zezex.Linkd.ModuleLinkd.class,
         };
-    }
-
-    protected final void startModules() throws Exception {
-        var app = (App)this;
-        startComponent(() -> Zezex_Linkd.Start(app), () -> Zezex_Linkd.Stop(app));
-    }
-
-    protected final void startLastModules() throws Exception {
-        lock();
-        try {
-            Zezex_Linkd.StartLast();
-        } finally {
-            unlock();
-        }
-    }
-
-    public final void stopBeforeModules() throws Exception {
-        runBeforeStop(
-                Zezex_Linkd::StopBefore);
     }
 
     protected final void startService() throws Exception {

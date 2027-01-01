@@ -51,7 +51,7 @@ public class TestHttpSessionRequiresTimer {
 			var httpServer = new HttpServer(zeze);
 			httpServer.enableHttpSession(); // 不得误伤
 			Assertions.assertNotNull(httpServer.getHttpSession());
-			httpServer.getHttpSession().stop(); // removeModule清理
+			httpServer.getHttpSession().stop();
 		} finally {
 			zeze.stop();
 		}

@@ -4,11 +4,9 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public class Program {
 	public synchronized static void main(String[] args) throws Exception {
-		App.startInstance(args);
-		try {
+		try (var app = App.create(args)) {
+			app.start();
 			Program.class.wait();
-		} finally {
-			App.stopInstance();
 		}
 	}
 }

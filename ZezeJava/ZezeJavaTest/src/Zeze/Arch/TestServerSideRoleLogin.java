@@ -465,7 +465,7 @@ public class TestServerSideRoleLogin {
 			});
 			zeze.registerExtensions(java.util.List.of(new Zeze.Metadata.Schema.Extension(
 					Zeze.Builtin.Game.Online.OnlineUserData.REGISTRY, Zeze.Builtin.Game.Online.BNotify.SCHEMA)));
-			onStop(() -> {
+			registerCleanup(() -> {
 				var errors = new Zeze.Util.Cleanup();
 				for (var gateway : gateways)
 					errors.run(gateway::close);

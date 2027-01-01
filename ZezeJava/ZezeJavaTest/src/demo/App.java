@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.io.File;
 import Benchmark.ABasicSimpleAddOneThread;
 import Zeze.Application;
+import Zeze.SharedTestApp;
 import Zeze.Arch.LoadConfig;
 import Zeze.Arch.ProviderApp;
 import Zeze.Arch.ProviderDirectService;
@@ -50,14 +51,15 @@ public class App extends AbstractApp {
 		//stopInstance();
 	}
 
-	private static final Singleton<App> singleton = new Singleton<>();
+	private static final SharedTestApp<App> singleton = new SharedTestApp<>();
 
 	public static App getInstance() {
 		return singleton.get();
 	}
 
 	public static App startInstance() throws Exception {
-		return singleton.start(() -> create(Config.load("./zeze.xml"), 10000), App::startSession);
+		return singleton.start(() -> create(Config.load("./zeze.xml"),
+				Integer.getInteger("zeze.http.port", 10000)), App::startSession);
 	}
 
 	public static App startInstance(Config config) throws Exception {
@@ -158,6 +160,6 @@ public class App extends AbstractApp {
 		startComponent(() -> HttpServer.start(null, httpPort, Integer.getInteger("zeze.http.threads", 2)).sync(), HttpServer::close);
 		Zeze.endStart();
 		startService();
-		providerApp.startLast(ProviderModuleBinds.load(""), modules, this::startLastModules);
+		providerApp.startLast(ProviderModuleBinds.load(""), getModules(), this::startLastModules);
 	}
 }

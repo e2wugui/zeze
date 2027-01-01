@@ -2,12 +2,6 @@ package demo.ModuleGTable;
 
 public class ModuleModuleGTable extends AbstractModule {
     // private static final Logger logger = LogManager.getLogger(ModuleModuleGTable.class);
-    public void Start(demo.App app) {
-    }
-
-    public void Stop(demo.App app) {
-    }
-
     public tGTable getGTable() {
         return _tGTable;
     }

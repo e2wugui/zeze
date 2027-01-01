@@ -31,10 +31,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.demo_ModuleGTable = (demo.ModuleGTable.ModuleModuleGTable)_modules_[7];
     }
 
-    protected final void wireModules() throws Exception {
-        super.wireModules(demo_Game, demo_web, demo_Module1, demo_Module1_Module11, demo_M6, demo_M6_M7, TaskTest_TaskExt, demo_ModuleGTable);
-    }
-
     @Override
     public final Zeze.Application getZeze() {
         return Zeze;
@@ -53,46 +49,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
             TaskTest.TaskExt.ModuleTaskExt.class,
             demo.ModuleGTable.ModuleModuleGTable.class,
         };
-    }
-
-    protected final void startModules() throws Exception {
-        var app = (App)this;
-        startComponent(() -> demo_Game.Start(app), () -> demo_Game.Stop(app));
-        startComponent(() -> demo_web.Start(app), () -> demo_web.Stop(app));
-        startComponent(() -> demo_Module1.Start(app), () -> demo_Module1.Stop(app));
-        startComponent(() -> demo_Module1_Module11.Start(app), () -> demo_Module1_Module11.Stop(app));
-        startComponent(() -> demo_M6.Start(app), () -> demo_M6.Stop(app));
-        startComponent(() -> demo_M6_M7.Start(app), () -> demo_M6_M7.Stop(app));
-        startComponent(() -> TaskTest_TaskExt.Start(app), () -> TaskTest_TaskExt.Stop(app));
-        startComponent(() -> demo_ModuleGTable.Start(app), () -> demo_ModuleGTable.Stop(app));
-    }
-
-    protected final void startLastModules() throws Exception {
-        lock();
-        try {
-            demo_Game.StartLast();
-            demo_web.StartLast();
-            demo_Module1.StartLast();
-            demo_Module1_Module11.StartLast();
-            demo_M6.StartLast();
-            demo_M6_M7.StartLast();
-            TaskTest_TaskExt.StartLast();
-            demo_ModuleGTable.StartLast();
-        } finally {
-            unlock();
-        }
-    }
-
-    public final void stopBeforeModules() throws Exception {
-        runBeforeStop(
-                demo_ModuleGTable::StopBefore,
-                TaskTest_TaskExt::StopBefore,
-                demo_M6_M7::StopBefore,
-                demo_M6::StopBefore,
-                demo_Module1_Module11::StopBefore,
-                demo_Module1::StopBefore,
-                demo_web::StopBefore,
-                demo_Game::StopBefore);
     }
 
     protected final void startService() throws Exception {

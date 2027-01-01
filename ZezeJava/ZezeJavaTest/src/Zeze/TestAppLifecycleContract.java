@@ -57,7 +57,10 @@ public class TestAppLifecycleContract {
 		}
 		Assertions.assertThrows(NoSuchMethodException.class, () -> AppBase.class.getDeclaredMethod("getHttpServer"));
 		Assertions.assertThrows(NoSuchMethodException.class, () -> AppBase.class.getDeclaredMethod("requireHttpServer"));
-		Assertions.assertThrows(NoSuchMethodException.class, () -> AppBase.class.getDeclaredMethod("startLastModules"));
+		for (var method : List.of("wireModules", "startModules", "startLastModules", "stopBeforeModules")) {
+			Assertions.assertTrue(Modifier.isProtected(AppBase.class.getDeclaredMethod(method).getModifiers()), method);
+			Assertions.assertThrows(NoSuchMethodException.class, () -> Game.AbstractApp.class.getDeclaredMethod(method));
+		}
 		Assertions.assertNotNull(demo.AbstractApp.class.getDeclaredMethod("getHttpServer"));
 		Assertions.assertThrows(NoSuchMethodException.class, () -> Game.AbstractApp.class.getDeclaredMethod("getHttpServer"));
 	}
@@ -160,14 +163,15 @@ public class TestAppLifecycleContract {
 		}
 
 		private Action0 startup = () -> {};
+		final List<String> events = new ArrayList<>();
 
 		void start(Action0 action) throws Exception {
-			lock();
+			getLifecycleLock().lock();
 			try {
 				startup = action;
 				start();
 			} finally {
-				unlock();
+				getLifecycleLock().unlock();
 			}
 		}
 
@@ -177,10 +181,110 @@ public class TestAppLifecycleContract {
 		}
 	}
 
-	public static final class AssemblyModule implements IModule {
+	public static class AssemblyModule implements IModule {
 		@Override public String getFullName() { return "test.first"; }
 		@Override public String getName() { return "first"; }
 		@Override public int getId() { return 1; }
+	}
+
+	public static class FirstModule extends AssemblyModule {
+		private final List<String> events;
+
+		public FirstModule(TestApp app) {
+			events = app.events;
+		}
+
+		@Override public String getFullName() { return "test.module" + getId(); }
+		@Override public void Register() { events.add("register" + getId()); }
+		@Override public void Initialize(AppBase app) { events.add("init" + getId()); }
+		@Override public void Start() { events.add("start" + getId()); }
+		@Override public void StartLast() { events.add("last" + getId()); }
+		@Override public void StopBefore() { events.add("before" + getId()); }
+		@Override public void Stop() { events.add("stop" + getId()); }
+	}
+
+	public static final class SecondModule extends FirstModule {
+		public SecondModule(TestApp app) { super(app); }
+		@Override public int getId() { return 2; }
+	}
+
+	@Test
+	void moduleLifecycleUsesOneOrderAndStopsInReverse() throws Exception {
+		try (var app = new TestApp()) {
+			var created = app.createModules(new Class<?>[]{FirstModule.class, SecondModule.class});
+			Assertions.assertThrows(IllegalStateException.class, () -> app.setModules(new AssemblyModule()));
+			Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+			app.wireModules();
+			created[0] = created[1]; // 装配后修改构造期数组不影响生命周期
+			app.start(() -> {
+				app.startModules();
+				app.startLastModules();
+			});
+			app.stopBeforeModules();
+			app.stopBeforeModules();
+			app.stop();
+			Assertions.assertEquals(List.of("register1", "register2", "init1", "init2",
+					"start1", "start2", "last1", "last2", "before2", "before1", "stop2", "stop1"), app.events);
+		}
+	}
+
+	@Test
+	void manualModulesNotifyOnceAndCollectFailures() throws Exception {
+		try (var app = new TestApp()) {
+			var first = new IllegalStateException("first");
+			var second = new IllegalStateException("second");
+			app.setModules(new AssemblyModule() {
+				@Override public void StopBefore() { throw first; }
+			}, new AssemblyModule() {
+				@Override public String getFullName() { return "test.second"; }
+				@Override public void StopBefore() { throw second; }
+			});
+			Assertions.assertThrows(IllegalStateException.class, () -> app.createModules(new Class<?>[0]));
+			app.wireModules();
+			app.start(() -> {
+				app.startModules();
+				app.startLastModules();
+			});
+			Assertions.assertSame(second, Assertions.assertThrows(IllegalStateException.class, app::stopBeforeModules));
+			Assertions.assertArrayEquals(new Throwable[]{first}, second.getSuppressed());
+			app.stopBeforeModules();
+		}
+	}
+
+	@Test
+	void stopAutomaticallyPairsBothModulePhases() throws Exception {
+		try (var app = new TestApp()) {
+			app.setModules(new FirstModule(app), new SecondModule(app));
+			app.wireModules();
+			app.start(() -> {
+				app.startModules();
+				app.startLastModules();
+				Assertions.assertThrows(IllegalStateException.class, app::startLastModules);
+			});
+			app.events.clear();
+			app.stop();
+			Assertions.assertEquals(List.of("before2", "before1", "stop2", "stop1"), app.events);
+		}
+	}
+
+	@Test
+	void failedStartLastOnlyUnwindsAttemptedModules() throws Exception {
+		try (var app = new TestApp()) {
+			var failure = new IllegalStateException("last");
+			var beforeFailure = new IllegalStateException("before");
+			app.setModules(new FirstModule(app) {
+				@Override public void StartLast() { throw failure; }
+				@Override public void StopBefore() { super.StopBefore(); throw beforeFailure; }
+			}, new SecondModule(app));
+			app.wireModules();
+			Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, () -> app.start(() -> {
+				app.startModules();
+				app.events.clear();
+				app.startLastModules();
+			})));
+			Assertions.assertArrayEquals(new Throwable[]{beforeFailure}, failure.getSuppressed());
+			Assertions.assertEquals(List.of("before1", "stop2", "stop1"), app.events);
+		}
 	}
 
 	@Test
@@ -188,14 +292,14 @@ public class TestAppLifecycleContract {
 		try (var app = new TestApp()) {
 			var zeze = app.getZeze();
 			Assertions.assertSame(app, zeze.getAppBase());
-			var created = app.createModules(new Class<?>[]{AssemblyModule.class});
+			app.createModules(new Class<?>[]{AssemblyModule.class});
 			Assertions.assertThrows(IllegalStateException.class, app::start);
 			Assertions.assertThrows(IllegalStateException.class, zeze::start);
 			Assertions.assertEquals(Application.StartState.eUninitialized, zeze.getStartState());
-			app.wireModules(created);
-			Assertions.assertThrows(IllegalStateException.class, () -> app.wireModules(created));
+			app.wireModules();
+			Assertions.assertThrows(IllegalStateException.class, () -> app.wireModules());
 			var stopped = new AtomicInteger();
-			app.onStop(stopped::incrementAndGet);
+			app.registerCleanup(stopped::incrementAndGet);
 			zeze.start();
 			zeze.stop();
 			Assertions.assertEquals(1, stopped.get());
@@ -208,7 +312,7 @@ public class TestAppLifecycleContract {
 		Task.tryInitThreadPool();
 		try (var app = new TestApp(true)) {
 			var stopped = new AtomicInteger();
-			app.onStop(stopped::incrementAndGet);
+			app.registerCleanup(stopped::incrementAndGet);
 			app.start();
 			var zeze = app.getZeze();
 			Assertions.assertEquals(0, zeze.newProcedure(() -> {
@@ -246,8 +350,9 @@ public class TestAppLifecycleContract {
 					throw expected;
 				}
 			};
-			Assertions.assertSame(expected, Assertions.assertThrows(IllegalStateException.class,
-					() -> app.wireModules(probe, sibling)));
+			app.setModules(probe, sibling);
+			Assertions.assertThrows(IllegalStateException.class, app::start);
+			Assertions.assertSame(expected, Assertions.assertThrows(IllegalStateException.class, app::wireModules));
 			Assertions.assertThrows(IllegalStateException.class, app::start);
 			Assertions.assertThrows(IllegalStateException.class, () -> app.wireModules());
 		}
@@ -283,8 +388,8 @@ public class TestAppLifecycleContract {
 		var first = new IllegalStateException("first");
 		var second = new IllegalStateException("second");
 		app.start(() -> {
-			app.onStop(() -> { throw second; });
-			app.onStop(() -> { throw first; });
+			app.registerCleanup(() -> { throw second; });
+			app.registerCleanup(() -> { throw first; });
 		});
 		Assertions.assertSame(first, Assertions.assertThrows(IllegalStateException.class, app::stop));
 		Assertions.assertArrayEquals(new Throwable[]{second}, first.getSuppressed());
@@ -382,7 +487,7 @@ public class TestAppLifecycleContract {
 	void applicationShutdownStopsManagedComponents() throws Exception {
 		try (var app = new TestApp()) {
 			var calls = new AtomicInteger();
-			app.start(() -> app.onStop(calls::incrementAndGet));
+			app.start(() -> app.registerCleanup(calls::incrementAndGet));
 			app.getZeze().shutdown();
 			app.getZeze().shutdown();
 			Assertions.assertEquals(1, calls.get());
@@ -391,20 +496,16 @@ public class TestAppLifecycleContract {
 	}
 
 	@Test
-	void directCloseUnpublishesSingletonAndNotifiesOnce() throws Exception {
-		var holder = new AppBase.Singleton<TestApp>();
-		var calls = new AtomicInteger();
+	void directCloseUnpublishesSharedTestApp() throws Exception {
+		var holder = new SharedTestApp<TestApp>();
 		var order = new ArrayList<Application.StartState>();
 		var first = holder.start(TestApp::new, app -> {
-			app.onStop(() -> order.add(app.getZeze().getStartState()));
+			app.registerCleanup(() -> order.add(app.getZeze().getStartState()));
 			app.start(() -> {});
 		});
 		try (first) {
 			Assertions.assertSame(first, holder.start(TestApp::new, unused -> Assertions.fail()));
-			first.runBeforeStop(calls::incrementAndGet);
-			first.runBeforeStop(calls::incrementAndGet);
 		}
-		Assertions.assertEquals(1, calls.get());
 		Assertions.assertEquals(List.of(Application.StartState.eStarted), order);
 		Assertions.assertEquals(Application.StartState.eStopped, first.getZeze().getStartState());
 		Assertions.assertTrue(first.getZeze().getTables().isEmpty());
@@ -437,29 +538,16 @@ public class TestAppLifecycleContract {
 	}
 
 	@Test
-	void addModuleUsesFullNameKey() throws Exception {
+	void moduleIndexIsReadOnlyAndUsesFullName() throws Exception {
 		try (var app = new TestApp()) {
-			var module = new IModule() {
-				@Override
-				public String getFullName() {
-					return "pkg.Sample";
-				}
-
-				@Override
-				public String getName() {
-					return "Sample";
-				}
-
-				@Override
-				public int getId() {
-					return 9999;
-				}
-			};
-			app.addModule(module);
-			Assertions.assertSame(module, app.getModules().get("pkg.Sample"));
-			Assertions.assertNull(app.getModules().get("Sample"));
-			app.removeModule(module);
-			Assertions.assertNull(app.getModules().get("pkg.Sample"));
+			var module = new AssemblyModule();
+			var supplied = new IModule[]{module};
+			app.setModules(supplied);
+			supplied[0] = new AssemblyModule();
+			app.wireModules();
+			Assertions.assertSame(module, app.getModule(module.getFullName()));
+			Assertions.assertNull(app.getModule(module.getName()));
+			Assertions.assertThrows(UnsupportedOperationException.class, () -> app.getModules().clear());
 		}
 	}
 
@@ -573,12 +661,12 @@ public class TestAppLifecycleContract {
 
 	@Test
 	void singletonConcurrentStartAndStopSerializeWithoutStaleOrStoppingError() throws Exception {
-		var holder = new AppBase.Singleton<TestApp>();
+		var holder = new SharedTestApp<TestApp>();
 		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
 			// 1. holder.stop() 与并发 holder.start() 串行等待停机完成并启动新实例。
 			var stopEntered = new CountDownLatch(1);
 			var releaseStop = new CountDownLatch(1);
-			var first = holder.start(TestApp::new, app -> app.start(() -> app.onStop(() -> {
+			var first = holder.start(TestApp::new, app -> app.start(() -> app.registerCleanup(() -> {
 				stopEntered.countDown();
 				try {
 					Assertions.assertTrue(releaseStop.await(10, TimeUnit.SECONDS));
@@ -607,7 +695,7 @@ public class TestAppLifecycleContract {
 			var closeEntered = new CountDownLatch(1);
 			var releaseClose = new CountDownLatch(1);
 			holder.stop();
-			var third = holder.startFresh(TestApp::new, app -> app.start(() -> app.onStop(() -> {
+			var third = holder.startFresh(TestApp::new, app -> app.start(() -> app.registerCleanup(() -> {
 				closeEntered.countDown();
 				try {
 					Assertions.assertTrue(releaseClose.await(10, TimeUnit.SECONDS));
@@ -630,9 +718,9 @@ public class TestAppLifecycleContract {
 			Assertions.assertEquals(Application.StartState.eStopped, third.getZeze().getStartState());
 			holder.stop();
 
-			// 3. onStop 回调内同线程重入 holder.start() 须抛出 IllegalStateException。
+			// 3. 清理回调内同线程重入 holder.start() 须抛出 IllegalStateException。
 			var reentrantError = new java.util.concurrent.atomic.AtomicReference<Throwable>();
-			holder.start(TestApp::new, app -> app.start(() -> app.onStop(() -> {
+			holder.start(TestApp::new, app -> app.start(() -> app.registerCleanup(() -> {
 				try {
 					holder.start(TestApp::new, next -> next.start(() -> {}));
 				} catch (Throwable t) {

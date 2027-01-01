@@ -167,8 +167,10 @@ public class ProviderApp extends ReentrantLock {
 
 	public void buildProviderModuleBinds(ProviderModuleBinds binds,
 										 Map<String, IModule> modules) {
-		for (var builtin : builtinModules.values())
-			modules.put(builtin.getFullName(), builtin);
+		if (!builtinModules.isEmpty()) {
+			modules = new HashMap<>(modules);
+			modules.putAll(builtinModules);
+		}
 
 		binds.buildStaticBinds(modules, zeze.getConfig().getServerId(), staticBinds);
 		binds.buildDynamicBinds(modules, zeze.getConfig().getServerId(), dynamicModules);

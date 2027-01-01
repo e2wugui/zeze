@@ -622,7 +622,7 @@ public class TestComponentSchemas {
 		assertEquals(1, created.length);
 		assertInstanceOf(ConcreteClientExtensionModule.class, created[0]);
 		try (appBase) {
-			appBase.wireModules(created);
+			appBase.wireModules();
 			appBase.start();
 			assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.create(BTimerPayload.TYPEID));
 		}

@@ -33,6 +33,7 @@ import Zeze.Component.Timer;
 import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaManager;
 import Zeze.Metadata.SchemaSnapshot;
+import Zeze.Netty.HttpSession;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCoordinatorWithRaftAgent;
@@ -153,6 +154,7 @@ public final class Application extends ReentrantLock {
 
 	private final @Nullable AppBase appBase;
 	private @Nullable ProviderApp providerApp;
+	private final AtomicReference<@Nullable HttpSession> httpSession = new AtomicReference<>();
 
 	// 停机持有 Application 锁等待租约守护线程，守护线程提交检点不能再请求该锁。
 	private final Object checkpointGate = new Object();
@@ -226,6 +228,21 @@ public final class Application extends ReentrantLock {
 
 	public @Nullable AppBase getAppBase() {
 		return appBase;
+	}
+
+	/** 会话表和过期定时器按应用唯一，生命周期由 HttpServer 管理。 */
+	public @Nullable HttpSession getHttpSession() {
+		return httpSession.get();
+	}
+
+	public void attachHttpSession(HttpSession session) {
+		var existing = httpSession.compareAndExchange(null, session);
+		if (existing != null && existing != session)
+			throw new IllegalStateException("Another HttpSession is already active");
+	}
+
+	public void detachHttpSession(HttpSession session) {
+		httpSession.compareAndSet(session, null);
 	}
 
 	public @Nullable ProviderApp getProviderApp() {
@@ -1095,6 +1112,7 @@ public final class Application extends ReentrantLock {
 
 	// 停机时 Database.close 已统一关表，这里只清空应用表索引和内置模块引用。
 	private void clearTablesOnStop() {
+		httpSession.set(null);
 		tables.clear();
 		tableNameMap.clear();
 		queueModule = null;

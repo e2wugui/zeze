@@ -265,8 +265,8 @@ public class TestProviderInitDisableChoice {
 			linkSocket = attachSocket(linkConnector);
 			providerService.getLinks().put(linkConnector.getName(), linkConnector);
 
-			onStop(directService::stop);
-			onStop(providerService::stop);
+			registerCleanup(directService::stop);
+			registerCleanup(providerService::stop);
 			app.start();
 		}
 

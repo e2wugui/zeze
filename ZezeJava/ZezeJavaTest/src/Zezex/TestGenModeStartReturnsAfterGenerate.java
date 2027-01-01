@@ -24,10 +24,11 @@ public class TestGenModeStartReturnsAfterGenerate {
 
 	@Test
 	public void testStartGeneratesAndReturns() throws Exception {
+		if (System.getProperty("GenFileSrcRoot") == null)
+			Assertions.assertFalse(App.generateRedirectSourcesIfRequested(new String[0]));
 		for (var name : new String[]{"initial", "restart"}) {
 			var directory = Files.createDirectory(tempDir.resolve(name));
-			Assertions.assertEquals(directory.toString(),
-					App.startInstance(new String[]{"-GenFileSrcRoot", directory.toString()}));
+			Assertions.assertTrue(App.generateRedirectSourcesIfRequested(new String[]{"-GenFileSrcRoot", directory.toString()}));
 			var file = directory.resolve(GenModule.REDIRECT_PREFIX
 					+ ModuleRank.class.getName().replace('.', '_') + ".java");
 			Assertions.assertTrue(Files.size(file) > 0, "生成文件不能为空: " + file);

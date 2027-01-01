@@ -13,20 +13,6 @@ import Zeze.Util.JsonReader;
 import static Zeze.Util.Args.requireInt;
 
 public final class App extends AbstractApp {
-	private static final Singleton<App> singleton = new Singleton<>();
-
-	public static App getInstance() {
-		return singleton.get();
-	}
-
-	public static App startInstance(String[] args) throws Exception {
-		return singleton.startFresh(() -> create(args), App::start);
-	}
-
-	public static void stopInstance() throws Exception {
-		singleton.stop();
-	}
-
 	public final LinkdProvider LinkdProvider;
 	public final LinkdApp LinkdApp;
 	public final HttpServer httpServer;

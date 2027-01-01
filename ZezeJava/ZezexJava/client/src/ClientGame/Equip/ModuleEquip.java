@@ -12,12 +12,6 @@ public class ModuleEquip extends AbstractModule {
 			throw new RuntimeException("report login error=" + IModule.getErrorCode(r.getResultCode()));
 	}
 
-	public void Start(ClientGame.App app) throws Exception {
-	}
-
-	public void Stop(ClientGame.App app) throws Exception {
-	}
-
 	@Override
 	protected long ProcessSEquipement(ClientGame.Equip.SEquipement p) {
 		return Zeze.Transaction.Procedure.NotImplement;

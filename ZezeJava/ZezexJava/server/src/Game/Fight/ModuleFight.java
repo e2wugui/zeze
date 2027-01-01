@@ -5,7 +5,6 @@ import Zeze.Game.LoginArgument;
 import Zeze.Game.Online;
 import Zeze.Game.OnlineSpec;
 import Zeze.Transaction.*;
-import Game.*;
 import Zeze.Util.EventDispatcher;
 import Zeze.Util.TaskCompletionSource;
 import Zeze.Util.TaskSpec;
@@ -26,8 +25,9 @@ public final class ModuleFight extends AbstractModule {
 		areYouFight.setResult(value);
 	}
 
-	public void Start(App app) {
-		loginEventCanceler = Objects.requireNonNull(app.Provider.getOnline()).getLoginEvents()
+	@Override
+	public void Start() {
+		loginEventCanceler = Objects.requireNonNull(App.Provider.getOnline()).getLoginEvents()
 				.add(EventDispatcher.Mode.RunEmbed, (sender, arg) -> {
 					var online = (Online)sender;
 					var login = (LoginArgument)arg;
@@ -40,7 +40,8 @@ public final class ModuleFight extends AbstractModule {
 				});
 	}
 
-	public void Stop(App app) {
+	@Override
+	public void Stop() {
 		if (loginEventCanceler != null) {
 			loginEventCanceler.cancel();
 			loginEventCanceler = null;

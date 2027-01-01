@@ -1,12 +1,6 @@
 package demo.Module1;
 
 public class ModuleModule1 extends AbstractModule {
-	public void Start(demo.App app) {
-	}
-
-	public void Stop(demo.App app) {
-	}
-
 	public tMemorySize tMemorySize() {
 		return _tMemorySize;
 	}

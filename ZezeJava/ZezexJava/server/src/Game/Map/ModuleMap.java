@@ -2,15 +2,8 @@ package Game.Map;
 
 import Zeze.Arch.ProviderUserSession;
 import Zeze.Transaction.*;
-import Game.*;
 
 public final class ModuleMap extends AbstractModule {
-	public void Start(App app) {
-	}
-
-	public void Stop(App app) {
-	}
-
 	@Override
 	protected long ProcessCEnterWorld(CEnterWorld protocol) throws Exception {
 		var session = ProviderUserSession.get(protocol);

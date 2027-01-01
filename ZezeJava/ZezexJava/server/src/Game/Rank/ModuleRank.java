@@ -2,7 +2,6 @@ package Game.Rank;
 
 import java.util.List;
 import java.util.Map;
-import Game.App;
 import Zeze.Arch.RedirectAll;
 import Zeze.Arch.RedirectAllFuture;
 import Zeze.Arch.RedirectFuture;
@@ -28,12 +27,6 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"MethodMayBeStatic", "RedundantSuppression"})
 public class ModuleRank extends AbstractModule {
 	private static final Logger logger = LogManager.getLogger(ModuleRank.class);
-
-	public final void Start(App app) {
-	}
-
-	public final void Stop(App app) {
-	}
 
 	/******************************** ModuleRedirect 测试 *****************************************/
 	// 单发给某个serverId执行(找不到或没连接会抛异常),可以是本服. 返回类型可以是void或RedirectFuture<自定义结果类型或Long(resultCode)>

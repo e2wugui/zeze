@@ -23,13 +23,11 @@ public class ModuleTimer extends AbstractModule {
 	private @Nullable AutoKey NodeIdGenerator;
 	private @Nullable AutoKey TimerIdGenerator;
 
-	public void Start(Game.App app) throws Exception {
-		NodeIdGenerator = app.getZeze().getAutoKey("Game.Timer.NodeIdGenerator");
-		TimerIdGenerator = app.getZeze().getAutoKey("Game.Timer.TimerIdGenerator");
+	@Override
+	public void Start() {
+		NodeIdGenerator = App.getZeze().getAutoKey("Game.Timer.NodeIdGenerator");
+		TimerIdGenerator = App.getZeze().getAutoKey("Game.Timer.TimerIdGenerator");
 		TaskSpec.ofAction(this::LoadTimerLocal).name("LoadTimerLocal").run();
-	}
-
-	public void Stop(Game.App app) throws Exception {
 	}
 
 	// 保存所有可用的timer处理回调，由于可能需要把timer的触发派发到其他服务器执行，必须静态注册。

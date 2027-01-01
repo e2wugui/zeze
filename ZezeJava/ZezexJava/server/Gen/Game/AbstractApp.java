@@ -37,10 +37,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.Game_LongSet = (Game.LongSet.ModuleLongSet)_modules_[9];
     }
 
-    protected final void wireModules() throws Exception {
-        super.wireModules(Game_Login, Game_Item, Game_Fight, Game_Skill, Game_Buf, Game_Equip, Game_Map, Game_Rank, Game_Timer, Game_LongSet);
-    }
-
     @Override
     public final Zeze.Application getZeze() {
         return Zeze;
@@ -59,52 +55,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
             Game.Timer.ModuleTimer.class,
             Game.LongSet.ModuleLongSet.class,
         };
-    }
-
-    protected final void startModules() throws Exception {
-        var app = (App)this;
-        startComponent(() -> Game_Login.Start(app), () -> Game_Login.Stop(app));
-        startComponent(() -> Game_Item.Start(app), () -> Game_Item.Stop(app));
-        startComponent(() -> Game_Fight.Start(app), () -> Game_Fight.Stop(app));
-        startComponent(() -> Game_Skill.Start(app), () -> Game_Skill.Stop(app));
-        startComponent(() -> Game_Buf.Start(app), () -> Game_Buf.Stop(app));
-        startComponent(() -> Game_Equip.Start(app), () -> Game_Equip.Stop(app));
-        startComponent(() -> Game_Map.Start(app), () -> Game_Map.Stop(app));
-        startComponent(() -> Game_Rank.Start(app), () -> Game_Rank.Stop(app));
-        startComponent(() -> Game_Timer.Start(app), () -> Game_Timer.Stop(app));
-        startComponent(() -> Game_LongSet.Start(app), () -> Game_LongSet.Stop(app));
-    }
-
-    protected final void startLastModules() throws Exception {
-        lock();
-        try {
-            Game_Login.StartLast();
-            Game_Item.StartLast();
-            Game_Fight.StartLast();
-            Game_Skill.StartLast();
-            Game_Buf.StartLast();
-            Game_Equip.StartLast();
-            Game_Map.StartLast();
-            Game_Rank.StartLast();
-            Game_Timer.StartLast();
-            Game_LongSet.StartLast();
-        } finally {
-            unlock();
-        }
-    }
-
-    public final void stopBeforeModules() throws Exception {
-        runBeforeStop(
-                Game_LongSet::StopBefore,
-                Game_Timer::StopBefore,
-                Game_Rank::StopBefore,
-                Game_Map::StopBefore,
-                Game_Equip::StopBefore,
-                Game_Buf::StopBefore,
-                Game_Skill::StopBefore,
-                Game_Fight::StopBefore,
-                Game_Item::StopBefore,
-                Game_Login::StopBefore);
     }
 
     protected final void startService() throws Exception {

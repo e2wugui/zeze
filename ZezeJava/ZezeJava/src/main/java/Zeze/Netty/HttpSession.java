@@ -192,21 +192,23 @@ public class HttpSession extends AbstractHttpSession {
 		return new CookieSession(sid); // value 不能记住，每次访问重新从表中读取。
 	}
 
-	private static Zeze.AppBase requireAppBase(Application app) {
-		var appBase = app.getAppBase();
-		if (appBase == null)
-			throw new IllegalStateException("Application has no AppBase");
-		return appBase;
-	}
-
 	public HttpSession(Application zeze) {
 		this.zeze = zeze;
-		requireAppBase(zeze).addModule(this);
 	}
 
-	public void start() throws ParseException {
-		// 幂等补登模块，支持 stop 后重启时 ExpiredTimer 仍能查到本模块。
-		requireAppBase(zeze).addModule(this);
+	public synchronized void start() throws ParseException {
+		if (zeze.getHttpSession() == this)
+			return;
+		zeze.attachHttpSession(this);
+		try {
+			scheduleExpiration();
+		} catch (Throwable failure) {
+			zeze.detachHttpSession(this);
+			throw failure;
+		}
+	}
+
+	private void scheduleExpiration() throws ParseException {
 		// 全局唯一命名定时器（忽略重复注册），scheduleNamed 为表操作需在短 Procedure 内执行。
 		var rc = zeze.newProcedure(() -> {
 			zeze.getTimer().scheduleNamed(GlobalHttpSessionExpiredTimer,
@@ -218,8 +220,8 @@ public class HttpSession extends AbstractHttpSession {
 			throw new RuntimeException("enableHttpSessionExpiredTimer error=" + IModule.getErrorCode(rc));
 	}
 
-	public void stop() {
-		requireAppBase(zeze).removeModule(this);
+	public synchronized void stop() {
+		zeze.detachHttpSession(this);
 	}
 
 	Zeze.Builtin.HttpSession.tSession tSession() {
@@ -229,15 +231,15 @@ public class HttpSession extends AbstractHttpSession {
 	public static class ExpiredTimer implements TimerHandle {
 		@Override
 		public void onTimer(TimerContext context) {
-			var module = requireAppBase(context.timer.zeze).getModules().get(ModuleFullName);
+			var session = context.timer.zeze.getHttpSession();
 			// Timer 在事务中触发，walk 需要在提交后的独立任务中执行。
-			if (module instanceof HttpSession session)
+			if (session != null)
 				TaskSpec.ofAction(session::removeExpired).run();
 		}
 	}
 
 	private boolean isActive() {
-		return zeze.isStart() && requireAppBase(zeze).getModules().get(ModuleFullName) == this;
+		return zeze.isStart() && zeze.getHttpSession() == this;
 	}
 
 	private void removeExpired() throws Exception {

@@ -10,20 +10,6 @@ import Zeze.Util.OutObject;
 import Zeze.Util.TaskCompletionSource;
 
 public final class App extends AbstractApp {
-    private static final Singleton<App> singleton = new Singleton<>();
-
-    public static App getInstance() {
-        return singleton.get();
-    }
-
-    public static App startInstance(Transport transport) throws Exception {
-        return singleton.startFresh(() -> create(transport), App::start);
-    }
-
-    public static void stopInstance() throws Exception {
-        singleton.stop();
-    }
-
     public volatile @Nullable Connector Connector;
     private final LoginQueueClient loginQueueClient = new LoginQueueClient();
     public final TaskCompletionSource<BLoginToken.Data> onLinkConnectedFuture = new TaskCompletionSource<>();
@@ -52,7 +38,7 @@ public final class App extends AbstractApp {
         super(config);
         this.loginQueuePort = loginQueuePort;
         this.transport = java.util.Objects.requireNonNull(transport);
-        onStop(() -> onLinkConnectedFuture.cancel(false));
+        registerCleanup(() -> onLinkConnectedFuture.cancel(false));
         wireModules();
     }
 
@@ -63,14 +49,13 @@ public final class App extends AbstractApp {
         loginQueueClient.setQueueFull(() ->
                 onLinkConnectedFuture.setException(new IllegalStateException("Login queue full")));
         loginQueueClient.setLoginToken(token -> connect(transport, token));
-        onStop(loginQueueClient::stop);
-        loginQueueClient.connect("127.0.0.1", loginQueuePort);
+        startComponent(() -> loginQueueClient.connect("127.0.0.1", loginQueuePort), loginQueueClient::stop);
     }
 
     private void connect(Transport transport, BLoginToken.Data token) throws Exception {
         try {
             Connector connection;
-            lock();
+            getLifecycleLock().lock();
             try {
                 if (!isRunning() || onLinkConnectedFuture.isDone() || Connector != null)
                     return;
@@ -91,24 +76,24 @@ public final class App extends AbstractApp {
                 Connector = connection;
                 connection.start();
             } finally {
-                unlock();
+                getLifecycleLock().unlock();
             }
             // 不持有应用锁等待握手，允许 stop 关闭连接并唤醒等待方。
             connection.WaitReady();
-            lock();
+            getLifecycleLock().lock();
             try {
                 if (isRunning())
                     onLinkConnectedFuture.setResult(token);
             } finally {
-                unlock();
+                getLifecycleLock().unlock();
             }
         } catch (Throwable failure) {
-            lock();
+            getLifecycleLock().lock();
             try {
                 if (isRunning())
                     onLinkConnectedFuture.setException(failure);
             } finally {
-                unlock();
+                getLifecycleLock().unlock();
             }
             throw failure;
         }

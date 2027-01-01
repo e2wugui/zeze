@@ -173,7 +173,7 @@ public final class ZezexTestEnv {
 		var errors = new Zeze.Util.Cleanup();
 		errors.run(this::stopClients);
 		for (var server : servers.reversed())
-			errors.run(server::stopBeforeModules);
+			errors.run(server::prepareStop);
 		for (var server : servers.reversed())
 			errors.run(server::stop);
 		for (var link : links.reversed())

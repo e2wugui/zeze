@@ -52,7 +52,8 @@ public class SimpleApp extends AppBase {
 				new ProviderDirectService("ServerDirect", zeze), "SimpleLinkd", new LoadConfig());
 		provider.create(providerApp);
 		rank = Zeze.Arch.Gen.GenModule.newUnboundRedirectModule(Rank.class, zeze);
-		wireModules(rank);
+		setModules(rank);
+		wireModules();
 	}
 
 	@Override
@@ -62,13 +63,14 @@ public class SimpleApp extends AppBase {
 
 	@Override
 	protected void onStart() throws Exception {
+		startModules();
 		startComponent(provider::start, provider::stop);
 		var service = providerApp.providerService;
 		startComponent(service::start, service::stop);
 		var direct = Objects.requireNonNull(providerApp.providerDirectService);
 		startComponent(direct::start, direct::stop);
 		beforeStartLast();
-		providerApp.startLast(ProviderModuleBinds.load(""), modules, this::startLastModules);
+		providerApp.startLast(ProviderModuleBinds.load(""), getModules(), this::onProviderReady);
 	}
 
 	public ProviderApp getProviderApp() {
@@ -80,6 +82,7 @@ public class SimpleApp extends AppBase {
 	}
 
 	/** ProviderApp.startLast 回调的模块后置启动钩子。 */
-	protected void startLastModules() throws Exception {
+	protected void onProviderReady() throws Exception {
+		startLastModules();
 	}
 }

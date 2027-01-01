@@ -6,15 +6,12 @@ import Game.Fight.*;
 import Zeze.Arch.ProviderUserSession;
 import Zeze.Game.OnlineSpec;
 import Zeze.Transaction.*;
-import Game.*;
 import Zeze.Transaction.Collections.Map2Change;
 
 public final class ModuleEquip extends AbstractModule {
-	public void Start(App app) {
-		_tequip.getChangeListenerMap().addListener(new ItemsChangeListener(app));
-	}
-
-	public void Stop(App app) {
+	@Override
+	public void Start() {
+		_tequip.getChangeListenerMap().addListener(new ItemsChangeListener(App));
 	}
 
 	private static class ItemsChangeListener implements ChangeListener {

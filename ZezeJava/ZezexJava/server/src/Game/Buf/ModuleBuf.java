@@ -7,17 +7,18 @@ import Zeze.Component.TimerHandle;
 import Zeze.Component.TimerSpec;
 import Zeze.Game.OnlineSpec;
 import Zeze.Transaction.*;
-import Game.*;
 import Zeze.Transaction.Collections.Map2Change;
 
 public class ModuleBuf extends AbstractModule {
 	private final BufChangeListener listener = new BufChangeListener(App, "Game.Buf.Bufs");
 
-	public final void Start(App app) {
+	@Override
+	public final void Start() {
 		_tbufs.getChangeListenerMap().addListener(listener);
 	}
 
-	public final void Stop(App app) {
+	@Override
+	public final void Stop() {
 		_tbufs.getChangeListenerMap().removeListener(listener);
 	}
 

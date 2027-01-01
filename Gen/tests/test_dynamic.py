@@ -161,6 +161,27 @@ class DynamicTest(unittest.TestCase):
             self.assertIn("getItem()", code)
             self.assertIn("getItemReadOnly()", code)
 
+    def test_java_module_start_order(self):
+        modules = '<module ref="Demo"/><module ref="Activity"/>'
+        for first in ("Demo", "Activity"):
+            order = f'<ModuleStartOrder><start module="{first}"/></ModuleStartOrder>'
+            spec = project("A", "Plain").replace("</project>", modules + order + "</project>")
+            root = self.generate(self.model, spec, extra='<module name="Activity" id="102"/>')
+            code = (root / "A/check/AbstractApp.java").read_text()
+            self.assertNotIn("void startModules(", code)
+            self.assertNotIn("void wireModules(", code)
+            for path in ("A/check/Demo/AbstractModule.java", "srcA/check/Demo/ModuleDemo.java"):
+                module = (root / path).read_text()
+                self.assertNotIn("void Start(", module)
+                self.assertNotIn("void Stop(", module)
+            self.assertNotIn("setModuleStartOrder(", code)
+            second = "Activity" if first == "Demo" else "Demo"
+            self.assertLess(code.index(f"check.{first}.Module{first}.class"),
+                            code.index(f"check.{second}.Module{second}.class"))
+            for index, name in enumerate((first, second)):
+                self.assertIn(f"this.check_{name} = (check.{name}.Module{name})_modules_[{index}];", code)
+            self.assertNotIn("Singleton", (root / "srcA/check/App.java").read_text())
+
     def test_project_extensions_are_isolated(self):
         model = self.model.replace('name="Payload"', 'name="Payload" extensible="true"').replace('Value:7', 'Value')
         extra = ('<module name="Activity" id="102"><bean name="TimerData"/>'

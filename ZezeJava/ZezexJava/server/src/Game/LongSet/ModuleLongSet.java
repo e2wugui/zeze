@@ -15,11 +15,9 @@ public class ModuleLongSet extends AbstractModule {
 	public static final int CountPerNode = 500;
 	private @Nullable AutoKey NodeIdGenerator;
 
-	public void Start(Game.App app) throws Exception {
-		NodeIdGenerator = app.getZeze().getAutoKey("Game.LongSet.NodeIdGenerator");
-	}
-
-	public void Stop(Game.App app) throws Exception {
+	@Override
+	public void Start() {
+		NodeIdGenerator = App.getZeze().getAutoKey("Game.LongSet.NodeIdGenerator");
 	}
 
 	public boolean add(String name, NameValue value) {

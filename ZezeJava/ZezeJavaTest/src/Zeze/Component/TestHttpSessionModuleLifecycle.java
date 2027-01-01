@@ -15,12 +15,7 @@ import harness.Fast;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-/**
- * HttpSession 模块生命周期回归：
- * - ExpiredTimer 与模块表统一使用全名（ModuleFullName）登记与查询；
- * - stop() 移除模块后 start() 幂等补登记，close→start 重启后过期清理仍有效；
- * - 无事务路径 accessTable 行为不回归。
- */
+/** HttpServer 管理会话启停，过期定时器只查找本应用的活动会话。 */
 @Fast
 public class TestHttpSessionModuleLifecycle {
 
@@ -68,7 +63,7 @@ public class TestHttpSessionModuleLifecycle {
 	}
 
 	@Test
-	public void testModuleRegisteredUnderFullNameAndReaddedAfterRestart() throws Exception {
+	public void sessionRestartsWithoutChangingApplicationModules() throws Exception {
 		Task.tryInitThreadPool();
 		var zeze = newApp();
 		try {
@@ -78,21 +73,22 @@ public class TestHttpSessionModuleLifecycle {
 			var session = httpServer.getHttpSession();
 			Assertions.assertNotNull(session);
 
-			// 统一以模块全名（getFullName/ModuleFullName）登记与查询
-			Assertions.assertSame(session, requireNonNull(zeze.getAppBase()).getModules().get(HttpSession.ModuleFullName),
-					"模块表必须以全名（getFullName/ModuleFullName）登记");
-			Assertions.assertNull(zeze.getAppBase().getModules().get(HttpSession.ModuleName),
-					"短名键下不应存在条目");
-
-			// stop注销（停止即注销语义保留），start幂等补登记（重启恢复）
-			session.stop();
-			Assertions.assertNull(zeze.getAppBase().getModules().get(HttpSession.ModuleFullName),
-					"stop后模块必须注销（getModules查询方不再看到已停模块）");
+			var app = requireNonNull(zeze.getAppBase());
+			Assertions.assertNull(app.getModule(HttpSession.ModuleFullName));
+			Assertions.assertNull(zeze.getHttpSession());
 			session.start();
-			Assertions.assertSame(session, requireNonNull(zeze.getAppBase()).getModules().get(HttpSession.ModuleFullName),
-					"close→start重启后模块必须回到注册表（否则过期清理失效）");
+			session.start();
+			Assertions.assertSame(session, zeze.getHttpSession());
+			var other = new HttpSession(zeze);
+			Assertions.assertThrows(IllegalStateException.class, other::start);
+			other.stop();
+			Assertions.assertSame(session, zeze.getHttpSession());
+			session.stop();
+			Assertions.assertNull(zeze.getHttpSession());
+			session.start();
+			Assertions.assertSame(session, zeze.getHttpSession());
+			Assertions.assertNull(app.getModule(HttpSession.ModuleFullName));
 
-			// NY2-F7附带：无事务路径accessTable行为不回归（CookieSession经短Procedure访问表）
 			var cs = session.new CookieSession("wt4-lifecycle-sid");
 			Assertions.assertThrows(IllegalStateException.class, () -> cs.getProperty("k"),
 					"未知会话id在无事务路径按既有契约抛IllegalStateException（accessTable正常工作）");

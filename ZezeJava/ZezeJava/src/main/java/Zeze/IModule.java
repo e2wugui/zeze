@@ -4,7 +4,7 @@ import java.util.concurrent.locks.Lock;
 import Zeze.Net.Protocol;
 
 /**
- * 模块接口：名字/编号、生命周期（Initialize/Register/StartLast/StopBefore/UnRegister）与错误码编码。
+ * 模块接口：名字/编号、生命周期与错误码编码。
  */
 public interface IModule {
 	String getFullName();
@@ -33,15 +33,21 @@ public interface IModule {
 		return false;
 	}
 
+	default void Start() throws Exception {
+	}
+
+	/** Start 中途失败时也会调用。 */
+	default void Stop() throws Exception {
+	}
+
 	/**
 	 * 整个程序完全准备好，然后可以非常安全的在这里执行任意的启动代码，比如Timer。
 	 */
-	@SuppressWarnings("RedundantThrows")
 	default void StartLast() throws Exception {
 	}
 
 	/**
-	 * 整个程序关闭前，在这里执行任意关闭代码，这个主要用于多App测试的安全关闭，对于独立进程效果同Stop。
+	 * 与 StartLast 配对，允许多应用协调时提前通知。StartLast 部分启动失败时也会调用。
 	 */
 	default void StopBefore() throws Exception {
 	}

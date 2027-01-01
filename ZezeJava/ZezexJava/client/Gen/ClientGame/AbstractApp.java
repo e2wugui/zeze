@@ -29,10 +29,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
         this.ClientGame_Equip = (ClientGame.Equip.ModuleEquip)_modules_[6];
     }
 
-    protected final void wireModules() throws Exception {
-        super.wireModules(Zeze_Builtin_Game_Online, Zeze_Builtin_Game_Bag, Zeze_Builtin_LinkdBase, ClientZezex_Linkd, ClientGame_Login, ClientGame_Fight, ClientGame_Equip);
-    }
-
     @Override
     public final Zeze.Application getZeze() {
         return Zeze;
@@ -48,43 +44,6 @@ public abstract class AbstractApp extends Zeze.AppBase {
             ClientGame.Fight.ModuleFight.class,
             ClientGame.Equip.ModuleEquip.class,
         };
-    }
-
-    protected final void startModules() throws Exception {
-        var app = (App)this;
-        startComponent(() -> Zeze_Builtin_Game_Online.Start(app), () -> Zeze_Builtin_Game_Online.Stop(app));
-        startComponent(() -> Zeze_Builtin_Game_Bag.Start(app), () -> Zeze_Builtin_Game_Bag.Stop(app));
-        startComponent(() -> Zeze_Builtin_LinkdBase.Start(app), () -> Zeze_Builtin_LinkdBase.Stop(app));
-        startComponent(() -> ClientZezex_Linkd.Start(app), () -> ClientZezex_Linkd.Stop(app));
-        startComponent(() -> ClientGame_Login.Start(app), () -> ClientGame_Login.Stop(app));
-        startComponent(() -> ClientGame_Fight.Start(app), () -> ClientGame_Fight.Stop(app));
-        startComponent(() -> ClientGame_Equip.Start(app), () -> ClientGame_Equip.Stop(app));
-    }
-
-    protected final void startLastModules() throws Exception {
-        lock();
-        try {
-            Zeze_Builtin_Game_Online.StartLast();
-            Zeze_Builtin_Game_Bag.StartLast();
-            Zeze_Builtin_LinkdBase.StartLast();
-            ClientZezex_Linkd.StartLast();
-            ClientGame_Login.StartLast();
-            ClientGame_Fight.StartLast();
-            ClientGame_Equip.StartLast();
-        } finally {
-            unlock();
-        }
-    }
-
-    public final void stopBeforeModules() throws Exception {
-        runBeforeStop(
-                ClientGame_Equip::StopBefore,
-                ClientGame_Fight::StopBefore,
-                ClientGame_Login::StopBefore,
-                ClientZezex_Linkd::StopBefore,
-                Zeze_Builtin_LinkdBase::StopBefore,
-                Zeze_Builtin_Game_Bag::StopBefore,
-                Zeze_Builtin_Game_Online::StopBefore);
     }
 
     protected final void startService() throws Exception {

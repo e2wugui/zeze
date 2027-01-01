@@ -2,7 +2,6 @@ package Game.Login;
 
 import org.jspecify.annotations.Nullable;
 import java.util.Objects;
-import Game.App;
 import Zeze.Arch.ProviderUserSession;
 import Zeze.Component.AutoKey;
 import Zeze.Transaction.Procedure;
@@ -10,11 +9,9 @@ import Zeze.Transaction.Procedure;
 public final class ModuleLogin extends AbstractModule {
 	private @Nullable AutoKey autoKey;
 
-	public void Start(App app) {
-		autoKey = app.getZeze().getAutoKey("roleId");
-	}
-
-	public void Stop(App app) {
+	@Override
+	public void Start() {
+		autoKey = App.getZeze().getAutoKey("roleId");
 	}
 
 	@Override

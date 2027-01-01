@@ -32,7 +32,7 @@ public class ModuleRedirectRank {
 	@AfterEach
 	protected void tearDown() throws Exception {
 		if (app2 != null)
-			assertAll(app2::stopBeforeModules, app1::stopBeforeModules, app2::stop, app1::stop);
+			assertAll(app2::prepareStop, app1::prepareStop, app2::stop, app1::stop);
 		else if (app1 != null)
 			app1.stop();
 	}

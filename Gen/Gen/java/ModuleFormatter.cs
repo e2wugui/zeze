@@ -94,12 +94,6 @@ namespace Zeze.Gen.java
             // sw.WriteLine("        super(app);");
             // sw.WriteLine("    }");
             // sw.WriteLine();
-            sw.WriteLine("    public void Start(" + project.Solution.Name + ".App app) {");
-            sw.WriteLine("    }");
-            sw.WriteLine();
-            sw.WriteLine("    public void Stop(" + project.Solution.Name + ".App app) {");
-            sw.WriteLine("    }");
-            sw.WriteLine();
             if (HasServlet(module))
                 GenAbstractHttpHandles(sw, true);
             if (GenEmptyProtocolHandles(sw))

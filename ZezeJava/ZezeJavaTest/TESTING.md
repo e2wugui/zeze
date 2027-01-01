@@ -28,7 +28,7 @@
 `integrationTest` 串行执行 `(!fast | extra) & !bench & !jdbc`。带有 `@Fast` 和 `@Extra` 的用例仍属于集成测试。
 混合测试计划中只要有非 Fast 用例，测试 JVM 就按需启动进程内 SM/GlobalCoordinator 和所选数据库的配套服务。单独选中带 Fast 标签的 Extra 用例时，它沿用自包含环境。
 
-跨用例共享的应用可调用 `demo.App.startInstance()`，该入口会登记 `TestEnvLauncherListener.closeWithSession(this::stop)`。多实例测试使用 `try (var app = App.create(config))` 管理实例并在块内调用 `app.start()`。独立实例使用系统分配的 HTTP 端口，启动后通过 `app.getHttpServer().getPort()` 读取。无参单例入口保留 10000 端口。会话结束时按注册逆序释放资源，确保应用完成最后一次检查点后再关闭数据库服务、GlobalCoordinator 和 SM。
+跨用例共享的应用可调用 `demo.App.startInstance()`，该入口会登记 `TestEnvLauncherListener.closeWithSession(this::stop)`。多实例测试使用 `try (var app = App.create(config))` 管理实例并在块内调用 `app.start()`。独立实例使用系统分配的 HTTP 端口，启动后通过 `app.getHttpServer().getPort()` 读取。无参共享入口默认使用 10000 端口，测试 JVM 可设置 `-Dzeze.http.port=0` 让系统分配空闲端口。会话结束时按注册逆序释放资源，确保应用完成最后一次检查点后再关闭数据库服务、GlobalCoordinator 和 SM。
 
 两个模块各有独立入口，依次执行本模块的 `allFastTest`、`integrationTest` 和 `bench`。以下命令从仓库根目录运行。
 

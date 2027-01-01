@@ -29,7 +29,7 @@ public class TestProviderStartupDiscovery {
 			}
 
 			@Override
-			public void startLastModules() throws Exception {
+			protected void onProviderReady() throws Exception {
 				var provider = getProviderApp();
 				var direct = requireNonNull(provider.providerDirectService);
 				assertTrue(provider.isStartLast());

@@ -6,12 +6,6 @@ import org.apache.logging.log4j.Logger;
 public class ModuleFight extends AbstractModule {
 	private static final Logger logger = LogManager.getLogger(ModuleFight.class);
 
-	public void Start(ClientGame.App app) throws Exception {
-	}
-
-	public void Stop(ClientGame.App app) throws Exception {
-	}
-
 	@Override
 	protected long ProcessAreYouFightRequest(ClientGame.Fight.AreYouFight r) {
 		logger.info("ClientGame.ProcessAreYouFightRequest");

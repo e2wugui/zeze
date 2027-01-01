@@ -6,12 +6,6 @@ import org.apache.logging.log4j.Logger;
 public class ModuleLinkd extends AbstractModule {
     public static final Logger logger = LogManager.getLogger();
 
-    public void Start(ClientGame.App app) throws Exception {
-    }
-
-    public void Stop(ClientGame.App app) throws Exception {
-    }
-
     @Override
     protected long ProcessSc(ClientZezex.Linkd.Sc p) {
         logger.info("Sc " + p.Argument);

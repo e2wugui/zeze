@@ -5,12 +5,6 @@ import ClientZezex.Linkd.Auth;
 import Zeze.IModule;
 
 public class ModuleLogin extends AbstractModule {
-    public void Start(ClientGame.App app) throws Exception {
-    }
-
-    public void Stop(ClientGame.App app) throws Exception {
-    }
-
     public void auth(Zeze.Builtin.LoginQueue.BLoginToken.Data token, String account) {
         var r = new Auth();
         r.Argument.setAccount(account);
