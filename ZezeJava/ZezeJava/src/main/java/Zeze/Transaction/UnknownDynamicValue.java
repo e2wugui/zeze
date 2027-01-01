@@ -2,7 +2,7 @@ package Zeze.Transaction;
 
 import java.util.concurrent.ConcurrentHashMap;
 import Zeze.Net.Binary;
-import Zeze.Metadata.DynamicRegistry;
+import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Serialize.RawBean;
 import org.apache.logging.log4j.LogManager;
@@ -19,14 +19,14 @@ final class UnknownDynamicValue extends RawBean {
 	}
 
 	private static final ConcurrentHashMap<Key, Counter> warnings = new ConcurrentHashMap<>();
-	private final DynamicRegistry owner;
+	private final DynamicDef owner;
 
-	private UnknownDynamicValue(DynamicRegistry owner, long id, Binary bytes) {
+	private UnknownDynamicValue(DynamicDef owner, long id, Binary bytes) {
 		super(id, bytes);
 		this.owner = owner;
 	}
 
-	static UnknownDynamicValue read(DynamicRegistry owner, long id, IByteBuffer bb) {
+	static UnknownDynamicValue read(DynamicDef owner, long id, IByteBuffer bb) {
 		if (!owner.extensible() || id == 0)
 			throw new IllegalStateException(owner.name() + ": unknown typeId=" + id);
 		var raw = new UnknownDynamicValue(owner, id, Binary.Empty);
@@ -44,7 +44,7 @@ final class UnknownDynamicValue extends RawBean {
 		return raw;
 	}
 
-	UnknownDynamicValue copyFor(@Nullable DynamicRegistry target) {
+	UnknownDynamicValue copyFor(@Nullable DynamicDef target) {
 		if (owner != target)
 			throw new IllegalArgumentException("Cannot transfer unknown " + owner.name());
 		return copy();

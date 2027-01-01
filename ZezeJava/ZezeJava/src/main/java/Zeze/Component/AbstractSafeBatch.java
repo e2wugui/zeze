@@ -6,7 +6,7 @@ public abstract class AbstractSafeBatch implements Zeze.IModule {
     public static final String ModuleName = "SafeBatch";
     public static final String ModuleFullName = "Zeze.Component.SafeBatch";
     public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
-            .extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, Zeze.Builtin.SafeBatch.BBatch.SCHEMA)
+            .extend(Zeze.Builtin.Timer.TimerCustomData.SCHEMA, Zeze.Builtin.SafeBatch.BBatch.SCHEMA)
             .build();
 
     @Override public int getId() { return ModuleId; }

@@ -8,8 +8,6 @@ public final class ValuePayload extends Zeze.Transaction.DynamicBean.Typed<Value
             .candidate(3L, BItem.class)
             .build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public static final long TYPEID_demo_Bean1 = 1L;
     public static final long TYPEID_demo_Module1_BSimple = 2L;
     public static final long TYPEID_demo_Module1_BItem = 3L;
@@ -32,8 +30,8 @@ public final class ValuePayload extends Zeze.Transaction.DynamicBean.Typed<Value
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 
     @Override
@@ -45,8 +43,8 @@ public final class ValuePayload extends Zeze.Transaction.DynamicBean.Typed<Value
 
     public static final class Data extends Zeze.Transaction.DynamicData.Typed<Data> {
         @Override
-        protected Zeze.Metadata.DynamicRegistry registry() {
-            return REGISTRY;
+        protected Zeze.Metadata.Schema.DynamicDef schema() {
+            return SCHEMA;
         }
 
         @Override

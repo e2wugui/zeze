@@ -76,7 +76,7 @@ public class TestTakeoverFence {
 
 	public static void main(String[] args) {
 		Zeze.Metadata.Schema.builder()
-				.extend(Zeze.Builtin.Collections.Queue.QueueValue.REGISTRY, BMyBean.SCHEMA).build();
+				.extend(Zeze.Builtin.Collections.Queue.QueueValue.SCHEMA, BMyBean.SCHEMA).build();
 		var scenario = args[0];
 		try {
 			if (scenario.equals("tombstone-revival")) {

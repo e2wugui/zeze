@@ -1,6 +1,7 @@
 package Zeze.Metadata;
 
 import java.util.List;
+import Zeze.Metadata.SchemaAssembler.Assembly;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Table;
@@ -36,7 +37,7 @@ public final class SchemaManager {
 
 	private final Store store;
 	private volatile SchemaAssembler assembler = new SchemaAssembler();
-	private volatile @Nullable SchemaRuntime runtime;
+	private volatile @Nullable Assembly runtime;
 	private volatile @Nullable SchemaSnapshot lastReadSchema;
 	private volatile boolean upgradeSkipped;
 

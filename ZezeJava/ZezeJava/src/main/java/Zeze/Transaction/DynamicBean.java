@@ -1,7 +1,7 @@
 package Zeze.Transaction;
 
 import Zeze.Serialize.ByteBuffer;
-import Zeze.Metadata.DynamicRegistry;
+import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Serialize.IByteBuffer;
 import Zeze.Transaction.Collections.CollOne;
 import Zeze.Transaction.Collections.Collection;
@@ -59,17 +59,17 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	}
 
 	/** 生成的具名字段共享模块定义，手写映射可覆盖下方两个转换方法。 */
-	protected @Nullable DynamicRegistry registry() {
+	protected @Nullable DynamicDef schema() {
 		return null;
 	}
 
 	protected long toTypeId(Bean bean) {
-		return java.util.Objects.requireNonNull(registry()).id(bean);
+		return java.util.Objects.requireNonNull(schema()).id(bean);
 	}
 
 	/** 仅接收非零编号，未知编号可返回 null。 */
 	protected @Nullable Bean toBean(long typeId) {
-		return java.util.Objects.requireNonNull(registry()).create(typeId);
+		return java.util.Objects.requireNonNull(schema()).create(typeId);
 	}
 
 	@Override
@@ -182,7 +182,7 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	private Bean readValue(long id, IByteBuffer bb) {
 		var value = createValue(id);
 		if (value == null) {
-			var def = registry();
+			var def = schema();
 			if (def != null)
 				return UnknownDynamicValue.read(def, id, bb);
 			if (!ByteBuffer.IGNORE_INCOMPATIBLE_FIELD)
@@ -204,14 +204,14 @@ public abstract class DynamicBean extends MapValueBean implements DynamicBeanRea
 	public void assign(DynamicBean other) {
 		var value = other.currentValue();
 		if (value instanceof UnknownDynamicValue raw)
-			replace(raw.copyFor(registry()));
+			replace(raw.copyFor(schema()));
 		else
 			setBean(value.copy());
 	}
 
 	public void assign(DynamicData other) {
 		if (other.unknown != null)
-			replace(other.unknown.copyFor(registry()));
+			replace(other.unknown.copyFor(schema()));
 		else
 			setBean(other.getData().toBean());
 	}

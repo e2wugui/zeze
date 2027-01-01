@@ -5,58 +5,24 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import Zeze.Metadata.Schema.BeanDef;
 import Zeze.Metadata.Schema.CollectionRef;
 import Zeze.Metadata.Schema.Definition;
+import Zeze.Metadata.Schema.DefinitionIndex;
 import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Metadata.Schema.FieldDef;
 import Zeze.Metadata.Schema.GridRef;
 import Zeze.Metadata.Schema.MapRef;
 import Zeze.Metadata.Schema.Ref;
 import Zeze.Metadata.Schema.Scalar;
+import Zeze.Metadata.Schema.SimpleRef;
 import Zeze.Metadata.Schema.TableDef;
-import Zeze.Metadata.Schema.TypeRef;
-import Zeze.Util.LongHashMap;
+import Zeze.Util.Action1;
 import org.jspecify.annotations.Nullable;
 
 /** 项目声明与装配入口。每次装配独立遍历，不从上一次的结果推断手写定义。 */
 public final class SchemaAssembler {
-	private static final class Definitions {
-		private final HashMap<String, Definition> byName = new HashMap<>();
-		private final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
-
-		boolean register(Definition def) {
-			Schema.checkLinkedDefinition(def);
-			if (!Schema.registerName(byName, def))
-				return false;
-			if (def instanceof BeanDef bean && hasTypeId(bean))
-				Schema.checkTypeId(bean, beansByTypeId.putIfAbsent(bean.typeId, bean));
-			return true;
-		}
-
-		private static boolean hasTypeId(BeanDef bean) {
-			return !(bean.factories instanceof Schema.Key);
-		}
-
-		void checkAgainst(Definitions installed, SchemaSnapshot.Builder current) {
-			for (var def : byName.values()) {
-				var old = installed.byName.get(def.name());
-				if (old == def)
-					continue;
-				// 手写 Bean 没有静态定义，和完整装配一样拒绝同名覆盖。
-				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
-					throw new IllegalStateException("Conflicting schema definition " + def.name());
-				if (def instanceof BeanDef bean && hasTypeId(bean))
-					Schema.checkTypeId(bean, installed.beansByTypeId.get(bean.typeId));
-			}
-		}
-
-		void install(Definitions additions) {
-			byName.putAll(additions.byName);
-			beansByTypeId.putAll(additions.beansByTypeId);
-		}
-	}
-
 	private final @Nullable SchemaSnapshot manual;
 
 	public SchemaAssembler() {
@@ -75,7 +41,7 @@ public final class SchemaAssembler {
 		return assembleRuntime(registered, manual != null ? manual.appVersion() : 0).snapshot();
 	}
 
-	public SchemaRuntime assembleRuntime(
+	public Assembly assembleRuntime(
 			Iterable<? extends Zeze.Transaction.Table> registered, long appVersion) {
 		var graph = new Graph();
 		for (var table : registered) {
@@ -90,19 +56,50 @@ public final class SchemaAssembler {
 			manual.beans().values().forEach(graph.schemas::addBean);
 		}
 		graph.schemas.appVersion(appVersion);
-		return new SchemaRuntime(graph);
+		return new Assembly(graph);
 	}
 
-	private static final class FieldBuilder {
-		String keyName = "";
-		String valueName = "";
-		Map<Long, String> dynamicBeans = Map.of();
+	/** 每次装配独占一份运行态。开表期间读者仍可无锁取得上一次成功安装的快照。 */
+	public static final class Assembly {
+		private final Graph installed;
+		private volatile SchemaSnapshot snapshot;
+		private final AtomicBoolean opening = new AtomicBoolean();
+
+		private Assembly(Graph installed) {
+			this.installed = installed;
+			snapshot = installed.snapshot();
+		}
+
+		public SchemaSnapshot snapshot() {
+			return snapshot;
+		}
+
+		/** 回调只接收本次增量。开表和发布都成功后才安装，失败时允许重试。 */
+		public void openTable(String name, TableDef definition, Action1<SchemaSnapshot> openAndPublish)
+				throws Exception {
+			if (!opening.compareAndSet(false, true))
+				throw new IllegalStateException("Schema installation already in progress: " + name);
+			try {
+				var delta = installed.prepare(name, definition);
+				openAndPublish.run(delta.snapshot());
+				installed.install(delta);
+				snapshot = installed.snapshot();
+			} finally {
+				opening.set(false);
+			}
+		}
+	}
+
+	private record ResolvedValue(String name, Map<Long, String> dynamicBeans) {
+		ResolvedValue(String name) {
+			this(name, Map.of());
+		}
 	}
 
 	/** Mark each definition before following recursive edges. */
-	static final class Graph {
+	private static final class Graph {
 		private final SchemaSnapshot.Builder schemas = new SchemaSnapshot.Builder();
-		private final Definitions definitions = new Definitions();
+		private final DefinitionIndex definitions = new DefinitionIndex();
 		private final IdentityHashMap<DynamicDef, Map<Long, String>> dynamicBeans = new IdentityHashMap<>();
 
 		SchemaSnapshot snapshot() {
@@ -123,7 +120,7 @@ public final class SchemaAssembler {
 			schemas.tables.putAll(delta.schemas.tables);
 		}
 
-		private void checkAgainst(SchemaSnapshot.Builder current, Definitions installed, String name) {
+		private void checkAgainst(SchemaSnapshot.Builder current, DefinitionIndex installed, String name) {
 			var table = current.tables.get(name);
 			if (table != null) {
 				// 已关闭的表可以按原定义重新打开，不能借此替换同名表。
@@ -141,64 +138,51 @@ public final class SchemaAssembler {
 			schemas.addTable(new SchemaSnapshot.Table(name, key, value.name, table.version));
 		}
 
-		private String resolveKey(TypeRef type) {
-			if (type instanceof Scalar scalar)
-				return scalar.name();
-			if (type instanceof Ref ref) {
+		private String resolveKey(SimpleRef type) {
+			return switch (type) {
+			case Scalar scalar -> scalar.name();
+			case Ref ref -> {
 				var bean = Schema.requireStatic(ref.target(), "SCHEMA", BeanDef.class);
-				visitBean(bean);
-				return bean.name;
-			}
-			throw new IllegalStateException("Invalid schema key " + type);
-		}
-
-		private String resolveValue(TypeRef type, FieldBuilder field) {
-			if (type instanceof Scalar scalar)
-				return scalar.name();
-			if (!(type instanceof Ref ref))
-				throw new IllegalStateException("Invalid schema value " + type);
-			return switch (Schema.requireStatic(ref.target(), "SCHEMA", Definition.class)) {
-			case BeanDef bean -> {
 				visitBean(bean);
 				yield bean.name;
 			}
-			case DynamicDef dynamic -> {
-				visitDynamic(dynamic, field);
-				yield BuiltinType.DYNAMIC.wireName;
-			}
+			};
+		}
+
+		private ResolvedValue resolveValue(SimpleRef type) {
+			return switch (type) {
+			case Scalar scalar -> new ResolvedValue(scalar.name());
+			case Ref ref -> switch (Schema.requireStatic(ref.target(), "SCHEMA", Definition.class)) {
+				case BeanDef bean -> {
+					visitBean(bean);
+					yield new ResolvedValue(bean.name);
+				}
+				case DynamicDef dynamic -> new ResolvedValue(BuiltinType.DYNAMIC.wireName, visitDynamic(dynamic));
+			};
 			};
 		}
 
 		private SchemaSnapshot.Field buildField(FieldDef def) {
-			var field = new FieldBuilder();
-			var typeName = switch (def.type()) {
-			case Scalar scalar -> scalar.name();
-			case Ref ref -> resolveValue(ref, field);
-			case CollectionRef(var name, var value) -> {
-				field.valueName = resolveValue(value, field);
-				yield name;
+			return switch (def.type()) {
+			case SimpleRef ref -> {
+				var value = resolveValue(ref);
+				yield new SchemaSnapshot.Field(def.id(), def.name(), value.name(), "", "", value.dynamicBeans());
 			}
-			case MapRef(var name, var key, var value) -> {
-				field.keyName = resolveKey(key);
-				field.valueName = resolveValue(value, field);
-				yield name;
-			}
-			case GridRef(var rowKey, var colKey, var value) -> {
-				field.keyName = resolveKey(rowKey) + "," + resolveKey(colKey);
-				field.valueName = resolveValue(value, field);
-				yield BuiltinType.GTABLE.wireName;
-			}
+			case CollectionRef(var name, var value) -> container(def, name, "", resolveValue(value));
+			case MapRef(var name, var key, var value) -> container(def, name, resolveKey(key), resolveValue(value));
+			case GridRef(var row, var col, var value) -> container(def, BuiltinType.GTABLE.wireName,
+					resolveKey(row) + "," + resolveKey(col), resolveValue(value));
 			};
-			return new SchemaSnapshot.Field(def.id(), def.name(), typeName, field.keyName, field.valueName,
-					field.dynamicBeans);
 		}
 
-		private void visitDynamic(DynamicDef d, FieldBuilder field) {
+		private static SchemaSnapshot.Field container(FieldDef def, String type, String key, ResolvedValue value) {
+			return new SchemaSnapshot.Field(def.id(), def.name(), type, key, value.name(), value.dynamicBeans());
+		}
+
+		private Map<Long, String> visitDynamic(DynamicDef d) {
 			var cached = dynamicBeans.get(d);
-			if (cached != null) {
-				field.dynamicBeans = cached;
-				return;
-			}
+			if (cached != null)
+				return cached;
 			definitions.register(d);
 			var map = new HashMap<Long, String>();
 			var targets = new ArrayList<BeanDef>();
@@ -208,9 +192,9 @@ public final class SchemaAssembler {
 			});
 			var frozen = Map.copyOf(map);
 			dynamicBeans.put(d, frozen);
-			field.dynamicBeans = frozen;
 			for (var bean : targets)
 				visitBean(bean);
+			return frozen;
 		}
 
 		private void visitBean(BeanDef b) {

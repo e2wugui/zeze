@@ -13,9 +13,9 @@ public abstract class AbstractModule implements Zeze.IModule {
     public static final String ModuleName = "Game";
     public static final String ModuleFullName = "demo.Game";
     public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
-            .extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, demo.Game.BTimerPayload.SCHEMA)
-            .extend(Zeze.Builtin.Collections.Queue.QueueValue.REGISTRY, demo.Game.BLogEntry.SCHEMA)
-            .extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY, demo.Game.BMail.SCHEMA)
+            .extend(Zeze.Builtin.Timer.TimerCustomData.SCHEMA, demo.Game.BTimerPayload.SCHEMA)
+            .extend(Zeze.Builtin.Collections.Queue.QueueValue.SCHEMA, demo.Game.BLogEntry.SCHEMA)
+            .extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA, demo.Game.BMail.SCHEMA)
             .build();
 
     @Override public int getId() { return ModuleId; }

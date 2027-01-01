@@ -2,14 +2,12 @@ package Zeze.Metadata;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import Zeze.IModule;
 import Zeze.Transaction.Bean;
@@ -22,6 +20,12 @@ import org.jspecify.annotations.Nullable;
 
 /** Immutable generated definitions. References are resolved lazily from class literals. */
 public final class Schema {
+	private enum BuildState {
+		NEW, BUILDING, BUILT
+	}
+
+	private static volatile BuildState buildState = BuildState.NEW;
+
 	private Schema() {
 	}
 
@@ -73,30 +77,48 @@ public final class Schema {
 		return new TableDef(new Ref(key), value, version);
 	}
 
-	// 发布后不再写入。构建资格与查询分离，类初始化和用户工厂执行期间不持锁。
-	private record Links(Map<DynamicDef, DynamicIndex> indexes, Map<String, Definition> names) {
-	}
+	static final class DefinitionIndex {
+		private final HashMap<String, Definition> byName = new HashMap<>();
+		private final LongHashMap<BeanDef> beansByTypeId = new LongHashMap<>();
 
-	private static final AtomicBoolean building = new AtomicBoolean();
-	private static volatile @Nullable Links links;
+		boolean register(Definition def) {
+			var old = byName.putIfAbsent(def.name(), def);
+			if (old == def)
+				return false;
+			if (old != null)
+				throw new IllegalStateException("Conflicting schema definition " + def.name());
+			if (def instanceof BeanDef bean && hasTypeId(bean))
+				checkTypeId(bean, beansByTypeId.putIfAbsent(bean.typeId, bean));
+			return true;
+		}
 
-	static boolean registerName(Map<String, Definition> names, Definition def) {
-		var old = names.putIfAbsent(def.name(), def);
-		if (old != null && old != def)
-			throw new IllegalStateException("Conflicting schema definition " + def.name());
-		return old == null;
-	}
+		private static boolean hasTypeId(BeanDef bean) {
+			return !(bean.factories instanceof Key);
+		}
 
-	static void checkTypeId(BeanDef bean, @Nullable BeanDef other) {
-		if (other != null)
-			throw new IllegalStateException("Conflicting typeId " + bean.typeId
-					+ " for " + bean.name + " and " + other.name);
-	}
+		void checkAgainst(DefinitionIndex installed, SchemaSnapshot.Builder current) {
+			for (var def : byName.values()) {
+				var old = installed.byName.get(def.name());
+				if (old == def)
+					continue;
+				// 手写 Bean 没有静态定义，和完整装配一样拒绝同名覆盖。
+				if (old != null || def instanceof BeanDef && current.beans.containsKey(def.name()))
+					throw new IllegalStateException("Conflicting schema definition " + def.name());
+				if (def instanceof BeanDef bean && hasTypeId(bean))
+					checkTypeId(bean, installed.beansByTypeId.get(bean.typeId));
+			}
+		}
 
-	static void checkLinkedDefinition(Definition def) {
-		var linked = links;
-		if (linked != null && linked.names.getOrDefault(def.name(), def) != def)
-			throw new IllegalStateException("Conflicting schema definition " + def.name());
+		void install(DefinitionIndex additions) {
+			byName.putAll(additions.byName);
+			beansByTypeId.putAll(additions.beansByTypeId);
+		}
+
+		private static void checkTypeId(BeanDef bean, @Nullable BeanDef other) {
+			if (other != null)
+				throw new IllegalStateException("Conflicting typeId " + bean.typeId
+						+ " for " + bean.name + " and " + other.name);
+		}
 	}
 
 	/** 同一份框架类共享一次链接。由部署入口组合所有应用和组件的声明。 */
@@ -133,44 +155,47 @@ public final class Schema {
 			return this;
 		}
 
-		public Builder extend(DynamicRegistry target, BeanDef... candidates) {
+		public Builder extend(DynamicDef target, BeanDef... candidates) {
 			declarations.extend(target, candidates);
 			return this;
 		}
 
 		public void build() {
-			if (!building.compareAndSet(false, true))
-				throw new IllegalStateException("Schema build already in progress");
+			// 只在取得构建资格时加锁，类初始化和用户工厂调用均在锁外执行。
+			synchronized (Schema.class) {
+				switch (buildState) {
+				case NEW -> buildState = BuildState.BUILDING;
+				case BUILDING -> throw new IllegalStateException("Schema build already in progress");
+				case BUILT -> throw new IllegalStateException("Schema already built");
+				}
+			}
 			try {
-				if (links != null)
-					throw new IllegalStateException("Schema already built");
-				links = link(declarations.build());
+				link(declarations.build());
+				buildState = BuildState.BUILT;
 			} finally {
-				building.set(false);
+				if (buildState == BuildState.BUILDING)
+					buildState = BuildState.NEW;
 			}
 		}
 
-		private static Links link(ModuleDef module) {
+		private static void link(ModuleDef module) {
 			var groups = new IdentityHashMap<DynamicDef, LinkedHashSet<BeanDef>>();
 			for (var extension : module.extensions) {
-				var target = extension.target.schema;
+				var target = extension.target;
 				if (!target.extensible)
 					throw new IllegalArgumentException("Closed dynamic " + target.name);
 				groups.computeIfAbsent(target, ignored -> new LinkedHashSet<>()).add(extension.candidate);
 			}
-			var indexes = new IdentityHashMap<DynamicDef, DynamicIndex>();
-			var names = new HashMap<String, Definition>();
-			var byTypeId = new LongHashMap<BeanDef>();
+			var pending = new ArrayList<DynamicDef.Index>(groups.size());
+			var definitions = new DefinitionIndex();
 			groups.forEach((target, candidates) -> {
-				registerName(names, target);
-				var index = new DynamicIndex(target.staticIndex(), candidates);
-				index.forEach((id, bean) -> {
-					if (registerName(names, bean))
-						checkTypeId(bean, byTypeId.putIfAbsent(bean.typeId, bean));
-				});
-				indexes.put(target, index);
+				definitions.register(target);
+				var index = new DynamicDef.Index(target.index(), candidates);
+				index.forEach((id, bean) -> definitions.register(bean));
+				pending.add(index);
 			});
-			return new Links(Collections.unmodifiableMap(indexes), Map.copyOf(names));
+			// 校验、工厂调用和分配全部完成后才开始安装，失败重试不会带入上次的候选。
+			pending.forEach(index -> index.schema.index = index);
 		}
 	}
 
@@ -179,7 +204,7 @@ public final class Schema {
 		return new ModuleBuilder();
 	}
 
-	public record Extension(DynamicRegistry target, BeanDef candidate) {
+	public record Extension(DynamicDef target, BeanDef candidate) {
 	}
 
 	public record ModuleDef(List<Extension> extensions) {
@@ -201,7 +226,7 @@ public final class Schema {
 			return this;
 		}
 
-		public ModuleBuilder extend(DynamicRegistry target, BeanDef... candidates) {
+		public ModuleBuilder extend(DynamicDef target, BeanDef... candidates) {
 			if (candidates.length == 0)
 				throw new IllegalArgumentException("Empty extension of " + target.name());
 			for (var candidate : candidates)
@@ -214,6 +239,8 @@ public final class Schema {
 		}
 	}
 
+	// 有意保留 String（内置类型）与 Class（具名定义）的组合重载，让生成代码直接传字面量，
+	// 无需构造 TypeRef，同时由编译器检查参数类型。
 	public static final class BeanBuilder {
 		private final String name;
 		private final long typeId;
@@ -395,12 +422,13 @@ public final class Schema {
 		}
 	}
 
+	/** 生成的 Bean 和 Data 包装类共享同一个定义，运行时查找和持久化装配共用候选索引。 */
 	public static final class DynamicDef implements Definition {
 		private final String name;
 		private final boolean extensible;
 		private final DynamicKind kind;
 		private final List<Candidate> candidates;
-		private volatile @Nullable DynamicIndex staticIndex;
+		private volatile @Nullable Index index;
 
 		private DynamicDef(String name, boolean extensible, DynamicKind kind, List<Candidate> candidates) {
 			this.name = name;
@@ -418,60 +446,149 @@ public final class Schema {
 			return extensible;
 		}
 
-		List<Candidate> candidates() {
-			return candidates;
+		public long id(TypedSerializable value) {
+			return index().id(value);
 		}
 
-		DynamicIndex index() {
-			if (extensible) {
-				var linked = links;
-				if (linked != null) {
-					var index = linked.indexes.get(this);
-					if (index != null)
-						return index;
-				}
+		public @Nullable Bean create(long id) {
+			return index().create(id);
+		}
+
+		public @Nullable Data createData(long id) {
+			return index().createData(id);
+		}
+
+		public Bean require(long id) {
+			var bean = create(id);
+			if (bean == null)
+				throw new IllegalArgumentException(name + ": unknown typeId=" + id);
+			return bean;
+		}
+
+		public Data requireData(long id) {
+			var data = createData(id);
+			if (data == null)
+				throw new IllegalArgumentException(name + ": unknown typeId=" + id);
+			return data;
+		}
+
+		public Bean requireClassName(String className) {
+			var bean = index().createBeanByClassName(className);
+			if (bean != null)
+				return bean;
+			throw new IllegalArgumentException(name + ": unknown class " + className);
+		}
+
+		private Index index() {
+			var current = index;
+			if (current != null)
+				return current;
+			// 类初始化可能重入查询，先在锁外解析。链接先取得静态索引再替换，迟到的初始化不能覆盖它。
+			var initial = new Index(this);
+			synchronized (this) {
+				if (index == null)
+					index = initial;
+				return index;
 			}
-			return staticIndex();
 		}
 
-		DynamicIndex persistentIndex() {
-			if (extensible && links == null)
+		Index persistentIndex() {
+			if (extensible && buildState != BuildState.BUILT)
 				throw new IllegalStateException("Call Schema.builder().build() before persisting open dynamic " + name);
 			return index();
 		}
 
-		// 仅缓存声明中的候选。类初始化可能重入查询，先在锁外解析，再发布完整索引。
-		DynamicIndex staticIndex() {
-			var index = staticIndex;
-			if (index != null)
-				return index;
-			var initial = new DynamicIndex(this);
-			synchronized (this) {
-				if (staticIndex == null)
-					staticIndex = initial;
-				return staticIndex;
+		/** 构造完成后只读。全局链接在静态索引的副本上校验。 */
+		static final class Index {
+			private record Entry(long wireId, BeanDef bean,
+								   @Nullable Factory<? extends Bean> beanFactory,
+								   @Nullable Factory<? extends Data> dataFactory) {
 			}
-		}
 
-		boolean accepts(Factories factories) {
-			return kind.accepts(factories);
-		}
+			private final DynamicDef schema;
+			private final LongHashMap<Entry> byId;
+			private final IdentityHashMap<Class<?>, Entry> byClass;
+			private volatile @Nullable HashMap<String, Entry> byClassName;
 
-		boolean supportsBean() {
-			return kind != DynamicKind.DATA;
-		}
+			private Index(DynamicDef schema) {
+				this.schema = schema;
+				byId = new LongHashMap<>();
+				byClass = new IdentityHashMap<>();
+				for (var c : schema.candidates)
+					add(c.wireId(), requireStatic(c.target(), "SCHEMA", BeanDef.class));
+			}
 
-		boolean supportsData() {
-			return kind != DynamicKind.BEAN;
+			private Index(Index base, Collection<BeanDef> extensions) {
+				schema = base.schema;
+				byId = new LongHashMap<>(base.byId);
+				byClass = new IdentityHashMap<>(base.byClass);
+				for (var bean : extensions) {
+					var existing = byId.get(bean.typeId);
+					if (existing != null && existing.bean == bean)
+						continue;
+					add(bean.typeId, bean);
+					create(bean.typeId);
+					createData(bean.typeId);
+				}
+			}
+
+			private void add(long id, BeanDef b) {
+				if (id == 0 || b.typeId == 0 || schema.extensible && id != b.typeId
+						|| !schema.kind.accepts(b.factories))
+					throw new IllegalArgumentException("Invalid candidate " + b.name + " in " + schema.name());
+				var beanFactory = schema.kind != DynamicKind.DATA && b.factories instanceof HasBean bf ? bf.bean() : null;
+				var dataFactory = schema.kind != DynamicKind.BEAN && b.factories instanceof HasData df ? df.data() : null;
+				var entry = new Entry(id, b, beanFactory, dataFactory);
+				if (byId.putIfAbsent(id, entry) != null
+						|| beanFactory != null && byClass.putIfAbsent(beanFactory.type(), entry) != null
+						|| dataFactory != null && byClass.putIfAbsent(dataFactory.type(), entry) != null)
+					throw new IllegalStateException("Duplicate candidate " + schema.name() + " typeId=" + id);
+			}
+
+			@Nullable Bean create(long wireId) {
+				var entry = byId.get(wireId);
+				return entry != null && entry.beanFactory != null ? entry.beanFactory.checked(entry.bean.typeId) : null;
+			}
+
+			@Nullable Data createData(long wireId) {
+				var entry = byId.get(wireId);
+				return entry != null && entry.dataFactory != null ? entry.dataFactory.checked(entry.bean.typeId) : null;
+			}
+
+			long id(TypedSerializable value) {
+				var entry = byClass.get(value.getClass());
+				if (entry == null || entry.bean.typeId != value.typeId())
+					throw new IllegalArgumentException("Undeclared " + value.getClass().getName() + " in " + schema.name());
+				return entry.wireId;
+			}
+
+			@Nullable Bean createBeanByClassName(String className) {
+				var index = byClassName;
+				if (index == null) {
+					index = new HashMap<>();
+					for (var it = byId.iterator(); it.moveToNext(); ) {
+						var entry = it.value();
+						if (entry.beanFactory != null)
+							index.putIfAbsent(entry.beanFactory.type().getName(), entry);
+					}
+					byClassName = index;
+				}
+				var entry = index.get(className);
+				return entry != null && entry.beanFactory != null ? entry.beanFactory.checked(entry.bean.typeId) : null;
+			}
+
+			void forEach(LongHashMap.LongObjectConsumer<BeanDef> visitor) {
+				byId.foreach((id, entry) -> visitor.accept(id, entry.bean));
+			}
 		}
 	}
 
 	public static final class TableDef {
-		final TypeRef key;
+		final SimpleRef key;
 		final Class<? extends Bean> value;
 		final int version;
 
-		TableDef(TypeRef key, Class<? extends Bean> value, int version) {
+		TableDef(SimpleRef key, Class<? extends Bean> value, int version) {
 			this.key = key;
 			this.value = value;
 			this.version = version;
@@ -480,22 +597,25 @@ public final class Schema {
 
 	// ---- Internal implementation ----
 
-	sealed interface TypeRef permits Scalar, Ref, CollectionRef, MapRef, GridRef {
+	sealed interface TypeRef permits SimpleRef, CollectionRef, MapRef, GridRef {
 	}
 
-	record Scalar(String name) implements TypeRef {
+	sealed interface SimpleRef extends TypeRef permits Scalar, Ref {
 	}
 
-	record Ref(Class<?> target) implements TypeRef {
+	record Scalar(String name) implements SimpleRef {
 	}
 
-	record CollectionRef(String name, TypeRef value) implements TypeRef {
+	record Ref(Class<?> target) implements SimpleRef {
 	}
 
-	record MapRef(String name, TypeRef key, TypeRef value) implements TypeRef {
+	record CollectionRef(String name, SimpleRef value) implements TypeRef {
 	}
 
-	record GridRef(TypeRef rowKey, TypeRef colKey, TypeRef value) implements TypeRef {
+	record MapRef(String name, SimpleRef key, SimpleRef value) implements TypeRef {
+	}
+
+	record GridRef(SimpleRef rowKey, SimpleRef colKey, SimpleRef value) implements TypeRef {
 	}
 
 	sealed interface Definition permits BeanDef, DynamicDef {

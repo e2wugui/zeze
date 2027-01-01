@@ -68,7 +68,7 @@ import org.jspecify.annotations.Nullable;
 public class Online extends AbstractOnline {
 	private final ReentrantLock localConfigLock = new ReentrantLock();
 
-	protected static final Zeze.Metadata.DynamicRegistry beanRegistry = Zeze.Builtin.Online.AnyValue.REGISTRY;
+	protected static final Zeze.Metadata.Schema.DynamicDef beanRegistry = Zeze.Builtin.Online.AnyValue.SCHEMA;
 	protected static final Logger logger = LogManager.getLogger(Online.class);
 
 	public final ProviderApp providerApp;

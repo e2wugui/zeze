@@ -7,8 +7,6 @@ public final class ItemExtra extends Zeze.Transaction.DynamicBean.Typed<ItemExtr
             .candidate(2L, BItemExtraConsumable.class)
             .build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public static final long TYPEID_demo_Game_BItemExtraEquip = 1L;
     public static final long TYPEID_demo_Game_BItemExtraConsumable = 2L;
 
@@ -30,7 +28,7 @@ public final class ItemExtra extends Zeze.Transaction.DynamicBean.Typed<ItemExtr
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 }

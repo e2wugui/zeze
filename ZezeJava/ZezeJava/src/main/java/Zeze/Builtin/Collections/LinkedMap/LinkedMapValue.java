@@ -4,8 +4,6 @@ package Zeze.Builtin.Collections.LinkedMap;
 public final class LinkedMapValue extends Zeze.Transaction.DynamicBean.Typed<LinkedMapValue> {
     public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Collections.LinkedMap.LinkedMapValue").extensible().build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public LinkedMapValue() {
         this(0);
     }
@@ -24,7 +22,7 @@ public final class LinkedMapValue extends Zeze.Transaction.DynamicBean.Typed<Lin
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 }

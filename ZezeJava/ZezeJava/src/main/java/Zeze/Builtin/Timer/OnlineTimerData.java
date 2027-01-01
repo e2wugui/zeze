@@ -4,8 +4,6 @@ package Zeze.Builtin.Timer;
 public final class OnlineTimerData extends Zeze.Transaction.DynamicBean.Typed<OnlineTimerData> {
     public static final Zeze.Metadata.Schema.DynamicDef SCHEMA = Zeze.Metadata.Schema.dynamicBeanOnly("Zeze.Builtin.Timer.OnlineTimerData").extensible().build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public OnlineTimerData() {
         this(0);
     }
@@ -24,7 +22,7 @@ public final class OnlineTimerData extends Zeze.Transaction.DynamicBean.Typed<On
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 }

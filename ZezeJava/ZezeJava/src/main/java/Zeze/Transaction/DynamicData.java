@@ -1,6 +1,6 @@
 package Zeze.Transaction;
 
-import Zeze.Metadata.DynamicRegistry;
+import Zeze.Metadata.Schema.DynamicDef;
 import Zeze.Serialize.ByteBuffer;
 import Zeze.Serialize.IByteBuffer;
 import org.jspecify.annotations.Nullable;
@@ -64,17 +64,17 @@ public abstract class DynamicData extends Data {
 	}
 
 	/** 仅映射非空业务值，返回非零编号。映射必须稳定且无副作用。 */
-	protected @Nullable DynamicRegistry registry() {
+	protected @Nullable DynamicDef schema() {
 		return null;
 	}
 
 	protected long toTypeId(Data data) {
-		return java.util.Objects.requireNonNull(registry()).id(data);
+		return java.util.Objects.requireNonNull(schema()).id(data);
 	}
 
 	/** 仅接收非零编号，未知编号可返回 null。 */
 	protected @Nullable Data toData(long typeId) {
-		return java.util.Objects.requireNonNull(registry()).createData(typeId);
+		return java.util.Objects.requireNonNull(schema()).createData(typeId);
 	}
 
 	public final long specialTypeId(Data value) {
@@ -107,7 +107,7 @@ public abstract class DynamicData extends Data {
 
 	public void assign(DynamicData other) {
 		if (other.unknown != null)
-			retain(other.unknown.copyFor(registry()));
+			retain(other.unknown.copyFor(schema()));
 		else
 			setData(other.data.copy());
 	}
@@ -115,7 +115,7 @@ public abstract class DynamicData extends Data {
 	public void assign(DynamicBean other) {
 		var value = other.currentValue();
 		if (value instanceof UnknownDynamicValue raw)
-			retain(raw.copyFor(registry()));
+			retain(raw.copyFor(schema()));
 		else
 			setData(value.toData());
 	}
@@ -167,7 +167,7 @@ public abstract class DynamicData extends Data {
 		var newTypeId = bb.ReadLong();
 		var newData = createValue(newTypeId);
 		if (newData == null) {
-			var def = registry();
+			var def = schema();
 			if (def != null) {
 				retain(UnknownDynamicValue.read(def, newTypeId, bb));
 				return;

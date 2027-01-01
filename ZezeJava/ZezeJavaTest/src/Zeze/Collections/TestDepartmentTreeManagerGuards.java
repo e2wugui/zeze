@@ -166,9 +166,9 @@ public class TestDepartmentTreeManagerGuards {
 	}
 
 	public static final Zeze.Metadata.Schema.ModuleDef SCHEMA = Zeze.Metadata.Schema.module()
-			.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.REGISTRY,
+			.extend(Zeze.Builtin.Collections.DepartmentTree.DepartmentValue.SCHEMA,
 					Manager.SCHEMA, GroupData.SCHEMA, DepartmentData.SCHEMA)
-			.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.REGISTRY,
+			.extend(Zeze.Builtin.Collections.LinkedMap.LinkedMapValue.SCHEMA,
 					Member.SCHEMA, DepartmentMember.SCHEMA)
 			.build();
 }

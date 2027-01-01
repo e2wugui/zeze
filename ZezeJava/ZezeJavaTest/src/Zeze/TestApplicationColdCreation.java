@@ -37,9 +37,9 @@ public class TestApplicationColdCreation {
 		new Zeze.Arch.ProviderApp(first);
 		assertNotNull(first.getTimer());
 		assertNotNull(first.getSafeBatch());
-		assertNull(TimerCustomData.REGISTRY.create(BBatch.TYPEID));
+		assertNull(TimerCustomData.SCHEMA.create(BBatch.TYPEID));
 		Schema.builder().include(Zeze.Component.SafeBatch.SCHEMA).build();
-		assertInstanceOf(BBatch.class, TimerCustomData.REGISTRY.require(BBatch.TYPEID));
+		assertInstanceOf(BBatch.class, TimerCustomData.SCHEMA.require(BBatch.TYPEID));
 		var second = new Application("cold", config);
 		assertNotSame(first.requireServiceManager(), second.requireServiceManager());
 		assertSame(config, first.getConfig());

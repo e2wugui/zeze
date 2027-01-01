@@ -7,8 +7,6 @@ public final class TimerObj extends Zeze.Transaction.DynamicBean.Typed<TimerObj>
             .candidate(1832177636612857692L, BSimpleTimer.class)
             .build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public static final long TYPEID_Zeze_Builtin_Timer_BCronTimer = -6995089347718168392L;
     public static final long TYPEID_Zeze_Builtin_Timer_BSimpleTimer = 1832177636612857692L;
 
@@ -30,7 +28,7 @@ public final class TimerObj extends Zeze.Transaction.DynamicBean.Typed<TimerObj>
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 }

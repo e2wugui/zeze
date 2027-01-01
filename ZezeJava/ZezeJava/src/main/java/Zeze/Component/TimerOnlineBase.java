@@ -119,7 +119,7 @@ abstract class TimerOnlineBase<I> {
 				p.setSimpleTimer(simpleTimer);
 				p.setLoginVersion(sharedVersion);
 				if (customData != null) {
-					Zeze.Builtin.Timer.OnlineTimerData.REGISTRY.id(customData);
+					Zeze.Builtin.Timer.OnlineTimerData.SCHEMA.id(customData);
 					p.setCustomClass(customData.getClass().getName());
 					p.setCustomBean(new Binary(ByteBuffer.encode(customData)));
 				}
@@ -162,7 +162,7 @@ abstract class TimerOnlineBase<I> {
 				p.setHandleClass(handleClass.getName());
 				p.setLoginVersion(sharedVersion);
 				if (customData != null) {
-					Zeze.Builtin.Timer.OnlineTimerData.REGISTRY.id(customData);
+					Zeze.Builtin.Timer.OnlineTimerData.SCHEMA.id(customData);
 					p.setCustomClass(customData.getClass().getName());
 					p.setCustomBean(new Binary(ByteBuffer.encode(customData)));
 				}
@@ -307,7 +307,7 @@ abstract class TimerOnlineBase<I> {
 	private @Nullable Bean decodeCustom(String customClass, Binary customBean) {
 		if (customClass.isEmpty())
 			return null;
-		var custom = Zeze.Builtin.Timer.OnlineTimerData.REGISTRY.requireClassName(customClass);
+		var custom = Zeze.Builtin.Timer.OnlineTimerData.SCHEMA.requireClassName(customClass);
 		custom.decode(ByteBuffer.Wrap(customBean));
 		return custom;
 	}

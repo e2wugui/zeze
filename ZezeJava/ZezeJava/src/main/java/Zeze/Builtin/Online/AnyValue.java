@@ -6,8 +6,6 @@ public final class AnyValue extends Zeze.Transaction.DynamicBean.Typed<AnyValue>
             .candidate(5020093653412966560L, Zeze.Builtin.Timer.BOnlineTimers.class)
             .build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public AnyValue() {
         this(0);
     }
@@ -26,7 +24,7 @@ public final class AnyValue extends Zeze.Transaction.DynamicBean.Typed<AnyValue>
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 }

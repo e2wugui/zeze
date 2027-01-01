@@ -135,7 +135,7 @@ namespace Zeze.Gen.java
             foreach (var extension in extensions)
             {
                 var candidates = string.Join(", ", extension.Beans.Select(bean => bean.FullName + ".SCHEMA"));
-                sw.WriteLine($"            .extend({extension.Target.FullName}.REGISTRY, {candidates})");
+                sw.WriteLine($"            .extend({extension.Target.FullName}.SCHEMA, {candidates})");
             }
             sw.WriteLine("            .build();");
         }

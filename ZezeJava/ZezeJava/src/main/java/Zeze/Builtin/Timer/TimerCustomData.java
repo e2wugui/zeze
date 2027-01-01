@@ -9,8 +9,6 @@ public final class TimerCustomData extends Zeze.Transaction.DynamicBean.Typed<Ti
             .candidate(8209690781023670883L, Zeze.Builtin.Online.BDelayLogoutCustom.class)
             .build();
 
-    public static final Zeze.Metadata.DynamicRegistry REGISTRY = new Zeze.Metadata.DynamicRegistry(SCHEMA);
-
     public TimerCustomData() {
         this(0);
     }
@@ -29,7 +27,7 @@ public final class TimerCustomData extends Zeze.Transaction.DynamicBean.Typed<Ti
     }
 
     @Override
-    protected Zeze.Metadata.DynamicRegistry registry() {
-        return REGISTRY;
+    protected Zeze.Metadata.Schema.DynamicDef schema() {
+        return SCHEMA;
     }
 }

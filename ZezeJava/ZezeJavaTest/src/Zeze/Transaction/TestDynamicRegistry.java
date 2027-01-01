@@ -5,7 +5,6 @@ import java.util.List;
 import Zeze.Builtin.Timer.BTimer;
 import Zeze.Builtin.Timer.tNodes;
 import Zeze.Builtin.Timer.TimerCustomData;
-import Zeze.Metadata.DynamicRegistry;
 import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaAssembler;
 import Zeze.Metadata.SchemaCompatibility;
@@ -25,14 +24,14 @@ import static org.junit.jupiter.api.Assertions.*;
 public class TestDynamicRegistry {
 	@Test
 	public void dataOnlyCandidateRequiresDataOnlyDynamic() {
-		var registry = new DynamicRegistry(Schema.dynamicDataOnly("onlyData")
-				.candidate(1L, BOnlyData.class).build());
+		var registry = Schema.dynamicDataOnly("onlyData")
+				.candidate(1L, BOnlyData.class).build();
 		assertInstanceOf(BOnlyData.class, registry.requireData(1L));
 		assertNull(registry.create(1L));
 
 		for (var builder : List.of(Schema.dynamicBeanOnly("requiresBean"), Schema.dynamicBeanData("requiresBean"))) {
-			var invalid = new DynamicRegistry(builder
-					.candidate(1L, BOnlyData.class).build());
+			var invalid = builder
+					.candidate(1L, BOnlyData.class).build();
 			assertThrows(IllegalArgumentException.class, () -> invalid.create(1L));
 		}
 	}
@@ -95,25 +94,25 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void rejectsConflictingCandidatesAndUnknownIds() {
-		var conflicting = new DynamicRegistry(Schema.dynamicBeanData("test")
+		var conflicting = Schema.dynamicBeanData("test")
 				.candidate(BValue.TYPEID, BValue.class)
 				.candidate(BValue.TYPEID, BSimple.class)
-				.build());
+				.build();
 		assertThrows(IllegalStateException.class, () -> conflicting.require(BValue.TYPEID));
 
-		var reservedZero = new DynamicRegistry(Schema.dynamicBeanData("test")
+		var reservedZero = Schema.dynamicBeanData("test")
 				.candidate(0L, BSimple.class)
-				.build());
+				.build();
 		assertThrows(IllegalArgumentException.class, () -> reservedZero.require(0L));
 
-		var missingSchema = new DynamicRegistry(Schema.dynamicBeanOnly("test")
+		var missingSchema = Schema.dynamicBeanOnly("test")
 				.candidate(1L, EmptyBean.class)
-				.build());
+				.build();
 		assertThrows(IllegalStateException.class, () -> missingSchema.require(1L));
 
-		var valid = new DynamicRegistry(Schema.dynamicBeanData("test")
+		var valid = Schema.dynamicBeanData("test")
 				.candidate(BValue.TYPEID, BValue.class)
-				.build());
+				.build();
 		assertThrows(IllegalArgumentException.class, () -> valid.require(BSimple.TYPEID));
 		assertThrows(IllegalArgumentException.class, () -> valid.requireData(BSimple.TYPEID));
 		assertInstanceOf(BValue.class, valid.require(BValue.TYPEID));
@@ -122,7 +121,7 @@ public class TestDynamicRegistry {
 
 	@Test
 	public void registrySupportsSymmetricDataLookupAndUnifiedUndeclaredException() {
-		var closed = demo.Module1.ValuePayload.REGISTRY;
+		var closed = demo.Module1.ValuePayload.SCHEMA;
 		var simpleData = new BSimple.Data();
 		assertEquals(2L, closed.id(simpleData));
 		assertInstanceOf(BSimple.Data.class, closed.requireData(2L));
@@ -130,7 +129,7 @@ public class TestDynamicRegistry {
 		assertThrows(IllegalArgumentException.class, () -> closed.id(new BValue()));
 		assertThrows(IllegalArgumentException.class, () -> closed.id(new BValue.Data()));
 
-		var open = demo.Module1.CustomPayload.REGISTRY;
+		var open = demo.Module1.CustomPayload.SCHEMA;
 		assertEquals(BSimple.TYPEID, open.id(simpleData));
 		assertInstanceOf(BSimple.Data.class, open.requireData(BSimple.TYPEID));
 		assertThrows(IllegalArgumentException.class, () -> open.requireData(999L));

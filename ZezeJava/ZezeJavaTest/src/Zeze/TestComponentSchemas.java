@@ -1,6 +1,5 @@
 package Zeze;
 
-import Zeze.Metadata.DynamicRegistry;
 import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaAssembler;
 import Zeze.Metadata.SchemaCompatibility;
@@ -205,7 +204,7 @@ public class TestComponentSchemas {
 
 	@Test
 	public void assemblyAndRuntimeRejectTwoWireIdsForOneCandidate() {
-		var registry = new DynamicRegistry(DuplicateWireIds.SCHEMA);
+		var registry = DuplicateWireIds.SCHEMA;
 		assertThrows(IllegalStateException.class, () -> registry.create(1));
 		assertThrows(IllegalStateException.class, () ->
 				new SchemaAssembler().assembleRuntime(List.of(), 0).openTable("duplicates", Schema.table("long", DuplicateOwner.class),
@@ -220,16 +219,15 @@ public class TestComponentSchemas {
 	public static final class SharedOwner extends Zeze.Transaction.EmptyBean {
 		public static final Schema.BeanDef SCHEMA = Schema.bean(SharedOwner.class, 1, SharedOwner::new)
 				.field(1, "payload", SharedPayload.class).list(2, "items", SharedPayload.class)
-				.gtable(3, "grid", "long", "string", SharedPayload.class).build();
+				.gtable(3, "grid", "long", "string", SharedPayload.class)
+				.map(4, "lookup", "int", SharedPayload.class).build();
 	}
 
 	@Test
-	public void registriesAndFieldsShareLinkedCandidates() throws Exception {
-		var first = new DynamicRegistry(SharedPayload.SCHEMA);
-		var second = new DynamicRegistry(SharedPayload.SCHEMA);
-		assertNotNull(first.create(demo.Module1.BSimple.TYPEID));
-		assertNotNull(second.create(demo.Module1.BSimple.TYPEID));
-		assertInstanceOf(BTimerPayload.class, second.create(BTimerPayload.TYPEID));
+	public void dynamicDefinitionAndFieldsShareLinkedCandidates() throws Exception {
+		var payloadDef = SharedPayload.SCHEMA;
+		assertNotNull(payloadDef.create(demo.Module1.BSimple.TYPEID));
+		assertInstanceOf(BTimerPayload.class, payloadDef.create(BTimerPayload.TYPEID));
 
 		var assembly = new SchemaAssembler().assembleRuntime(List.of(), 0);
 		assembly.openTable("shared", Schema.table("long", SharedOwner.class), pending -> {});
@@ -243,11 +241,12 @@ public class TestComponentSchemas {
 		assertSame(payload, items);
 		assertEquals(new SchemaSnapshot.Field(3, "grid", "gtable", "long,string", "dynamic", payload),
 				fields.get(3));
+		assertEquals(new SchemaSnapshot.Field(4, "lookup", "map", "int", "dynamic", payload), fields.get(4));
 		assertThrows(IllegalStateException.class, () -> Schema.bean(SharedOwner.class, 1, SharedOwner::new)
 				.field(1, "a", "int").field(1, "b", "long").build());
 		assertThrows(UnsupportedOperationException.class, payload::clear);
 		assertEquals(PAYLOAD, items.get(BTimerPayload.TYPEID));
-		assertInstanceOf(BTimerPayload.class, first.create(BTimerPayload.TYPEID));
+		assertInstanceOf(BTimerPayload.class, payloadDef.create(BTimerPayload.TYPEID));
 	}
 
 	public static final class ConflictingNode extends Zeze.Transaction.EmptyBean {
@@ -328,7 +327,7 @@ public class TestComponentSchemas {
 	public void moduleDeclarationsReferToGeneratedDefinitions() {
 		var module = demo.Game.AbstractModule.SCHEMA;
 		assertTrue(module.extensions().stream().anyMatch(e ->
-				e.target() == Zeze.Builtin.Timer.TimerCustomData.REGISTRY
+				e.target() == Zeze.Builtin.Timer.TimerCustomData.SCHEMA
 						&& e.candidate() == BTimerPayload.SCHEMA));
 	}
 
@@ -336,7 +335,7 @@ public class TestComponentSchemas {
 	public void moduleBuilderSnapshotsTypedExtensions() {
 		var builder = Schema.module();
 		var empty = builder.build();
-		var target = new DynamicRegistry(Schema.dynamicBeanOnly("test.moduleBuilder").extensible().build());
+		var target = Schema.dynamicBeanOnly("test.moduleBuilder").extensible().build();
 		var module = builder.extend(target, BTimerPayload.SCHEMA, BOfflineRoleCustom.SCHEMA).build();
 		assertNull(target.create(BTimerPayload.TYPEID));
 		assertTrue(empty.extensions().isEmpty());
@@ -368,7 +367,7 @@ public class TestComponentSchemas {
 					var builder = new SchemaAssembler();
 					var project = builder.assemble(List.of(new tNodes(), new tNodes("_other")));
 					assertTrue(project.beans().containsKey(PAYLOAD));
-					assertTrue(Zeze.Builtin.Timer.TimerCustomData.REGISTRY
+					assertTrue(Zeze.Builtin.Timer.TimerCustomData.SCHEMA
 							.create(BTimerPayload.TYPEID) != null);
 					var first = project.beans().get(TIMER);
 					var next = builder.assemble(List.of(new tNodes()));
@@ -573,7 +572,7 @@ public class TestComponentSchemas {
 
 	public static abstract class AbstractExtensionModule implements IModule {
 		public static final Schema.ModuleDef SCHEMA = Schema.module()
-				.extend(Zeze.Builtin.Timer.TimerCustomData.REGISTRY, BTimerPayload.SCHEMA)
+				.extend(Zeze.Builtin.Timer.TimerCustomData.SCHEMA, BTimerPayload.SCHEMA)
 				.build();
 
 		@Override public String getFullName() { return "test.Ext"; }
@@ -586,8 +585,8 @@ public class TestComponentSchemas {
 		}
 	}
 
-	public static final DynamicRegistry CLIENT_ONLY_REGISTRY =
-			new DynamicRegistry(Schema.dynamicBeanOnly("test.clientOnly").extensible().build());
+	public static final Schema.DynamicDef CLIENT_ONLY_REGISTRY =
+			Schema.dynamicBeanOnly("test.clientOnly").extensible().build();
 
 	public static abstract class AbstractClientExtensionModule implements IModule {
 		public static final Schema.ModuleDef SCHEMA = Schema.module()
@@ -633,19 +632,19 @@ public class TestComponentSchemas {
 				second.start();
 				first.stop();
 				assertInstanceOf(BTimerPayload.class, CLIENT_ONLY_REGISTRY.require(BTimerPayload.TYPEID));
-				assertInstanceOf(BTimerPayload.class, ManualClientModule.REGISTRY.require(BTimerPayload.TYPEID));
+				assertInstanceOf(BTimerPayload.class, ManualClientModule.PAYLOAD_DEF.require(BTimerPayload.TYPEID));
 			}
 		}
 	}
 
 	public static class ManualClientModule extends AbstractClientExtensionModule {
-		static final DynamicRegistry REGISTRY =
-				new DynamicRegistry(Schema.dynamicBeanOnly("test.manualClient").extensible().build());
-		public static final Schema.ModuleDef SCHEMA = Schema.module().extend(REGISTRY, BTimerPayload.SCHEMA).build();
+		static final Schema.DynamicDef PAYLOAD_DEF =
+				Schema.dynamicBeanOnly("test.manualClient").extensible().build();
+		public static final Schema.ModuleDef SCHEMA = Schema.module().extend(PAYLOAD_DEF, BTimerPayload.SCHEMA).build();
 
 		@Override
 		public void Start() {
-			assertInstanceOf(BTimerPayload.class, REGISTRY.create(BTimerPayload.TYPEID));
+			assertInstanceOf(BTimerPayload.class, PAYLOAD_DEF.create(BTimerPayload.TYPEID));
 		}
 	}
 
@@ -687,7 +686,7 @@ public class TestComponentSchemas {
 			assertEquals(1, created.length);
 			assertInstanceOf(ConcreteExtensionModule.class, created[0]);
 			app.assembleAndPrecheckSchema();
-			assertNotNull(Zeze.Builtin.Timer.TimerCustomData.REGISTRY.create(BTimerPayload.TYPEID));
+			assertNotNull(Zeze.Builtin.Timer.TimerCustomData.SCHEMA.create(BTimerPayload.TYPEID));
 			assertTrue(app.getSchemaSnapshot().beans().containsKey(PAYLOAD));
 			assertEquals(PAYLOAD, app.getSchemaSnapshot().beans().get(TIMER).fields().get(4).dynamicBeans().get(BTimerPayload.TYPEID));
 		} finally {

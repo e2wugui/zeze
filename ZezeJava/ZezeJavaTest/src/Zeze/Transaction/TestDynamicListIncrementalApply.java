@@ -139,7 +139,7 @@ public class TestDynamicListIncrementalApply {
 		private static final Path changesFile = Path.of("changes.bin");
 
 		public static void main(String[] args) throws Exception {
-			Zeze.Metadata.Schema.builder().extend(Zeze.Builtin.Online.AnyValue.REGISTRY, Order.SCHEMA).build();
+			Zeze.Metadata.Schema.builder().extend(Zeze.Builtin.Online.AnyValue.SCHEMA, Order.SCHEMA).build();
 			var writing = args[1].equals("write");
 			var app = newApp(args[0]);
 			try {
