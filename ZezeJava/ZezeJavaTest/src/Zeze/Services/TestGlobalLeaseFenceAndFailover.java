@@ -798,7 +798,7 @@ public class TestGlobalLeaseFenceAndFailover {
 
 	private static void resetHaltAndExpire(Node node, GlobalAgent ga, GlobalAgent.Agent agent, long deadline) throws Exception {
 		node.app.setHaltHandlerForTest(node.haltExitCode::set);
-		writeField(node.app, "fatalStopping", false);
+		writeField(readField(node.app, "processHalt"), "fatalStopping", false);
 		var guard = readField(ga, "leaseGuard");
 		writeField(guard, "anyTainted", false);
 		writeField(agent, "leaseState", GlobalAgent.LeaseState.ACTIVE);
@@ -3960,15 +3960,16 @@ public class TestGlobalLeaseFenceAndFailover {
 			// Transaction.perform() 在 fatalStopping 或 checkpoint==null 窗口遇到污点必须直接 halt，不得静默返回 Procedure.Closed
 			app.start();
 			try {
+				var processHalt = readField(app, "processHalt");
 				writeField(app, "globalAgent", ga);
-				writeField(app, "fatalStopping", true);
+				writeField(processHalt, "fatalStopping", true);
 				Assertions.assertThrows(Application.LeaseHaltedError.class,
 						() -> app.newProcedure(() -> Procedure.Success, "FatalWindowProc").call(),
 						"Transaction.perform must halt on tainted lease during fatalStopping window");
 				Assertions.assertTrue(halted.get());
 
 				// R17 P2-10: fatalStopping=false 但 checkpoint==null 且租约已污点时，同样必须 halt
-				writeField(app, "fatalStopping", false);
+				writeField(processHalt, "fatalStopping", false);
 				var savedCpApp = readField(app, "checkpoint");
 				writeField(app, "checkpoint", null);
 				try {
@@ -3980,7 +3981,7 @@ public class TestGlobalLeaseFenceAndFailover {
 				}
 			} finally {
 				writeField(app, "globalAgent", null);
-				writeField(app, "fatalStopping", false);
+				writeField(readField(app, "processHalt"), "fatalStopping", false);
 				app.stop();
 			}
 		} finally {

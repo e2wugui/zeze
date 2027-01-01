@@ -1,24 +1,17 @@
 package Zeze;
 
-import java.util.Objects;
-
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
-import java.nio.file.Path;
 import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntConsumer;
@@ -34,7 +27,6 @@ import Zeze.Metadata.Schema;
 import Zeze.Metadata.SchemaManager;
 import Zeze.Metadata.SchemaSnapshot;
 import Zeze.Netty.HttpSession;
-import Zeze.Serialize.ByteBuffer;
 import Zeze.Services.Daemon;
 import Zeze.Services.GlobalCoordinatorWithRaftAgent;
 import Zeze.Services.ServiceManager.AbstractAgent;
@@ -45,7 +37,6 @@ import Zeze.Transaction.Checkpoint;
 import Zeze.Transaction.Database;
 import Zeze.Transaction.DatabaseProvider;
 import Zeze.Transaction.DatabaseRelationalMapping;
-import Zeze.Transaction.DatabaseRocksDb;
 import Zeze.Transaction.DispatchMode;
 import Zeze.Transaction.GlobalAgent;
 import Zeze.Transaction.IGlobalAgent;
@@ -58,9 +49,7 @@ import Zeze.Transaction.Transaction;
 import Zeze.Transaction.TransactionLevel;
 import Zeze.Util.Action0;
 import Zeze.Util.Cleanup;
-import Zeze.Util.BootClock;
 import Zeze.Util.DeadlockBreaker;
-import Zeze.Util.FileMutex;
 import Zeze.Util.FuncLong;
 import Zeze.Util.LongConcurrentHashMap;
 import Zeze.Util.ShutdownHook;
@@ -72,8 +61,8 @@ import Zeze.Util.ZezeCounter;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.jspecify.annotations.Nullable;
 import org.jetbrains.annotations.UnmodifiableView;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Zeze 应用核心：组装数据库、表、锁、组件（Timer/AutoKey/Queue 等）与服务管理器，编排 start/stop 生命周期。
@@ -84,6 +73,18 @@ public final class Application extends ReentrantLock {
 	// 终检点后等待在飞flush归零/被中断时重join检查点线程的上限，超时告警继续关库。
 	private static final long CHECKPOINT_DRAIN_TIMEOUT_MILLIS = 30_000;
 	private static final SecureRandom instanceIdRandom = new SecureRandom();
+	private static final AtomicReference<@Nullable String> lastStartupClasspath = new AtomicReference<>();
+
+	/** 最终保存上限，包含在现有权限释放预算内。 */
+	public static final long HALT_DEADLINE_MS = ProcessHalt.HALT_DEADLINE_MS;
+
+	public enum StartState {
+		eUninitialized,
+		eStarting,
+		eStarted,
+		eStopping,
+		eStopped, // 终态，构造期组件已拆除，实例不可复用。
+	}
 
 	/**
 	 * 仅在单测通过 {@link #setHaltHandlerForTest(IntConsumer)} 拦截 {@code Runtime.halt} 时抛出，
@@ -102,74 +103,53 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
+	// ==================== 身份标识、配置与宿主绑定 ====================
+
 	private final String projectName;
 	private final Config conf;
 	private final long instanceId;
 	private final long exitedInstanceId;
-	private volatile IntConsumer haltHandler = Runtime.getRuntime()::halt;
-	private volatile boolean customHaltHandler;
-	private final AtomicBoolean halted = new AtomicBoolean();
-	private final HashMap<String, Database> databases = new LinkedHashMap<>();
-	private final EnumMap<Config.DbType, DatabaseProvider> databaseProviders = new EnumMap<>(Config.DbType.class);
-	private final @Nullable DatabaseRocksDb localDatabase;
-	private @Nullable FileMutex localDatabaseMutex;
-	private final ArrayList<Database> startedDatabases = new ArrayList<>();
-	private final ArrayList<Database> databasesInUse = new ArrayList<>(); // 仅记录本实例成功取得的启动登记。
+	private final @Nullable AppBase appBase;
+	private @Nullable ProviderApp providerApp; // 受 Application 锁保护
+	private @Nullable RedirectBase redirect; // 受 Application 锁保护
+	private final AtomicReference<@Nullable HttpSession> httpSession = new AtomicReference<>();
+
+	// ==================== 生命周期状态与熔断 ====================
+
+	private volatile StartState startState = StartState.eUninitialized; // 写受 Application 锁保护
+	private final ProcessHalt processHalt = new ProcessHalt(this);
+
+	// ==================== 数据库、表与 Schema ====================
+
+	private final DatabaseManager databaseManager;
 	private final LongConcurrentHashMap<Table> tables = new LongConcurrentHashMap<>();
 	private final ConcurrentHashMap<String, Table> tableNameMap = new ConcurrentHashMap<>();
+	private final SchemaManager schemas;
+
+	// ==================== 事务、锁与检查点 ====================
+
 	private final Locks locks = new Locks();
+	private final ProcedureLockWatcher procedureLockWatcher;
+	private @Nullable DeadlockBreaker deadlockBreaker;
+	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
+	private volatile @Nullable Checkpoint checkpoint;
+	// 停机持有 Application 锁等待租约守护线程，守护线程提交检点不能再请求该锁。
+	private final Object checkpointGate = new Object();
+	private @Nullable Future<?> checkpointFuture; // 受 checkpointGate 保护
+
+	// ==================== 分布式协调与内置组件 ====================
+
 	private final @Nullable AbstractAgent serviceManager;
+	private @Nullable IGlobalAgent globalAgent;
+	private @Nullable AchillesHeelDaemon achillesHeelDaemon;
 	private AutoKey.@Nullable Module autoKey;
 	private @Nullable Timer timer;
 	private @Nullable SafeBatch safeBatch;
 	private Zeze.Collections.Queue.@Nullable Module queueModule;
 	private @Nullable DelayRemove delayRemove;
 	private volatile @Nullable Takeover takeover;
-	private @Nullable IGlobalAgent globalAgent;
-	private @Nullable AchillesHeelDaemon achillesHeelDaemon;
-	private @Nullable DeadlockBreaker deadlockBreaker;
-	// stop 置 null 后需立即对事务/Reduce 线程可见，防止终检点后继续登记脏集。
-	private volatile @Nullable Checkpoint checkpoint;
-	private final SchemaManager schemas;
-	private final ProcedureLockWatcher procedureLockWatcher;
 
-	public enum StartState {
-		eUninitialized,
-		eStarting,
-		eStarted,
-		eStopping,
-		eStopped, // 终态，构造期组件已拆除，实例不可复用。
-	}
-
-	private volatile StartState startState = StartState.eUninitialized;
-	private @Nullable RedirectBase redirect;
-
-	public RedirectBase requireRedirect() {
-		var r = redirect;
-		if (r == null)
-			throw new IllegalStateException("Application redirect is not initialized");
-		return r;
-	}
-
-	private final @Nullable AppBase appBase;
-	private @Nullable ProviderApp providerApp;
-	private final AtomicReference<@Nullable HttpSession> httpSession = new AtomicReference<>();
-
-	// 停机持有 Application 锁等待租约守护线程，守护线程提交检点不能再请求该锁。
-	private final Object checkpointGate = new Object();
-	private @Nullable Future<?> checkpointFuture;
-
-	public ProcedureLockWatcher getProcedureLockWatcher() {
-		return procedureLockWatcher;
-	}
-
-	DatabaseProvider getDatabaseProvider(Config.DbType type) {
-		return databaseProviders.computeIfAbsent(type, DatabaseProvider::load);
-	}
-
-	public Application(String solutionName) throws Exception {
-		this(solutionName, null);
-	}
+	// ==================== 构造与宿主绑定 ====================
 
 	public static @Nullable AbstractAgent createServiceManager(Config conf,
 															   String raftSessionNamePrefix) throws Exception {
@@ -185,6 +165,10 @@ public final class Application extends ReentrantLock {
 		};
 	}
 
+	public Application(String solutionName) throws Exception {
+		this(solutionName, null);
+	}
+
 	public Application(String projectName, @Nullable Config config) throws Exception {
 		this(projectName, config, null);
 	}
@@ -194,7 +178,8 @@ public final class Application extends ReentrantLock {
 		this.appBase = appBase;
 		this.projectName = projectName;
 		conf = config != null ? config : Config.load();
-		schemas = new SchemaManager(new ApplicationSchemaStore());
+		databaseManager = new DatabaseManager(this, conf);
+		schemas = new SchemaManager(databaseManager.schemaStore());
 		if (conf.getServerId() > 0x3FFF) // 16383 encoded size = 2 bytes
 			throw new IllegalStateException("serverId too big. > 16383.");
 		long propInstanceId = Long.getLong(Daemon.propertyNameInstanceId, 0L);
@@ -208,9 +193,7 @@ public final class Application extends ReentrantLock {
 		procedureLockWatcher = new ProcedureLockWatcher(this);
 
 		serviceManager = createServiceManager(conf, projectName);
-		conf.createDatabase(this, databases);
-		localDatabase = isNoDatabase() ? null
-				: (DatabaseRocksDb)getDatabase(Config.localDatabaseName(conf.getServerId()));
+		databaseManager.initDatabases();
 		if (!isNoDatabase()) {
 			autoKey = new AutoKey.Module(this);
 			queueModule = new Zeze.Collections.Queue.Module(this);
@@ -219,8 +202,30 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
+	public String getProjectName() {
+		return projectName;
+	}
+
+	public Config getConfig() {
+		return conf;
+	}
+
+	/** 进程实例唯一标识（优先沿用 Daemon 注入值，否则由密码学随机数生成非 0 64-bit 值）。 */
+	public long getInstanceId() {
+		return instanceId;
+	}
+
+	/** 外部 Daemon 确认已退出的上一代子进程实例标识（死亡证明；非 Daemon 重启为 0）。 */
+	public long getExitedInstanceId() {
+		return exitedInstanceId;
+	}
+
 	public @Nullable AppBase getAppBase() {
 		return appBase;
+	}
+
+	public boolean isNoDatabase() {
+		return conf.isNoDatabase() || conf.getServerId() < 0;
 	}
 
 	/** 会话表和过期定时器按应用唯一，生命周期由 HttpServer 管理。 */
@@ -266,542 +271,21 @@ public final class Application extends ReentrantLock {
 		}
 	}
 
-	public boolean isNoDatabase() {
-		return conf.isNoDatabase() || conf.getServerId() < 0;
+	public RedirectBase requireRedirect() {
+		var r = redirect;
+		if (r == null)
+			throw new IllegalStateException("Application redirect is not initialized");
+		return r;
 	}
 
-	public HashMap<String, Database> getDatabases() {
-		return databases;
-	}
-
-	public Config getConfig() {
-		return conf;
-	}
-
-	public boolean isStart() {
-		return startState == StartState.eStarted;
-	}
-
-	public @Nullable AbstractAgent getServiceManager() {
-		return serviceManager;
-	}
-
-	public AbstractAgent requireServiceManager() {
-		var sm = serviceManager;
-		if (sm == null)
-			throw new IllegalStateException("Application ServiceManager is not initialized");
-		return sm;
-	}
-
-	// 未启用 GlobalCoordinator 时返回 null。
-	public @Nullable IGlobalAgent getGlobalAgent() {
-		return globalAgent;
-	}
-
-	// 未启动或停机时返回 null。
-	public @Nullable Checkpoint getCheckpoint() {
-		return checkpoint;
-	}
-
-	public Locks getLocks() {
-		return locks;
-	}
-
-	/** 当前装配的只读快照，供开表使用。 */
-	public @Nullable SchemaSnapshot getSchemaSnapshot() {
-		return schemas.current();
-	}
-
-	/** 最近一次预检或发布读到的数据库快照，可能包含本次未装配的表。 */
-	public @Nullable SchemaSnapshot getStoredSchema() {
-		return schemas.stored();
-	}
-
-	public void registerExtensions(java.util.List<Schema.Extension> definitions) {
-		lock();
-		try {
-			if (startState != StartState.eUninitialized)
-				throw new IllegalStateException("Register dynamic extensions before startup");
-			schemas.registerExtensions(definitions);
-		} finally {
-			unlock();
-		}
-	}
-
-	/** 供框架测试在启动前注入手写结构。 */
-	void setSchemas(SchemaSnapshot manual) {
-		lock();
-		try {
-			if (startState != StartState.eUninitialized)
-				throw new IllegalStateException("Set manual schemas before startup");
-			schemas.setManual(manual);
-		} finally {
-			unlock();
-		}
-	}
-
-	public String getProjectName() {
-		return projectName;
-	}
-
-	/** 进程实例唯一标识（优先沿用 Daemon 注入值，否则由密码学随机数生成非 0 64-bit 值）。 */
-	public long getInstanceId() {
-		return instanceId;
-	}
-
-	/** 外部 Daemon 确认已退出的上一代子进程实例标识（死亡证明；非 Daemon 重启为 0）。 */
-	public long getExitedInstanceId() {
-		return exitedInstanceId;
-	}
-
-	/** 仅供同 JVM 对抗测试拦截 Runtime.halt；传 null 恢复默认 JVM halt。 */
-	public void setHaltHandlerForTest(@Nullable IntConsumer handler) {
-		if (handler == null) {
-			customHaltHandler = false;
-			haltHandler = Runtime.getRuntime()::halt;
-			halted.set(false);
-		} else {
-			halted.set(false);
-			haltHandler = handler;
-			customHaltHandler = true;
-		}
-	}
-
-	public boolean isHalted() {
-		return halted.get();
-	}
-
-	/**
-	 * 范式 D 不可逆立即熔断：生产环境直接 {@link Runtime#halt(int)}（永不正常返回，并发线程全部阻断）；
-	 * 测试环境回调已注册拦截器并抛出 {@link LeaseHaltedError} 阻止调用方继续执行。
-	 */
-	public void haltNow(int exitCode, String reason) {
-		fatalStopping = true;
-		// 必须在长达 200ms 的日志刷盘窗口之前立即将 globalAgent 摘要置为 tainted，阻断一切并发读旁路与刷盘！
-		var ga = globalAgent;
-		if (ga != null)
-			ga.markSummaryTainted();
-		if (halted.compareAndSet(false, true)) {
-			if (!customHaltHandler) {
-				try {
-					// 兜底硬杀看门狗：防止日志刷盘阻塞磁盘/锁导致 Runtime.halt 被无限推迟。
-					// 线程资源耗尽时 watchdog.start() 可能抛 OOM，必须保护在 try 内并由 finally 保证必然 halt。
-					try {
-						var watchdog = Thread.ofPlatform().daemon(true).name("HaltNowWatchdog").unstarted(() -> {
-							try {
-								Thread.sleep(200);
-							} catch (InterruptedException ignored) {
-							}
-							Runtime.getRuntime().halt(exitCode);
-						});
-						watchdog.start();
-					} catch (Throwable ignored) {
-					}
-					try {
-						logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
-								conf.getServerId(), instanceId, exitCode, reason);
-					} catch (Throwable ignored) {
-					}
-					try {
-						LogManager.shutdown();
-					} catch (Throwable ignored) {
-					}
-				} finally {
-					Runtime.getRuntime().halt(exitCode);
-				}
-			} else {
-				try {
-					logger.fatal("HALT NOW serverId={} instanceId={} exitCode={} reason={}",
-							conf.getServerId(), instanceId, exitCode, reason);
-				} catch (Throwable ignored) {
-				}
-				haltHandler.accept(exitCode);
-			}
-		}
-		if (customHaltHandler)
-			throw new LeaseHaltedError(exitCode, reason);
-		// 生产环境下败者线程绝不允许正常返回越过门禁，挂起直至胜者/看门狗终止进程。
-		for (; ; )
-			java.util.concurrent.locks.LockSupport.park();
-	}
-
-	public @Nullable AchillesHeelDaemon getAchillesHeelDaemon() {
-		return achillesHeelDaemon;
-	}
-
-	public Database addTable(String dbName, Table table) {
-		var db = databaseForTable(dbName, table);
-		// 先通过 ID/名称唯一性校验再发布索引，避免失败时留下半注册状态。
-		// 调用方持 Application 锁或处于单线程启动期。
-		if (tables.containsKey(table.getId()))
-			throw new IllegalStateException("duplicate table id=" + table.getId());
-		if (tableNameMap.containsKey(table.getName()))
-			throw new IllegalStateException("duplicate table name=" + table.getName());
-		db.addTable(table);
-		TableKey.tables.put(table.getId(), table.getName());
-		tables.put(table.getId(), table);
-		tableNameMap.put(table.getName(), table);
-		return db;
-	}
-
-	private Database databaseForTable(String dbName, Table table) {
-		if (table.isMemory() && localDatabase != null)
-			return localDatabase;
-		var database = getDatabase(dbName);
-		if (database == localDatabase)
-			throw new IllegalStateException("reserved database name=" + dbName);
-		return database;
-	}
+	// ==================== 生命周期编排 ====================
 
 	public StartState getStartState() {
 		return startState;
 	}
 
-	private void openCheckedTable(Database database, Table table, Schema.TableDef definition) {
-		try {
-			var operations = lockDefaultDatabase();
-			try {
-				schemas.openTable(table.getName(), definition, (pending, previous) -> {
-					database.openDynamicTable(this, table, pending, previous);
-					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
-						table.tryAlter();
-				});
-			} finally {
-				operations.unlock();
-			}
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException(e);
-		} catch (Exception e) {
-			throw Zeze.Util.Task.forceThrow(e);
-		}
-	}
-
-	public void openDynamicTable(String dbName, Table table) {
-		var definition = Schema.tableDefOf(table);
-		lock();
-		try {
-			var previousName = TableKey.tables.get(table.getId());
-			var database = addTable(dbName, table);
-			try {
-				if (definition == null || table.isMemory())
-					database.openDynamicTable(this, table);
-				else
-					openCheckedTable(database, table, definition);
-			} catch (Throwable failure) {
-				tables.remove(table.getId(), table);
-				tableNameMap.remove(table.getName(), table);
-				if (previousName != null)
-					TableKey.tables.replace(table.getId(), table.getName(), previousName);
-				else
-					TableKey.tables.remove(table.getId(), table.getName());
-				new Cleanup(failure).run(() -> database.removeTable(table));
-				throw failure;
-			}
-		} finally {
-			unlock();
-		}
-	}
-
-	/**
-	 * 反注册尚未打开或已关闭的表。内存表也能和持久化表共享脏记录集，统一由 Application 在最终检查点后关闭，
-	 * 模块应在 stop() 返回后再反注册。重复反注册或传入同 ID 的其他实例无效。
-	 */
-	public void removeTable(String dbName, Table table) {
-		// stop 持锁等待在飞提交，提交线程不能在此反过来等待 stop。
-		if (tables.get(table.getId()) != table)
-			return;
-		checkTableRemoval(table);
-		lock();
-		try {
-			if (tables.get(table.getId()) != table)
-				return;
-			checkTableRemoval(table); // 与 start/openDynamicTable 串行后复查。
-			var db = databaseForTable(dbName, table);
-			// 停机时 Database.close 已经清空库内索引。
-			if (startState != StartState.eStopping && startState != StartState.eStopped
-					&& db.getTable(table.getName()) != table)
-				throw new IllegalArgumentException("wrong database for table=" + table.getName());
-			tables.remove(table.getId(), table);
-			tableNameMap.remove(table.getName(), table);
-			db.removeTable(table);
-		} finally {
-			unlock();
-		}
-	}
-
-	private static void checkTableRemoval(Table table) {
-		if (table.isOpen())
-			throw new IllegalStateException("Cannot unregister open table " + table.getName()
-					+ " before Application.stop() completes");
-	}
-
-	public @Nullable Table getTable(int id) {
-		return tables.get(id);
-	}
-
-	public @Nullable Table getTable(String name) {
-		return tableNameMap.get(name);
-	}
-
-	public @UnmodifiableView Map<String, Table> getTables() {
-		return Collections.unmodifiableMap(tableNameMap);
-	}
-
-	public Database getDatabase(String name) {
-		var db = databases.get(name);
-		if (db == null)
-			throw new IllegalStateException("database not exist name=" + name);
-		return db;
-	}
-
-	public AutoKey getAutoKey(String name) {
-		var ak = autoKey;
-		if (ak == null)
-			throw new IllegalStateException("Application AutoKey is not initialized");
-		return ak.getOrAdd(name);
-	}
-
-	public Timer getTimer() {
-		var t = timer;
-		if (t == null)
-			throw new IllegalStateException("Application Timer is not initialized or has been removed");
-		return t;
-	}
-
-	public @Nullable Timer getTimerOrNull() {
-		return timer;
-	}
-
-	public SafeBatch getSafeBatch() {
-		var sb = safeBatch;
-		if (sb == null)
-			throw new IllegalStateException("Application SafeBatch is not initialized or has been removed");
-		return sb;
-	}
-
-	public @Nullable SafeBatch getSafeBatchOrNull() {
-		return safeBatch;
-	}
-
-	public Zeze.Collections.Queue.Module getQueueModule() {
-		var qm = queueModule;
-		if (qm == null)
-			throw new IllegalStateException("Application QueueModule is not initialized or has been removed");
-		return qm;
-	}
-
-
-	public DelayRemove getDelayRemove() {
-		var dr = delayRemove;
-		if (dr == null)
-			throw new IllegalStateException("Application DelayRemove is not initialized or has been removed");
-		return dr;
-	}
-
-	public Takeover getTakeover() {
-		var tk = takeover;
-		if (tk == null)
-			throw new IllegalStateException("Application Takeover is not initialized or has been removed");
-		return tk;
-	}
-
-	public @Nullable Takeover getTakeoverOrNull() {
-		return takeover;
-	}
-
-	public Procedure newProcedure(FuncLong action, @Nullable String actionName) {
-		return newProcedure(action, actionName, TransactionLevel.Serializable);
-	}
-
-	public Procedure newProcedure(FuncLong action, @Nullable String actionName,
-								  @Nullable TransactionLevel level) {
-		if (!isStart()) {
-			throw new IllegalStateException("App Not Start: " + startState
-				+ ", action=" + (actionName != null && !actionName.isEmpty() ? actionName : action.getClass()));
-		}
-		return new Procedure(this, action, actionName, level);
-	}
-
-	/** 独立 Application 在所有 JobHandle 注册后、开始业务前调用。托管应用由 AppBase 自动恢复。 */
-	public void resumePendingJobs() {
-		if (appBase != null)
-			throw new IllegalStateException("AppBase manages job recovery");
-		resumeRuntimeJobs();
-	}
-
-	void resumeRuntimeJobs() {
-		var dr = delayRemove;
-		if (dr != null)
-			dr.resumePendingJobs();
-	}
-
-	/** @deprecated 托管应用删除此调用，独立应用改用 resumePendingJobs()。 */
-	@Deprecated
-	public void endStart() {
-		if (appBase == null)
-			resumePendingJobs();
-	}
-
-	// 检查数据库元数据兼容性，暂不发布新元数据。
-	void assembleAndPrecheckSchema() throws Exception {
-		schemas.prepare(tableNameMap.values());
-	}
-
-	void publishSchema() throws Exception {
-		schemas.publish();
-	}
-
-	private final class ApplicationSchemaStore implements SchemaManager.Store {
-		private Database.Operates operations() {
-			return getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
-		}
-
-		private ByteBuffer key() {
-			return ByteBuffer.encodeString("zeze.Schemas.V4." + conf.getServerId());
-		}
-
-		@Override
-		public long appVersion() {
-			return conf.getAppVersion();
-		}
-
-		@Override
-		public boolean allowReuseVariableIdWithSameType() {
-			return conf.getAllowSchemasReuseVariableIdWithSameType();
-		}
-
-		@Override
-		public SchemaManager.@Nullable StoredData read() {
-			var stored = operations().getDataWithVersion(key());
-			return stored != null && stored.data != null
-					? new SchemaManager.StoredData(stored.data, stored.version) : null;
-		}
-
-		@Override
-		public boolean compareAndSave(ByteBuffer data, long expectedVersion) {
-			var versionRc = operations().saveDataWithSameVersion(key(), data, expectedVersion);
-			return versionRc == null || versionRc.getValue();
-		}
-
-		@Override
-		public void backupTable(String tableName, int previousVersion) throws Exception {
-			var table = getTable(tableName);
-			if (table != null && table.isMemory())
-				return;
-			var db = table != null ? registeredDatabase(table)
-					: getDatabase(conf.getTableConf(tableName).getDatabaseName());
-			db.renameTable(tableName, "zeze_backup_" + tableName + "_" + previousVersion);
-		}
-
-		@Override
-		public String description() {
-			return "serverId=" + conf.getServerId();
-		}
-
-		// 预检早于 Table.open()，此时 Table.getDatabase() 尚不可用。动态表也可能沿用模板的选库配置。
-		private Database registeredDatabase(Table table) {
-			for (var db : databases.values()) {
-				if (db.getTable(table.getName()) == table)
-					return db;
-			}
-			throw new IllegalStateException("No registered database for table " + table.getName());
-		}
-	}
-
-	private Database.Operates lockDefaultDatabase() throws InterruptedException {
-		var operations = getDatabase(conf.getDefaultTableConf().getDatabaseName()).requireDirectOperates();
-		while (!operations.tryLock()) {
-			logger.info("lock default database fail. sleep and try again...");
-			//noinspection BusyWait
-			Thread.sleep(1000);
-		}
-		return operations;
-	}
-
-	private void atomicOpenDatabase() throws Exception {
-		var operations = lockDefaultDatabase();
-		try {
-			assembleAndPrecheckSchema();
-			openDatabases();
-			alterRelationalTables();
-			publishSchema();
-		} finally {
-			operations.unlock();
-		}
-	}
-
-	private void openDatabases() throws Exception {
-		for (var e : databases.entrySet()) {
-			var timeBegin = System.nanoTime();
-			var db = e.getValue();
-			db.open(this);
-			logger.info("open {} tables from database '{}' ({} ms)",
-				db.getTables().size(), e.getKey(), (System.nanoTime() - timeBegin) / 1_000_000);
-		}
-	}
-
-	private void alterRelationalTables() {
-		for (var db : databases.values()) {
-			if (!(db instanceof DatabaseRelationalMapping))
-				continue;
-			for (var table : db.getTables()) {
-				if (!table.isRelationalMapping())
-					continue;
-				table.tryAlter();
-			}
-		}
-	}
-
-	private static final AtomicReference<@Nullable String> lastStartupClasspath = new AtomicReference<>();
-
-	public static void logSystemProperties() {
-		logSystemProperties(true);
-	}
-
-	private static void logSystemProperties(boolean explicit) {
-		var rt = Runtime.getRuntime();
-		logger.info("java.version={}; os={},{},{}; cpu.cores={}; jvm.heap={}/{}M; file.encoding={}; timezone.offset={}",
-			System.getProperty("java.version"), System.getProperty("os.name"), System.getProperty("os.version"),
-			System.getProperty("os.arch"), rt.availableProcessors(), rt.totalMemory() >> 20,
-			rt.maxMemory() >> 20, Charset.defaultCharset().displayName(), TimeZone.getDefault().getRawOffset());
-		logger.info("user.name={}; user.dir={}", System.getProperty("user.name"), System.getProperty("user.dir"));
-		// 同一 JVM 启动多个实例时，长类路径只在变化时重复打印。显式诊断始终输出全文。
-		var classpath = System.getProperty("java.class.path");
-		if (explicit || (logger.isInfoEnabled() && !Objects.equals(lastStartupClasspath.getAndSet(classpath), classpath)))
-			logger.info("java.class.path={}", classpath);
-		logger.info("sun.java.command={}", System.getProperty("sun.java.command"));
-		int i = 0;
-		for (var arg : ManagementFactory.getRuntimeMXBean().getInputArguments())
-			logger.info("jvm.arg[{}]={}", i++, arg);
-	}
-
-	public static boolean logZezeVersion() throws IOException {
-		var logged = false;
-		var urls = Application.class.getClassLoader().getResources("zeze.git.properties");
-		while (urls.hasMoreElements()) {
-			try (var is = urls.nextElement().openStream()) {
-				var p = new Properties();
-				p.load(is);
-				logger.log(logged ? Level.WARN : Level.INFO, "Zeze Version={}, BuildTime={}, Rev={}",
-					p.getProperty("git.build.version"), p.getProperty("git.build.time"),
-					p.getProperty("git.commit.id.full"));
-				logged = true;
-			}
-		}
-		return logged;
-	}
-
-	void shutdown() throws Exception {
-		stop();
-	}
-
-	private void addShutdownHook() {
-		ShutdownHook.add(this, () -> {
-			logger.info("zeze({}) ShutdownHook begin", this.projectName);
-			shutdown();
-			logger.info("zeze({}) ShutdownHook end", this.projectName);
-		});
+	public boolean isStart() {
+		return startState == StartState.eStarted;
 	}
 
 	public void start() throws Exception {
@@ -882,24 +366,10 @@ public final class Application extends ReentrantLock {
 
 		var hasDatabase = !isNoDatabase();
 		if (hasDatabase) {
-			for (var provider : databaseProviders.values())
-				provider.start();
-			for (var db : databases.values()) {
-				if (db != localDatabase)
-					startDatabase(db);
-			}
-			if ("true".equalsIgnoreCase(System.getProperty(Daemon.propertyNameClearInUse))) {
-				conf.clearInUse(startedDatabases);
-			}
-
-			for (var db : startedDatabases) {
-				db.requireDirectOperates().setInUse(serverId, conf.getGlobalCoordinatorHostNameOrAddress());
-				databasesInUse.add(db);
-			}
+			databaseManager.startConfiguredAndMarkInUse(
+					"true".equalsIgnoreCase(System.getProperty(Daemon.propertyNameClearInUse)));
 			addShutdownHook();
-
-			if (localDatabase != null)
-				openLocalDatabase(localDatabase);
+			databaseManager.openLocalDatabaseIfPresent();
 		} else {
 			addShutdownHook();
 		}
@@ -924,20 +394,12 @@ public final class Application extends ReentrantLock {
 			atomicOpenDatabase();
 
 			var hosts = Str.trim(conf.getGlobalCoordinatorHostNameOrAddress().split(";"));
-			if (hosts.length > 0) {
-				// 范式 D 多 GS 强校验（覆盖异步、同步与 Raft GlobalCoordinator）：禁止无数据库栅栏能力的远端存储（如 TiKV Raw 模式）
-				for (var db : databases.values()) {
-					if (!db.isLocalSingleProcess() && !db.supportsLeaseFence()) {
-						throw new IllegalStateException(
-								"Database does not support Paradigm-D lease fence under multi-GS GlobalCoordinator: "
-										+ db.getDatabaseUrl());
-					}
-				}
-			}
+			if (hosts.length > 0)
+				databaseManager.validateLeaseFenceSupport();
 
 			// Checkpoint 与 DeadlockBreaker 先于 GlobalCoordinator 连接就绪，确保早期分片立即可受 AchillesHeelDaemon 守护。
 			deadlockBreaker = new DeadlockBreaker(this);
-			var cp = new Checkpoint(this, conf.getCheckpointMode(), databases.values(), serverId);
+			var cp = new Checkpoint(this, conf.getCheckpointMode(), databaseManager.getDatabases().values(), serverId);
 			checkpoint = cp;
 			cp.start(conf.getCheckpointPeriod());
 
@@ -1079,32 +541,8 @@ public final class Application extends ReentrantLock {
 			errors.run(serviceManager::close);
 
 		boolean leaseTaintedOnStop = globalAgent != null && globalAgent.isAnyLeaseTainted();
-		if (!isHalted() && !leaseTaintedOnStop)
-			clearOwnedDatabaseRegistrations(errors);
-		else
-			databasesInUse.clear();
-
-		try {
-			for (var database : startedDatabases.reversed()) {
-				errors.run(() -> {
-					database.close();
-					if (database == localDatabase && localDatabaseMutex != null)
-						LocalDatabaseDirectory.deleteOwned(Path.of(database.getDatabaseUrl()));
-				});
-			}
-		} finally {
-			// 推迟置空 globalAgent 至全部数据库/TableX.cache 关闭后，确保停服窗口内并发读仍经由 RELEASED 门禁 fail-closed
-			globalAgent = null;
-			startedDatabases.clear();
-			if (localDatabaseMutex != null) {
-				errors.run(localDatabaseMutex::close);
-				localDatabaseMutex = null;
-			}
-		}
-
-		for (var provider : new ArrayList<>(databaseProviders.values()).reversed())
-			errors.run(provider::stop);
-		databaseProviders.clear();
+		// 推迟置空 globalAgent 至全部数据库/TableX.cache 关闭后，确保停服窗口内并发读仍经由 RELEASED 门禁 fail-closed
+		databaseManager.closeAll(!isHalted() && !leaseTaintedOnStop, errors, () -> globalAgent = null);
 	}
 
 	// 停机时 Database.close 已统一关表，这里只清空应用表索引和内置模块引用。
@@ -1117,35 +555,233 @@ public final class Application extends ReentrantLock {
 		takeover = null;
 	}
 
-	private void openLocalDatabase(DatabaseRocksDb database) throws IOException, InterruptedException {
-		var directory = database.getDatabaseUrl();
-		var mutex = FileMutex.acquire(directory + ".lock",
-			"zeze_local dir (serverId=" + conf.getServerId() + ")");
+	void shutdown() throws Exception {
+		stop();
+	}
+
+	private void addShutdownHook() {
+		ShutdownHook.add(this, () -> {
+			logger.info("zeze({}) ShutdownHook begin", this.projectName);
+			shutdown();
+			logger.info("zeze({}) ShutdownHook end", this.projectName);
+		});
+	}
+
+	/** 独立 Application 在所有 JobHandle 注册后、开始业务前调用。托管应用由 AppBase 自动恢复。 */
+	public void resumePendingJobs() {
+		if (appBase != null)
+			throw new IllegalStateException("AppBase manages job recovery");
+		resumeRuntimeJobs();
+	}
+
+	void resumeRuntimeJobs() {
+		var dr = delayRemove;
+		if (dr != null)
+			dr.resumePendingJobs();
+	}
+
+	// ==================== 数据库与 Schema 管理 ====================
+
+	DatabaseProvider getDatabaseProvider(Config.DbType type) {
+		return databaseManager.getDatabaseProvider(type);
+	}
+
+	public HashMap<String, Database> getDatabases() {
+		return databaseManager.getDatabases();
+	}
+
+	public Database getDatabase(String name) {
+		return databaseManager.getDatabase(name);
+	}
+
+	/** 当前装配的只读快照，供开表使用。 */
+	public @Nullable SchemaSnapshot getSchemaSnapshot() {
+		return schemas.current();
+	}
+
+	/** 最近一次预检或发布读到的数据库快照，可能包含本次未装配的表。 */
+	public @Nullable SchemaSnapshot getStoredSchema() {
+		return schemas.stored();
+	}
+
+	public void registerExtensions(java.util.List<Schema.Extension> definitions) {
+		lock();
 		try {
-			LocalDatabaseDirectory.prepare(Path.of(directory));
-		} catch (Throwable failure) {
-			mutex.close();
-			throw failure;
+			if (startState != StartState.eUninitialized)
+				throw new IllegalStateException("Register dynamic extensions before startup");
+			schemas.registerExtensions(definitions);
+		} finally {
+			unlock();
 		}
-		localDatabaseMutex = mutex;
-		startDatabase(database);
 	}
 
-	private void startDatabase(Database database) {
-		// Database.start 负责自身的部分启动失败，成功后才移交给 Application。
-		database.start();
-		startedDatabases.add(database);
+	/** 供框架测试在启动前注入手写结构。 */
+	void setSchemas(SchemaSnapshot manual) {
+		lock();
+		try {
+			if (startState != StartState.eUninitialized)
+				throw new IllegalStateException("Set manual schemas before startup");
+			schemas.setManual(manual);
+		} finally {
+			unlock();
+		}
 	}
 
-	private void clearOwnedDatabaseRegistrations(Cleanup errors) {
-		for (int i = databasesInUse.size() - 1; i >= 0; --i) {
-			var database = databasesInUse.get(i);
-			errors.run(() -> {
-				database.requireDirectOperates().clearInUse(
-					conf.getServerId(), conf.getGlobalCoordinatorHostNameOrAddress());
-			});
+	// 检查数据库元数据兼容性，暂不发布新元数据。
+	void assembleAndPrecheckSchema() throws Exception {
+		schemas.prepare(tableNameMap.values());
+	}
+
+	void publishSchema() throws Exception {
+		schemas.publish();
+	}
+
+	private void atomicOpenDatabase() throws Exception {
+		var operations = databaseManager.lockDefaultDatabase();
+		try {
+			assembleAndPrecheckSchema();
+			databaseManager.openAll();
+			databaseManager.alterRelationalTables();
+			publishSchema();
+		} finally {
+			operations.unlock();
 		}
-		databasesInUse.clear();
+	}
+
+	// ==================== 表注册管理 ====================
+
+	public Database addTable(String dbName, Table table) {
+		var db = databaseManager.databaseForTable(dbName, table);
+		// 先通过 ID/名称唯一性校验再发布索引，避免失败时留下半注册状态。
+		// 调用方持 Application 锁或处于单线程启动期。
+		if (tables.containsKey(table.getId()))
+			throw new IllegalStateException("duplicate table id=" + table.getId());
+		if (tableNameMap.containsKey(table.getName()))
+			throw new IllegalStateException("duplicate table name=" + table.getName());
+		db.addTable(table);
+		TableKey.tables.put(table.getId(), table.getName());
+		tables.put(table.getId(), table);
+		tableNameMap.put(table.getName(), table);
+		return db;
+	}
+
+	public void openDynamicTable(String dbName, Table table) {
+		var definition = Schema.tableDefOf(table);
+		lock();
+		try {
+			var previousName = TableKey.tables.get(table.getId());
+			var database = addTable(dbName, table);
+			try {
+				if (definition == null || table.isMemory())
+					database.openDynamicTable(this, table);
+				else
+					openCheckedTable(database, table, definition);
+			} catch (Throwable failure) {
+				tables.remove(table.getId(), table);
+				tableNameMap.remove(table.getName(), table);
+				if (previousName != null)
+					TableKey.tables.replace(table.getId(), table.getName(), previousName);
+				else
+					TableKey.tables.remove(table.getId(), table.getName());
+				new Cleanup(failure).run(() -> database.removeTable(table));
+				throw failure;
+			}
+		} finally {
+			unlock();
+		}
+	}
+
+	private void openCheckedTable(Database database, Table table, Schema.TableDef definition) {
+		try {
+			var operations = databaseManager.lockDefaultDatabase();
+			try {
+				schemas.openTable(table.getName(), definition, (pending, previous) -> {
+					database.openDynamicTable(this, table, pending, previous);
+					if (database instanceof DatabaseRelationalMapping && table.isRelationalMapping())
+						table.tryAlter();
+				});
+			} finally {
+				operations.unlock();
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException(e);
+		} catch (Exception e) {
+			throw Zeze.Util.Task.forceThrow(e);
+		}
+	}
+
+	/**
+	 * 反注册尚未打开或已关闭的表。内存表也能和持久化表共享脏记录集，统一由 Application 在最终检查点后关闭，
+	 * 模块应在 stop() 返回后再反注册。重复反注册或传入同 ID 的其他实例无效。
+	 */
+	public void removeTable(String dbName, Table table) {
+		// stop 持锁等待在飞提交，提交线程不能在此反过来等待 stop。
+		if (tables.get(table.getId()) != table)
+			return;
+		checkTableRemoval(table);
+		lock();
+		try {
+			if (tables.get(table.getId()) != table)
+				return;
+			checkTableRemoval(table); // 与 start/openDynamicTable 串行后复查。
+			var db = databaseManager.databaseForTable(dbName, table);
+			// 停机时 Database.close 已经清空库内索引。
+			if (startState != StartState.eStopping && startState != StartState.eStopped
+					&& db.getTable(table.getName()) != table)
+				throw new IllegalArgumentException("wrong database for table=" + table.getName());
+			tables.remove(table.getId(), table);
+			tableNameMap.remove(table.getName(), table);
+			db.removeTable(table);
+		} finally {
+			unlock();
+		}
+	}
+
+	private static void checkTableRemoval(Table table) {
+		if (table.isOpen())
+			throw new IllegalStateException("Cannot unregister open table " + table.getName()
+					+ " before Application.stop() completes");
+	}
+
+	public @Nullable Table getTable(int id) {
+		return tables.get(id);
+	}
+
+	public @Nullable Table getTable(String name) {
+		return tableNameMap.get(name);
+	}
+
+	public @UnmodifiableView Map<String, Table> getTables() {
+		return Collections.unmodifiableMap(tableNameMap);
+	}
+
+	// ==================== 事务与检查点 ====================
+
+	public Locks getLocks() {
+		return locks;
+	}
+
+	public ProcedureLockWatcher getProcedureLockWatcher() {
+		return procedureLockWatcher;
+	}
+
+	// 未启动或停机时返回 null。
+	public @Nullable Checkpoint getCheckpoint() {
+		return checkpoint;
+	}
+
+	public Procedure newProcedure(FuncLong action, @Nullable String actionName) {
+		return newProcedure(action, actionName, TransactionLevel.Serializable);
+	}
+
+	public Procedure newProcedure(FuncLong action, @Nullable String actionName,
+								  @Nullable TransactionLevel level) {
+		if (!isStart()) {
+			throw new IllegalStateException("App Not Start: " + startState
+				+ ", action=" + (actionName != null && !actionName.isEmpty() ? actionName : action.getClass()));
+		}
+		return new Procedure(this, action, actionName, level);
 	}
 
 	public void checkpointRun() {
@@ -1153,90 +789,6 @@ public final class Application extends ReentrantLock {
 		var cp = checkpoint;
 		if (cp != null)
 			cp.runOnce();
-	}
-
-	private volatile boolean fatalStopping;
-
-	public boolean isFatalStopping() {
-		return fatalStopping;
-	}
-
-	/**
-	 * 在现有 GlobalCoordinator 权限预算内停止提交、排空并重试保存；watchdog 须先于锁与 I/O 启动。
-	 * 截止时间固定，不随心跳续期；不发送 NormalClose，由 Reduce 或 GlobalCoordinator 超时回收权限。
-	 *
-	 * @apiNote 框架内部致命退出专用入口，业务代码禁止直接调用；调用后不可逆置 {@code fatalStopping=true}
-	 * 并最终直接调用 {@link Runtime#halt(int)}（跳过 JVM shutdown hook）。
-	 */
-	public static void haltAfterCheckpoint(Application zeze, int exitCode) {
-		long remaining = HALT_DEADLINE_MS;
-		var global = zeze.getGlobalAgent();
-		if (global != null) {
-			if (global.isAnyLeaseTainted()) {
-				zeze.haltNow(exitCode, "haltAfterCheckpoint lease already tainted");
-				return;
-			}
-			long deadline = global.getMinLeaseDeadlineBootNanos();
-			if (deadline != Long.MAX_VALUE) {
-				long nowBoot = BootClock.bootTimeNanos();
-				// 严防并发 taint 将 deadline 置为 Long.MIN_VALUE 后减法有符号下溢反转成正数！
-				if (deadline == Long.MIN_VALUE || nowBoot >= deadline) {
-					remaining = 0L;
-				} else {
-					long leaseRemainMs = TimeUnit.NANOSECONDS.toMillis(deadline - nowBoot);
-					remaining = Math.min(remaining, leaseRemainMs);
-				}
-			}
-		}
-		zeze.fatalStopping = true;
-		// 权限已过期时不得继续保存。
-		if (remaining <= 0) {
-			zeze.haltNow(exitCode, "haltAfterCheckpoint deadline/lease expired");
-			return;
-		}
-		haltWithDeadline(remaining, () -> {
-			var cp = zeze.getCheckpoint();
-			if (cp != null)
-				cp.saveBeforeFatalExit();
-		}, () -> zeze.haltNow(exitCode, "haltAfterCheckpoint completed/timeout"));
-		// 即使 HaltDeadlineWatchdog 抢先赢得本地 CAS 正处于 200ms 日志刷盘窗口，调用线程也绝不可正常返回
-		zeze.haltNow(exitCode, "haltAfterCheckpoint ensure non-return");
-	}
-
-	/** 最终保存上限，包含在现有权限释放预算内。 */
-	public static final long HALT_DEADLINE_MS = 30_000;
-
-	/** 主路径尽力保存，独立 watchdog 保证按时终止；CAS 保证终止动作至多执行一次。 */
-	static void haltWithDeadline(long deadlineMs, Action0 bestEffort, Runnable halt) {
-		var halted = new java.util.concurrent.atomic.AtomicBoolean();
-		Runnable haltOnce = () -> {
-			if (halted.compareAndSet(false, true))
-				halt.run();
-		};
-		var watchdog = Thread.ofPlatform().daemon(true).name("HaltDeadlineWatchdog").unstarted(() -> {
-			try {
-				Thread.sleep(deadlineMs);
-			} catch (InterruptedException ignored) {
-				return; // 主路径已先完成终止动作
-			}
-			haltOnce.run();
-		});
-		try {
-			watchdog.start();
-		} catch (Throwable startError) {
-			haltOnce.run();
-			return;
-		}
-		try {
-			bestEffort.run();
-		} catch (Throwable ex) {
-			try {
-				logger.fatal("haltWithDeadline best effort fail", ex);
-			} catch (Throwable ignored) {
-			}
-		}
-		haltOnce.run();
-		watchdog.interrupt(); // 主路径已完成终止动作。
 	}
 
 	public void checkpointRunThread() {
@@ -1248,6 +800,167 @@ public final class Application extends ReentrantLock {
 				checkpointFuture = TaskSpec.ofAction(cp::runOnce)
 					.name("CheckpointRunThread").submitNow();
 		}
+	}
+
+	// ==================== 分布式协调与内置组件访问 ====================
+
+	public @Nullable AbstractAgent getServiceManager() {
+		return serviceManager;
+	}
+
+	public AbstractAgent requireServiceManager() {
+		var sm = serviceManager;
+		if (sm == null)
+			throw new IllegalStateException("Application ServiceManager is not initialized");
+		return sm;
+	}
+
+	// 未启用 GlobalCoordinator 时返回 null。
+	public @Nullable IGlobalAgent getGlobalAgent() {
+		return globalAgent;
+	}
+
+	public @Nullable AchillesHeelDaemon getAchillesHeelDaemon() {
+		return achillesHeelDaemon;
+	}
+
+	public AutoKey getAutoKey(String name) {
+		var ak = autoKey;
+		if (ak == null)
+			throw new IllegalStateException("Application AutoKey is not initialized");
+		return ak.getOrAdd(name);
+	}
+
+	public Timer getTimer() {
+		var t = timer;
+		if (t == null)
+			throw new IllegalStateException("Application Timer is not initialized or has been removed");
+		return t;
+	}
+
+	public @Nullable Timer getTimerOrNull() {
+		return timer;
+	}
+
+	public SafeBatch getSafeBatch() {
+		var sb = safeBatch;
+		if (sb == null)
+			throw new IllegalStateException("Application SafeBatch is not initialized or has been removed");
+		return sb;
+	}
+
+	public @Nullable SafeBatch getSafeBatchOrNull() {
+		return safeBatch;
+	}
+
+	public Zeze.Collections.Queue.Module getQueueModule() {
+		var qm = queueModule;
+		if (qm == null)
+			throw new IllegalStateException("Application QueueModule is not initialized or has been removed");
+		return qm;
+	}
+
+	public DelayRemove getDelayRemove() {
+		var dr = delayRemove;
+		if (dr == null)
+			throw new IllegalStateException("Application DelayRemove is not initialized or has been removed");
+		return dr;
+	}
+
+	public Takeover getTakeover() {
+		var tk = takeover;
+		if (tk == null)
+			throw new IllegalStateException("Application Takeover is not initialized or has been removed");
+		return tk;
+	}
+
+	public @Nullable Takeover getTakeoverOrNull() {
+		return takeover;
+	}
+
+	// ==================== 致命熔断（范式 D） ====================
+
+	/** 仅供同 JVM 对抗测试拦截 Runtime.halt；传 null 恢复默认 JVM halt。 */
+	public void setHaltHandlerForTest(@Nullable IntConsumer handler) {
+		processHalt.setHaltHandlerForTest(handler);
+	}
+
+	public boolean isHalted() {
+		return processHalt.isHalted();
+	}
+
+	public boolean isFatalStopping() {
+		return processHalt.isFatalStopping();
+	}
+
+	/**
+	 * 范式 D 不可逆立即熔断：生产环境直接 {@link Runtime#halt(int)}（永不正常返回，并发线程全部阻断）；
+	 * 测试环境回调已注册拦截器并抛出 {@link LeaseHaltedError} 阻止调用方继续执行。
+	 */
+	public void haltNow(int exitCode, String reason) {
+		processHalt.haltNow(exitCode, reason);
+	}
+
+	/**
+	 * 在现有 GlobalCoordinator 权限预算内停止提交、排空并重试保存；watchdog 须先于锁与 I/O 启动。
+	 * 截止时间固定，不随心跳续期；不发送 NormalClose，由 Reduce 或 GlobalCoordinator 超时回收权限。
+	 *
+	 * @apiNote 框架内部致命退出专用入口，业务代码禁止直接调用；调用后不可逆置 {@code fatalStopping=true}
+	 * 并最终直接调用 {@link Runtime#halt(int)}（跳过 JVM shutdown hook）。
+	 */
+	public static void haltAfterCheckpoint(Application zeze, int exitCode) {
+		zeze.processHalt.haltAfterCheckpoint(exitCode);
+	}
+
+	/** 主路径尽力保存，独立 watchdog 保证按时终止；CAS 保证终止动作至多执行一次。 */
+	static void haltWithDeadline(long deadlineMs, Action0 bestEffort, Runnable halt) {
+		ProcessHalt.haltWithDeadline(deadlineMs, bestEffort, halt);
+	}
+
+	// ==================== 诊断日志与已废弃入口 ====================
+
+	public static void logSystemProperties() {
+		logSystemProperties(true);
+	}
+
+	private static void logSystemProperties(boolean explicit) {
+		var rt = Runtime.getRuntime();
+		logger.info("java.version={}; os={},{},{}; cpu.cores={}; jvm.heap={}/{}M; file.encoding={}; timezone.offset={}",
+			System.getProperty("java.version"), System.getProperty("os.name"), System.getProperty("os.version"),
+			System.getProperty("os.arch"), rt.availableProcessors(), rt.totalMemory() >> 20,
+			rt.maxMemory() >> 20, Charset.defaultCharset().displayName(), TimeZone.getDefault().getRawOffset());
+		logger.info("user.name={}; user.dir={}", System.getProperty("user.name"), System.getProperty("user.dir"));
+		// 同一 JVM 启动多个实例时，长类路径只在变化时重复打印。显式诊断始终输出全文。
+		var classpath = System.getProperty("java.class.path");
+		if (explicit || (logger.isInfoEnabled() && !Objects.equals(lastStartupClasspath.getAndSet(classpath), classpath)))
+			logger.info("java.class.path={}", classpath);
+		logger.info("sun.java.command={}", System.getProperty("sun.java.command"));
+		int i = 0;
+		for (var arg : ManagementFactory.getRuntimeMXBean().getInputArguments())
+			logger.info("jvm.arg[{}]={}", i++, arg);
+	}
+
+	public static boolean logZezeVersion() throws IOException {
+		var logged = false;
+		var urls = Application.class.getClassLoader().getResources("zeze.git.properties");
+		while (urls.hasMoreElements()) {
+			try (var is = urls.nextElement().openStream()) {
+				var p = new Properties();
+				p.load(is);
+				logger.log(logged ? Level.WARN : Level.INFO, "Zeze Version={}, BuildTime={}, Rev={}",
+					p.getProperty("git.build.version"), p.getProperty("git.build.time"),
+					p.getProperty("git.commit.id.full"));
+				logged = true;
+			}
+		}
+		return logged;
+	}
+
+	/** @deprecated 托管应用删除此调用，独立应用改用 resumePendingJobs()。 */
+	@Deprecated
+	public void endStart() {
+		if (appBase == null)
+			resumePendingJobs();
 	}
 
 	/** @deprecated 请直接使用 {@link Task#getOneByOne()}。 */

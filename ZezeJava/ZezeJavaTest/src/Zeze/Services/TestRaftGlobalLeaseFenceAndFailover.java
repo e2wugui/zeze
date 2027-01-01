@@ -325,7 +325,7 @@ public class TestRaftGlobalLeaseFenceAndFailover {
 	private static void resetHaltAndExpire(RaftGsNode node, GlobalCoordinatorWithRaftAgent ga,
 										   GlobalCoordinatorWithRaftAgent.RaftAgent agent, long deadline) throws Exception {
 		node.app.setHaltHandlerForTest(node.haltCode::set);
-		writeField(node.app, "fatalStopping", false);
+		writeField(readField(node.app, "processHalt"), "fatalStopping", false);
 		var guard = readField(ga, "leaseGuard");
 		writeField(guard, "anyTainted", false);
 		writeField(agent, "leaseState", Zeze.Transaction.GlobalAgent.LeaseState.ACTIVE);
