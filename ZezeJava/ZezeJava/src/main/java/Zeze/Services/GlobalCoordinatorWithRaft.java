@@ -800,6 +800,9 @@ public class GlobalCoordinatorWithRaft
 		long epoch = session.permissionEpoch;
 		boolean addedInFlight = false;
 		boolean retired = false;
+		// 与 Login/ReLogin/NormalClose 统一按 slotLock -> session.lock 串行化，避免与并发接替互相抢占 inFlightRevokes。
+		var slotLock = serverSlotLock(session.serverId);
+		slotLock.lock();
 		try {
 			// 在执行 DB 吊销前先锁内二次确认仍处于 ACTIVE/CLOSING/REVOKING（含因瞬态 RaftRetry 滞留的中间态）、任期匹配且满足过期条件（t1），
 			// 再复核多数派新鲜度（t2 >= t1）后才登记 inFlightRevokes，防止终止路径污染并发正常请求
@@ -838,53 +841,48 @@ public class GlobalCoordinatorWithRaft
 				}
 			}
 
-			var slotLock = serverSlotLock(session.serverId);
-			slotLock.lock();
+			if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
+				return;
+			session.lock();
 			try {
-				if (closed || !raft.isLeader() || raft.getLogSequence().getTerm() != fireTerm)
+				if (session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING
+						&& session.leaseState != LeaseState.REVOKING)
 					return;
+				// 置 REVOKING 并从 sessions 摘除，但仍保留在 sessionsByEpoch 中直到 Raft SessionLease=REVOKED 提交成功
+				session.leaseState = LeaseState.REVOKING;
+				session.kickLocked();
+			} finally {
+				session.unlock();
+			}
+			if (sessions.get(session.serverId) == session)
+				sessions.remove(session.serverId, session);
+
+			try {
+				long persistRc = persistSessionLeaseState(session.serverId, epoch, session.instanceId,
+						LEASE_STATE_REVOKED, fireTerm, epoch);
+				if (persistRc != 0) {
+					logger.warn("AchillesHeelDaemon.persistSessionLeaseState failed serverId={} epoch={} rc={}",
+							session.serverId, epoch, persistRc);
+					return;
+				}
 				session.lock();
 				try {
-					if (session.leaseState != LeaseState.ACTIVE && session.leaseState != LeaseState.CLOSING
-							&& session.leaseState != LeaseState.REVOKING)
-						return;
-					// 置 REVOKING 并从 sessions 摘除，但仍保留在 sessionsByEpoch 中直到 Raft SessionLease=REVOKED 提交成功
-					session.leaseState = LeaseState.REVOKING;
-					session.kickLocked();
+					session.leaseState = LeaseState.REVOKED;
 				} finally {
 					session.unlock();
 				}
-				if (sessions.get(session.serverId) == session)
-					sessions.remove(session.serverId, session);
-
-				try {
-					long persistRc = persistSessionLeaseState(session.serverId, epoch, session.instanceId,
-							LEASE_STATE_REVOKED, fireTerm, epoch);
-					if (persistRc != 0) {
-						logger.warn("AchillesHeelDaemon.persistSessionLeaseState failed serverId={} epoch={} rc={}",
-								session.serverId, epoch, persistRc);
-						return;
-					}
-					session.lock();
-					try {
-						session.leaseState = LeaseState.REVOKED;
-					} finally {
-						session.unlock();
-					}
-					retired = unregisterEpochOnTerminal(session);
-					logger.info("Raft GlobalCoordinator lease revoked & O(1) logically released: serverId={} epoch={}",
-							session.serverId, epoch);
-				} catch (Throwable e) {
-					logger.error("AchillesHeelDaemon.Revoke {} exception", session, e);
-				}
-			} finally {
-				slotLock.unlock();
+				retired = unregisterEpochOnTerminal(session);
+				logger.info("Raft GlobalCoordinator lease revoked & O(1) logically released: serverId={} epoch={}",
+						session.serverId, epoch);
+			} catch (Throwable e) {
+				logger.error("AchillesHeelDaemon.Revoke {} exception", session, e);
 			}
 		} finally {
 			if (addedInFlight)
 				releaseInFlightRevoke(epoch);
 			if (retired)
 				publishRetiredEpoch();
+			slotLock.unlock();
 		}
 	}
 
